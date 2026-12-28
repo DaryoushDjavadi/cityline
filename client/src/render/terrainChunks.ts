@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { snowBalance } from "./look.ts";
 import {
   CELL_SIZE,
   TERRAIN_CHUNK_TILES,
@@ -682,6 +683,7 @@ function buildChunkGeometry(
   const alpineSnow = new THREE.Color(0xfafdff);
   const thinSnow = new THREE.Color(0xe6f0fa);
   const alpineSnowShade = new THREE.Color(0xd6eaff);
+  for (const c of [alpineSnow, thinSnow, alpineSnowShade]) c.multiply(snowBalance(biome));
   const snowTmp = SCRATCH_SNOW_TMP;
   const snowLine = snowLineOf(city.gen);
   const treeless = Math.min(60, snowLine);

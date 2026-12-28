@@ -423,6 +423,16 @@ const BIOME_MOODS: Record<BiomeId, BiomeMood> = {
   },
 };
 
+/** The warm sun of some climates turns white snow into sand: its colour is balanced so that it looks as white there as in the alps. */
+export function snowBalance(biome: BiomeId): THREE.Color {
+  const light = (mood: BiomeMood) => new THREE.Color(mood.sun).multiplyScalar(0.6).add(new THREE.Color(mood.hemi).multiplyScalar(0.4));
+  const here = light(BIOME_MOODS[biome] ?? BIOME_MOODS.temperate);
+  const there = light(BIOME_MOODS.alpine);
+  const out = new THREE.Color(there.r / here.r, there.g / here.g, there.b / here.b);
+  // Not all the way: at night the light is the same everywhere, and the snow would turn blue
+  return out.multiplyScalar(3 / (out.r + out.g + out.b)).lerp(new THREE.Color(1, 1, 1), 0.4);
+}
+
 export function applyLook(
   climate: Climate,
   hemi: THREE.HemisphereLight,

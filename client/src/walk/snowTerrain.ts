@@ -1,5 +1,6 @@
 /** Snow the rider really feels: natural kickers along the run, board contact with the slope, and the track left behind. */
 import * as THREE from "three";
+import { snowBalance } from "../render/look.ts";
 import { KICKER } from "../render/skiShapes.ts";
 import { CELL_SIZE, ServiceKind, activeSnowCannonSprays, pisteDownYaw, pistePoint, localSnowDepthMeters, sampleLiveTerrainHeight, type CityState, type FunparkObstacle, type SkiRunRoute } from "../../../shared/src/index.ts";
 
@@ -146,6 +147,7 @@ export function snowJumpHeight(jumps: readonly SnowJump[], x: number, z: number)
 export function buildSnowJumps(city: CityState, jumps: readonly SnowJump[]): THREE.Group {
   const group = new THREE.Group();
   const snow = new THREE.MeshStandardMaterial({ color: 0xf1f6fc, roughness: 0.94, side: THREE.DoubleSide });
+  snow.color.multiply(snowBalance(city.gen?.biome ?? "temperate"));
   const dye = new THREE.MeshStandardMaterial({ color: 0x2f7fd0, roughness: 0.9 });
   const pole = new THREE.MeshStandardMaterial({ color: 0xe8502f, roughness: 0.6 });
   const NA = 12;

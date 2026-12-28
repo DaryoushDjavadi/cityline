@@ -3,6 +3,7 @@
  * and a snow groomer. The ground is measured once when something is built; riders only read that grid.
  */
 import * as THREE from "three";
+import { snowBalance } from "./look.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { localSnowDepthMeters, sampleLiveTerrainHeight, pisteAcross, pisteDownYaw, pistePoint, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, signText, type Part } from "./models.ts";
@@ -111,6 +112,7 @@ export class PisteLayer {
   /** Measure and lay out all runs anew. */
   build(city: CityState, routes: readonly SkiRunRoute[], sprays: readonly SnowCannonSpray[]): void {
     this.clear();
+    this.snow.color.copy(snowBalance(city.gen?.biome ?? "temperate"));
     const runs = routes.filter((route) => route.length > 40).map((route) => this.lay(city, route, sprays));
     this.riders = [];
     for (const run of runs) {

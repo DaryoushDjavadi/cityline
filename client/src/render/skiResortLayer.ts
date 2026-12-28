@@ -2,6 +2,7 @@
 
 import { buildBoardModel } from "./boardModel.ts";
 import * as THREE from "three";
+import { snowBalance } from "./look.ts";
 import { buildBinding, buildGoggles } from "./riderGear.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import {
@@ -468,6 +469,7 @@ export class SkiResortLayer {
     put(this.meterPlateGeo, this.plate1mMat, plated, 0.34, 1);
     put(this.meterPlateGeo, this.plate2mMat, plated, 0.34, 2);
     if (drifts.length === 0) return;
+    this.snowMat.color.setHex(0xf4f8fc).multiply(snowBalance(city.gen?.biome ?? "temperate"));
     const mounds = new THREE.InstancedMesh(this.snowMoundGeo, this.snowMat, drifts.length);
     drifts.forEach(({ pole, snow }, i) => {
       // A low heap around the foot, no pointed cone

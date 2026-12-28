@@ -1701,6 +1701,14 @@ export class SnowboardRide {
       cam.apply(pos, look, this.camPivot, -Infinity);
       if (cam.yaw !== 0) look.lerp(this.camPivot, Math.min(1, Math.abs(cam.yaw)));
       pos.sub(this.camPivot).multiplyScalar(wide).add(this.camPivot);
+      // A ledge or crest behind the rider must not hide them: the camera climbs until it looks over the edge
+      let over = pos.y;
+      const feet = this.y + 0.35;
+      for (const t of [0.15, 0.35, 0.6, 0.85]) {
+        const ground = this.heightAt(this.camPivot.x + (pos.x - this.camPivot.x) * t, this.camPivot.z + (pos.z - this.camPivot.z) * t);
+        over = Math.max(over, feet + (ground + 0.35 - feet) / t);
+      }
+      pos.y = Math.min(over, Math.max(pos.y, this.camPivot.y + 15));
     }
 
     const cut = !this.camInit;
