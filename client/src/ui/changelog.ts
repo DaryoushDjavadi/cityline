@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.229.2",
+    at: "28. Dez 2026, 01:50 Uhr",
+    title: "Fertige Städte laden wieder",
+    items: [
+      "Fertige Städte: Sie öffnen sich jetzt auch, wenn der Speicher im Browser voll ist, und sind viel schneller da.",
+      "Du landest nie mehr auf einer leeren Insel, wenn du eine fertige Stadt antippst.",
+      "Alte Kopien der fertigen Städte belegen auf deinem Gerät keinen Platz mehr. Gespielt wird immer in der gemeinsamen Stadt auf dem Server.",
+    ],
+  },
+  {
     version: "0.229.1",
     at: "28. Dez 2026, 01:27 Uhr",
     title: "Heckwelle mit leichter Mulde",

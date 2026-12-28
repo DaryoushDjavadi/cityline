@@ -1,3 +1,4 @@
+import { BASE_URL } from "../base.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { setNetLost } from "../ui/netBanner.ts";
@@ -6117,15 +6118,28 @@ export class Game {
     const town = showTown(townId);
     if (!town) return;
     const id = showTownCode(town);
-    if (this.lastRoomCodes.length === 0) await this.refreshLobby();
-    if (this.lastRoomCodes.includes(id) || loadCitySlot(id, localStorage)) {
-      await this.openCoopCity(id);
+    if (!this.beginLobbyLoad(id, 60_000)) return;
+    const gen = this.lobbyLoadGen;
+    // The list in the lobby may be old: somebody can have reset the town meanwhile
+    const rooms = await fetch(apiUrl("/api/rooms"), { cache: "no-store" }).then((response) => response.json() as Promise<RoomListEntry[]>).catch(() => null);
+    if (gen !== this.lobbyLoadGen) return;
+    if (rooms?.some((room) => room.code === id && (room.population > 0 || room.players > 0))) {
+      this.join(id, this.hud.playerName());
       return;
     }
-    if (!this.beginLobbyLoad(id)) return;
-    // Building takes a moment and blocks: let the loading sign appear first.
-    await new Promise((resolve) => window.setTimeout(resolve, 120));
-    await this.launchCity(await this.buildShowTown(town.id), town.name, id, "Fertige Stadt");
+    const fresh = (await this.loadShowTown(town.id)) ?? (await this.buildShowTown(town.id));
+    if (gen !== this.lobbyLoadGen) return;
+    await this.launchCity(fresh, town.name, id, "Fertige Stadt");
+  }
+
+  /** The town as a file made with the release: much quicker than building it on a phone. */
+  private async loadShowTown(id: string): Promise<CityState | null> {
+    try {
+      const response = await fetch(`${BASE_URL}staedte/${id}.json`, { cache: "no-cache" });
+      return response.ok ? saveToCity(await response.json()) : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Throw away what was changed in a ready-made town; the next visit builds it anew. */
@@ -6174,13 +6188,12 @@ export class Game {
     this.cityReady = true;
     this.hud.setRoomName(id);
     saveLastRoomName(id);
-    if (!this.persistActiveCity(name)) {
-      this.activeCityId = null;
-      this.endLobbyLoad("Stadt konnte nicht gespeichert werden.");
-      return;
-    }
-    const save = loadCitySlot(id, localStorage);
-    const code = save ? (await this.pushCityToServer(save)).code : null;
+    const ready = readyTown(id) !== null;
+    // The server keeps every city: a full storage on this device must not keep anybody out
+    const kept = !ready && this.persistActiveCity(name);
+    const pushed = await this.pushCityToServer((kept ? loadCitySlot(id, localStorage) : null) ?? cityToSave(this.city, name, id));
+    // Refused means somebody else was quicker: their town is just as good
+    const code = pushed.code ?? (ready && pushed.reason ? id : null);
     if (!code) {
       this.endLobbyLoad(isDevServer
         ? "Koop-Server nicht erreichbar (Port 8787). Die Stadt ist lokal offen; Beitreten geht, sobald der Server läuft."
@@ -6207,6 +6220,11 @@ export class Game {
     // Joined a room whose city has not arrived yet: memory holds some other city.
     if (!this.cityReady) return false;
     const id = this.activeCityId;
+    // Shared and kept on the server: no copy that fills up this device (over half a megabyte each)
+    if (this.mode === "multi" && readyTown(id)) {
+      this.publishRoomThumb();
+      return true;
+    }
     const existing = loadCitySlot(id, localStorage);
     const name = (displayName && displayName.trim()) || existing?.name || id;
     const thumb = this.captureCityThumb() ?? existing?.thumb;
@@ -7022,7 +7040,7 @@ export class Game {
     }
   }
 
-  private beginLobbyLoad(key: string): boolean {
+  private beginLobbyLoad(key: string, patience = 30_000): boolean {
     if (this.lobbyBusy) return false;
     this.lobbyBusy = true;
     this.lobbyLoadGen += 1;
@@ -7040,7 +7058,7 @@ export class Game {
       this.joinIntent = null;
       this.leaveSocket();
       this.endLobbyLoad("Start hat zu lange gedauert. Bitte noch einmal tippen.");
-    }, 15_000);
+    }, patience);
     return true;
   }
 
@@ -7176,6 +7194,10 @@ export class Game {
       remote = rooms;
       online = Array.isArray(players) ? players : [];
       this.lastRoomCodes = rooms.map((entry) => entry.code);
+      // Ready-made towns are safe on the server; old copies only fill up this device
+      for (const room of rooms) {
+        if (readyTown(room.code) && room.population > 0 && room.code !== this.activeCityId && loadCitySlot(room.code, localStorage)) deleteCitySlot(room.code, localStorage, this.profileId ?? undefined);
+      }
       void this.shareCities();
       this.lastRooms = rooms.map((entry) => ({ code: entry.code, players: entry.players }));
       if (isDevServer) {
