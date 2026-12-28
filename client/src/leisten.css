@@ -1425,6 +1425,19 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .wakeboard-hud:not(.surf-hud) .wb-stick-base { width: 132px; height: 132px; }
 }
 
+/* In a sport the own buttons are up there; news from the others comes as a card */
+body:is(.wakeboard-mode, .surf-mode, .snowboard-active, .skate-mode, .skate-build, .pitbike-mode, .excavator-mode) #peer-doing { display: none; }
+/* On touch the left stick takes the place of the trick buttons */
+.wb-left-stick { display: none; }
+.wb-left-stick .l, .wb-left-stick .r { top: 50%; transform: translateY(-50%); }
+.wb-left-stick .l { left: 11px; }
+.wb-left-stick .r { right: 11px; }
+@media (pointer: coarse) {
+  .wb-left-stick { display: block; }
+  .wakeboard-hud:not(.surf-hud) .wb-trick-pad .wb-jump-btn, .wakeboard-hud:not(.surf-hud) .wb-trick-pad [data-act="spin"], .wakeboard-hud:not(.surf-hud) .wb-trick-pad [data-act="backflip"] { display: none; }
+  .wakeboard-hud:not(.surf-hud) .wb-trick-pad { flex-direction: column-reverse; }
+}
+
 /* Snow park piece: sliders, colours, join (ui/funparkPanel.ts) */
 .insp-fp { display: grid; gap: 12px; padding: 4px 16px 16px; color: var(--ls-tinte); font: 600 15px/1.2 var(--cl-text); }
 .fp-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; }

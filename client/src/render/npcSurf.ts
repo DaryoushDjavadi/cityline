@@ -34,6 +34,8 @@ export interface NpcSurfer {
   phase: number;
   slot: number;
   towed: boolean;
+  /** Metres farther along on the open wall when two share a wave. */
+  gap: number;
   /** For the drawing: a splash is due. */
   splash: number;
 }
@@ -60,13 +62,16 @@ export class SurfCrew {
   readonly surfers: NpcSurfer[] = [];
   readonly ski: TowSki | null;
   private readonly taken = new Set<SurfWaveInstance>();
+  /** Waves that somebody already decided about, true = left to the player. */
+  private readonly given = new Map<SurfWaveInstance, boolean>();
+  private left = false;
   private dice: number;
 
   constructor(readonly sim: SurfWaveSim, count: number, tow: boolean) {
     this.dice = (Math.round(sim.spot.originX * 13 + sim.spot.originZ * 7) ^ 0x2545f491) >>> 0;
     for (let i = 0; i < count + (tow ? 1 : 0); i += 1) {
       const towed = tow && i === count;
-      const s: NpcSurfer = { state: towed ? "towOut" : "wait", along: 0, depth: 0, x: 0, y: 0, z: 0, yaw: 0, vy: 0, speed: 0, lean: 0, pitch: 0, stand: towed ? 1 : 0, stroke: i, spin: 0, air: false, airTime: 0, timer: 0, wave: null, jumpAt: 9, fallAt: 9, phase: i * 1.9, slot: i, towed, splash: 0 };
+      const s: NpcSurfer = { state: towed ? "towOut" : "wait", along: 0, depth: 0, x: 0, y: 0, z: 0, yaw: 0, vy: 0, speed: 0, lean: 0, pitch: 0, stand: towed ? 1 : 0, stroke: i, spin: 0, air: false, airTime: 0, timer: 0, wave: null, jumpAt: 9, fallAt: 9, phase: i * 1.9, slot: i, towed, gap: 0, splash: 0 };
       const home = this.home(s);
       s.along = home.along;
       s.depth = home.depth;
@@ -98,7 +103,7 @@ export class SurfCrew {
     const { zoneLength: l, zoneDepth: d, peelDir } = this.sim.spot;
     if (s.towed) return { along: -l * 0.3 * peelDir, depth: -d * 0.78 };
     const along = (-l * 0.34 + 2 + s.slot * 5) * peelDir;
-    return { along, depth: this.takeoffDepth(along) - 9 - s.slot * 2.2 };
+    return { along, depth: this.takeoffDepth(along) - 6.5 - s.slot * 1.4 };
   }
 
   /** How far in the crest of a wave is when it can be caught here. */
@@ -108,12 +113,42 @@ export class SurfCrew {
 
   step(dt: number, player: { x: number; z: number } | null): void {
     for (const wave of this.taken) if (!wave.active || wave.progress < -0.2) this.taken.delete(wave);
+    for (const wave of this.given.keys()) if (!wave.active || wave.progress < -0.2) this.given.delete(wave);
     const guest = player ? this.sim.worldToLocal(player.x, player.z) : null;
+    this.share(guest);
     for (const s of this.surfers) {
       s.splash = 0;
       this.move(s, dt, guest);
     }
     if (this.ski) this.drive(this.ski, this.surfers[this.surfers.length - 1]!, dt);
+  }
+
+  /**
+   * Who takes the next wave: whoever has waited longest, and often a second one farther along on the open wall.
+   * With the player in the line-up they take turns: one wave for the player alone, the next one for the others.
+   */
+  private share(guest: { along: number; depth: number } | null): void {
+    const wave = this.freeWave(-0.16, 0.02);
+    if (!wave || this.given.has(wave)) return;
+    const { along } = this.home(this.surfers[0]!);
+    const near = guest !== null && Math.abs(guest.along - along) < 40 && Math.abs(guest.depth - this.takeoffDepth(along)) < 30;
+    this.left = near && !this.left;
+    if (this.left) {
+      this.given.set(wave, true);
+      return;
+    }
+    const ready = this.surfers.filter((s) => s.state === "wait" && s.timer > 1.5).sort((a, b) => b.timer - a.timer);
+    // Nobody ready yet: look again as long as the wave can still be caught
+    if (ready.length === 0) return;
+    this.given.set(wave, false);
+    this.taken.add(wave);
+    const pair = ready.slice(0, this.roll() < 0.6 ? 2 : 1).sort((a, b) => a.slot - b.slot);
+    pair.forEach((s, i) => {
+      s.wave = wave;
+      s.gap = i * 11;
+      s.state = "paddle";
+      s.timer = 0;
+    });
   }
 
   private freeWave(from: number, to: number): SurfWaveInstance | null {
@@ -153,23 +188,14 @@ export class SurfCrew {
     if (s.state === "wait") {
       const home = this.home(s);
       if (Math.hypot(home.along - s.along, home.depth - s.depth) > 2.5) swim(home.along, home.depth, 1.6);
-      // Whoever plays here has right of way
-      const crowded = guest !== null && Math.abs(guest.along - s.along) < 26 && Math.abs(guest.depth - s.depth) < 24;
-      const wave = crowded ? null : this.freeWave(-0.16, 0.02);
-      if (wave && s.timer > 2 + s.slot * 1.5) {
-        this.taken.add(wave);
-        s.wave = wave;
-        s.state = "paddle";
-        s.timer = 0;
-      }
     } else if (s.state === "paddle") {
       const w = s.wave!;
       const crest = sim.crestDepth(w, s.along);
       // Arrive together with the wave, the last strokes are the hardest
-      const goal = sim.peelAt(w, TAKEOFF) + 4.5 * dir;
+      const goal = sim.peelAt(w, TAKEOFF) + (4.5 + s.gap) * dir;
       const inside = this.takeoffDepth(goal) + 1;
       const time = w.progress < TAKEOFF ? sim.secondsTo(w, TAKEOFF) : 0;
-      swim(goal, Math.max(inside, s.depth + 1), clamp(Math.hypot(goal - s.along, inside - s.depth) / Math.max(0.6, time), 0.5, 2.9));
+      swim(goal, Math.max(inside, s.depth + 1), clamp(Math.hypot(goal - s.along, inside - s.depth) / Math.max(0.6, time), 0.5, 3.4));
       if (crest > s.depth - 1.6) {
         s.depth = Math.max(s.depth, crest + 1.4);
         this.takeOff(s);
@@ -180,7 +206,7 @@ export class SurfCrew {
       const wall = sectionAt(spot.style, w.ride);
       // In the tube they stay low and close, on the wall they draw long turns
       const calm = wall.kind === "barrel" ? 0.35 : 1;
-      const ahead = (wall.kind === "barrel" ? 2.6 : 4.6) + 2.6 * calm * Math.sin(swing);
+      const ahead = (wall.kind === "barrel" ? 2.6 : 4.6) + 2.6 * calm * Math.sin(swing) + s.gap;
       let low = 1.8 + 1.25 * calm * Math.sin(swing + 1.25);
       const start = clamp(s.timer / 1.2, 0, 1);
       if (!s.air && w.ride > s.jumpAt && low < 1.1) {
@@ -193,7 +219,7 @@ export class SurfCrew {
       }
       if (s.air) low = 0.4 + s.airTime * 1.6;
       s.along += w.peelSpeed * dt + clamp((w.peelAlong + ahead * dir - s.along) * ease(dt, 1.2 + start * 3), -6 * dt, 6 * dt);
-      s.depth += w.speedNow * dt + clamp((sim.crestDepth(w, s.along) + low - s.depth) * ease(dt, 6), -6 * dt, 6 * dt);
+      s.depth += w.speedNow * dt + clamp((sim.crestDepth(w, s.along) + low - s.depth) * ease(dt, 7.5), -6 * dt, 6 * dt);
       stand = start;
       lean = s.air ? 0 : Math.cos(swing + 1.25) * calm * 0.8 * dir;
       const blocked = guest !== null && Math.abs(guest.along - s.along) < 5 && Math.abs(guest.depth - s.depth) < 4;
@@ -221,9 +247,9 @@ export class SurfCrew {
       const home = this.home(s);
       if (s.towed) {
         if (swim(edge + 6 * dir, Math.min(s.depth, spot.zoneDepth * 0.2), 2.2) < 1) paddle = 0;
-      } else if (s.depth > out + 4 && s.along * dir < edge * dir - 2) swim(edge + 4 * dir, s.depth - 4, 3.4);
-      else if (s.depth > out + 1) swim(edge + 4 * dir, out, 3.4);
-      else if (swim(home.along, out, 3.4) < 3) {
+      } else if (s.depth > out + 4 && s.along * dir < edge * dir - 2) swim(edge + 4 * dir, s.depth - 4, 7.5);
+      else if (s.depth > out + 1) swim(edge + 4 * dir, out, 7.5);
+      else if (swim(home.along, out, 7.5) < 3) {
         s.state = "wait";
         s.timer = 0;
       }
@@ -323,6 +349,7 @@ export class SurfCrew {
           this.taken.add(wave);
           s.wave = wave;
           s.state = "towIn";
+          s.gap = 0;
         }
       }
     } else if (s.state === "towIn" && s.wave) {

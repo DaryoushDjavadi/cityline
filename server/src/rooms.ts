@@ -19,6 +19,8 @@ const MAX_PLAYERS = ROOM_MAX_PLAYERS;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
 const TICK_MS = Math.max(20, Number(process.env.CITYLINE_TICK_MS) || 500);
 const LOCK_MS = 5000;
+/** The button is on screen for 6.2 s; the rest is for a slow line. */
+const UNDO_MS = 10_000;
 /** Keep an empty coop room in memory so a dropped host can rejoin without resetting the map. */
 const EMPTY_ROOM_MS = 15 * 60 * 1000;
 
@@ -34,10 +36,13 @@ interface Player {
   focus: string;
   rideId: number;
   rideSeat: number;
+  avatar?: Record<string, string | number>;
   /** This client understands map changes (`patch`); older tabs always get the whole map. */
   patches: boolean;
   /** Number of the last map sent to this player, -1 = none yet. */
   cellSeq: number;
+  /** The last thing this player built, for "Rückgängig" with the full price. */
+  lastBuild?: { cells: Set<number>; spent: number; at: number };
 }
 
 interface Room {
@@ -253,6 +258,7 @@ export function attachCityServer(io: Server): {
       room.emptyAt = null;
       seated.patches = body?.patches === true;
       seated.cellSeq = -1;
+      seated.avatar = cleanAvatar((body as { avatar?: unknown })?.avatar) ?? seated.avatar;
       joined = { room, player: seated };
       const { player } = joined;
       // The client missed a map: send all of it again with the next state
@@ -462,7 +468,7 @@ export function attachCityServer(io: Server): {
         playerId: joined.player.id,
         name: joined.player.name,
         x: Math.max(-800, Math.min(800, x)),
-        y: Math.max(-10, Math.min(120, y)),
+        y: Math.max(-10, Math.min(600, y)),
         z: Math.max(-800, Math.min(800, z)),
         yaw,
         pitch: Number.isFinite(Number(body.pitch)) ? Math.max(-4, Math.min(4, Number(body.pitch))) : 0,
@@ -472,7 +478,7 @@ export function attachCityServer(io: Server): {
         grinding: body.grinding === true,
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
-        ...(body.gear === "skate" ? { gear: "skate" } : {}),
+        ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" ? { gear: body.gear } : {}),
         active: true,
       };
       for (const player of joined.room.players) {
@@ -601,7 +607,19 @@ export function attachCityServer(io: Server): {
         }
       }
       const owned = filterLocked(joined.room, joined.player.id, command);
+      const fundsBefore = joined.room.city.funds;
       const result = applyCommand(joined.room.city, owned.command);
+      // "Rückgängig" right after building gives the whole price back, as in a city of one's own
+      const last = joined.player.lastBuild;
+      joined.player.lastBuild = undefined;
+      if ((body as { undo?: unknown }).undo === true) {
+        if (last && Date.now() - last.at < UNDO_MS && result.applied.length > 0 && result.applied.every((cell) => last.cells.has(cell))) {
+          const share = result.applied.length / last.cells.size;
+          joined.room.city.funds += Math.max(0, last.spent * share - Math.max(0, joined.room.city.funds - fundsBefore));
+        }
+      } else if (result.applied.length > 0 && (result.spent ?? 0) > 0) {
+        joined.player.lastBuild = { cells: new Set(result.applied), spent: result.spent, at: Date.now() };
+      }
       if (result.applied.length > 0) refreshUtilities(joined.room.city);
       if (owned.blocked.length > 0) {
         result.rejected.push(...owned.blocked);
@@ -884,7 +902,20 @@ function publicPlayers(room: Room): PublicPlayer[] {
     focus: player.focus,
     rideId: player.rideId,
     rideSeat: player.rideSeat,
+    ...(player.avatar ? { avatar: player.avatar } : {}),
   }));
+}
+
+/** Only short words and numbers get through; the client checks every choice against its own lists. */
+function cleanAvatar(value: unknown): Record<string, string | number> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const out: Record<string, string | number> = {};
+  for (const [key, entry] of Object.entries(value).slice(0, 24)) {
+    if (!/^[a-zA-Z]{1,24}$/.test(key)) continue;
+    if (typeof entry === "number" && Number.isFinite(entry)) out[key] = entry;
+    else if (typeof entry === "string" && /^[a-zA-Z0-9_-]{1,24}$/.test(entry)) out[key] = entry;
+  }
+  return out;
 }
 
 function emitState(room: Room): void {

@@ -124,7 +124,7 @@ const box = (w: number, d: number, h: number): Pick<SkateShape, "w" | "d" | "pro
 const STAIRS: Point[] = [[-3.7, 0], [-0.7, 1.2], [1.9, 1.2], [1.9, 0.9], [2.35, 0.9], [2.35, 0.6], [2.8, 0.6], [2.8, 0.3], [3.25, 0.3], [3.25, 0]];
 
 export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
-  quarter: { name: "Quarterpipe", blurb: "Hochfahren, umdrehen, Schwung holen. Oben auf dem Rohr kann man grinden.", cost: 650, ...quarter(4, 2.9, 1.4), railing: 1 },
+  quarter: { name: "Quarterpipe", blurb: "Hochfahren und abspringen. Nach vorn drücken hält das Board oben auf dem Rohr.", cost: 650, ...quarter(4, 2.9, 1.4), railing: 1 },
   vert: { name: "Vert-Rampe", blurb: "Groß und steil für die höchsten Sprünge.", cost: 1400, ...quarter(6, 4.6, 1.8), railing: 1 },
   spine: { name: "Spine", blurb: "Zwei Rampen Rücken an Rücken. Nach vorn halten springt hinüber.", cost: 1100, ...spine() },
   bowl: { name: "Bowl", blurb: "Runde Schüssel, von außen überall befahrbar.", cost: 3200, w: BOWL_OUT * 2, d: BOWL_OUT * 2, field: bowlHeight, edges: bowlLip() },

@@ -159,20 +159,21 @@ export function findSurfBreakSpot(city: CityState, preferredHarborCell = -1): Su
 }
 
 /** Build a spot from its centre and the direction to the beach. */
-function makeSpot(originX: number, originZ: number, shoreDirX: number, shoreDirZ: number, zoneLength: number, peelDir: 1 | -1, style: SurfSpotStyle): SurfBreakSpot {
+function makeSpot(originX: number, originZ: number, shoreDirX: number, shoreDirZ: number, zoneLength: number, zoneDepth: number, peelDir: 1 | -1, style: SurfSpotStyle): SurfBreakSpot {
   const alongDirX = -shoreDirZ;
   const alongDirZ = shoreDirX;
-  const zoneDepth = ZONE_DEPTH;
   const at = (along: number, depth: number): { x: number; z: number } => ({
     x: originX + alongDirX * along * peelDir + shoreDirX * depth,
     z: originZ + alongDirZ * along * peelDir + shoreDirZ * depth,
   });
-  const lineup = at(-zoneLength * 0.2, -zoneDepth * 0.2);
+  // A few metres in front of the place where the waves begin to break
+  const lineup = at(-zoneLength * 0.36 + 21, zoneDepth * -0.335 + 9);
   const launch = at(zoneLength * 0.16, zoneDepth * 0.02);
   return { originX, originZ, shoreDirX, shoreDirZ, alongDirX, alongDirZ, peelDir, zoneLength, zoneDepth, lineupX: lineup.x, lineupZ: lineup.z, launchX: launch.x, launchZ: launch.z, style };
 }
 
-const ZONE_DEPTH = 66;
+/** Way of a wave over the reef: the longer, the longer the ride. Narrow waters get the short one. */
+const ZONE_DEPTHS = [96, 66];
 /** Nothing of the break comes closer to the beach than this (world units = metres). Small maps fall back to less. */
 export const SURF_SHORE_DISTANCE = 100;
 
@@ -218,7 +219,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
   const w = city.width;
   const h = city.height;
 
-  const candidates: { score: number; x: number; z: number; sx: number; sz: number; length: number }[] = [];
+  const candidates: { score: number; x: number; z: number; sx: number; sz: number; length: number; deep: number }[] = [];
 
   const land = landDistance(city);
   /** Metres to the next land. Outside the map: from the nearest cell of the edge. */
@@ -230,7 +231,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
     return (land[cy * w + cx]! + Math.hypot(Math.max(0, -x, x - w), Math.max(0, -y, y - h))) * CELL_SIZE;
   };
 
-  for (const keep of [SURF_SHORE_DISTANCE, 60, 24]) {
+  for (const [keep, deep] of [SURF_SHORE_DISTANCE, 60, 24].flatMap((k) => ZONE_DEPTHS.map((d) => [k, d] as const))) {
     if (candidates.length > 0) break;
     // Sample every 2nd grid cell along the coastline for fast deterministic detection
     for (let gy = 3; gy < h - 3; gy += 2) {
@@ -269,7 +270,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
 
         const baseW = cellToWorld(city, gx, gy);
         // The inner end of the zone has to keep its distance, along the whole length of the wave
-        const offshore = keep + ZONE_DEPTH * 0.5 + 6;
+        const offshore = keep + deep * 0.5 + 6;
         const originX = baseW.x - shoreDirX * offshore;
         const originZ = baseW.z - shoreDirZ * offshore;
         const edgeX = (w * CELL_SIZE) / 2 - 40;
@@ -279,7 +280,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
         const clear = (half: number): number => {
           let min = Infinity;
           for (let a = -half; a <= half; a += half / 3) {
-            for (const d of [-ZONE_DEPTH * 0.5, 0, ZONE_DEPTH * 0.5]) {
+            for (const d of [-deep * 0.5, 0, deep * 0.5]) {
               min = Math.min(min, shoreDistance(originX + alongDirX * a + shoreDirX * d, originZ + alongDirZ * a + shoreDirZ * d));
             }
           }
@@ -288,7 +289,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
         // The longest wall that fits here
         let length = 0;
         let gap = 0;
-        for (const long of [132, 108, 84]) {
+        for (const long of [184, 156, 132, 108, 84]) {
           gap = clear(long / 2);
           if (gap < keep) continue;
           length = long;
@@ -303,8 +304,8 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
           if (shoreDistance(originX + alongDirX * a + shoreDirX * reach, originZ + alongDirZ * a + shoreDirZ * reach) < CELL_SIZE) beachBehind += 1;
         }
         // As close as the rule allows: visible from the beach, not lost at the edge of the map
-        const score = beachBehind * 8 - (gap - keep) * 0.6 - Math.hypot(originX, originZ) * 0.05 + (length - 84) * 0.8;
-        candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length });
+        const score = beachBehind * 8 - (gap - keep) * 0.6 - Math.hypot(originX, originZ) * 0.05 + (length - 84) * 0.5;
+        candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length, deep });
       }
     }
   }
@@ -316,10 +317,10 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
     // Room between the breaks, and not twice the same beach
     if (spots.some((o) => Math.hypot(o.originX - c.x, o.originZ - c.z) < 150)) continue;
     const n = spots.length;
-    spots.push(makeSpot(c.x, c.z, c.sx, c.sz, c.length, n % 2 === 0 ? 1 : -1, SURF_STYLES[n % SURF_STYLES.length]!));
+    spots.push(makeSpot(c.x, c.z, c.sx, c.sz, c.length, c.deep, n % 2 === 0 ? 1 : -1, SURF_STYLES[n % SURF_STYLES.length]!));
   }
   if (spots.length > 0) return spots;
 
   // Safe fallback for exotic/all-water maps: south coast of the map
-  return [makeSpot(0, h * CELL_SIZE * 0.32, 0, -1, 84, 1, SURF_STYLES[0]!)];
+  return [makeSpot(0, h * CELL_SIZE * 0.32, 0, -1, 84, 66, 1, SURF_STYLES[0]!)];
 }

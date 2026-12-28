@@ -18,6 +18,11 @@ for (const seed of [3, 11]) {
     const sim = new SurfWaveSim(spot);
     const crew = new SurfCrew(sim, 3, true);
     const seen = crew.surfers.map(() => new Set<string>());
+    const rides = crew.surfers.map(() => 0);
+    const secs = crew.surfers.map(() => 0);
+    const wait = crew.surfers.map(() => 0);
+    let longest = 0;
+    const mode: string[] = [];
     let jumps = 0;
     let far = 0;
     let fastest = 0;
@@ -26,6 +31,11 @@ for (const seed of [3, 11]) {
       const was = crew.surfers.map((s) => ({ x: s.x, z: s.z, air: s.air }));
       crew.step(DT, null);
       crew.surfers.forEach((s, i) => {
+        if (s.state === "ride" && mode[i] !== "ride") rides[i]! += 1;
+        if (s.state === "ride") secs[i]! += DT;
+        mode[i] = s.state;
+        wait[i] = s.state === "wait" ? wait[i]! + DT : 0;
+        longest = Math.max(longest, wait[i]!);
         seen[i]!.add(s.state);
         if (s.air && !was[i]!.air) jumps += 1;
         fastest = Math.max(fastest, Math.hypot(s.x - was[i]!.x, s.z - was[i]!.z) / DT);
@@ -39,15 +49,19 @@ for (const seed of [3, 11]) {
     ok(seen.some((s) => s.has("crash")) && jumps > 0, `${name}: Stürze und Sprünge (${jumps})`);
     ok(fastest < 32, `${name}: niemand springt über das Wasser (${fastest.toFixed(0)} m/s)`);
     ok(far < 130, `${name}: alle bleiben am Riff (${far.toFixed(0)} m)`);
-    // Whoever plays right at the take-off has the wave alone
+    console.log(`${name}: Ritte ${rides} (${secs.map((v) => v.toFixed(0))} s), längstes Warten ${longest.toFixed(0)} s`);
+    ok(secs.slice(0, 3).every((r) => r >= 25) && longest < 45, `${name}: alle surfen oft (${rides}, ${longest.toFixed(0)} s)`);
+    // With the player at the take-off they take turns: some waves are free, on others somebody rides
     const shy = new SurfCrew(new SurfWaveSim(spot), 3, false);
     let taken = 0;
-    for (let t = 0; t < 40; t += DT) {
+    let alone = 0;
+    for (let t = 0; t < 150; t += DT) {
       shy.sim.step(DT);
       shy.step(DT, shy.surfers[1]!);
-      if (shy.surfers.some((s) => s.state === "ride")) taken += 1;
+      if (shy.surfers.some((s) => s.state === "ride")) taken += DT;
+      else alone += DT;
     }
-    ok(taken === 0, `${name}: Vorfahrt für den Spieler`);
+    ok(taken > 10 && alone > 25, `${name}: abwechselnd mit dem Spieler (${taken.toFixed(0)} s besetzt, ${alone.toFixed(0)} s frei)`);
   }
   const loop = findOpenWaterLoop(city, -1);
   ok(loop.every((p) => clearOfSurf(spots, p.x, p.z)), `${seed}: Boot bleibt weg vom Riff`);

@@ -67,8 +67,8 @@ function maxLogStep(frames: { dist: number }[]): number {
 {
   const f = run((t) => pair(180 + t * 80, 300, 160, t * 0.3));
   let mono = true;
-  for (let i = 1; i < f.length; i++) if (f[i].pan > f[i - 1].pan + 1e-9) mono = false;
-  check(mono && Math.abs(f[f.length - 1].pan + 80 * 0.85) < 1e-6, "waagerecht+twist: Schieben läuft gleichmäßig, kein Rücksprung");
+  for (let i = 1; i < f.length; i++) if (f[i].pan < f[i - 1].pan - 1e-9) mono = false;
+  check(mono && Math.abs(f[f.length - 1].pan - 80) < 1e-6, "waagerecht+twist: Schieben läuft gleichmäßig, kein Rücksprung");
 }
 
 // 4) Twist past ±π.

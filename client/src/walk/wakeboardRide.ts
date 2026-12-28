@@ -6,6 +6,7 @@
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import { FlickStick } from "./flickStick.ts";
+import { PadStick } from "./padStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
 import { WakeCourse, planWakeCourse, type WakeObstacle } from "./wakeCourse.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
@@ -24,7 +25,7 @@ import { PlayerBoatController, RemoteBoatController, WakeRiderBrain, wrapAngle }
 import { BoardTrail, WakeTrail } from "./wakeTrail.ts";
 import { PowderCloud } from "./powder.ts";
 import { softDotTexture } from "../render/softDot.ts";
-import { BoardSpin, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
+import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { playSfx, setAudioMode, unlockAudio, updateWakeboardAudio } from "../audio/sfx.ts";
 import {
@@ -87,6 +88,8 @@ export interface WakeCrew {
   /** Name of the human at the helm / on the rope, null = computer. */
   driver: string | null;
   rider: string | null;
+  /** Looks of the human on the rope when it is somebody else. */
+  riderLook?: AvatarConfig | null;
   /** The partner has asked to swap roles / the local player has asked. */
   swap?: "in" | "out" | null;
 }
@@ -203,8 +206,12 @@ export class WakeboardRide {
   /** Tricks shortly after each other: every one counts more. */
   private readonly chain = new TrickChain(CHAIN_TIME);
   private bestChain = 0;
-  /** Whole backflips in this jump. */
-  private flipsDone = 0;
+  /** Free flip: turns as long as it is held, forwards or backwards. */
+  private readonly flip = new BoardFlip();
+  /** Left stick: spins to the sides, flips up and down. */
+  private tricks: PadStick | null = null;
+  private leftSpin = false;
+  private leftFlip = false;
   private announced: WakeObstacle | null = null;
   /** Side of the lip in the last frame: > 0 outside the wake, < 0 inside. */
   private lipSide = 0;
@@ -335,6 +342,7 @@ export class WakeboardRide {
     if (this.active) this.stop(false);
     this.host = host;
     this.camMode = initialCam;
+    this.baseFov = host.camera.fov;
     this.elapsed = 0;
     this.ropeAngle = 0.08;
     this.angVel = 0;
@@ -345,6 +353,8 @@ export class WakeboardRide {
     this.activeTrick = null;
     this.trickProgress = 0;
     this.spin.reset();
+    this.flip.reset();
+    this.leftFlip = this.leftSpin = false;
     this.stanceYaw = 0;
     this.settleYaw = 0;
     this.trickFlipPitch = 0;
@@ -398,8 +408,7 @@ export class WakeboardRide {
     this.airHintAt = -9;
     this.wantSpin = false;
 
-    this.riderRig = buildWakeboardRiderRig(host.riderConfig);
-    host.scene.add(this.riderRig.root);
+    this.dressRider(host);
 
     this.ropeGeo = new THREE.CylinderGeometry(0.026, 0.026, 1, 6);
     this.ropeMat = new THREE.MeshStandardMaterial({
@@ -469,6 +478,16 @@ export class WakeboardRide {
   }
 
   /** Change roles while riding: boat and rider stay where they are, only the controls move. */
+  /** The one on the rope wears their own look, also when it is the other player. */
+  private dressRider(host: WakeboardRideHost): void {
+    if (this.riderRig) {
+      host.scene.remove(this.riderRig.root);
+      disposeObject3D(this.riderRig.root);
+    }
+    this.riderRig = buildWakeboardRiderRig(this.crew.role === "rider" ? host.riderConfig : this.crew.riderLook ?? undefined);
+    host.scene.add(this.riderRig.root);
+  }
+
   setCrew(crew: WakeCrew): void {
     const host = this.host;
     const boat = this.boatController?.state;
@@ -479,6 +498,7 @@ export class WakeboardRide {
       this.boatController = this.makeBoatController(host, { x: boat.x, z: boat.z, yaw: boat.yaw, speed: boat.speed, turnRate: boat.turnRate });
     }
     if (old.role !== crew.role || old.rider !== crew.rider) {
+      this.dressRider(host);
       this.spin.release();
       this.scriptSteer = null;
       this.remoteRider = null;
@@ -524,8 +544,8 @@ export class WakeboardRide {
         turned: this.stanceYaw + this.settleYaw + this.spin.angle,
         spinRate: this.spin.rate,
         pitch: this.trickFlipPitch,
-        flip: this.activeTrick === "backflip" ? Math.min(1, this.trickProgress) : 0,
-        trick: this.activeTrick ?? "",
+        flip: this.flip.active ? Math.max(0.01, this.flip.part) : 0,
+        trick: this.flip.active ? "backflip" : this.activeTrick ?? "",
         airborne: this.airborne,
         crashed: this.wipedOut,
         switchStance: this.stanceYaw > 0.1,
@@ -636,6 +656,8 @@ export class WakeboardRide {
     }
 
     if (this.crew.role === "watch") return;
+    host.camera.fov = this.baseFov;
+    host.camera.updateProjectionMatrix();
     updateWakeboardAudio(null);
     setAudioMode("normal");
 
@@ -643,6 +665,19 @@ export class WakeboardRide {
     if (notifyHost) {
       host.onExit(bx, bz);
     }
+  }
+
+  /** Wide enough in first person to see hands, board and the wake on both sides. */
+  private eyeFov = 86;
+  private baseFov = 50;
+
+  private applyFov(blend: number): void {
+    const camera = this.host?.camera;
+    if (!camera || this.crew.role === "watch") return;
+    const want = this.camMode === "1p" ? this.eyeFov : this.baseFov;
+    if (Math.abs(camera.fov - want) < 0.05) return;
+    camera.fov += (want - camera.fov) * blend;
+    camera.updateProjectionMatrix();
   }
 
   toggleCamera(mode?: "3p" | "1p"): void {
@@ -656,10 +691,10 @@ export class WakeboardRide {
     }
   }
 
-  /** Further away (`factor` > 1) or closer. In first person it goes back to the chase view. */
+  /** Further away (`factor` > 1) or closer. In first person the view gets wider or narrower. */
   zoomCamera(factor: number): void {
     if (this.camMode === "1p") {
-      if (factor > 1) this.toggleCamera("3p");
+      this.eyeFov = Math.max(62, Math.min(105, this.eyeFov * (factor > 1 ? 1.06 : 1 / 1.06)));
       return;
     }
     this.rideCam.zoomBy(factor);
@@ -693,6 +728,35 @@ export class WakeboardRide {
       this.fly(4.4 + load * 1.9, 3, false);
       this.showCallout("OLLIE");
     }
+  }
+
+  /** Left stick: hold to a side = spin, down = backflip, up = frontflip. It can be held before the jump already. */
+  private leftTricks(): void {
+    const x = this.tricks?.x ?? 0;
+    const y = this.tricks?.y ?? 0;
+    const can = this.airborne && !this.wipedOut && this.riderIsLocal() && this.airTime > 0.04;
+    const side = can && Math.abs(x) > (this.leftSpin ? 0.3 : 0.5);
+    const over = can && Math.abs(y) > (this.leftFlip ? 0.3 : 0.5);
+    if (side && !this.leftSpin) {
+      if (Math.abs(this.spin.angle) < 0.05) this.airCombo += 1;
+      this.spin.press(x);
+      playSfx("whoosh");
+    } else if (!side && this.leftSpin) this.spin.release();
+    if (over && !this.leftFlip) this.startFlip(y < 0 ? 1 : -1, false);
+    else if (!over && this.leftFlip) this.flip.release();
+    this.leftSpin = side;
+    this.leftFlip = over;
+  }
+
+  /** dir 1 = backwards. */
+  private startFlip(dir: 1 | -1, once: boolean): void {
+    if (!this.flip.active) {
+      this.airCombo += 1;
+      this.lastTrickLabel = dir > 0 ? "BACKFLIP" : "FRONTFLIP";
+      this.showCallout(this.lastTrickLabel);
+      playSfx("whoosh");
+    }
+    this.flip.press(dir, once);
   }
 
   /** In the air the stick does the tricks: to the side = spin, down = grab. */
@@ -819,17 +883,22 @@ export class WakeboardRide {
       this.startSpin(Math.abs(this.spin.angle) + Math.PI * 2);
       return this.airborne;
     }
+    if (kind === "backflip") {
+      if (this.flip.active) return false;
+      this.startFlip(1, true);
+      return true;
+    }
     if (this.activeTrick) return false;
 
     this.activeTrick = kind;
     this.trickProgress = 0;
-    this.trickDuration = kind === "backflip" ? 0.68 : 0.52;
-    const basePts = kind === "backflip" ? 400 : 200;
+    this.trickDuration = 0.52;
+    const basePts = 200;
     this.airCombo += 1;
     const pts = Math.round(basePts * (1 + (this.airCombo - 1) * 0.5));
     this.airPoints += pts;
 
-    const label = kind === "backflip" ? "BACKFLIP" : "INDY GRAB";
+    const label = "INDY GRAB";
     this.lastTrickLabel = label + " +" + pts;
     this.showCallout(this.airCombo > 1 ? this.airCombo + "× COMBO · " + label + " +" + pts : label + " +" + pts);
     playSfx("whoosh");
@@ -844,6 +913,7 @@ export class WakeboardRide {
     if (this.jumpCooldown > 0) this.jumpCooldown = Math.max(0, this.jumpCooldown - clampedDt);
 
     this.stickTricks();
+    this.leftTricks();
     // On the board the stick is for riding and jumping, only at the helm it is the throttle
     let throttleInput = this.riderIsLocal() ? 0 : this.stickY;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) throttleInput = 1;
@@ -1028,19 +1098,17 @@ export class WakeboardRide {
         this.lastTrickLabel = spinLabel(this.spin.halfTurns);
         this.showCallout(this.lastTrickLabel);
       }
+      this.flip.step(clampedDt);
+      this.trickFlipPitch = -this.flip.angle;
       if (this.activeTrick) {
         this.trickProgress += clampedDt / this.trickDuration;
         const p = Math.min(1, this.trickProgress);
-        if (this.activeTrick === "backflip") {
-          this.trickFlipPitch = -(p - Math.sin(p * Math.PI * 2) * 0.09) * Math.PI * 2;
-        } else if (this.activeTrick === "grab") {
+        if (this.activeTrick === "grab") {
           this.trickGrabRoll = Math.sin(p * Math.PI) * 0.4;
         }
         if (this.trickProgress >= 1) {
-          if (this.activeTrick === "backflip") this.flipsDone += 1;
           this.activeTrick = null;
           this.trickProgress = 0;
-          this.trickFlipPitch = 0;
           this.trickGrabRoll = 0;
         }
       }
@@ -1054,14 +1122,22 @@ export class WakeboardRide {
         if (carried) this.airPoints += touch!.obstacle.kind === "slider" ? 120 : 0;
         else this.splashDown(impact);
 
-        const flippedOver = this.flipsDone + (this.activeTrick === "backflip" && this.trickProgress >= 0.78 ? 1 : 0);
-        this.flipsDone = 0;
+        const flipped = Math.abs(this.flip.angle) > 0.05;
+        const over = judgeFlipLanding(this.flip.angle);
+        const back = this.flip.angle > 0;
+        const flippedOver = over.turns;
+        this.flip.reset();
+        this.leftFlip = this.leftSpin = false;
         const spun = Math.abs(this.spin.angle) > 0.05;
         const landing = judgeSpinLanding(this.spin.angle);
         const badLanding =
-          (this.activeTrick === "backflip" && this.trickProgress > 0.2 && this.trickProgress < 0.78) ||
+          (flipped && over.grade === "crash") ||
           (spun && landing.grade === "crash");
         this.spin.reset();
+        if (flipped && !badLanding) {
+          this.airPoints += Math.round((over.turns * 400 + Math.max(0, over.turns - 1) * 200) * (1 + Math.max(0, this.airCombo - 1) * 0.5) * (over.grade === "shaky" ? 0.5 : 1));
+          if (over.grade === "shaky") this.angVel *= 0.4;
+        }
         if (spun && !badLanding) {
           if (landing.flipped) this.stanceYaw = this.stanceYaw > 0.1 ? 0 : Math.PI;
           this.settleYaw = landing.rest;
@@ -1090,7 +1166,7 @@ export class WakeboardRide {
           const airBonus = this.airTime > 0.55 ? Math.round(this.airTime * 100) : 0;
           const basic = this.airPoints + airBonus;
           const big = basic >= 150;
-          if (flippedOver > 0) sportGoals.hit("backflip", flippedOver);
+          if (flippedOver > 0) sportGoals.hit(back ? "backflip" : "frontflip", flippedOver);
           if (this.airTime > 0.45) {
             sportGoals.hit("land");
             sportGoals.hit("air", this.airTime);
@@ -1194,7 +1270,7 @@ export class WakeboardRide {
     const toBoat = rig.avatar.worldToLocal(this.tmpA.copy(boat.towerWorld));
     toBoat.y -= 0.95;
     toBoat.normalize();
-    const pull = Math.max(0, 1 - Math.min(1, Math.abs(this.spin.rate) / 5)) * (this.activeTrick === "backflip" ? 0.35 : 1);
+    const pull = Math.max(0, 1 - Math.min(1, Math.abs(this.spin.rate) / 5)) * (this.trickFlipPitch !== 0 ? 0.35 : 1);
     this.handlePos.set(0.05 + toBoat.x * 0.3 * pull, 0.9 + toBoat.y * 0.16 * pull, 0.24 + Math.max(-0.02, toBoat.z) * 0.14 * pull);
     rig.animator.update(clampedDt, {
       mode: this.wipedOut ? "crash" : "ride",
@@ -1207,7 +1283,7 @@ export class WakeboardRide {
       airTime: this.airTime,
       vy: this.riderVy,
       spinRate: this.airborne ? this.spin.rate : 0,
-      flip: this.activeTrick === "backflip" ? Math.min(1, this.trickProgress) : 0,
+      flip: this.riderIsLocal() ? (this.flip.active ? Math.max(0.01, this.flip.part) : 0) : this.activeTrick === "backflip" ? Math.max(0.01, this.trickProgress) : 0,
       grab: this.activeTrick === "grab" ? "indy" : "none",
       handle: this.handlePos,
       switchStance: this.stanceYaw > 0.1,
@@ -1280,6 +1356,7 @@ export class WakeboardRide {
     this.camLook.copy(desired.look);
     host.camera.position.copy(this.camPos);
     host.camera.lookAt(this.camLook);
+    this.applyFov(1);
   }
 
   /** Default view plus what the player set by wheel, pinch, drag or buttons. */
@@ -1322,9 +1399,9 @@ export class WakeboardRide {
 
     if (this.camMode === "1p") {
       const pos = new THREE.Vector3(
-        this.riderX - dirX * 0.15,
-        this.riderY + 1.52,
-        this.riderZ - dirZ * 0.15,
+        this.riderX - dirX * 0.75,
+        this.riderY + 1.68,
+        this.riderZ - dirZ * 0.75,
       );
       const look = new THREE.Vector3(
         boat.x,
@@ -1357,6 +1434,7 @@ export class WakeboardRide {
     this.camLook.lerp(desired.look, lookLerp);
     host.camera.position.copy(this.camPos);
     host.camera.lookAt(this.camLook);
+    this.applyFov(Math.min(1, dt * 8));
   }
 
   private spawnParticle(
@@ -1512,7 +1590,7 @@ export class WakeboardRide {
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',
       this.crew.role === "driver"
         ? '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>W S</kbd> Gas</span><span><kbd>T</kbd> tauschen</span><span><kbd>C</kbd> Sicht</span></div>'
-        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span>in der Luft:</span><span><kbd>Q</kbd> halten: Spin</span><span><kbd>E F</kbd> Tricks</span><span><kbd>Mausrad</kbd> Zoom</span></div>',
+        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span>in der Luft:</span><span><kbd>Q</kbd> halten: Spin</span><span><kbd>F</kbd> halten: Salto</span><span><kbd>E</kbd> Grab</span><span><kbd>Mausrad</kbd> Zoom</span></div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
       '    <div class="wb-stick-base" data-role="stick" aria-label="Joystick">',
@@ -1525,6 +1603,7 @@ export class WakeboardRide {
       '  </div>',
       '  <div class="wb-trick-pad"' + (this.crew.role === "driver" ? " hidden" : "") + '>',
       '    <button type="button" class="wb-trick-btn wb-jump-btn" data-act="jump">Springen</button>',
+      '    <div class="sk-stick wb-left-stick" data-role="tricks" aria-label="In der Luft: seitlich Spin, hoch und runter Salto"><i></i><span class="t">Frontflip</span><span class="l">Spin</span><span class="r">Spin</span><span class="b">Backflip</span></div>',
       '    <div class="wb-trick-row">',
       '      <button type="button" class="wb-trick-btn" data-act="spin">Spin halten</button>',
       '      <button type="button" class="wb-trick-btn" data-act="grab">Grab</button>',
@@ -1577,6 +1656,7 @@ export class WakeboardRide {
       this.triggerTrick("backflip");
     });
 
+    this.tricks = new PadStick(hud.querySelector<HTMLElement>('[data-role="tricks"]')!, () => {});
     if (this.stickBaseEl) {
       this.stickBaseEl.addEventListener("pointerdown", this.onStickDown);
       this.stickBaseEl.addEventListener("pointermove", this.onStickMove);
@@ -1625,6 +1705,7 @@ export class WakeboardRide {
     this.stickBaseEl = null;
     this.stickKnobEl = null;
     this.stickPointerId = null;
+    this.tricks = null;
   }
 
   private readonly onStickDown = (e: PointerEvent): void => {
@@ -1717,7 +1798,10 @@ export class WakeboardRide {
     }
     if (e.code === "KeyF" || e.code === "Digit3") {
       e.preventDefault();
-      this.triggerTrick("backflip");
+      if (!e.repeat && this.riderIsLocal() && !this.wipedOut) {
+        if (this.airborne) this.startFlip(1, false);
+        else this.trickNeedsAir();
+      }
       return;
     }
     this.keys.add(e.code);
@@ -1726,6 +1810,7 @@ export class WakeboardRide {
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
     if (e.code === "KeyQ" || e.code === "Digit1") this.setSpinHeld(false);
+    if (e.code === "KeyF" || e.code === "Digit3") this.flip.release();
   };
 
   private readonly onBlur = (): void => {

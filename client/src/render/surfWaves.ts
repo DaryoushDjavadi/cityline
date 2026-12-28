@@ -29,7 +29,7 @@ export { findSurfBreakSpot, findSurfSpots, type SurfBreakSpot, type SurfSectionK
 export const SURF_WATER_Y = 0.14;
 
 /** Number of pre-allocated wave mesh slots per spot (zero geometry churn per frame). */
-export const WAVE_SLOTS = 5;
+export const WAVE_SLOTS = 6;
 /** The swell is visible this long (share of a run) before it reaches the reef. */
 const LEAD = 0.95;
 /** The swell line is longer than the part that breaks: its ends fade out in the open sea. */
@@ -341,7 +341,7 @@ export class SurfWaveSim {
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
-    slot.travelSpeed = 3 + (slot.peakHeight - 2.9) * 0.3;
+    slot.travelSpeed = 2.8 + (slot.peakHeight - 2.9) * 0.3;
     this.syncWaveKinematics(slot);
   }
 

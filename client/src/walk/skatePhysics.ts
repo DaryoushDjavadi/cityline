@@ -38,6 +38,9 @@ export const SKATE_G = 11;
 const CRUISE = 5.2;
 const FAST = 9;
 const LIMIT = 14;
+/** Half the width of a rider, and what counts as a wall beside it. Ramps of any steepness stay below. */
+const BODY = 0.34;
+const HIGH = 1.45;
 /** Steeper than this is a wall and not a ramp. */
 const WALL = 4.6;
 const SUB = 1 / 180;
@@ -45,7 +48,11 @@ export const CRASH_SECONDS = 1.7;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-interface Grind { line: SkateLine; dir: 1 | -1; at: number; len: number; v: number; name: string; turn: number }
+interface Grind { line: SkateLine; dir: 1 | -1; at: number; len: number; v: number; name: string; turn: number;
+  /** Standing still on the coping: way back down, seconds so far. */
+  stall?: { nx: number; nz: number; time: number; tail: boolean } }
+/** Longest stall; after that the board tips back into the ramp by itself. */
+const STALL = 1.5;
 
 export class SkateBody {
   x = 0;
@@ -130,7 +137,9 @@ export class SkateBody {
     }
     const jump = 2.9 + power * 1.9;
     if (this.mode === "grind") {
-      this.leaveGrind(jump * 0.9);
+      const { stall } = this.grind!;
+      this.leaveGrind(jump * (stall ? 1.1 : 0.9));
+      if (stall) this.offCoping(stall);
     } else {
       const cp = 1 / Math.hypot(1, this.rise);
       const back = this.wayBack(this.rise, this.tilt);
@@ -199,7 +208,7 @@ export class SkateBody {
     const nx = this.x + fx * go;
     const nz = this.z + fz * go;
     const next = w.height(nx, nz);
-    if (next - this.y > 0.05 + go * 3.7 || w.blocked(nx, nz)) {
+    if (next - this.y > 0.05 + go * 3.7 || w.blocked(nx, nz) || w.height(nx + fx * BODY, nz + fz * BODY) - next > HIGH) {
       if (this.speed > 5.5) this.bail("Dagegen gefahren");
       else {
         this.yaw += Math.PI;
@@ -219,6 +228,16 @@ export class SkateBody {
     this.x = nx;
     this.z = nz;
     this.y = next;
+    // Shoulders beside a high wall: slide along it instead of through it
+    for (const side of [BODY, -BODY]) {
+      if (w.height(nx + fz * side, nz - fx * side) - next <= HIGH) continue;
+      const sx = nx - fz * side * 0.12;
+      const sz = nz + fx * side * 0.12;
+      if (Math.abs(w.height(sx, sz) - next) > 0.1) continue;
+      this.x = sx;
+      this.z = sz;
+      this.y = w.height(sx, sz);
+    }
     if (flat && !rough && this.speed > 1) this.safe = { x: this.x, z: this.z, yaw: this.yaw };
   }
 
@@ -329,7 +348,7 @@ export class SkateBody {
       this.grabTime = 0;
     }
     this.grabbing = grab;
-    if (this.cool === 0 && this.vy < 1.4 && (!this.vert || input.hold) && !(this.flip && this.flip.at < 0.7) && this.catchLine(input)) return;
+    if (this.cool === 0 && this.vy < 1.4 && (!this.vert || input.hold || input.push > 0.5) && !(this.flip && this.flip.at < 0.7) && this.catchLine(input)) return;
     if (this.y <= this.world.height(this.x, this.z)) this.touchDown();
   }
 
@@ -383,9 +402,17 @@ export class SkateBody {
       const py = line.ay + (line.by - line.ay) * at;
       if (this.y - py > 0.3 || this.y - py < -0.28) continue;
       const along = (this.vx * dx + this.vz * dz) / span;
-      // Straight across nobody slides, unless the rider wants to stop on the coping
-      if (Math.abs(along) < Math.max(1.1, flat * 0.42) && !input.hold) continue;
-      const dir = along < 0 ? -1 : 1;
+      const straight = Math.abs(along) < Math.max(1.1, flat * 0.42);
+      // Above a ramp: forwards or the button holds the board on the coping, with the stick to a side it slides there
+      const side = (Math.sin(this.yaw - Math.PI / 2) * dx + Math.cos(this.yaw - Math.PI / 2) * dz) * input.steer;
+      const slides = Math.abs(input.steer) > 0.35;
+      if (straight && this.vert && !slides) {
+        this.stallOn(line, at, span, input);
+        return true;
+      }
+      // Straight across nobody slides
+      if (straight && !this.vert && !input.hold) continue;
+      const dir = (straight && slides ? side : along) < 0 ? -1 : 1;
       const line3 = Math.atan2(dx * dir, dz * dir);
       const off = Math.sin(this.yaw + this.spin.angle - line3);
       const board = Math.abs(off) > 0.62;
@@ -405,8 +432,72 @@ export class SkateBody {
     return false;
   }
 
+  /** The board comes to rest on the coping: across it, on the tail after a half turn, or along it. */
+  private stallOn(line: SkateLine, at: number, span: number, input: SkateInput): void {
+    const { nx, nz } = this.vert!;
+    const turned = Math.cos(this.spin.angle);
+    const tail = turned < -0.55;
+    const along = Math.abs(turned) <= 0.55;
+    const name = this.grabbing ? "Indy Stall" : along ? "Axle Stall" : tail ? "Tail Stall" : input.hold ? "Blunt Stall" : "Rock to Fakie";
+    const dx = line.bx - line.ax;
+    const dz = line.bz - line.az;
+    if (along) {
+      const yaw = this.yaw + this.spin.angle;
+      const way = Math.sin(yaw) * dx + Math.cos(yaw) * dz < 0 ? Math.PI : 0;
+      this.yaw = Math.atan2(dx, dz) + way;
+    } else this.yaw = Math.atan2(nx, nz) + (tail ? 0 : Math.PI);
+    this.grind = { line, dir: 1, at: at * span, len: span, v: 0, name, turn: 0, stall: { nx, nz, time: 0, tail: !tail && !along } };
+    this.flip = null;
+    this.vert = null;
+    this.grabbing = false;
+    this.spin.reset();
+    this.mode = "grind";
+    this.vx = this.vz = this.vy = 0;
+    this.speed = 0;
+    this.startBalance();
+    this.events.push({ type: "grind", name });
+  }
+
+  private stand(h: number, input: SkateInput): void {
+    const g = this.grind!;
+    const s = g.stall!;
+    const t = clamp(g.at / g.len, 0, 1);
+    this.x = g.line.ax + (g.line.bx - g.line.ax) * t;
+    this.y = g.line.ay + (g.line.by - g.line.ay) * t;
+    this.z = g.line.az + (g.line.bz - g.line.az) * t;
+    this.rise = this.tilt = 0;
+    s.time += h;
+    if (this.lose(h * 0.5, input.steer)) return this.bail("Vom Coping gekippt");
+    if (s.time < 0.3 || (s.time < STALL && (input.hold || input.push > 0.3))) return;
+    // Back into the ramp
+    this.x += s.nx * 0.16;
+    this.z += s.nz * 0.16;
+    this.y = this.world.height(this.x, this.z);
+    this.yaw = Math.atan2(s.nx, s.nz);
+    if (s.tail) this.fakie = !this.fakie;
+    this.speed = 1.2;
+    this.mode = "ground";
+    this.grind = null;
+    this.cool = 0.4;
+    this.events.push({ type: "steady" });
+  }
+
+  /** Jumping off the coping: straight up and back into the ramp. */
+  private offCoping({ nx, nz }: { nx: number; nz: number }): void {
+    this.x += nx * 0.14;
+    this.z += nz * 0.14;
+    this.vx = nx * 0.2;
+    this.vz = nz * 0.2;
+    // Way of travel as when coming up the ramp, so that landing works as after every air
+    const facing = Math.cos(this.yaw - Math.atan2(nx, nz));
+    this.yaw = Math.atan2(-nx, -nz);
+    if (facing > 0.5) this.fakie = !this.fakie;
+    this.vert = { nx, nz, time: Math.max(0.3, (2 * this.vy) / SKATE_G) };
+  }
+
   private slide(h: number, input: SkateInput): void {
     const g = this.grind!;
+    if (g.stall) return this.stand(h, input);
     const { line } = g;
     const fall = ((line.by - line.ay) * g.dir) / g.len;
     g.v += (-SKATE_G * fall - 0.35) * h;

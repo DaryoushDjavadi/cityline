@@ -114,8 +114,8 @@ export interface SnowboardPosePayload {
   grinding: boolean;
   airborne: boolean;
   lookSeed: number;
-  /** On a skateboard instead of a snowboard. */
-  gear?: "skate";
+  /** What the player is on, a snowboard if missing. */
+  gear?: "skate" | "walk" | "surf" | "pitbike";
   active: boolean;
 }
 

@@ -1452,20 +1452,20 @@ input:focus-visible, button:focus-visible {
 .live-join {
   margin-top: 6px;
   width: 100%;
-  background: rgba(126, 190, 106, 0.18);
-  border-color: rgba(126, 190, 106, 0.55);
-  color: var(--ls-gruen-text);
-  font-weight: 700;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ls-rot);
+  color: #fff;
+  font: 700 16px/1 var(--cl-text);
+  box-shadow: 0 3px 0 var(--ls-rot-tief);
 }
 .live-join:disabled {
   opacity: 0.55;
   cursor: default;
 }
 @media (hover: hover) {
-  .live-join:hover:not(:disabled) {
-    border-color: rgba(126, 190, 106, 0.85);
-    background: rgba(126, 190, 106, 0.28);
-  }
+  .live-join:hover:not(:disabled) { filter: brightness(1.06); }
 }
 .room-row.live .room-card {
   border-color: rgba(157, 202, 134, 0.85);

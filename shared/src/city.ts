@@ -1,7 +1,7 @@
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkatePieces, skateChangeCost } from "./skatePieces.ts";
-import { SKATE_MAX_SLOPE, skatePieces, skateparkAnchorOf, skateparkCells, skateSlope } from "./skatepark.ts";
+import { skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
@@ -170,12 +170,11 @@ function stampAirport(city: CityState, anchor: number): number[] {
   return cells;
 }
 
-/** Sixteen free cells on ground that is not too steep. */
+/** Sixteen free cells. Slopes are fine: the plot is levelled (see skateLevel). */
 export function skateparkProblem(city: CityState, anchor: number): string | null {
   const cells = skateparkCells(city, anchor);
   if (!cells) return "Der Skatepark braucht 4×4 Felder und darf nicht am Kartenrand stehen.";
   if (!cells.every((cell) => lotCellFree(city, cell, -1) && !isLiftSummit(city, cell))) return "Der Skatepark braucht 4×4 freie Felder (ohne Straße, Gebäude, Wasser, Strand).";
-  if (skateSlope(city, anchor) > SKATE_MAX_SLOPE) return "Hier ist es zu steil für die Betonplatte. Such ein flacheres Stück oder ebne den Boden ein.";
   return null;
 }
 

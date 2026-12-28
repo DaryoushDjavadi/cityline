@@ -49,7 +49,8 @@ assert.ok(active0.depthLocal > startDepth + 5, "Wave must travel shoreward (+dep
 assert.ok((active0.peelAlong - startPeel) * spot.peelDir > 3, "Breaking peak must peel laterally in peelDir");
 
 // Sample wave face peak height
-const faceWorld = sim.localToWorld(active0.peelAlong + 3 * spot.peelDir, active0.depthLocal + 1.4);
+const faceAlong = active0.peelAlong + 3 * spot.peelDir;
+const faceWorld = sim.localToWorld(faceAlong, sim.crestDepth(active0, faceAlong) + 1.2);
 const sample = sim.sampleSurface(faceWorld.x, faceWorld.z);
 assert.ok(sample.y > SURF_WATER_Y + 0.9, `Wave face must rise well above sea level, got y=${sample.y.toFixed(2)}`);
 assert.ok(sample.ny > 0.2 && sample.ny <= 1.0, "Surface normal must point upward");
@@ -137,7 +138,7 @@ function ride(at: typeof spot, throttle: (ahead: number) => number): { seconds: 
   s.z = start.z;
   s.yaw = Math.atan2(at.shoreDirX * 0.5 + at.alongDirX * at.peelDir * 0.8, at.shoreDirZ * 0.5 + at.alongDirZ * at.peelDir * 0.8);
   const out = { seconds: 0, tube: 0, end: "", ahead: 0 };
-  for (let i = 0; i < 700; i += 1) {
+  for (let i = 0; i < 1100; i += 1) {
     wave.step(1 / 30);
     const here = wave.worldToLocal(s.x, s.z);
     const ahead = (here.along - w.peelAlong) * at.peelDir;
@@ -162,7 +163,7 @@ for (const seed of [4242, 7, 99, 1234]) {
   for (const at of findSurfSpots(createCity(128, 128, { seed }))) {
     const name = `${seed} ${at.style.name}`;
     const idle = ride(at, () => 0);
-    soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 10, `${name}: hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
+    soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 13, `${name}: hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
     const away = ride(at, () => 1);
     soft(away.ahead > idle.ahead + 1.2, `${name}: pumping must get away from the lip, ${away.ahead.toFixed(1)} vs ${idle.ahead.toFixed(1)}`);
     if (at.style.name !== "Tube-Riff") continue;

@@ -37,7 +37,7 @@ import { SurfGuideMarks, makeSurfGuide, pictureAngle, readSurfGuide, surfGuideTe
 export const SURF_VIEWS = ["hinten", "seite", "oben", "strand", "ich"] as const;
 export type SurfView = (typeof SURF_VIEWS)[number];
 const VIEW_NAMES: Record<SurfView, string> = { hinten: "Hinten", seite: "Schräg oben", oben: "Drohne", strand: "Strand", ich: "Ich-Sicht" };
-const VIEW_KEY = "cityline-surfview";
+const VIEW_KEY = "cityline-surfview2";
 
 /** "★★★☆☆" */
 export function surfStars(stars: number): string {
@@ -661,6 +661,8 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const fast = smooth01((st.trim - 6) / 1.5);
   const roof = lerp(smooth01((-0.5 - rel) / 1.1) * 1.4 - 0.12, Math.PI, fast);
   if (want > roof && want < Math.PI - 0.3) want = roof;
+  // Stick straight ahead without turning: the board holds its course, only a little help keeps it on the wall
+  const holds = !aim && !byRail && throttle > 0.3;
   // Slipped over the edge: turn back in while the wave is still there
   if (rel > 0.15) want = -0.9;
   const foot = clamp((-3.7 - rel) * 0.55, -Math.PI, 0.5);
@@ -682,7 +684,15 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   // 3. The rail bites: fast boards draw wider arcs, up at the lip the fins come free
   const lip = smooth01((rel + 1.9) / 1.1);
   const most = lerp(4.6, 3, smooth01((st.trim - 4) / 8)) * (1 + 0.3 * lip);
-  const rate = byRail ? -steer * most : clamp(off * 5.5, -most, most) * (push > 0.18 ? 0.45 + 0.55 * push : 0.55);
+  let rate = byRail ? -steer * most * 0.74 : clamp(off * 5.5, -most, most) * (push > 0.18 ? 0.45 + 0.55 * push : holds ? (rel < -3 || rel > -0.7 ? 0.6 : 0.4) : 0.55);
+  // Down in the flat water a turn towards the beach would only end the ride: the board comes round slowly there
+  if (byRail && rel < -2.8) {
+    const nose = Math.sin(st.yaw) * ux + Math.cos(st.yaw) * uz;
+    const next = Math.sin(st.yaw + Math.sign(rate) * 0.1) * ux + Math.cos(st.yaw + Math.sign(rate) * 0.1) * uz;
+    if (nose < -0.2 && next < nose) rate *= 0.3;
+  }
+  // Turning up without speed would end behind the wave: the board comes round under the lip
+  if (byRail && rel > -0.9 && st.trim < 6.5 && Math.sin(want) < 0.2 && Math.sin(st.yaw) * ux + Math.cos(st.yaw) * uz > 0.35) rate = clamp(off * 4, -most, most);
   st.yawRate = lerp(st.yawRate, rate, Math.min(1, dt * 11));
   st.yaw = wrapAngle(st.yaw + st.yawRate * dt);
   st.carveLean = lerp(st.carveLean, clamp((-st.yawRate * Math.max(4, st.trim)) / 26, -0.95, 0.95), Math.min(1, dt * 10));
@@ -721,7 +731,8 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
 
   // 6. Fast up the face and over the edge
   const climb = st.vx * ux + st.vz * uz + crest;
-  const wants = aim ? push > 0.18 && aim.up > 0.2 : true;
+  // Turning at the lip is a top turn; straight on with speed goes over it
+  const wants = aim ? push > 0.18 && aim.up > 0.2 : input.takeoff === undefined || (throttle > 0.6 && st.trim > 7 && Math.abs(steer) < 0.6);
   if (
     wants && sample.onFace && !sample.inBarrel && climb > AIR_CLIMB && st.rideTime > 0.9 && st.airCooldown <= 0 &&
     rel > -1.2 && rel < 0.9 && sample.distToPeel > -1.5 && sample.y > SURF_WATER_Y + 1.1
@@ -947,6 +958,15 @@ export class SurfRide {
     return this.host !== null && this.phys !== null;
   }
 
+  /** For the other players: where the board lies and how it leans. */
+  get pose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: "surf" } | null {
+    const p = this.phys;
+    const rig = this.rig;
+    if (!p || !rig) return null;
+    const tilt = rig.boardPivot.rotation;
+    return { x: p.x, y: p.y + 0.04, z: p.z, yaw: p.yaw, pitch: tilt.x, roll: tilt.z, speed: p.speed, trick: p.mode === "wipeout" ? "STURZ" : p.mode === "paddling" ? "PADDELT" : "", grinding: false, airborne: p.air, lookSeed: 1, gear: "surf" };
+  }
+
   get state(): SurfPublicState {
     const p = this.phys;
     return {
@@ -970,7 +990,7 @@ export class SurfRide {
     if (this.active) this.stop(false);
     this.host = host;
     const kept = localStorage.getItem(VIEW_KEY) as SurfView | null;
-    this.view = initialCam === "1p" ? "ich" : kept && SURF_VIEWS.includes(kept) ? kept : "seite";
+    this.view = initialCam === "1p" ? "ich" : kept && SURF_VIEWS.includes(kept) ? kept : "hinten";
     this.diveHeld = false;
     this.spotCheck = 0;
     this.camReady = false;
@@ -1124,8 +1144,10 @@ export class SurfRide {
     if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) throttle -= 1;
     steer = clamp(steer, -1, 1);
     throttle = clamp(throttle, -1, 1);
-    let aim: SurfPhysicsInput["aim"] = p.mode === "surfing" && this.view !== "ich" ? { along: 0, up: 0 } : undefined;
-    if ((this.steersByPicture || aim) && !p.air) {
+    // On the wave the stick belongs to the board in every view: up = where the surfer looks, left and right = the rails.
+    // Fine near the middle, the full turn at the edge
+    if (p.mode === "surfing") steer = Math.abs(steer) < 0.12 ? 0 : Math.sign(steer) * ((Math.abs(steer) - 0.12) / 0.88) ** 1.25;
+    if (this.steersByPicture && p.mode !== "surfing") {
       // The board goes where the stick points in the picture
       const push = Math.min(1, Math.hypot(steer, throttle));
       const look = host.camera.getWorldDirection(this.lookDir);
@@ -1135,15 +1157,6 @@ export class SurfRide {
       let wx = fx * throttle - fz * steer;
       let wz = fz * throttle + fx * steer;
       if (push <= 0.18) {
-        steer = 0;
-        throttle = 0;
-      } else if (p.mode === "surfing") {
-        // On the wave the stick points where to go: up and down the face, ahead or back to the lip
-        const { spot } = host.sim;
-        aim = {
-          along: (wx * spot.alongDirX + wz * spot.alongDirZ) * spot.peelDir,
-          up: clamp(-(wx * spot.shoreDirX + wz * spot.shoreDirZ), -1, 1),
-        };
         steer = 0;
         throttle = 0;
       } else {
@@ -1172,7 +1185,6 @@ export class SurfRide {
       {
         steer,
         throttle,
-        aim,
         actionHeld: this.actionHeld,
         actionPressed: this.actionPressed,
         diveHeld: this.diveHeld,
@@ -1381,6 +1393,11 @@ export class SurfRide {
       return;
     }
 
+    // In the tube every view ducks in behind the surfer and stays there until the surfer is really out again
+    if (p.inBarrel) this.inside = true;
+    else if (p.mode !== "surfing" || sample.distToPeel > 0.8 || sample.foam > 0.8) this.inside = false;
+    this.tube += ((this.inside ? 1 : 0) - this.tube) * Math.min(1, dt * 6);
+
     if (this.view !== "hinten") {
       // Fixed to the coast, not to the board: turns stay easy to read
       const [back, beach, up, ahead] = ({ seite: [5.2, 11.2, 8.2, 3], oben: [2, 6, 25, 1.5], strand: [-4, 25, 6.5, 0] } as const)[this.view as "seite" | "oben" | "strand"];
@@ -1388,16 +1405,12 @@ export class SurfRide {
       // An upright phone shows little to the sides: the surfer stays in the middle there
       const lead = cam.aspect < 0.8 ? 0 : ahead;
       const look = new THREE.Vector3(p.x + line.x * lead, bodyY + 0.8, p.z + line.z * lead);
-      this.settleCamera(pos, look, dt, 5);
+      this.tubeCamera(p, sample, bodyY, pos, look);
+      this.settleCamera(pos, look, dt, lerp(5, 16, this.tube));
       return;
     }
 
     // 3P follow camera: on the wave it stays on the beach side of the crest, so wall and lip fill the picture.
-    // In the tube it ducks in behind the surfer.
-    // Stay inside until the surfer is really out again, then slip through the lip quickly
-    if (p.inBarrel) this.inside = true;
-    else if (p.mode !== "surfing" || sample.distToPeel > 0.8 || sample.foam > 0.8) this.inside = false;
-    this.tube += ((this.inside ? 1 : 0) - this.tube) * Math.min(1, dt * 6);
     this.onWave += ((p.mode === "surfing" && sample.onFace ? 1 : 0) - this.onWave) * Math.min(1, dt * 2.6);
     const lineX = spot.alongDirX * spot.peelDir;
     const lineZ = spot.alongDirZ * spot.peelDir;
@@ -1422,10 +1435,17 @@ export class SurfRide {
       p.z + (aimZ / aim) * ahead - spot.shoreDirZ * this.onWave * 0.9 * (1 - narrow * lerp(0.6, 1.5, this.tube)),
     );
 
-    const wave = this.tube > 0.02 && sample.waveIndex >= 0 ? this.host.sim.waves[sample.waveIndex]! : null;
+    this.tubeCamera(p, sample, bodyY, desiredPos, desiredLook);
+    this.settleCamera(desiredPos, desiredLook, dt, lerp(6.5, 16, this.tube));
+  }
+
+  /** Right behind the surfer under the lip, looking out of the tube. */
+  private tubeCamera(p: SurfPhysicsState, sample: SurfSurfaceSample, bodyY: number, desiredPos: THREE.Vector3, desiredLook: THREE.Vector3): void {
+    const { spot } = this.host!.sim;
+    const wave = this.tube > 0.02 && sample.waveIndex >= 0 ? this.host!.sim.waves[sample.waveIndex]! : null;
     if (wave) {
       // Right behind the surfer inside the tube, on the same line under the lip and never back in the foam
-      const sim = this.host.sim;
+      const sim = this.host!.sim;
       const here = sim.worldToLocal(p.x, p.z);
       const under = sim.crestDepth(wave, here.along) - here.depth;
       const back = clamp(sample.distToPeel + 8.5, 1.9, 3.4);
@@ -1437,13 +1457,12 @@ export class SurfRide {
       desiredPos.lerp(at(-back, new THREE.Vector3(), 1.35), this.tube);
       desiredLook.lerp(at(7, new THREE.Vector3(), 1), this.tube);
     }
-    this.settleCamera(desiredPos, desiredLook, dt, lerp(6.5, 16, this.tube));
   }
 
   /** Apply the player's own zoom and angle, stay above the water and move there softly. */
   private settleCamera(pos: THREE.Vector3, look: THREE.Vector3, dt: number, speed: number): void {
     const host = this.host!;
-    this.camFor()?.apply(pos, look, this.pivot, SURF_WATER_Y + 0.5);
+    if (this.tube < 0.4) this.camFor()?.apply(pos, look, this.pivot, SURF_WATER_Y + 0.5);
     pos.y = Math.max(pos.y, host.sim.heightAt(pos.x, pos.z) + lerp(0.55, 0.3, this.tube));
     // White water between camera and surfer must not hide the surfer: look over it
     if (this.tube < 0.3 && this.phys) {
@@ -1595,21 +1614,14 @@ export class SurfRide {
     const cam = this.host!.camera;
     const surfing = p.mode === "surfing";
     let words: (string | undefined)[];
-    if (this.steersByPicture) {
+    // On the wave the stick belongs to the board: up is where the surfer looks
+    if (surfing) words = ["Tempo", "Rechts", "Bremse", "Links"];
+    else if (this.steersByPicture) {
       const quarter = (dx: number, dz: number): number => (Math.round(pictureAngle(cam, dx, dz) / (Math.PI / 2)) + 4) % 4;
       const sea = quarter(-spot.shoreDirX, -spot.shoreDirZ);
-      const line = quarter(spot.alongDirX * spot.peelDir, spot.alongDirZ * spot.peelDir);
       words = ["", "", "", ""];
-      words[sea] = surfing ? "Rauf" : "Meer";
-      words[(sea + 2) % 4] = surfing ? "Runter" : "Strand";
-      if (surfing && line % 2 !== sea % 2) {
-        words[line] = "Vor";
-        words[(line + 2) % 4] = "Zurück";
-      }
-    } else if (surfing) {
-      // Riding along the wall the sea is on one side of the board
-      const right = pictureAngle(cam, -spot.shoreDirX, -spot.shoreDirZ) > 0;
-      words = ["Vor", right ? "Rauf" : "Runter", "Zurück", right ? "Runter" : "Rauf"];
+      words[sea] = "Meer";
+      words[(sea + 2) % 4] = "Strand";
     } else words = ["Vor", "Rechts", "Zurück", "Links"];
     const key = words.join();
     if (key === this.labelTurn) return;

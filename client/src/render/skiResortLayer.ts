@@ -26,7 +26,6 @@ import {
   withStillTerrain,
   type CityState,
   type LiftModel,
-  type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { compose } from "./models.ts";
 import { PisteLayer } from "./skiPiste.ts";
@@ -35,7 +34,6 @@ import { SnowPlumes } from "./snowPlume.ts";
 import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
 import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
-import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 
@@ -66,10 +64,6 @@ export function makeWinterAvatarConfig(seed: number): AvatarConfig {
 /** Rider scale and stance on the snowboard built by addWinterGearToRig. */
 export const SNOW_RIDER_SCALE = 1.38;
 export const SNOW_RIDER: RiderRigOptions = { front: -1, footY: 0.07, stance: 0.31, scale: SNOW_RIDER_SCALE };
-
-function wrapAngle(a: number): number {
-  return Math.atan2(Math.sin(a), Math.cos(a));
-}
 
 /** Snowboard along +Z with both bindings. */
 export function buildSnowboard(accentColor: number): THREE.Group {
@@ -130,28 +124,6 @@ const CHAIR_GAP = [20, 24, 32];
 /** Riders per lift at most: they are detailed figures. */
 const MAX_RIDERS = 14;
 const RIDER_LOOKS = 4;
-
-interface RemoteRiderVisual {
-  playerId: string;
-  name: string;
-  group: THREE.Group;
-  targetPos: THREE.Vector3;
-  curPos: THREE.Vector3;
-  targetYaw: number;
-  curYaw: number;
-  targetPitch: number;
-  targetRoll: number;
-  grinding: boolean;
-  airborne: boolean;
-  skate: boolean;
-  animator: RiderAnimator;
-  speed: number;
-  trick: string;
-  curPitch: number;
-  curRoll: number;
-  airTime: number;
-  lastSeenMs: number;
-}
 
 /** Create a crisp Schwarzwald-style red/white reflective snow-depth pole texture (25 cm bands up to 2.5 m). */
 function makeSnowPoleTexture(): THREE.CanvasTexture | null {
@@ -248,7 +220,6 @@ export class SkiResortLayer {
   readonly group = new THREE.Group();
   private readonly liftsGroup = new THREE.Group();
   private readonly staffGroup = new THREE.Group();
-  private readonly remoteGroup = new THREE.Group();
   private readonly previewGroup = new THREE.Group();
   private lastPreviewSig = "";
 
@@ -267,7 +238,6 @@ export class SkiResortLayer {
   /** Fields under the ropes and beside them: only what is built there changes towers and runs. */
   private corridor: number[] = [];
   private readonly dummy = new THREE.Object3D();
-  private readonly remotes = new Map<string, RemoteRiderVisual>();
 
   /** Was wovon abhängt: Seile und Figuren nur vom Bauzustand, die Schneestangen auch von der Schneehöhe. */
   private liftSignature = "";
@@ -332,7 +302,7 @@ export class SkiResortLayer {
       this.plate2mMat,
     ]);
     this.group.name = "ski-resort-layer";
-    this.group.add(this.liftsGroup, this.polesGroup, this.chairGroup, this.staffGroup, this.remoteGroup, this.previewGroup);
+    this.group.add(this.liftsGroup, this.polesGroup, this.chairGroup, this.staffGroup, this.previewGroup);
 
     this.group.add(this.plumes.mesh, this.piste.group, this.lights.group);
   }
@@ -579,66 +549,7 @@ export class SkiResortLayer {
     dummy.rotation.set(0, 0, 0, "XYZ");
   }
 
-  /** Receive a real-time multiplayer snowboarder pose from another player in the room. */
-  setRemoteSnowboarder(pose: SnowboardPosePayload): void {
-    let vis = this.remotes.get(pose.playerId);
-    const skate = pose.gear === "skate";
-    if (vis && vis.skate !== skate) {
-      this.removeRemoteSnowboarder(pose.playerId);
-      vis = undefined;
-    }
-    if (!vis) {
-      const look = makeWinterAvatarConfig(pose.lookSeed || 11);
-      const rig = skate ? buildSkater(look, 0.6) : buildAvatarRig(look, { articulated: true, detail: 0.6 });
-      const wrapped = skate ? new THREE.Group() : addWinterGearToRig(rig, 0x2e86c1, true);
-      if (skate) {
-        wrapped.add(rig, buildSkateboard());
-      }
-      wrapped.scale.setScalar(skate ? SKATE_SCALE : SNOW_RIDER_SCALE);
-      this.remoteGroup.add(wrapped);
-      vis = {
-        playerId: pose.playerId,
-        name: pose.name,
-        group: wrapped,
-        targetPos: new THREE.Vector3(pose.x, pose.y, pose.z),
-        curPos: new THREE.Vector3(pose.x, pose.y, pose.z),
-        targetYaw: pose.yaw,
-        curYaw: pose.yaw,
-        targetPitch: pose.pitch,
-        targetRoll: pose.roll,
-        grinding: pose.grinding,
-        airborne: pose.airborne,
-        lastSeenMs: performance.now(),
-        skate,
-        animator: new RiderAnimator(rig, skate ? SKATE_RIDER : SNOW_RIDER),
-        speed: pose.speed,
-        trick: pose.trick,
-        curPitch: pose.pitch,
-        curRoll: pose.roll,
-        airTime: 0,
-      };
-      this.remotes.set(pose.playerId, vis);
-    }
-    vis.targetPos.set(pose.x, pose.y, pose.z);
-    vis.targetYaw = pose.yaw;
-    vis.targetPitch = pose.pitch;
-    vis.targetRoll = pose.roll;
-    vis.grinding = pose.grinding;
-    vis.airborne = pose.airborne;
-    vis.speed = pose.speed;
-    vis.trick = pose.trick;
-    vis.lastSeenMs = performance.now();
-  }
-
-  removeRemoteSnowboarder(playerId: string): void {
-    const vis = this.remotes.get(playerId);
-    if (!vis) return;
-    this.remoteGroup.remove(vis.group);
-    this.disposeObject(vis.group);
-    this.remotes.delete(playerId);
-  }
-
-  /** Advance chairlift motion, snow cannon mist plumes, and multiplayer snowboarder interpolation. */
+  /** Advance chairlift motion, snow cannon mist plumes. */
   update(dt: number, city: CityState | null, light = 1, night = 0): void {
     this.lights.update(night);
     const safeDt = Math.min(0.08, Math.max(0.001, dt));
@@ -651,47 +562,10 @@ export class SkiResortLayer {
     this.piste.update(safeDt);
     if (this.cannonsOn > 0) this.plumes.update(this.animTime, light);
 
-    // 3. Interpolate multiplayer remote snowboarders & expire stale ones (> 8s)
-    const now = performance.now();
-    const blend = Math.min(1, safeDt * 12);
-    for (const [id, vis] of this.remotes) {
-      if (now - vis.lastSeenMs > 8000) {
-        this.removeRemoteSnowboarder(id);
-        continue;
-      }
-      vis.curPos.lerp(vis.targetPos, blend);
-      let dYaw = vis.targetYaw - vis.curYaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-      vis.curYaw += dYaw * blend;
-      vis.group.position.copy(vis.curPos);
-      vis.curPitch += wrapAngle(vis.targetPitch - vis.curPitch) * blend;
-      vis.curRoll += wrapAngle(vis.targetRoll - vis.curRoll) * blend;
-      vis.group.rotation.set(vis.curPitch, vis.curYaw, vis.curRoll, "YXZ");
-      vis.airTime = vis.airborne ? vis.airTime + safeDt : 0;
-      const crashed = vis.trick === "STURZ";
-      vis.animator.update(safeDt, {
-        mode: crashed ? "crash" : "ride",
-        boardY: vis.curPos.y,
-        lean: Math.max(-1, Math.min(1, -vis.curRoll / 0.62)),
-        roll: vis.curRoll,
-        speed: Math.min(1, vis.speed / 30),
-        airborne: vis.airborne,
-        airTime: vis.airTime,
-        spinRate: vis.airborne ? Math.max(-9, Math.min(9, (dYaw * blend) / safeDt)) : 0,
-        flip: vis.trick === "BACKFLIP" ? 0.5 : 0,
-        grab: vis.trick === "INDY GRAB" ? "indy" : "none",
-        grinding: vis.grinding,
-      });
-    }
   }
 
   activePlumeCount(): number {
     return this.cannonsOn;
-  }
-
-  remoteCount(): number {
-    return this.remotes.size;
   }
 
   /** Lift in hand: the real stations, towers and rope, red while it cannot be built. */
@@ -770,8 +644,6 @@ export class SkiResortLayer {
     this.polesGroup.clear();
     this.clearGroup(this.chairGroup);
     this.clearGroup(this.staffGroup);
-    this.clearGroup(this.remoteGroup);
-    this.remotes.clear();
     this.plumes.dispose();
     this.piste.dispose();
     for (const g of this.sharedGeos) g.dispose();

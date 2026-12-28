@@ -166,6 +166,8 @@ export function solveLimb(
   return Math.max(0, raw - (a + b));
 }
 
+/** How far the hips turn towards the nose for a push (radians). */
+const STRIDE_TURN = 1.12;
 const REST_HIP = RIDER_JOINTS.hipsY;
 const LEG = RIDER_JOINTS.thigh + RIDER_JOINTS.shin;
 
@@ -192,6 +194,10 @@ export class RiderAnimator {
   private readonly openMouth = new Spring(0, 12);
   private readonly tuck = new Spring(0, 9, 0.8);
   private readonly loose = new Spring(0, 7, 0.6);
+  /** 0..1 body turned towards the nose for pushing a skateboard, weight over the front foot. */
+  private readonly stride = new Spring(0, 13);
+  /** Where the ride goes along the board (avatar X). */
+  private nose = -1;
   private time = 0;
   private blinkIn = 1.7;
   private blink = 0;
@@ -268,16 +274,20 @@ export class RiderAnimator {
     const grab = s.grab === "indy" && s.airborne;
     const nose = this.opt.front * (s.switchStance ? -1 : 1); // avatar X direction that points where the ride goes
     const throttle = s.throttle ?? 0;
-    this.hipSide.step(nose * (throttle * 0.05 - (s.handle ? 0.1 : 0)) + noise * 0.008, h);
+    this.nose = nose;
+    const W = clamp(this.stride.step(s.push !== undefined ? 1 : 0, h), 0, 1);
+    // Swinging against the pushing leg: forward while the foot sweeps back
+    const swing = s.push !== undefined ? -Math.cos((s.push - 0.12) * Math.PI * 2) * W : 0;
+    this.hipSide.step(nose * (throttle * 0.05 - (s.handle ? 0.1 : 0) + W * (this.opt.stance - 0.05)) + noise * 0.008, h);
     this.hipFwd.step((toe > 0 ? toe * 0.11 : toe * 0.15) - crouch * 0.07, h);
 
     // --- Spine: fold with the knees, stay upright against the board roll, wind up before and in a spin ----
     const counter = clamp(toe > 0 ? -toe * 0.42 : -toe * 0.34, -0.42, 0.42);
-    this.bend.step(0.14 + crouch * 0.5 + counter + (grab ? 0.5 : 0) + (flip > 0 ? 0.45 : 0) - (s.handle ? 0.2 : 0), h);
+    this.bend.step(0.14 + crouch * 0.5 + counter + (grab ? 0.5 : 0) + (flip > 0 ? 0.45 : 0) - (s.handle ? 0.2 : 0) + W * 0.2, h);
     this.tilt.step(grab ? -nose * 0.42 : -nose * throttle * 0.06 + noise * 0.025, h);
     const lead = clamp(spin * 0.085, -0.75, 0.75);
-    this.twist.step(nose * (s.handle ? 0.62 : 0.42) + lead + lean * 0.22, h, Math.abs(spin) > 0.5 ? 15 : 9);
-    const lookTurn = nose * 0.72 + clamp(spin * 0.06, -0.6, 0.6) + lean * 0.28;
+    this.twist.step(nose * (s.handle ? 0.62 : mix(0.42, 0.1, W)) + swing * 0.22 + lead + lean * 0.22, h, Math.abs(spin) > 0.5 ? 15 : 9);
+    const lookTurn = nose * mix(0.72, 0.1, W) + clamp(spin * 0.06, -0.6, 0.6) + lean * 0.28;
     this.look.step(clamp(lookTurn, -1.15, 1.15), h);
     // The head stays level: undo the fold of the spine
     this.nod.step(-this.bend.x * 0.72 + (s.airborne && vy < -2 ? 0.28 : 0) + (flip > 0 ? -0.5 : 0), h);
@@ -288,7 +298,7 @@ export class RiderAnimator {
     this.hips.position.set(this.hipSide.x, this.opt.footY + this.hipWorld, this.hipFwd.x);
     this.hips.rotation.set(
       this.bend.x * 0.32 + L * Math.sin(T * 9) * 0.5,
-      this.twist.x * 0.38,
+      this.twist.x * 0.38 + nose * W * STRIDE_TURN,
       L * Math.sin(T * 7.3) * 0.4,
     );
     this.spine.rotation.set(
@@ -302,7 +312,7 @@ export class RiderAnimator {
 
     this.hips.updateMatrix();
     this.solveLegs(s, stand, L);
-    this.solveArms(h, s, stand, { lean, spin, flip, crouch, grab, crash, vy, noise });
+    this.solveArms(h, s, stand, { swing, stride: W, lean, spin, flip, crouch, grab, crash, vy, noise });
     this.updateFace(h, s, crash);
   }
 
@@ -333,7 +343,7 @@ export class RiderAnimator {
     const lean = Math.abs(s.lean);
     const ahead = clamp((s.aheadRise ?? 0) * k, -0.6, 0.6);
     this.tuck.step(s.airborne ? (s.grab === "indy" ? 1 : s.flip ? 0.95 : Math.abs(s.spinRate ?? 0) > 1 ? 0.5 : 0.34) : 0, dt);
-    let target = top - 0.09 - lean * 0.06 - s.speed * 0.045 - (s.grinding ? 0.08 : 0) - (s.throttle && s.throttle < 0 ? -s.throttle * 0.07 : 0) - (s.load ?? 0) * 0.15;
+    let target = top - 0.09 - lean * 0.06 - s.speed * 0.045 - (s.grinding ? 0.08 : 0) - (s.throttle && s.throttle < 0 ? -s.throttle * 0.07 : 0) - (s.load ?? 0) * 0.15 - (s.push !== undefined ? 0.05 + 0.07 * Math.sin(Math.PI * clamp((s.push - 0.12) / 0.6, 0, 1)) : 0);
     if (s.airborne) {
       // Legs reach for the ground shortly before touch down
       const falling = clamp(-(s.vy ?? 0) / 9, 0, 1);
@@ -365,14 +375,10 @@ export class RiderAnimator {
     for (const leg of this.legs) {
       // Feet stay on the bindings, whatever the body does
       const foot = this.t1.set(leg.side * this.opt.stance, this.opt.footY + J.ankleY, 0);
-      if (s.push !== undefined && leg.side !== this.opt.front) {
-        // Off the board, down to the ground, sweep back and up again
-        const t = s.push;
-        const off = Math.min(1, Math.sin(Math.PI * t) * 1.9);
-        foot.x = mix(foot.x, this.opt.front * (0.12 - 0.62 * Math.min(1, t * 1.25)), off);
-        foot.y -= (this.opt.footY - 0.01) * off * (t < 0.72 ? 1 : 0.2);
-        foot.z += 0.24 * off;
-      }
+      const W = clamp(this.stride.x, 0, 1);
+      const pushing = leg.side === -this.nose;
+      let heel = 0;
+      if (s.push !== undefined && pushing) heel = this.pushFoot(foot, s.push);
       if (stand < 0.999) {
         // Lying: legs stretched back, one after the other tucked under the body during the pop-up
         const lie = this.t2.set(leg.side * 0.11, this.hips.position.y + 0.02 + (s.paddling ? Math.sin((s.paddle ?? 0) * 1.4 + leg.side) * 0.05 : 0), 0);
@@ -382,22 +388,50 @@ export class RiderAnimator {
       foot.sub(this.hips.position).applyQuaternion(this.q1);
       const origin = this.t2.set(leg.side * J.hipX, J.hipY - J.hipsY, 0);
       // Knees go forward and slightly out over the toes
-      this.pole.set(leg.side * (0.42 + (s.grab === "indy" ? 0.35 : 0)), 0.1, 1).applyQuaternion(this.q1);
+      const turn = this.nose * W * STRIDE_TURN;
+      const out = leg.side * (0.42 + (s.grab === "indy" ? 0.35 : 0)) * (1 - W * 0.8);
+      this.pole.set(out * Math.cos(turn) + Math.sin(turn), 0.1, Math.cos(turn) - out * Math.sin(turn)).applyQuaternion(this.q1);
       solveLimb(leg.hip, leg.knee, origin, foot, this.pole, J.thigh, J.shin);
       // Sole flat on the board with a small duck angle
       this.q2.copy(this.hips.quaternion).multiply(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
-      this.e1.set(stand < 0.999 ? (1 - stand) * 1.15 : 0, leg.side * 0.2 * stand, 0);
+      // Pushing: the front foot turns towards the nose, the other one rolls off over the toes
+      this.e1.set(stand < 0.999 ? (1 - stand) * 1.15 : heel, mix(leg.side * 0.2 * stand, turn, pushing ? (s.push !== undefined ? W : 0) : W * 0.8), 0, "YXZ");
       leg.ankle.quaternion.copy(this.q2).multiply(this.q1.setFromEuler(this.e1));
       this.q1.copy(this.hips.quaternion).invert();
       if (loose > 0.01) leg.ankle.rotation.x += loose * 0.1;
     }
   }
 
+  /** One push: step off beside the front foot, sweep back along the ground, swing through and step on again. Returns how far the heel lifts. */
+  private pushFoot(foot: THREE.Vector3, t: number): number {
+    const tail = foot.x;
+    const deck = foot.y;
+    const ground = deck - this.opt.footY + 0.01;
+    const side = 0.21;
+    const ahead = this.nose * 0.22;
+    const behind = -this.nose * 0.46;
+    const ease = (k: number): number => k * k * (3 - 2 * k);
+    if (t < 0.24) {
+      const k = ease(t / 0.24);
+      foot.set(mix(tail, ahead, k), mix(deck, ground, k * k) + Math.sin(Math.PI * k) * 0.07, side * Math.min(1, k * 1.8));
+      return 0;
+    }
+    if (t < 0.62) {
+      const k = (t - 0.24) / 0.38;
+      const lift = Math.max(0, (k - 0.6) / 0.4);
+      foot.set(mix(ahead, behind, k), ground + lift * 0.05, side);
+      return lift * 0.75;
+    }
+    const k = ease((t - 0.62) / 0.38);
+    foot.set(mix(behind, tail, k), mix(ground + 0.05, deck, k) + Math.sin(Math.PI * k) * 0.13, side * (1 - Math.max(0, (k - 0.35) / 0.65)));
+    return 0.75 * (1 - k);
+  }
+
   private solveArms(
     dt: number,
     s: RiderSignals,
     stand: number,
-    c: { lean: number; spin: number; flip: number; crouch: number; grab: boolean; crash: boolean; vy: number; noise: number },
+    c: { swing: number; stride: number; lean: number; spin: number; flip: number; crouch: number; grab: boolean; crash: boolean; vy: number; noise: number },
   ): void {
     const J = RIDER_JOINTS;
     const T = this.time;
@@ -435,6 +469,12 @@ export class RiderAnimator {
           0.87 + load * 0.13 + rise + c.lean * arm.side * -0.1 + Math.sin(T * 2.6 + arm.side) * 0.012,
           0.14 + (front ? 0.08 : -0.02) + load * 0.05 + c.noise * 0.02,
         );
+        if (c.stride > 0.01) {
+          // Like walking: the arm on the pushing side comes forward as the foot goes back
+          want.x = mix(want.x, arm.side * 0.32, c.stride);
+          want.y = mix(want.y, 0.82, c.stride);
+          want.z = mix(want.z, 0.12 + (arm.side === -this.nose ? 0.26 : -0.26) * c.swing, c.stride);
+        }
         if (spinPull > 0.02) {
           // Arms close to the chest make the spin look fast; the leading arm opens the shoulder line
           const leading = Math.sign(c.spin) === -arm.side;

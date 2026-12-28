@@ -2014,7 +2014,7 @@ export function createHud(events: HudControls): Hud {
       liveBlock.hidden = live.length === 0;
       liveHeading.textContent = live.length === 1 ? "Jetzt online" : `Jetzt online (${live.length})`;
       liveNote.textContent = live.some((entry) => entry.players < ROOM_MAX_PLAYERS)
-        ? "Tippe auf eine Karte zum Beitreten — Screenshot, Spielername und freier Platz auf einen Blick."
+        ? "Tippe auf eine Stadt, um dort mitzuspielen."
         : `Gerade sind alle online-Städte voll (${ROOM_MAX_PLAYERS}/${ROOM_MAX_PLAYERS}). Gleich noch einmal prüfen oder mit Raumcode beitreten.`;
       liveList.replaceChildren(...live.map((entry) => liveCityCard(entry, () => {
         room.value = entry.code;
@@ -2915,14 +2915,12 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "city-delete";
-  remove.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>';
-  remove.title = "Löschen";
+  remove.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg><span>Löschen</span>';
   remove.setAttribute("aria-label", `${label} löschen`);
   remove.addEventListener("click", (event) => {
     event.stopPropagation();
     options.onDelete();
   });
-  top.append(remove);
   const body = document.createElement("div");
   body.className = "city-card-body";
   const title = document.createElement("strong");
@@ -2957,6 +2955,21 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
     statsWrap.append(codeChip);
   }
   body.append(title, statsWrap);
+  // Own row for the buttons: a finger that just misses the bin must never load the city
+  const foot = document.createElement("div");
+  foot.className = "city-foot";
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "city-play";
+  play.textContent = "Spielen";
+  play.setAttribute("aria-label", `${label} spielen`);
+  play.addEventListener("click", (event) => {
+    event.stopPropagation();
+    options.onOpen();
+  });
+  foot.append(play, remove);
+  foot.addEventListener("click", (event) => event.stopPropagation());
+  foot.addEventListener("keydown", (event) => event.stopPropagation());
   if (entry.backup && options.onRestore) {
     const restore = document.createElement("button");
     restore.type = "button";
