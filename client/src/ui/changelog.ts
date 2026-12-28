@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.246.0",
+    at: "28. Dez 2026, 22:22 Uhr",
+    title: "Pisten selbst formen",
+    items: [
+      "Pisten selbst formen: Lift antippen, „Piste formen“ wählen und die Ankerpunkte ziehen. Auf die Linie tippen setzt einen neuen Punkt",
+      "Jeder Punkt lässt sich auch in der Höhe verschieben: Unter ihm wird Schnee aufgeschüttet, der sanft ausläuft",
+      "Alle Abfahrten sind deutlich flacher und breiter geschwungen. Sie suchen sich selbst den bequemsten Weg ins Tal und haben bis unten Schnee",
+      "Das Snowboard ist etwas langsamer",
+      "Wer beim Wakeboarden zuschaut oder das Boot fährt, sieht jetzt dieselben Rampen und Slider wie der Fahrer",
+    ],
+  },
+  {
     version: "0.245.0",
     at: "28. Dez 2026, 21:58 Uhr",
     title: "Engel, Third Person, Deko und Halfpipe",

@@ -406,6 +406,7 @@ export interface HudControls {
   onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
+  onShapeRun?: (cell: number) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
@@ -2222,6 +2223,14 @@ export function createHud(events: HudControls): Hud {
               () => events.onStartSnowboarding?.(sr.cell, true),
             ),
           );
+          if (sr.light) {
+            const shape = document.createElement("button");
+            shape.type = "button";
+            shape.className = "fp-snap";
+            shape.textContent = "Piste formen";
+            shape.addEventListener("click", () => events.onShapeRun?.(sr.cell));
+            logiNodes.push(shape);
+          }
           if (sr.light) logiNodes.push(liftLightPanel(sr.light, () => events.onLiftLight?.(sr.cell)));
           if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));
         }

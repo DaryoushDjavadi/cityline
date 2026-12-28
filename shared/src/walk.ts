@@ -147,7 +147,7 @@ export function cityGroundY(city: CityState, wx: number, wz: number): number {
     const slab = skateGround(city, cellIndex(city, x0, y0), wx, wz);
     if (slab !== null) return slab;
   }
-  if (city.terrainDeltas && hasEntries(city.terrainDeltas.h)) {
+  if (city.terrainDeltas && (city.terrainDeltas.s || hasEntries(city.terrainDeltas.h))) {
     const onBridge = inBounds(city, x0, y0) && isBridge(city, cellIndex(city, x0, y0));
     if (!onBridge) return sampleLiveTerrainHeight(city, wx, wz);
   }

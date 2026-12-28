@@ -1,7 +1,7 @@
 import { CELL_SIZE, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
 import { fbm } from "./noise.ts";
 import { TERRAIN_WATER, vertexHeight, withStillTerrain } from "./terrain.ts";
-import { ServiceKind, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
+import { ServiceKind, cloneRunSnow, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
 
 /** Sub-cells per tile edge (2 => 2x2 sub-cells per tile, (w*2+1)*(h*2+1) sub-vertices). */
 export const TERRAIN_SUB_DIV = 2;
@@ -105,9 +105,10 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
       }
     }
   }
+  const s = cloneRunSnow(raw.s);
   const rev = typeof raw.rev === "number" && Number.isFinite(raw.rev) ? (raw.rev >>> 0) : 0;
-  if (!hasAny && rev === 0) return undefined;
-  return m ? { h, m, rev } : { h, rev };
+  if (!hasAny && !s && rev === 0) return undefined;
+  return { h, ...(m ? { m } : {}), ...(s ? { s } : {}), rev };
 }
 
 /** True if tile (x, y) holds a structure (road, building, service, rail) whose footprint must not float. */
@@ -183,10 +184,26 @@ export function subVertexDelta(city: CityState, sx: number, sy: number): number 
   return typeof q === "number" ? q * TERRAIN_DELTA_STEP : 0;
 }
 
+/** Snow piled up for ski runs at sub-vertex (sx, sy), in world units (piste.ts). */
+export function subVertexSnow(city: CityState, sx: number, sy: number): number {
+  const map = city.terrainDeltas?.s;
+  if (!map) return 0;
+  const q = map[subVertexIndex(city, sx, sy)];
+  return typeof q === "number" ? q * TERRAIN_DELTA_STEP : 0;
+}
+
+/** Sculpted ground at sub-vertex (sx, sy) without the snow of the ski runs. */
+export function groundSubVertexHeight(city: CityState, sx: number, sy: number): number {
+  const base = baseSubVertexHeight(city, sx, sy);
+  const d = subVertexDelta(city, sx, sy);
+  if (d === 0) return base;
+  return Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, base + d));
+}
+
 /** Live sculpted height at sub-vertex (sx, sy) in world units. */
 export function liveSubVertexHeight(city: CityState, sx: number, sy: number): number {
   const base = baseSubVertexHeight(city, sx, sy);
-  const d = subVertexDelta(city, sx, sy);
+  const d = subVertexDelta(city, sx, sy) + subVertexSnow(city, sx, sy);
   if (d === 0) return base;
   return Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, base + d));
 }
@@ -196,6 +213,15 @@ export function liveSubVertexHeight(city: CityState, sx: number, sy: number): nu
  * Bilinearly interpolates the 4 enclosing sub-vertices, matching the chunked 3D terrain mesh exactly.
  */
 export function sampleLiveTerrainHeight(city: CityState, wx: number, wz: number): number {
+  return sampleHeight(city, wx, wz, liveSubVertexHeight);
+}
+
+/** The same without the snow of the ski runs. */
+export function sampleGroundHeight(city: CityState, wx: number, wz: number): number {
+  return sampleHeight(city, wx, wz, groundSubVertexHeight);
+}
+
+function sampleHeight(city: CityState, wx: number, wz: number, at: (city: CityState, sx: number, sy: number) => number): number {
   const halfW = (city.width * CELL_SIZE) / 2;
   const halfH = (city.height * CELL_SIZE) / 2;
   const fx = ((wx + halfW) / CELL_SIZE) * TERRAIN_SUB_DIV;
@@ -209,10 +235,10 @@ export function sampleLiveTerrainHeight(city: CityState, wx: number, wz: number)
   const tx = Math.max(0, Math.min(1, fx - sx0));
   const ty = Math.max(0, Math.min(1, fy - sy0));
 
-  const h00 = liveSubVertexHeight(city, sx0, sy0);
-  const h10 = liveSubVertexHeight(city, sx1, sy0);
-  const h01 = liveSubVertexHeight(city, sx0, sy1);
-  const h11 = liveSubVertexHeight(city, sx1, sy1);
+  const h00 = at(city, sx0, sy0);
+  const h10 = at(city, sx1, sy0);
+  const h01 = at(city, sx0, sy1);
+  const h11 = at(city, sx1, sy1);
   const top = h00 + (h10 - h00) * tx;
   const bot = h01 + (h11 - h01) * tx;
   return top + (bot - top) * ty;
@@ -324,7 +350,7 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
   if (op.mode === "flatten" && (typeof flattenTarget !== "number" || !Number.isFinite(flattenTarget))) {
     const csx = Math.max(0, Math.min(sCols - 1, Math.round(cx)));
     const csy = Math.max(0, Math.min(sRows - 1, Math.round(cz)));
-    flattenTarget = liveSubVertexHeight(city, csx, csy);
+    flattenTarget = groundSubVertexHeight(city, csx, csy);
   }
 
   for (let sy = minSy; sy <= maxSy; sy += 1) {
@@ -413,7 +439,7 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
         for (let sx = sMinX; sx <= sMaxX; sx += 1) {
           const protA = hold(sx, sy);
           if (protA >= 1) continue;
-          const hA = liveSubVertexHeight(city, sx, sy);
+          const hA = groundSubVertexHeight(city, sx, sy);
 
           for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
             const nx = sx + dx;
@@ -421,7 +447,7 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
             if (nx > sMaxX || ny > sMaxY) continue;
             const protB = hold(nx, ny);
             if (protB >= 1) continue;
-            const hB = liveSubVertexHeight(city, nx, ny);
+            const hB = groundSubVertexHeight(city, nx, ny);
             const diff = hA - hB;
             if (Math.abs(diff) <= steepest) continue;
 

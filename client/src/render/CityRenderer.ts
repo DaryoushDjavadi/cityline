@@ -7,6 +7,7 @@ import { baseKey, solarMount } from "./buildingVariants.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { WaterPeopleLayer } from "./waterPeople.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
+import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { PeerFigures } from "./peerFigures.ts";
@@ -1293,7 +1294,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
-    this.scene.add(this.funpark.group, this.skateparks.group);
+    this.scene.add(this.funpark.group, this.skateparks.group, this.runEdit.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
     void this.installFleet();
@@ -1770,8 +1771,13 @@ gl_Position = projectionMatrix * mvPosition;`,
           z0: route.valley.z,
           x1: route.summit.x,
           z1: route.summit.z,
-          rSq: 24 * 24,
+          rSq: 14 * 14,
         });
+        const { x, z } = route.path;
+        for (let a = 0; a < x.length - 1; a += 8) {
+          const b = Math.min(x.length - 1, a + 8);
+          pisteSegments.push({ x0: x[a]!, z0: z[a]!, x1: x[b]!, z1: z[b]!, rSq: 14 * 14 });
+        }
       } else if (isSkiService(sk)) {
         const p = cellToWorld(city, i % city.width, Math.floor(i / city.width));
         pisteSegments.push({ x0: p.x, z0: p.z, x1: p.x, z1: p.z, rSq: 13 * 13 });
@@ -7612,6 +7618,7 @@ uniform float uRoadDeckSplit;`)
 
   private funpark!: FunparkLayer;
   readonly skateparks = new SkateparkLayer();
+  readonly runEdit = new RunEditLayer();
 
   /** The park as it would look after saving; null shows the saved one again. */
   showSkateDraft(city: CityState, cell: number, pieces: SkatePiece[] | null): void {

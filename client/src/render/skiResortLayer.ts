@@ -17,7 +17,9 @@ import {
   computeSkiRunRoute,
   liftLight,
   liftModelOf,
-  pisteAcross,
+  pisteDownYaw,
+  pisteNear,
+  pistePoint,
   padHeight,
   skiSpanRoute,
   isSnowCannonActive,
@@ -323,7 +325,7 @@ export class SkiResortLayer {
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
         const span = city.progress?.skiLifts?.[i];
-        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0);
+        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.run?.join(",") ?? "");
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i);
         cannonCells.push(i);
@@ -472,16 +474,23 @@ export class SkiResortLayer {
       this.lifts.push({ cell, model, line, first: used[model.id]!, chairs, run: (cell * 7) % 30 });
       used[model.id]! += chairs;
       riders += MAX_RIDERS;
+      const mark = (wx: number, wz: number): void => {
+        const x = Math.floor(wx / CELL_SIZE + city.width / 2);
+        const y = Math.floor(wz / CELL_SIZE + city.height / 2);
+        if (x >= 0 && y >= 0 && x < city.width && y < city.height) corridor.add(y * city.width + x);
+      };
       for (let along = 0; along <= route.length; along += CELL_SIZE / 2) {
-        for (let across = -5; across <= pisteAcross(route, along) + PISTE_HALF + 3; across += CELL_SIZE / 2) {
-          const x = Math.floor((route.valley.x + Math.sin(route.upYaw) * along + Math.cos(route.upYaw) * across) / CELL_SIZE + city.width / 2);
-          const y = Math.floor((route.valley.z + Math.cos(route.upYaw) * along - Math.sin(route.upYaw) * across) / CELL_SIZE + city.height / 2);
-          if (x >= 0 && y >= 0 && x < city.width && y < city.height) corridor.add(y * city.width + x);
+        for (const across of [-5, 0, 5]) mark(route.valley.x + Math.sin(route.upYaw) * along + Math.cos(route.upYaw) * across, route.valley.z + Math.cos(route.upYaw) * along - Math.sin(route.upYaw) * across);
+      }
+      for (let along = 0; along <= route.path.length; along += CELL_SIZE / 2) {
+        for (let side = -PISTE_HALF - 3; side <= PISTE_HALF + 3; side += (PISTE_HALF + 3) / 2) {
+          const at = pistePoint(route, along, side);
+          mark(at.x, at.z);
         }
       }
       route.poles.forEach((pole, idx) => {
         if (cellTaken(city, pole.x, pole.z)) return;
-        const faceYaw = route.upYaw + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+        const faceYaw = pisteDownYaw(route, pisteNear(route, pole.x, pole.z).along) + Math.PI + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
         this.liftPoles.push({ x: pole.x, y: pole.y, z: pole.z, yaw: faceYaw, plates: idx % 2 === 0 });
       });
     }

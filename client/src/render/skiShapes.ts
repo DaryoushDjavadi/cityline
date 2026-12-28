@@ -7,4 +7,4 @@ export const CANNON_TILT = 0.44;
 export const CANNON_MOUTH = { y: 2.78, z: 1.05 };
 /** Groomed run: middle beside the lift rope, half width. */
 export { PISTE_OFFSET } from "../../../shared/src/index.ts";
-export const PISTE_HALF = 9.6;
+export { RUN_HALF as PISTE_HALF } from "../../../shared/src/index.ts";

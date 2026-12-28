@@ -2,7 +2,8 @@ import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkatePieces, skateChangeCost } from "./skatePieces.ts";
 import { skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
-import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, skiSpanRoute, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
+import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
+import { layRuns, runSignature, setRun } from "./piste.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -828,7 +829,7 @@ export function moveProblem(city: CityState, from: number, to: number): string |
 }
 
 /** Cannons standing on a run move to the nearest free cell beside it. */
-export function clearRuns(city: CityState, throughCannons = true): void {
+export function clearRuns(city: CityState): void {
   const cannons: number[] = [];
   const lifts: number[] = [];
   city.services.forEach((kind, i) => {
@@ -837,8 +838,7 @@ export function clearRuns(city: CityState, throughCannons = true): void {
   });
   if (!cannons.length || !lifts.length) return;
   const routes = lifts.map((cell) => {
-    const summit = city.progress?.skiLifts?.[cell]?.summitCell;
-    return summit === undefined ? computeSkiRunRoute(city, cell, true) : skiSpanRoute(city, cell, summit, throughCannons);
+    return computeSkiRunRoute(city, cell, true);
   });
   for (const from of cannons) {
     if (!isOnRun(city, routes, from)) continue;
@@ -993,9 +993,15 @@ function clearBuildingRot(city: CityState, index: number): void {
 function moveBuildingRot(city: CityState, from: number, to: number): void {
   const old = cityBuildingRot(city, from);
   const tuned = city.progress?.funpark?.[from];
+  const span = city.progress?.skiLifts?.[from];
   clearBuildingRot(city, from);
   if (old !== null) setBuildingRot(city, to, old);
   else clearBuildingRot(city, to);
+  // A lift keeps its summit, model and light; the way down is a new one
+  if (span) {
+    const { run: _, ...rest } = span;
+    if (validateSkiLiftSpan(city, to, span.summitCell).ok) (ensureProgress(city).skiLifts ??= {})[to] = rest;
+  }
   // Paint, length and direction come along, the exact spot and the join to a neighbour do not
   if (tuned) setFunparkTune(city, to, { yaw: tuned.yaw, len: tuned.len, color: tuned.color });
 }
@@ -1011,8 +1017,14 @@ function setFunparkTune(city: CityState, index: number, raw: unknown): void {
 }
 
 export function applyCommand(city: CityState, command: Command): ApplyResult {
+  const runs = runSignature(city);
   const result = carryOut(city, command);
   if (result.ok && (command.type === "build" || command.type === "zone" || command.type === "service" || command.type === "bulldoze" || command.type === "move")) settleShore(city, result.applied);
+  // A lift came, went or moved, or somebody drew its run anew: the snow follows
+  if (result.ok && runSignature(city) !== runs) {
+    layRuns(city);
+    clearRuns(city);
+  }
   return result;
 }
 
@@ -1066,6 +1078,13 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     city.funds -= spent;
     city.revision += 1;
     return { ok: true, spent: cost, applied: [index], rejected };
+  }
+
+  if (command.type === "piste") {
+    const index = command.index;
+    if (!setRun(city, index, command.points)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [index], rejected };
   }
 
   if (command.type === "funpark") {
@@ -1407,7 +1426,6 @@ function carryOut(city: CityState, command: Command): ApplyResult {
       const prog = ensureProgress(city);
       (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell, ...(command.liftModel ? { model: command.liftModel } : {}) };
     }
-    if (command.kind === ServiceKind.SkiLift) clearRuns(city, false);
     return { ok: true, spent, applied: [index], rejected };
   }
 

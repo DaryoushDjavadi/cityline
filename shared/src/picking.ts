@@ -162,7 +162,7 @@ export function cityBuildingBox(city: CityState, index: number): Aabb | null {
 
 /** Continuous terrain height at any world (wx, wz) via bilinear interpolation of neighbouring cell heights. */
 export function terrainHeightAt(city: CityState, wx: number, wz: number): number {
-  if (city.terrainDeltas && Object.keys(city.terrainDeltas.h).length > 0) {
+  if (city.terrainDeltas && (city.terrainDeltas.s || Object.keys(city.terrainDeltas.h).length > 0)) {
     return sampleLiveTerrainHeight(city, wx, wz);
   }
   const fx = wx / CELL_SIZE + city.width / 2 - 0.5;

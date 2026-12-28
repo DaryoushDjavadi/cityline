@@ -53,6 +53,8 @@ import { CanvasSize } from "../render/canvasSize.ts";
 import { SurfRide, surfStars } from "../walk/surfRide.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
+import { RunBuilder } from "../ui/runBuilder.ts";
+import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
 import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
@@ -95,7 +97,15 @@ import {
   asUint8Array,
   canRotateCityCell,
   defaultCityBuildingRot,
+  computeSkiRunRoute,
   downhillRot,
+  pisteNear,
+  runFacts,
+  runPath,
+  RUN_LEASH,
+  RUN_STEP,
+  type RunPoints,
+  type SkiRunRoute,
   funparkJoins,
   funparkPose,
   funparkTune,
@@ -739,6 +749,7 @@ export class Game {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
     },
+    onShapeRun: (cell) => this.shapeRun(cell),
     onLiftLight: (cell) => {
       if (this.city.services[cell] !== ServiceKind.SkiLift) return;
       this.applyLocal({ type: "liftLight", index: cell });
@@ -821,6 +832,7 @@ export class Game {
   private readonly snowboardRide = new SnowboardRide();
   private readonly skateRide = new SkateRide();
   private readonly skateBuilder = new SkateBuilder();
+  private readonly runBuilder = new RunBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
@@ -2906,6 +2918,66 @@ export class Game {
     this.camera.frame(corners, { left: -0.95, right: 0.95, bottom: 1.02 - (low.top / window.innerHeight) * 2, top: wide ? 0.8 : 0.68 }, 34, 0.5);
   }
 
+  /** Editor for the run of one lift: points on the slope, seen from the valley. */
+  private shapeRun(cell: number): void {
+    const laid = (): RunPoints | null => this.city.services[cell] === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[cell]?.run ?? null : null;
+    if (!laid()) return;
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const route = (): SkiRunRoute => computeSkiRunRoute(this.city, cell, true);
+    const { summit, valley, upYaw } = route();
+    const spot = new THREE.Vector3();
+    const onScreen = (at: THREE.Vector3): { x: number; y: number } | null => {
+      const rect = this.canvas.getBoundingClientRect();
+      spot.copy(at).project(this.camera.camera);
+      return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+    };
+    this.runBuilder.open(laid()!, {
+      canvas: this.canvas,
+      pick: (clientX, clientY) => this.pickWorldPoint(clientX, clientY),
+      screen: (points) => {
+        const count = points.length / 3;
+        const { camera } = this.camera;
+        camera.updateMatrixWorld();
+        const knobs = Array.from({ length: count }, (_, i) => onScreen(knobAt(this.city, points, i, laid())));
+        // Every place of the line knows the point it follows, seen from the summit
+        const path = runPath(points);
+        const drawn = { ...route(), path };
+        const marks = Array.from({ length: count }, (_, i) => pisteNear(drawn, points[i * 3]!, points[i * 3 + 1]!).along);
+        const line = Array.from(path.x, (x, k) => {
+          const z = path.z[k]!;
+          let after = 0;
+          while (after < count - 2 && marks[after + 1]! >= k * RUN_STEP) after += 1;
+          const at = onScreen(new THREE.Vector3(x, sampleLiveTerrainHeight(this.city, x, z) + 0.6, z));
+          return at && { ...at, after };
+        });
+        const far = camera.position.distanceTo(new THREE.Vector3((summit.x + valley.x) / 2, (summit.y + valley.y) / 2, (summit.z + valley.z) / 2));
+        return { knobs, line, metre: this.canvas.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(10, far)) };
+      },
+      show: (points, chosen) => this.view.runEdit.show(this.city, points, chosen, laid(), this.camera.camera, this.canvas.clientHeight),
+      save: (points) => (this.applyLocal({ type: "piste", index: cell, points }).ok ? laid() : null),
+      hold: (end, x, z) => {
+        const at = end === "start" ? summit : valley;
+        const d = Math.hypot(x - at.x, z - at.z);
+        const k = d > RUN_LEASH ? RUN_LEASH / d : 1;
+        return { x: at.x + (x - at.x) * k, z: at.z + (z - at.z) * k };
+      },
+      measure: () => runFacts(this.city, route()),
+      ride: () => this.startSnowboarding(cell, false),
+      close: () => this.showCell(cellCoords(this.city, cell)),
+    });
+    const points = laid()!;
+    const corners = Array.from({ length: points.length / 3 }, (_, i) => knobAt(this.city, points, i, points));
+    const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
+    // Looking up the slope from the valley, high enough to see hollows
+    this.camera.azimuth = upYaw + Math.PI;
+    this.camera.polar = 0.75;
+    this.camera.frame(corners, { left: -0.85, right: 0.85, bottom: 1.08 - (low.top / window.innerHeight) * 2, top: 0.62 }, 90, 0.75);
+  }
+
   private showSkatepark(cell: number): void {
     const pieces = skatePieces(this.city, cell);
     const count = (...kinds: SkateKind[]): number => pieces.filter((p) => kinds.includes(p.k)).length;
@@ -4163,8 +4235,8 @@ export class Game {
         return;
       }
     }
-    // Taps in the skate park builder only mean its pieces
-    if (this.skateBuilder.active) {
+    // Taps in the skate park and run builders only mean their pieces and points
+    if (this.skateBuilder.active || this.runBuilder.active) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -4394,7 +4466,7 @@ export class Game {
   private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
     this.clearWalkHold();
     if (event.button !== 0) return;
-    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active) return;
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active || this.runBuilder.active) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
     // 0.140: a long press on a building lifts it (mouse too); on empty ground it opens Zu Fuß (touch only).
     const onBuilding = !!cell && movableCell(this.city, cellIndex(this.city, cell.x, cell.y));
@@ -6221,6 +6293,7 @@ export class Game {
     if (this.snowboardRide?.active) this.snowboardRide.stop(false);
     if (this.skateRide?.active) this.skateRide.stop(false);
     this.skateBuilder?.close(false, false);
+    this.runBuilder?.close(false);
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -10415,6 +10488,7 @@ export class Game {
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Leitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.SkiLift) this.flash("Sessellift gebaut! Tippe ihn an: losfahren oder die Piste formen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Skatepark) this.flash("Skatepark gebaut! Tippe ihn an: losfahren oder umbauen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Supermarket) this.flash("Supermarkt gebaut! Tippe ihn an, um den Lebensmittelpreis einzustellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.GasStation) this.flash("Tankstelle gebaut! Tippe sie an, um den Spritpreis einzustellen.");

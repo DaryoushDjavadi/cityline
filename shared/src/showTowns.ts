@@ -15,6 +15,7 @@ import { reliefPlan, townSpot, type ReliefPlan } from "./relief.ts";
 import { buildShowPark } from "./showPark.ts";
 import { refreshUtilities, stepSimulation } from "./sim.ts";
 import { funparkYaw } from "./funpark.ts";
+import { layRuns } from "./piste.ts";
 import { isFunparkService, isSkiLiftStationFree, validateSkiLiftSpan } from "./ski.ts";
 import { canPlaceStation, isRail } from "./monorail.ts";
 import { isBeach, isCoastalLand, oceanMask } from "./terrain.ts";
@@ -1040,6 +1041,7 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   city.steel = 300;
   city.revision += 1;
   if (report) report.missing = b.missing;
+  layRuns(city);
   clearRuns(city);
   // Night skiing: the first run has the full light show, the others plain floodlight
   let stages = 3;

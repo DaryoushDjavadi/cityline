@@ -29,11 +29,11 @@ const GATE_HALF = 3.6;
 /** Kickers shovelled next to the marked run. Same place for everybody on the same mountain. */
 export function planSnowJumps(city: CityState, route: SkiRunRoute, obstacles: readonly FunparkObstacle[]): SnowJump[] {
   const out: SnowJump[] = [];
-  if (route.length < 70) return out;
+  if (route.path.length < 70) return out;
   const sprays = activeSnowCannonSprays(city);
-  for (let n = 0, down = 38; down < route.length - 25; n += 1, down += JUMP_GAP) {
+  for (let n = 0, down = 38; down < route.path.length - 25; n += 1, down += JUMP_GAP) {
     const plan = JUMP_SIZES[n % JUMP_SIZES.length]!;
-    const along = route.length - down;
+    const along = route.path.length - down;
     const { x, z } = pistePoint(route, along, plan.side);
     if (obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue;
     // Nobody shovels a kicker on grass
@@ -57,10 +57,10 @@ export interface SnowGate { x: number; z: number; yaw: number; red: boolean }
 /** Slalom gates between the kickers, left and right in turn. The bows of the run lead through them. */
 export function planSnowGates(city: CityState, route: SkiRunRoute): SnowGate[] {
   const out: SnowGate[] = [];
-  if (route.length < 70) return out;
+  if (route.path.length < 70) return out;
   const sprays = activeSnowCannonSprays(city);
-  for (let n = 0, down = 61; down < route.length - 14; n += 1, down += GATE_GAP) {
-    const along = route.length - down;
+  for (let n = 0, down = 61; down < route.path.length - 14; n += 1, down += GATE_GAP) {
+    const along = route.path.length - down;
     const { x, z } = pistePoint(route, along, n % 2 ? 4.4 : -4.4);
     if (localSnowDepthMeters(city, x, z, undefined, sprays) < 0.2) continue;
     const i = Math.floor(z / CELL_SIZE + city.height / 2) * city.width + Math.floor(x / CELL_SIZE + city.width / 2);

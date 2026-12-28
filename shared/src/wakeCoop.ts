@@ -40,9 +40,20 @@ export interface WakeRiderPose {
   points: number;
 }
 
+/** A floating obstacle: kicker or slider, place, direction, side of the boat. */
+export interface WakeCoursePiece {
+  kind: "kicker" | "slider";
+  x: number;
+  z: number;
+  yaw: number;
+  side: 1 | -1;
+}
+
 export interface WakePosePayload {
   boat?: WakeBoatPose;
   rider?: WakeRiderPose;
+  /** Obstacles on the water, sent about once a second by the one who laid them, so everybody sees the same. */
+  course?: WakeCoursePiece[];
 }
 
 export function emptyWakeSeats(): WakeSeats {
@@ -99,7 +110,7 @@ function num(value: unknown, min: number, max: number): number {
 export function cleanWakePose(payload: unknown, seats: WakeSeats, id: string): WakePosePayload | null {
   const role = wakeRoleOf(seats, id);
   if (!role || !payload || typeof payload !== "object") return null;
-  const body = payload as { boat?: Record<string, unknown>; rider?: Record<string, unknown> };
+  const body = payload as { boat?: Record<string, unknown>; rider?: Record<string, unknown>; course?: unknown };
   const out: WakePosePayload = {};
   if (body.boat && typeof body.boat === "object" && (role === "driver" || !seats.driver)) {
     const b = body.boat;
@@ -130,5 +141,14 @@ export function cleanWakePose(payload: unknown, seats: WakeSeats, id: string): W
       points: Math.round(num(r.points, 0, 1e7)),
     };
   }
-  return out.boat || out.rider ? out : null;
+  if (Array.isArray(body.course)) {
+    out.course = body.course.slice(0, 12).filter((piece) => piece && typeof piece === "object").map((piece: Record<string, unknown>) => ({
+      kind: piece.kind === "slider" ? "slider" as const : "kicker" as const,
+      x: num(piece.x, -800, 800),
+      z: num(piece.z, -800, 800),
+      yaw: num(piece.yaw, -10, 10),
+      side: piece.side === -1 ? -1 as const : 1 as const,
+    }));
+  }
+  return out.boat || out.rider || out.course ? out : null;
 }

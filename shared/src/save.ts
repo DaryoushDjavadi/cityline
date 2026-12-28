@@ -1,4 +1,5 @@
 import { afterLoadCity, clearRuns, createCity } from "./city.ts";
+import { layRuns } from "./piste.ts";
 import { goalMask } from "./goals.ts";
 import { buildMeta } from "./sim.ts";
 import { asUint8Array, knownCellLength, packCells, writeCity, type CityState, type SimMeta } from "./types.ts";
@@ -76,6 +77,7 @@ export function saveToCity(raw: unknown): CityState | null {
   if (typeof city.tradeHeat !== "number") city.tradeHeat = 0;
   if (!Array.isArray(city.shipments)) city.shipments = [];
   afterLoadCity(city);
+  layRuns(city);
   clearRuns(city);
   return city;
 }

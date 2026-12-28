@@ -2,7 +2,8 @@
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { cellCoords, cellToWorld } from "./grid.ts";
 import { cellsWith } from "./cells.ts";
-import { isFunparkService, isOnRun, pisteDownYaw, skiRuns } from "./ski.ts";
+import { isFunparkService, isOnRun, skiRuns } from "./ski.ts";
+import { pisteDownYaw, pisteNear } from "./piste.ts";
 import { cleanFunparkTune, FUNPARK_MAX_LEN, FUNPARK_MIN_LEN, type FunparkTune } from "./funparkTune.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { ServiceKind, type CityState, type ServiceId } from "./types.ts";
@@ -78,8 +79,7 @@ export function funparkYaw(city: CityState, cell: number): number {
   let yaw: number | null = null;
   for (const route of skiRuns(city)) {
     if (!isOnRun(city, [route], cell)) continue;
-    const along = (x - route.valley.x) * Math.sin(route.upYaw) + (z - route.valley.z) * Math.cos(route.upYaw);
-    yaw = pisteDownYaw(route, Math.max(0, Math.min(route.length, along)));
+    yaw = pisteDownYaw(route, pisteNear(route, x, z).along);
     break;
   }
   if (yaw === null) {

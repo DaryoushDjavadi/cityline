@@ -15,6 +15,7 @@ import {
   computeSkiRunRoute,
   liftModelOf,
   pisteDownYaw,
+  pisteNear,
   pistePoint,
   type LiftModel,
   formatSnowDepth,
@@ -696,13 +697,15 @@ export class SnowboardRide {
     this.combo = 0;
 
     // Beside the summit station, in the middle of the run
-    const start = pistePoint(this.route, this.route.length);
+    const start = pistePoint(this.route, this.route.path.length);
     const aside = this.opts.aside ?? 0;
-    this.x = start.x + Math.cos(this.route.downYaw) * aside;
-    this.z = start.z - Math.sin(this.route.downYaw) * aside;
+    this.runAt = this.route.path.length;
+    const down = pisteDownYaw(this.route, this.runAt);
+    this.x = start.x + Math.cos(down) * aside;
+    this.z = start.z - Math.sin(down) * aside;
     this.y = this.heightAt(this.x, this.z);
     this.safe = { x: this.x, z: this.z };
-    this.yaw = this.route.downYaw;
+    this.yaw = down;
     this.speed = 7;
     this.vx = Math.sin(this.yaw) * this.speed;
     this.vz = Math.cos(this.yaw) * this.speed;
@@ -977,7 +980,7 @@ export class SnowboardRide {
     this.x = this.safe.x;
     this.z = this.safe.z;
     this.y = this.heightAt(this.x, this.z);
-    this.yaw = this.route?.downYaw ?? this.yaw;
+    this.yaw = this.route ? pisteDownYaw(this.route, this.alongRun()) : this.yaw;
     this.speed = 0;
     this.vx = 0;
     this.vz = 0;
@@ -1129,10 +1132,13 @@ export class SnowboardRide {
     if (this.turnGap > 1.2) this.turnChain = 0;
   }
 
-  /** Metres above the valley station, measured along the lift. */
+  private runAt = 0;
+
+  /** Metres left on the run. Follows the rider, so a neighbouring bend is not mistaken for this one. */
   private alongRun(): number {
-    const r = this.route!;
-    return (this.x - r.valley.x) * Math.sin(r.upYaw) + (this.z - r.valley.z) * Math.cos(r.upYaw);
+    let near = pisteNear(this.route!, this.x, this.z, this.runAt);
+    if (near.dist > 24) near = pisteNear(this.route!, this.x, this.z);
+    return (this.runAt = near.along);
   }
 
   /** Slalom gates: every one in a row is worth more and gives a push. */
@@ -1165,7 +1171,7 @@ export class SnowboardRide {
   private checkRunDone(): void {
     const r = this.route;
     if (!r || this.runDone) return;
-    if (this.alongRun() > r.length * 0.03) return;
+    if (this.alongRun() > Math.max(12, r.path.length * 0.03)) return;
     this.runDone = true;
     if (this.gates.length > 2 && this.gatesHit === this.gates.length) {
       this.score += Math.round(500 * this.pointFactor);
@@ -1379,8 +1385,8 @@ export class SnowboardRide {
         const runYaw = pisteDownYaw(this.route, this.alongRun());
         const valleyAlign = fwdX * Math.sin(runYaw) + fwdZ * Math.cos(runYaw);
         const pisteAssist = onBareGround ? 0 : Math.max(0, valleyAlign) * (onThinSnow ? 1.6 : 3);
-        const gravAccel = downSlope * (onBareGround ? 7.5 : onThinSnow ? 14 : 18) + pisteAssist;
-        const tuckAccel = throttle > 0 ? throttle * (onBareGround ? 1.2 : onThinSnow ? 4 : 6) : 0;
+        const gravAccel = downSlope * (onBareGround ? 7.5 : onThinSnow ? 14 : 16) + pisteAssist;
+        const tuckAccel = throttle > 0 ? throttle * (onBareGround ? 1.2 : onThinSnow ? 4 : 5) : 0;
         const brakeDecel = throttle < 0 ? Math.abs(throttle) * 19 : 0;
         const carveDrag = Math.abs(steer) * (1.9 + (1 - Math.min(1, snowFactor)) * 2.6);
         const surfaceDrag = onBareGround
@@ -1395,7 +1401,7 @@ export class SnowboardRide {
         const minSpeed = onBareGround || throttle < -0.3 ? 0 : Math.min(onThinSnow ? 1.2 : 4.2, this.speed + 7 * safeDt);
         this.topSpeed = Math.max(this.topSpeed, this.speed);
         this.linkTurns(steer, safeDt);
-        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 27, this.speed));
+        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 24, this.speed));
         if (onBareGround && this.speed < 0.35 && throttle <= 0.2) this.speed = 0;
 
         if (this.noSnowHintCooldown <= 0 && (onBareGround || onThinSnow) && this.speed > 5) {
