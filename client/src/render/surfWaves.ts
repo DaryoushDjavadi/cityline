@@ -5,13 +5,15 @@
  * plus a zero-churn 3D renderer (SurfWavesLayer) attached to CityRenderer so the
  * breaking coastal waves are alive in City view, Walk mode, and Surfing mode.
  */
-import { islandPlace, seaState, spotSurf, type IslandPlace, type SwellState, type SpotSurf } from "../../../shared/src/swell.ts";
+import { islandPlace, monsterSurf, seaState, spotSurf, WAVE_METRES, type IslandPlace, type SwellState, type SpotSurf } from "../../../shared/src/swell.ts";
 import * as THREE from "three";
 import {
   ServiceKind,
   cellCoords,
   cellToWorld,
   crestBend,
+  MONSTER_STYLE,
+  type SurfSpotStyle,
   findSurfSpots,
   reefDepthAt,
   sectionAt,
@@ -36,8 +38,8 @@ const LEAD = 0.95;
 const REACH = 1.7;
 export const SEG_ALONG = 88;
 export const SEG_CROSS = 34;
-const DROPS = 260;
-const MIST = 70;
+const DROPS = 420;
+const MIST = 130;
 /** Local cross-section depth span of a single wave ribbon (front trough to back). */
 const WAVE_CROSS_MIN = -9;
 const WAVE_CROSS_MAX = 12;
@@ -48,7 +50,7 @@ export interface SurfWaveInstance {
   active: boolean;
   /** Normalized lifecycle progress 0 (building offshore) -> 1 (dying on beach). */
   progress: number;
-  /** Peak height of this wave (world units, ~1.9..2.6). */
+  /** Peak height of this wave (metres, about 3..8, on the monster reef 10..16). */
   peakHeight: number;
   /** Current depth coordinate along shoreDir (from -zoneDepth*0.52 to +zoneDepth*0.48). */
   depthLocal: number;
@@ -96,9 +98,9 @@ export interface SurfSurfaceSample {
   waveIndex: number;
   /** Progress 0..1 of dominant wave. */
   waveProgress: number;
-  /** Signed lateral distance from the breaking peak in peelDir (+ = open shoulder, - = whitewater). */
+  /** Signed lateral distance from the breaking peak in peelDir (+ = open shoulder, - = whitewater), in metres of a normal wave. */
   distToPeel: number;
-  /** Place on the wave: 0 at the crest, about -4 at the foot of the face whatever its size, positive on the back in metres. */
+  /** Place on the wave: 0 at the crest, about -4 at the foot of the face whatever its size, positive on the back. */
   relDepth: number;
   /** Under the throwing lip. */
   inBarrel: boolean;
@@ -152,14 +154,20 @@ export interface WaveColumn {
   /** Lip highlight strength. */
   lip: number;
   height: number;
+  /** How much longer than a 3 m wave the face is, and the back. */
+  width: number;
+  back: number;
 }
 
 export function makeWaveColumn(): WaveColumn {
-  return { z: new Float64Array(CP), y: new Float64Array(CP), thrown: 0, broken: 0, lip: 0, height: 0 };
+  return { z: new Float64Array(CP), y: new Float64Array(CP), thrown: 0, broken: 0, lip: 0, height: 0, width: 1, back: 1 };
 }
 
 /** A higher wave also has the longer wall. */
-const faceWidth = (height: number): number => clamp(height / 3, 0.72, 1.7);
+export const faceWidth = (height: number): number => (height < 5.1 ? Math.max(0.72, height / 3) : 1.7 + (height - 5.1) * 0.21);
+const backWidth = (height: number): number => clamp(height / 5.5, 1, 2.6);
+/** Along the crest a big wave needs more room for the same shape: a longer tube, a wider pocket. */
+export const crestScale = (height: number): number => clamp(height / 6, 1, 2.2);
 
 /**
  * Build one slice of the wave. `ahead` is the distance to the breaking point:
@@ -173,6 +181,7 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
   const broken = smoothstep((-ahead - (0.6 + hollow * 7)) / (3 + hollow * 2.5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
   const width = faceWidth(height);
+  const back = backWidth(height);
   const h = height * shoulder;
   for (let k = 0; k < CP; k += 1) {
     const sw = SWELL[k]!;
@@ -194,7 +203,7 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
       z = lerp(z, bo[0] + boil * 3.2, broken);
       y = lerp(y, Math.max(0, bo[1] * tired + boil * tired), broken);
     }
-    const front = z < 0 ? width : 1;
+    const front = z < 0 ? width : back;
     out.z[k] = z * front;
     out.y[k] = y * h;
   }
@@ -202,6 +211,8 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
   out.broken = broken;
   out.lip = clamp01(steep * 0.35 * smoothstep((5 - ahead) / 6) + thrown * 1.2) * (1 - broken);
   out.height = h;
+  out.width = width;
+  out.back = back;
 }
 
 /** Catmull-Rom weights for the fixed rows of the wave mesh. */
@@ -264,12 +275,18 @@ function deepPace(p: number): number {
   return 1.6 - 0.6 * smoothstep((p + 0.75) / 0.7);
 }
 
+/** Bigger waves run faster, but the giants stay slow enough to be surfed to the end. */
+const travelPace = (height: number): number => 2.8 + clamp(height - 3, -1, 3) * 0.2 + Math.max(0, height - 6) * 0.11;
+
 /**
  * Pure deterministic simulation of periodic coastal breaking wave sets.
  * Can be stepped in Node unit tests or in the Three.js render loop.
  */
 export class SurfWaveSim {
   readonly spot: SurfBreakSpot;
+  /** The one beach with the giants. */
+  monster = false;
+  private readonly reefStyle: SurfSpotStyle;
   /** No waves here (ships pass by). The reef stays. */
   calm = false;
   readonly waves: SurfWaveInstance[];
@@ -285,21 +302,14 @@ export class SurfWaveSim {
 
   constructor(spot: SurfBreakSpot) {
     this.spot = spot;
+    this.reefStyle = spot.style;
     this.dice = (Math.round(spot.originX * 31 + spot.originZ * 17) ^ 0x5bd1e995) >>> 0;
-    const steps = 96;
-    this.rideTable = new Float64Array(steps + 1);
-    // Time needed per piece of the ride, then inverted to "where is the breaking point at time t"
-    const need = new Float64Array(steps + 1);
-    for (let i = 1; i <= steps; i += 1) need[i] = need[i - 1]! + 1 / sectionAt(spot.style, (i - 0.5) / steps).pace;
-    for (let i = 0, k = 0; i <= steps; i += 1) {
-      const t = (i / steps) * need[steps]!;
-      while (k < steps - 1 && need[k + 1]! < t) k += 1;
-      this.rideTable[i] = (k + clamp01((t - need[k]!) / Math.max(1e-6, need[k + 1]! - need[k]!))) / steps;
-    }
+    this.rideTable = new Float64Array(97);
+    this.timeRide();
     this.waves = Array.from({ length: WAVE_SLOTS }, () => ({
       active: false,
       progress: 0,
-      peakHeight: 2.35,
+      peakHeight: 4.5,
       depthLocal: -spot.zoneDepth * 0.5,
       peelAlong: -spot.zoneLength * 0.32 * spot.peelDir,
       peelSpeed: 4.5 * spot.peelDir,
@@ -314,10 +324,45 @@ export class SurfWaveSim {
     }));
 
     // Pre-seed two live waves so the coastline is immediately breaking & surfable!
-    this.spawnWave(0.56, 2.8);
-    this.spawnWave(0.18, 3.05);
+    this.spawnWave(0.56, 4.7);
+    this.spawnWave(0.18, 5.1);
     this.spawnWave(-0.42);
     this.nextIn = 1.5;
+  }
+
+  private timeRide(): void {
+    // Time needed per piece of the ride, then inverted to "where is the breaking point at time t"
+    const steps = this.rideTable.length - 1;
+    const need = new Float64Array(steps + 1);
+    for (let i = 1; i <= steps; i += 1) need[i] = need[i - 1]! + 1 / sectionAt(this.spot.style, (i - 0.5) / steps).pace;
+    for (let i = 0, k = 0; i <= steps; i += 1) {
+      const t = (i / steps) * need[steps]!;
+      while (k < steps - 1 && need[k + 1]! < t) k += 1;
+      this.rideTable[i] = (k + clamp01((t - need[k]!) / Math.max(1e-6, need[k + 1]! - need[k]!))) / steps;
+    }
+  }
+
+  /** Turn this break into the monster reef or back. Waves on their way change with it. */
+  setMonster(on: boolean): void {
+    if (on === this.monster) return;
+    this.monster = on;
+    this.spot.style = on ? MONSTER_STYLE : this.reefStyle;
+    this.timeRide();
+    for (const w of this.waves) {
+      w.peakHeight *= on ? 2.2 : 1 / 2.2;
+      w.travelSpeed = travelPace(w.peakHeight);
+      if (w.active) this.syncWaveKinematics(w);
+    }
+  }
+
+  setSea(sea: SwellState): void {
+    const surf = spotSurf(sea, this.spot.shoreDirX, this.spot.shoreDirZ);
+    this.surf = this.monster ? monsterSurf(surf) : surf;
+  }
+
+  /** Height of an average wave here today. */
+  get metres(): number {
+    return this.surf.height * WAVE_METRES;
   }
 
   private roll(): number {
@@ -333,15 +378,15 @@ export class SurfWaveSim {
     // Two swells with nearly the same period run through each other: they add up to sets and cancel out in between
     const set = 0.5 + 0.5 * Math.sin(this.waveCounter * 1.05 + 1.2);
     const { height, clean, skew } = this.surf;
-    const hVar = (2.9 + 1.25 * set + this.roll() * 0.3) * height;
+    const hVar = (WAVE_METRES - 0.95 + 1.6 * set + this.roll() * 0.3) * height;
     slot.shift = (this.roll() - 0.5) * this.spot.zoneLength * 0.2;
     slot.skew = skew + (this.roll() - 0.5) * 0.13;
     slot.bend = 0.7 + this.roll() * 0.65;
-    slot.hollow = clamp(clean * (0.86 + 0.14 * set + (height - 1) * 0.25) + this.roll() * 0.08, 0.3, 1.1);
+    slot.hollow = clamp(clean * (0.86 + 0.14 * set + (Math.min(1.3, height) - 1) * 0.25) + this.roll() * 0.08, 0.3, 1.1);
     slot.active = true;
     slot.progress = initialProgress;
     slot.peakHeight = customHeight ?? hVar;
-    slot.travelSpeed = 2.8 + (slot.peakHeight - 2.9) * 0.3;
+    slot.travelSpeed = travelPace(slot.peakHeight);
     this.syncWaveKinematics(slot);
   }
 
@@ -439,7 +484,7 @@ export class SurfWaveSim {
     const slot = this.waves[this.nextSlot]!;
     if (this.nextIn <= 0 && !slot.active) {
       this.spawnWave();
-      this.nextIn = Math.max(6.4, this.surf.period * (0.8 + this.roll() * 0.45));
+      this.nextIn = Math.max(7.4, this.surf.period * (0.84 + this.roll() * 0.45));
     }
 
     const totalDist = this.spot.zoneDepth * 1.0;
@@ -487,7 +532,8 @@ export class SurfWaveSim {
     if (height <= 0.02) return false;
     const inside = 1 - smoothstep((Math.abs(along) - half * 0.8) / (half * 0.3));
     // Out of the reef nothing breaks: the crest just bends down into the sea
-    shapeWaveColumn(out, inside < 1 && ahead < 20 ? lerp(20, ahead, inside) : ahead, height, sec.hollow * w.hollow, spot.zoneLength, this.time, along);
+    const near = ahead / crestScale(w.peakHeight);
+    shapeWaveColumn(out, inside < 1 && near < 20 ? lerp(20, near, inside) : near, height, sec.hollow * w.hollow, spot.zoneLength, this.time, along);
     // Open-sea swell is wide and round, the reef pushes it together
     const broad = 1 + 1.1 * (1 - smoothstep((w.progress + 0.2) / 0.36)) + 0.7 * (1 - inside);
     if (broad > 1.001) for (let k = 0; k < CP; k += 1) out.z[k] = out.z[k]! * broad;
@@ -557,15 +603,17 @@ export class SurfWaveSim {
         if (!w.active || w.envelope <= 0.01) continue;
         // relDepth < 0 is in front of the crest (shore-side face/trough), > 0 is offshore back
         const relShore = this.crestDepth(w, along) - depth;
-        if (relShore < WAVE_CROSS_MIN * 2.8 || relShore > WAVE_CROSS_MAX * 2.8) continue;
+        const wide = Math.max(1, faceWidth(w.peakHeight) / 1.7);
+        if (relShore < WAVE_CROSS_MIN * 2.8 * wide || relShore > WAVE_CROSS_MAX * 2.8 * wide) continue;
         const col = this.column;
         if (!this.shapeColumn(w, along, col)) continue;
-        const ahead = (along - w.peelAlong) * this.spot.peelDir;
-        const front = Math.exp(-Math.pow((relShore + 2.6) / 4.2, 2));
+        const ahead = ((along - w.peelAlong) * this.spot.peelDir) / crestScale(w.peakHeight);
+        const rel = relShore / (relShore < 0 ? col.width : col.back);
+        const front = Math.exp(-Math.pow((rel + 2.6) / 4.2, 2));
         const v = {
           y: columnHeightAt(col, relShore),
-          foam: col.broken * smoothstep((relShore + 6.6) / 1.4) * (1 - smoothstep((relShore - 1) / 6)),
-          lip: col.lip * Math.exp(-Math.pow((relShore + 1.2) / 2.2, 2)),
+          foam: col.broken * smoothstep((rel + 6.6) / 1.4) * (1 - smoothstep((rel - 1) / 6)),
+          lip: col.lip * Math.exp(-Math.pow((rel + 1.2) / 2.2, 2)),
           pocket: Math.exp(-Math.pow((ahead - 1.2) / 4.6, 2)) * front * (1 - col.broken),
         };
         yAdd += v.y;
@@ -573,14 +621,14 @@ export class SurfWaveSim {
         if (v.lip > maxLip) maxLip = v.lip;
         if (v.pocket > maxPocket) maxPocket = v.pocket;
         // Right in front of a wave the water lies lower than the calm sea, that still belongs to the wave
-        if (v.y > domScore && (v.y > 0 || (relShore > -7.5 && relShore < 1))) {
+        if (v.y > domScore && (v.y > 0 || (rel > -7.5 && rel < 1))) {
           domScore = v.y;
           domIdx = i;
           domSpeed = w.speedNow;
           domPeel = w.peelSpeed;
           domProg = w.progress;
-          domDistPeel = (along - w.peelAlong) * this.spot.peelDir;
-          domRelDepth = relShore < 0 ? relShore / faceWidth(col.height) : relShore;
+          domDistPeel = ahead;
+          domRelDepth = rel;
           domThrown = col.thrown * (1 - col.broken);
           domRide = w.ride;
         }
@@ -744,7 +792,9 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         // Only a steep face is thin enough to let the light through: open swell keeps the colour of the sea
         vec3 upView = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
         float steepness = 1.0 - abs(dot(normalize(vNormal), upView));
-        float glow = smoothstep(0.3, 0.98, wRise) * smoothstep(0.06, 0.42, steepness) * against * (0.72 + 0.4 * streak);
+        // A giant is far too thick for that down low, only its top glows
+        float thick = smoothstep(5.0, 11.0, vWaveWorld.y / max(0.2, wRise));
+        float glow = mix(1.0, 0.72, thick) * smoothstep(mix(0.3, 0.55, thick), mix(0.98, 1.12, thick), wRise) * smoothstep(0.06, 0.42, steepness) * against * (0.72 + 0.4 * streak);
         // The thrown sheet is only a hand thick: glassy and bright
         glow = max(glow, smoothstep(0.04, 0.5, wLip) * 0.8);
         vec3 waterCol = mix(deepCol, glowCol, clamp(glow, 0.0, 0.92));
@@ -760,7 +810,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         float totalFoam = clamp(max(white, curtain * 0.95), 0.0, 1.0);
         vec3 foamCol = mix(vec3(0.93, 0.97, 1.0) * (0.72 + 0.36 * boil), vec3(0.40, 0.48, 0.62), uWaveNight * 0.8);
         diffuseColor.rgb = mix(waterCol, foamCol, totalFoam);
-        diffuseColor.a = smoothstep(0.0, 1.0, clamp(vWaveAlpha, 0.0, 1.0)) * mix(mix(0.5, 0.95, smoothstep(0.12, 0.6, wRise)), 1.0, totalFoam);
+        diffuseColor.a = smoothstep(0.0, 1.0, clamp(vWaveAlpha, 0.0, 1.0)) * mix(max(mix(0.5, 0.95, smoothstep(0.12, 0.6, wRise)), smoothstep(0.9, 2.4, vWaveWorld.y)), 1.0, totalFoam);
         if (diffuseColor.a < 0.01) discard;`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.9, totalFoam);`)
@@ -772,7 +822,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         outgoingLight = mix(outgoingLight, foamLit, totalFoam * 0.78);
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => "cityline-surf-wave-v4";
+  mat.customProgramCacheKey = () => "cityline-surf-wave-v5";
   return mat;
 }
 
@@ -1188,27 +1238,30 @@ export class SurfSpotView {
       if (!w.active || w.envelope < 0.35) continue;
       const sec = sectionAt(spot.style, w.ride);
       const H = w.peakHeight * w.envelope * sec.height;
+      const long = crestScale(w.peakHeight);
+      const wide = faceWidth(H);
+      const lots = long * long;
       const put = (ahead: number, z: number): { x: number; z: number } => {
-        const along = w.peelAlong + ahead * spot.peelDir;
-        return sim.localToWorld(along, sim.crestDepth(w, along) - z);
+        const along = w.peelAlong + ahead * long * spot.peelDir;
+        return sim.localToWorld(along, sim.crestDepth(w, along) - z * wide);
       };
       // Wind lifts a veil off the crest, back out to sea
-      for (let i = some(1.6); i > 0; i -= 1) {
+      for (let i = some(1.6 * long); i > 0; i -= 1) {
         const at = put(Math.random() * 9 - 2, -0.3);
         drops.emit(at.x, SURF_WATER_Y + H * 1.02, at.z, -spot.shoreDirX * (1.5 + Math.random() * 2) + r(0.5), 0.9 + Math.random() * 1.4, -spot.shoreDirZ * (1.5 + Math.random() * 2) + r(0.5), 0.6 + Math.random() * 0.4);
       }
       // Lip hits the trough
-      const boom = 0.6 + sec.hollow * 2.2;
+      const boom = (0.6 + sec.hollow * 2.2) * long;
       for (let i = some(boom); i > 0; i -= 1) {
         const at = put(-4.8 + r(1.6), -4.2 + r(0.7));
-        drops.emit(at.x, SURF_WATER_Y + 0.2, at.z, spot.shoreDirX * (w.travelSpeed + 1.5) + r(1.8), 2.6 + Math.random() * 3.6 * sec.hollow + 1, spot.shoreDirZ * (w.travelSpeed + 1.5) + r(1.8), 0.7 + Math.random() * 0.5);
+        drops.emit(at.x, SURF_WATER_Y + 0.2, at.z, spot.shoreDirX * (w.travelSpeed + 1.5) + r(1.8), (2.6 + Math.random() * 3.6 * sec.hollow + 1) * long, spot.shoreDirZ * (w.travelSpeed + 1.5) + r(1.8), 0.7 + Math.random() * 0.5);
       }
-      if (Math.random() < 0.34 * amount * (0.4 + sec.hollow)) {
+      for (let i = some(0.34 * lots * (0.4 + sec.hollow)); i > 0; i -= 1) {
         const at = put(-6 + r(2.4), -3.6 + r(1));
-        mist.emit(at.x, SURF_WATER_Y + 0.7 + Math.random() * H * 0.5, at.z, spot.shoreDirX * w.travelSpeed + r(0.8), 1 + Math.random() * 1.2, spot.shoreDirZ * w.travelSpeed + r(0.8), 0.9 + Math.random() * 0.6);
+        mist.emit(at.x, SURF_WATER_Y + 0.7 + Math.random() * H * 0.5, at.z, spot.shoreDirX * w.travelSpeed + r(0.8), (1 + Math.random() * 1.2) * lots, spot.shoreDirZ * w.travelSpeed + r(0.8), 0.9 * long + Math.random() * 0.6);
       }
       // Bore keeps boiling
-      for (let i = some(1.1); i > 0; i -= 1) {
+      for (let i = some(1.1 * long); i > 0; i -= 1) {
         const at = put(-9 - Math.random() * 26, -4.4 + r(1.2));
         drops.emit(at.x, SURF_WATER_Y + H * 0.42, at.z, spot.shoreDirX * w.travelSpeed + r(1), 1 + Math.random() * 1.7, spot.shoreDirZ * w.travelSpeed + r(1), 0.4 + Math.random() * 0.4);
       }
@@ -1238,10 +1291,12 @@ export class SurfSpotView {
         const ahead = (g.along - w.peelAlong) * spot.peelDir;
         if (ahead > -5) continue;
         const rel = this.sim.crestDepth(w, g.along) - g.depth;
-        if (rel > -5.5 && rel < 5) f = Math.max(f, 0.86 * w.envelope * smoothstep((-ahead - 5) / 3));
+        const wide = faceWidth(w.peakHeight * w.envelope);
+        if (rel > -5.5 * wide && rel < 5) f = Math.max(f, 0.86 * w.envelope * smoothstep((-ahead - 5) / 3));
       }
       const a = i / (REEF_D + 1) / REEF_A;
-      F[i] = f * smoothstep(Math.min(a, 1 - a) / 0.08);
+      const d = (i % (REEF_D + 1)) / REEF_D;
+      F[i] = f * smoothstep(Math.min(a, 1 - a) / 0.08) * smoothstep(Math.min(d, 1 - d) / 0.16);
     }
     this.reefFoam.needsUpdate = true;
   }
@@ -1257,6 +1312,12 @@ export class SurfSpotView {
       b.rotation.x = Math.cos(this.sim.time * 1.5 + i * 1.1) * 0.12;
     });
   }
+}
+
+/** One beach gets the giants: the last one without ships, so there is always a normal wave as well. */
+export function giantOf(sims: readonly SurfWaveSim[]): SurfWaveSim | null {
+  const open = sims.filter((sim) => !sim.calm);
+  return open.length > 1 ? open[open.length - 1]! : null;
 }
 
 /** Breaking waves, reefs and foam on every surf spot of the island. */
@@ -1327,6 +1388,12 @@ export class SurfWavesLayer {
       // At least one place to surf: the one farthest from the ships
       this.sims[this.sims.length - 1]!.calm = false;
     }
+    const giant = giantOf(this.sims);
+    for (const sim of this.sims) {
+      const was = sim.monster;
+      sim.setMonster(sim === giant);
+      if (was !== sim.monster) sim.setSea(this.sea);
+    }
   }
 
   /** How much the breaking waves lift something that floats here. */
@@ -1360,7 +1427,7 @@ export class SurfWavesLayer {
   private readSea(seed: number, hours = Date.now() / 3_600_000): void {
     this.place = islandPlace(seed);
     this.sea = seaState(this.place, hours);
-    for (const sim of this.sims) sim.surf = spotSurf(this.sea, sim.spot.shoreDirX, sim.spot.shoreDirZ);
+    for (const sim of this.sims) sim.setSea(this.sea);
   }
 
   update(dt: number, ocean?: SurfOceanUniforms): void {

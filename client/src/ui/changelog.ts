@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.247.0",
+    at: "28. Dez 2026, 22:44 Uhr",
+    title: "Monsterwellen",
+    items: [
+      "Alle Surfwellen sind deutlich höher: meistens 4 bis 7 Meter",
+      "An einem Strand jeder Insel liegt jetzt das Monsterriff mit Wellen von 9 bis 15 Metern. Rechtsklick aufs Wasser davor: „Monsterwellen surfen“",
+      "Hohe Wellen haben eine breitere Wand, mehr Tempo beim Pumpen und eine längere Tube. Die Kamera geht dort weiter zurück",
+      "In der Tube wird man mit Vollgas jetzt wirklich schneller und kommt wieder heraus",
+    ],
+  },
+  {
     version: "0.246.0",
     at: "28. Dez 2026, 22:22 Uhr",
     title: "Pisten selbst formen",

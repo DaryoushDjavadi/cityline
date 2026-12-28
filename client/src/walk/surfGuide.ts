@@ -3,7 +3,7 @@
  * `readSurfGuide` is pure (unit tests), `SurfGuideMarks` draws the answer on the water.
  */
 import * as THREE from "three";
-import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
+import { faceWidth, SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
 import { STYLE } from "../render/modelStyle.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 
@@ -68,7 +68,8 @@ export function readSurfGuide(out: SurfGuide, sim: SurfWaveSim, x: number, z: nu
     const w = sim.waves[i]!;
     if (!w.active) continue;
     const gap = me.depth - sim.crestDepth(w, me.along);
-    const at = w.progress + (gap - FACE) / spot.zoneDepth;
+    const wide = Math.max(1, faceWidth(w.peakHeight) / 1.4);
+    const at = w.progress + (gap - FACE * wide) / spot.zoneDepth;
     let eta = sim.secondsTo(w, at);
     if (gap > -1 && eta < hitEta && at > -0.04 && at < 0.86) {
       const ahead = (me.along - sim.peelAt(w, at)) * spot.peelDir;
@@ -76,7 +77,7 @@ export function readSurfGuide(out: SurfGuide, sim: SurfWaveSim, x: number, z: nu
       const good = ahead > -0.6 && ahead < 15 && at > 0.1 && at < 0.62 && inside;
       // Far out on the shoulder nothing happens, that wave just passes by
       if (good || (ahead <= -0.6 && inside)) {
-        if (!good) eta = sim.secondsTo(w, w.progress + (gap - FOAM) / spot.zoneDepth);
+        if (!good) eta = sim.secondsTo(w, w.progress + (gap - FOAM * wide) / spot.zoneDepth);
         hit = i;
         hitEta = eta;
         hitGood = good;
@@ -134,7 +135,7 @@ function takeoff(sim: SurfWaveSim, slot: number): { x: number; z: number } {
   const w = sim.waves[slot];
   if (!w) return { x: sim.spot.lineupX, z: sim.spot.lineupZ };
   const along = sim.peelAt(w, TAKEOFF) + 5 * sim.spot.peelDir;
-  return sim.localToWorld(along, sim.crestDepth(w, along) + (TAKEOFF - w.progress) * sim.spot.zoneDepth + FACE);
+  return sim.localToWorld(along, sim.crestDepth(w, along) + (TAKEOFF - w.progress) * sim.spot.zoneDepth + FACE * Math.max(1, faceWidth(w.peakHeight) / 1.4));
 }
 
 const GUIDE_TEXT: Record<SurfGuidePhase, string> = {
