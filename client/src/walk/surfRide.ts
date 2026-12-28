@@ -938,6 +938,7 @@ export class SurfRide {
   private actionHeld = false;
   private actionPressed = false;
   private takeoffPressed = false;
+  private baseFov = 50;
   private calloutTimer = 0;
 
   // HUD elements
@@ -991,6 +992,7 @@ export class SurfRide {
   start(host: SurfRideHost, initialCam?: "3p" | "1p"): void {
     if (this.active) this.stop(false);
     this.host = host;
+    this.baseFov = host.camera.fov;
     const kept = localStorage.getItem(VIEW_KEY) as SurfView | null;
     this.view = initialCam === "1p" ? "ich" : kept && SURF_VIEWS.includes(kept) ? kept : "hinten";
     this.diveHeld = false;
@@ -1059,6 +1061,8 @@ export class SurfRide {
     this.unmountHud();
     document.body.classList.remove("surf-mode");
     updateSurfAudio(null);
+    host.camera.fov = this.baseFov;
+    host.camera.updateProjectionMatrix();
 
     if (this.rig) {
       host.scene.remove(this.rig.root);
@@ -1383,6 +1387,8 @@ export class SurfRide {
         Math.max(p.y + eyeH, p.y + p.dive * DIVE_DEPTH + 0.3),
         p.z + fwdZ * 0.18,
       );
+      this.tube += ((p.inBarrel ? 1 : 0) - this.tube) * Math.min(1, dt * 6);
+      this.widen(cam);
       const lookDist = 11;
       const desiredLook = new THREE.Vector3(
         p.x + fwdX * lookDist,
@@ -1407,6 +1413,7 @@ export class SurfRide {
     if (p.inBarrel) this.inside = true;
     else if (p.mode !== "surfing" || sample.distToPeel > 0.8 || sample.foam > 0.8) this.inside = false;
     this.tube += ((this.inside ? 1 : 0) - this.tube) * Math.min(1, dt * 6);
+    this.widen(cam);
 
     if (this.view !== "hinten") {
       // Fixed to the coast, not to the board: turns stay easy to read
@@ -1449,6 +1456,15 @@ export class SurfRide {
     this.settleCamera(desiredPos, desiredLook, dt, lerp(6.5, 16, this.tube));
   }
 
+  /** The tube needs a wide lens: only then lip, wall and exit are in the picture together. */
+  private widen(cam: THREE.PerspectiveCamera): void {
+    const base = this.view === "ich" ? Math.max(this.baseFov, 78) : this.baseFov;
+    const want = base + (Math.max(base, 84) - base) * this.tube;
+    if (Math.abs(cam.fov - want) < 0.05) return;
+    cam.fov = want;
+    cam.updateProjectionMatrix();
+  }
+
   /** Right behind the surfer under the lip, looking out of the tube. */
   private tubeCamera(p: SurfPhysicsState, sample: SurfSurfaceSample, bodyY: number, desiredPos: THREE.Vector3, desiredLook: THREE.Vector3): void {
     const { spot } = this.host!.sim;
@@ -1458,14 +1474,14 @@ export class SurfRide {
       const sim = this.host!.sim;
       const here = sim.worldToLocal(p.x, p.z);
       const under = sim.crestDepth(wave, here.along) - here.depth;
-      const back = clamp(sample.distToPeel + 8.5, 1.9, 3.4);
+      const back = clamp(sample.distToPeel + 8.2, 2.2, 4.8);
       const at = (ahead: number, out: THREE.Vector3, up: number): THREE.Vector3 => {
         const along = here.along + ahead * spot.peelDir;
         const w = sim.localToWorld(along, sim.crestDepth(wave, along) - under);
         return out.set(w.x, Math.max(sim.heightAt(w.x, w.z) + 0.45, bodyY + up), w.z);
       };
-      desiredPos.lerp(at(-back, new THREE.Vector3(), 1.35), this.tube);
-      desiredLook.lerp(at(7, new THREE.Vector3(), 1), this.tube);
+      desiredPos.lerp(at(-back, new THREE.Vector3(), 1.15), this.tube);
+      desiredLook.lerp(at(7, new THREE.Vector3(), 1.25), this.tube);
     }
   }
 

@@ -2981,10 +2981,11 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
     });
     body.append(restore);
   }
+  body.append(foot);
   const open = () => options.onOpen();
   card.addEventListener("click", (event) => {
     const target = event.target;
-    if (target instanceof Element && (target.closest(".city-delete") || target.closest(".city-restore"))) return;
+    if (target instanceof Element && target.closest(".city-foot, .city-restore")) return;
     open();
   });
   card.addEventListener("keydown", (event) => {

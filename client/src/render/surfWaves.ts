@@ -168,7 +168,7 @@ const faceWidth = (height: number): number => clamp(height / 3, 0.72, 1.7);
 export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, hollow: number, zoneLength: number, time: number, along: number): void {
   const steep = smoothstep((19 - ahead) / 15);
   const shoulder = ahead > 5 ? lerp(1, 0.34, smoothstep((ahead - 5) / (zoneLength * 0.46))) : 1;
-  const thrown = clamp01((2.2 - ahead) / 7) * hollow;
+  const thrown = clamp01((2 - ahead) / 5.4) * hollow;
   // Soft sections crumble at once, hollow ones stay open for a while
   const broken = smoothstep((-ahead - (0.6 + hollow * 7)) / (3 + hollow * 2.5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
