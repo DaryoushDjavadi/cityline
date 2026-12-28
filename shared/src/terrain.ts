@@ -881,11 +881,49 @@ export function skateLevel(city: CityState, anchor: number): number {
   return sum / 16;
 }
 
+/** Anchor of the big airfield on this cell, or -1: three cells wide, two deep, the anchor in the middle of the northern row. */
+function airfieldAnchor(city: CityState, x: number, y: number): number {
+  const kind = city.services[cellIndex(city, x, y)];
+  if (kind === ServiceKind.Airport) return cellIndex(city, x, y);
+  if (kind !== ServiceKind.AirportPart) return -1;
+  for (let dy = -1; dy <= 0; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (inBounds(city, x + dx, y + dy) && city.services[cellIndex(city, x + dx, y + dy)] === ServiceKind.Airport) return cellIndex(city, x + dx, y + dy);
+    }
+  }
+  return -1;
+}
+
+/** One height for the whole airfield, otherwise the runway disappears in the slope. Old airports of a single cell stand as they did. */
+export function airfieldLevel(city: CityState, anchor: number, planned = false): number {
+  const ax = anchor % city.width;
+  const ay = Math.floor(anchor / city.width);
+  let sum = 0;
+  let count = 0;
+  for (let dy = 0; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      if (!inBounds(city, ax + dx, ay + dy)) continue;
+      const cell = cellIndex(city, ax + dx, ay + dy);
+      if (!planned && cell !== anchor && city.services[cell] !== ServiceKind.AirportPart) continue;
+      sum += plotHeight(city, ax + dx, ay + dy, cell);
+      count += 1;
+    }
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+/** Height of a big plot that is levelled as a whole, or null. */
+function lotLevel(city: CityState, x: number, y: number): number | null {
+  const skate = skateAnchor(city, x, y);
+  if (skate >= 0) return skateLevel(city, skate);
+  const airfield = airfieldAnchor(city, x, y);
+  return airfield >= 0 ? airfieldLevel(city, airfield) : null;
+}
+
 /** `pad`: treat this cell as if a building already stood on it. */
 export function cellHeight(city: CityState, x: number, y: number, pad = -1): number {
   if (!inBounds(city, x, y)) return 0;
-  const skate = skateAnchor(city, x, y);
-  return skate >= 0 ? skateLevel(city, skate) : plotHeight(city, x, y, pad);
+  return lotLevel(city, x, y) ?? plotHeight(city, x, y, pad);
 }
 
 function plotHeight(city: CityState, x: number, y: number, pad: number): number {
@@ -1006,8 +1044,8 @@ function cornerHeight(city: CityState, vx: number, vy: number, pad = -1): number
     if (!inBounds(city, x, y)) continue;
     const index = cellIndex(city, x, y);
     // The slab stays level up to its edge, also next to a street that lies higher or lower
-    const skate = skateAnchor(city, x, y);
-    if (skate >= 0) return skateLevel(city, skate);
+    const level = lotLevel(city, x, y);
+    if (level !== null) return level;
     const height = cellHeight(city, x, y, pad);
     sum += height;
     count += 1;

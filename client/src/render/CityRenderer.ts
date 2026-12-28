@@ -63,6 +63,7 @@ import {
   isFunparkService,
   skateSite,
   type SkatePiece,
+  airfieldLevel,
   padHeight,
   isBigAirport,
   isBigTierpark,
@@ -2862,7 +2863,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.buildGhostGroup.position.set(pose.x, pose.y - 0.1, pose.z);
       funparkTurn(pose, kind, this.buildGhostGroup.quaternion, ghostSize);
     } else {
-      const ground = kind === ServiceKind.Skatepark ? skateSite(city, spec.cell).y : kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
+      const ground = kind === ServiceKind.Skatepark ? skateSite(city, spec.cell).y : kind === ServiceKind.Airport ? airfieldLevel(city, spec.cell, true) : kind === ServiceKind.SnowCannon || kind === ServiceKind.Lamp ? sampleLiveTerrainHeight(city, world.x, world.z) : padHeight(city, spec.cell);
       this.buildGhostGroup.position.set(world.x, ground + 0.04, world.z);
       this.buildGhostGroup.quaternion.identity();
     }
@@ -6963,7 +6964,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!instances) return;
     const slot = this.modelSlot.get(key) ?? 0;
     if (slot >= 700) return;
-    const base = key === "airport" ? 1.28 : key === "tierparkSmall" ? 0.335 : 1;
+    const base = key === "tierparkSmall" ? 0.335 : 1;
     const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
     this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
     if (OUTLINE_KEYS.has(key)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
@@ -8064,7 +8065,7 @@ function utilityBadge(): THREE.CanvasTexture {
 
 /** 0.139: Parkschild name plate (dark sign, cream letters) floating above a teammate's pin. */
 /** Name above another player's figure. */
-function nameSign(name: string): THREE.Sprite {
+export function nameSign(name: string): THREE.Sprite {
   const sprite = peerLabel(name);
   sprite.userData.ratio = sprite.scale.x / sprite.scale.y;
   return sprite;

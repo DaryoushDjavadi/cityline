@@ -48,6 +48,11 @@ a.send("chat", { text: "Hallo Bo" });
 b.send("snowboard", { x: 5, y: 1, z: 6, yaw: 1, speed: 3, gear: "lift", lift: { cell: 9, along: 12.5, seat: 1 }, active: true });
 await wait(700);
 assert.deepEqual(a.last("snowboard")?.lift, { cell: 9, along: 12.5, seat: 1 }, "the place on the chairlift arrives");
+a.send("mine", { cell: 12, act: "fuse", passage: 3 });
+b.send("mine", { cell: 12, x: 1, z: -2, yaw: 0.5 });
+await wait(400);
+assert.equal(b.last("mine")?.act, "fuse", "the lit fuse in the mine arrives");
+assert.equal(a.last("mine")?.z, -2, "the friend in the mine arrives");
 assert.ok(JSON.stringify(b.last("chat")).includes("Hallo Bo"), "chat arrives");
 
 // Ada builds a road: Bo gets the same city

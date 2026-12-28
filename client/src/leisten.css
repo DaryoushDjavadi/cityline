@@ -1185,6 +1185,17 @@ body[data-mine="on"] :is(#topbar, #quest, #coop-bar) { display: none !important;
 .mine-assist-btn { border: 0; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 17px/1.1 var(--cl-text); letter-spacing: 0; box-shadow: 0 4px 0 var(--ls-gelb-tief); }
 .mine-assist-target { background: rgba(91, 76, 88, 0.16); font-size: 14px; }
 .mine-assist-combo { background: var(--ls-rot); color: #fff; font-size: 14px; }
+.mine-ctx-actions .mine-assist-btn { display: grid; justify-items: center; gap: 5px; min-width: 168px; min-height: 76px; padding: 10px 16px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.mine-discover-banner span, .mine-blast-banner span, .mine-blast-meta, .mine-mat-count { font-size: 14px; }
+.mine-blast-label { font-size: 15px !important; }
+.mine-ctx-actions .mine-assist-btn[hidden] { display: none; }
+.mine-assist-btn.away { background: var(--ls-karte); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
+.mine-assist-btn.away .mine-load { visibility: hidden; }
+.mine-load { width: 100%; height: 8px; border-radius: 4px; background: rgba(91, 76, 88, 0.25); overflow: hidden; }
+.mine-load i { display: block; height: 100%; width: 0; background: var(--ls-rot); }
+.mine-hit { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); padding: 6px 14px; border-radius: 10px; background: var(--ls-karte); color: var(--ls-tinte); font: 400 20px/1.15 var(--cl-sign); white-space: nowrap; opacity: 0; pointer-events: none; }
+.mine-hit[data-hit="perfect"] { background: var(--ls-gelb); }
+.mine-hit[data-hit="weak"] { font-size: 16px; }
 .mine-popup { border: 0; background: var(--ls-karte); color: var(--ls-tinte); font: 700 16px/1.2 var(--cl-text); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
 .mine-popup.assisted { background: var(--ls-gelb); }
 @media (max-width: 520px) {

@@ -564,6 +564,8 @@ export function harvestAtMine(
   city: CityState,
   index: number,
   mat: MineMaterial,
+  /** A load broken with full hits only is worth half as much again. */
+  full = false,
 ): { steel: number; ore: number; funds: number } {
   const status = mineStatus(city, index);
   if (!status) return { steel: 0, ore: 0, funds: 0 };
@@ -571,13 +573,14 @@ export function harvestAtMine(
   if (veins <= 0) return { steel: 0, ore: 0, funds: 0 };
   const spec = mineMaterialSpec(mat);
   const veinMult = mineVeinBonusMult(veins);
-  const mult = (status.shaft ? 1.25 : 1) * veinMult;
+  const extra = full ? 1.5 : 1;
+  const mult = (status.shaft ? 1.25 : 1) * veinMult * extra;
   let steelGain = 0;
   let oreGain = 0;
   const fundsGain = Math.round(spec.funds * mult);
   if (spec.steel > 0) {
     const cur = city.steel ?? 0;
-    const add = Math.max(1, Math.round(spec.steel * (status.foundry ? 1.35 : 1) * veinMult));
+    const add = Math.max(1, Math.round(spec.steel * (status.foundry ? 1.35 : 1) * veinMult * extra));
     const next = Math.min(STEEL_STOCK_MAX, cur + add);
     steelGain = next - cur;
     city.steel = next;
@@ -593,4 +596,53 @@ export function harvestAtMine(
     city.funds += fundsGain;
   }
   return { steel: steelGain, ore: oreGain, funds: fundsGain };
+}
+
+// ------------------------------------------------------------------ 0.244 Working a vein by hand
+
+/** Blows a load of ore takes, in units of power. */
+export const MINE_LOAD = 6;
+/** The ring closes on the weak spot at this share of its way. */
+export const MINE_RING_PEAK = 0.78;
+
+export type MineHit = "perfect" | "good" | "weak";
+export const MINE_HIT_POWER: Record<MineHit, number> = { perfect: 2, good: 1.25, weak: 0.35 };
+
+/** Seconds from ring to ring; faster with every full hit in a row. */
+export function mineRingPeriod(streak: number): number {
+  return Math.max(0.85, 1.25 - streak * 0.07);
+}
+
+export function mineHitQuality(phase: number, period: number): MineHit {
+  const off = Math.abs(phase - MINE_RING_PEAK) * period;
+  return off <= 0.1 ? "perfect" : off <= 0.25 ? "good" : "weak";
+}
+
+/** Underground messages between players in one room: where they stand and what they do there. */
+export interface MineMessage {
+  cell: number;
+  gone?: true;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  act?: "fuse" | "hit" | "break";
+  passage?: number;
+  power?: number;
+}
+
+export function cleanMineMessage(value: unknown): MineMessage | null {
+  if (!value || typeof value !== "object") return null;
+  const body = value as Record<string, unknown>;
+  if (!Number.isInteger(body.cell) || (body.cell as number) < 0 || (body.cell as number) > 1e6) return null;
+  const cell = body.cell as number;
+  if (body.gone === true) return { cell, gone: true };
+  if (body.act !== undefined) {
+    if (body.act !== "fuse" && body.act !== "hit" && body.act !== "break") return null;
+    if (!Number.isInteger(body.passage) || (body.passage as number) < 0 || (body.passage as number) >= MINE_PASSAGE_COUNT) return null;
+    const power = typeof body.power === "number" && Number.isFinite(body.power) ? Math.max(0, Math.min(2, body.power)) : 0;
+    return { cell, act: body.act, passage: body.passage as number, power };
+  }
+  const { x, z, yaw } = body;
+  if (typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number" || ![x, z, yaw].every(Number.isFinite) || Math.abs(x) > 40 || Math.abs(z) > 40) return null;
+  return { cell, x, z, yaw };
 }

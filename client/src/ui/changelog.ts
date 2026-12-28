@@ -8,8 +8,8 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.244.0",
-    at: "28. Dez 2026, 19:45 Uhr",
-    title: "Gärten und Lift zu zweit",
+    at: "28. Dez 2026, 20:38 Uhr",
+    title: "Gärten, Lift und Mine zu zweit",
     items: [
       "Neues Haus-Upgrade Garten: Terrasse, Beete, Obstbaum, Zaun und Hecken",
       "Jedes Haus hält von Anfang an Platz frei: hinten Rasen für Garten, Pool, Pavillon und Gewächshaus, seitlich eine Einfahrt fürs Carport",
@@ -20,6 +20,9 @@ export const CHANGELOG: PatchNote[] = [
       "Im Park bringt dich erst das zweite Esc zurück in die Stadt",
       "Zusammen im Sessellift: Setz dich neben deinen Freund, auch wenn er schon unterwegs ist",
       "Meldungen wie das Hafenfest sind viel kleiner und gehen mit × weg, Entscheidungen lassen sich zur Seite legen",
+      "Mine zu zweit: Ihr seht euch im Stollen, Sprengungen und Funde gelten sofort für beide, und mit Dazukommen bist du direkt dabei",
+      "Hacken in der Mine neu: Schlag zu, wenn der Ring auf dem Punkt sitzt. Das Erz bricht Stück für Stück, drei Volltreffer ergeben eine volle Lore mit halb so viel Ertrag obendrauf",
+      "Der Flughafen ragt nicht mehr in die Straße und steht auch am Hang eben",
     ],
   },
   {

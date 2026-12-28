@@ -29,4 +29,17 @@ for (const tile of around) if (shared.applyCommand(city, { type: "zoo", zoo: { o
 const bare = coaster.stats!.excitement;
 console.log(`Achterbahn: ${thrill} mit Grün, ${bare} nach dem Abräumen von ${gone} Feldern`);
 assert.ok(gone > 0 && bare < thrill, "clearing the trees lowers the thrill");
+
+// Every airfield lies level, on slopes too
+for (const { id } of Object.values(shared.SHOW_TOWNS)) {
+  const place = createShowTown(id);
+  place.services.forEach((kind, i) => {
+    if (kind !== shared.ServiceKind.Airport) return;
+    const x = i % place.width;
+    const y = Math.floor(i / place.width);
+    const corners = [];
+    for (let vy = y; vy <= y + 2; vy += 1) for (let vx = x - 1; vx <= x + 2; vx += 1) corners.push(shared.vertexHeight(place, vx, vy));
+    assert.ok(Math.max(...corners) - Math.min(...corners) < 1e-6, `airfield in ${id} is level: ${corners.map((c) => c.toFixed(1))}`);
+  });
+}
 console.log("cursor-list-tests ok");

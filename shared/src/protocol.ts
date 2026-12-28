@@ -1,3 +1,4 @@
+import { MINE_PASSAGE_COUNT, isMineMaterial } from "./mine.ts";
 import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
@@ -230,7 +231,7 @@ function parseSeaOp(raw: unknown): SeaOp | null {
 
 export function parseCommand(raw: unknown): Command | null {
   if (!raw || typeof raw !== "object") return null;
-  const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; from?: unknown; to?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown; mode?: unknown };
+  const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; from?: unknown; to?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown; mode?: unknown; passage?: unknown; material?: unknown; full?: unknown };
   if (command.type === "road" || command.type === "bridge" || command.type === "fill" || command.type === "bulldoze" || command.type === "line" || command.type === "pipe") {
     if (!Array.isArray(command.cells)) return null;
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
@@ -392,6 +393,14 @@ export function parseCommand(raw: unknown): Command | null {
   }
   if (command.type === "mine") {
     if (!Number.isInteger(command.index) || typeof command.action !== "string") return null;
+    if (command.action === "blast" || command.action === "discover") {
+      if (!Number.isInteger(command.passage) || (command.passage as number) < 0 || (command.passage as number) >= MINE_PASSAGE_COUNT) return null;
+      return { type: "mine", index: command.index as number, action: command.action, passage: command.passage as number };
+    }
+    if (command.action === "toggleMat" || command.action === "harvest") {
+      if (!isMineMaterial(command.material)) return null;
+      return { type: "mine", index: command.index as number, action: command.action, material: command.material, ...(command.action === "harvest" && command.full === true ? { full: true } : {}) };
+    }
     if (command.action !== "shaft" && command.action !== "furnace" && command.action !== "foundry" && command.action !== "smelt") return null;
     return { type: "mine", index: command.index as number, action: command.action };
   }

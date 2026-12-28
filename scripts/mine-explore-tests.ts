@@ -15,7 +15,9 @@ import {
   mineVeinCount,
   saveToCity,
   Zone,
+  parseCommand,
 } from "../shared/src/index.ts";
+import { MINE_HIT_POWER, MINE_LOAD, MINE_RING_PEAK, cleanMineMessage, mineHitQuality, mineRingPeriod } from "../shared/src/mine.ts";
 
 let passed = 0;
 let failed = 0;
@@ -158,8 +160,11 @@ ok("legacy save without mines loads cleanly", legacyLoaded !== null && mineCellE
 
     // Hub center -> alignment -> ore vein -> back
     const toAlign = walkSegment(0, 0, startX, startZ, mask);
-    const toVein = walkSegment(startX, startZ, targetX, targetZ, mask);
-    const backHome = walkSegment(targetX, targetZ, startX, startZ, mask);
+    // Along the corridor into the chamber, there to the front of the vein (veins may sit beside the way)
+    const midX = layout.dx !== 0 ? targetX : startX;
+    const midZ = layout.dz !== 0 ? targetZ : startZ;
+    const toVein = walkSegment(startX, startZ, midX, midZ, mask) && walkSegment(midX, midZ, targetX, targetZ, mask);
+    const backHome = walkSegment(targetX, targetZ, midX, midZ, mask) && walkSegment(midX, midZ, startX, startZ, mask);
     ok(`shaft ${layout.id} walkable in 0.05 steps to vein and back`, toAlign && toVein && backHome, {
       id: layout.id,
       toAlign,
@@ -177,10 +182,55 @@ ok("legacy save without mines loads cleanly", legacyLoaded !== null && mineCellE
     }
 
     // Outer chamber wall behind vein must still block!
-    const beyondX = layout.featurePos[0] + layout.dx * 1.8;
-    const beyondZ = layout.featurePos[2] + layout.dz * 1.8;
+    const beyondX = layout.featurePos[0] - layout.face[0] * 1.8;
+    const beyondZ = layout.featurePos[2] - layout.face[1] * 1.8;
     ok(`shaft ${layout.id} outer chamber wall blocks`, !isMinePointWalkable(beyondX, beyondZ, mask));
   }
+}
+
+// 0.244: what happens underground reaches the other players in the room
+{
+  for (const command of [
+    { type: "mine", index: 5, action: "blast", passage: 0 },
+    { type: "mine", index: 5, action: "discover", passage: 7 },
+    { type: "mine", index: 5, action: "toggleMat", material: "coal" },
+    { type: "mine", index: 5, action: "harvest", material: "gold" },
+    { type: "mine", index: 5, action: "harvest", material: "gold", full: true },
+  ] as const) ok(`server understands ${command.action}`, JSON.stringify(parseCommand(command)) === JSON.stringify(command), parseCommand(command));
+  ok("server refuses a wall that does not exist", parseCommand({ type: "mine", index: 5, action: "blast", passage: 8 }) === null);
+  ok("server refuses half a wall", parseCommand({ type: "mine", index: 5, action: "discover", passage: 1.5 }) === null);
+  ok("server refuses unknown ore", parseCommand({ type: "mine", index: 5, action: "harvest", material: "uranium" }) === null);
+
+  const before = city.funds;
+  const again = applyCommand(city, { type: "mine", index: mineIdx, action: "discover", passage: 0 });
+  ok("second finder gets no no and no money", again.ok && city.funds === before, again);
+  const twice = applyCommand(city, { type: "mine", index: mineIdx, action: "blast", passage: 0 });
+  ok("second blast of the same wall costs nothing", twice.ok && city.funds === before, twice);
+  applyCommand(city, { type: "mine", index: mineIdx, action: "harvest", material: "gold" });
+  const plain = city.funds - before;
+  applyCommand(city, { type: "mine", index: mineIdx, action: "harvest", material: "gold", full: true });
+  ok("a full cart brings half as much again", Math.abs(city.funds - before - plain - plain * 1.5) <= 1, { plain, all: city.funds - before });
+}
+
+// 0.244: timing of the blows
+{
+  const period = mineRingPeriod(0);
+  ok("ring on the spot = full hit", mineHitQuality(MINE_RING_PEAK, period) === "perfect");
+  ok("a little early = good", mineHitQuality(MINE_RING_PEAK - 0.2 / period, period) === "good");
+  ok("just hammering = weak", mineHitQuality(0.15, period) === "weak");
+  ok("rings get faster, but never too fast", mineRingPeriod(3) < period && mineRingPeriod(99) >= 0.85);
+  ok("three full hits break a load", MINE_HIT_POWER.perfect * 3 >= MINE_LOAD && MINE_HIT_POWER.weak * 10 < MINE_LOAD);
+  ok("message: pose passes", cleanMineMessage({ cell: 3, x: 1, z: -2, yaw: 0.5, junk: 1 }) !== null);
+  ok("message: act passes", cleanMineMessage({ cell: 3, act: "hit", passage: 2, power: 99 })?.power === 2);
+  ok("message: nonsense stays out", cleanMineMessage({ cell: 3, x: 1e9, z: 0, yaw: 0 }) === null && cleanMineMessage({ cell: -1, gone: true }) === null && cleanMineMessage({ cell: 1, act: "win", passage: 0 }) === null);
+}
+
+// 0.244: everybody can get at every vein
+for (const layout of PASSAGE_LAYOUTS) {
+  const mask = (1 << layout.id) | (layout.parent >= 0 ? 1 << layout.parent : 0);
+  const [fx, , fz] = layout.featurePos;
+  const at = [fx + layout.face[0] * 2.2, fz + layout.face[1] * 2.2] as const;
+  ok(`vein ${layout.id} has room in front`, isMinePointWalkable(at[0], at[1], mask), at);
 }
 
 console.log(`mine-explore-tests: ${passed} passed, ${failed} failed`);

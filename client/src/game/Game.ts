@@ -2,7 +2,8 @@ import { BASE_URL } from "../base.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { checkForUpdate } from "../ui/updateBanner.ts";
-import { showLiftInvite } from "../ui/liftInvite.ts";
+import { showCoopInvite } from "../ui/coopInvite.ts";
+import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
@@ -12,7 +13,7 @@ import { initQuestNudge } from "../ui/questNudge.ts";
 import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CloudProfile, type CloudStatus } from "./cloudProfile.ts";
-import { CityRenderer, lampHasPower } from "../render/CityRenderer.ts";
+import { CityRenderer, lampHasPower, nameSign } from "../render/CityRenderer.ts";
 import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
@@ -25,7 +26,7 @@ import {
   loadDemoBuddyPref,
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
-import { sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
@@ -884,6 +885,8 @@ export class Game {
     lastAssistVisible: boolean;
     lastAssistTarget: string;
     lastCombo: number;
+    load: HTMLElement | null;
+    lastLoad: number;
   } | null = null;
   private mineNearbyWallId = -1;
   private mineDiscoverTimer: number | null = null;
@@ -2458,7 +2461,7 @@ export class Game {
     this.emitRidePresence(time, false);
     this.emitFigure(time);
     this.emitWaves(time);
-    this.offerLiftSeat(time);
+    this.offerCompany(time);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -5511,6 +5514,7 @@ export class Game {
       if (message) this.receiveChat(message, false);
     });
     socket.on("peer", (payload: unknown) => this.receivePeer(payload));
+    socket.on("mine", (payload: unknown) => this.receiveMine(payload));
     socket.on("brawlState", (payload: unknown) => {
       this.parkView.receiveNetBrawl(payload ? parseBrawlSnapshot(payload) : null);
     });
@@ -5777,18 +5781,24 @@ export class Game {
 
   private liftInviteAt = 0;
 
-  /** A friend rides up and there is a place beside them: sit down with one tap, no matter how far they are. */
-  private offerLiftSeat(time: number): void {
+  /** A friend rides up with a free place beside them, or is down in a mine: join with one tap, no matter how far they are. */
+  private offerCompany(time: number): void {
     if (time - this.liftInviteAt < 400) return;
     this.liftInviteAt = time;
     const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.wakeboardRide.active || this.pitbikeRide.active
-      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
+      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
     const seats = busy ? [] : this.view.peerFigures.liftSeats();
     const friend = seats.find((seat) => {
       const lift = this.view.skiResort.liftAt(seat.cell);
       return lift && liftChairToJoin(lift.model.id, lift.line.length, seat.cell, seats) !== null;
     });
-    showLiftInvite(friend ?? null, (cell) => this.startSnowboarding(cell, true));
+    if (friend) {
+      showCoopInvite({ key: `lift:${friend.id}`, text: `${friend.name} sitzt im Lift`, button: "Dazusetzen", join: () => this.startSnowboarding(friend.cell, true) });
+      return;
+    }
+    const now = performance.now();
+    const miner = busy ? undefined : [...this.mineFriends].find(([, at]) => now - at.at < 4000 && this.city.zones[at.cell] === Zone.Mine);
+    showCoopInvite(miner ? { key: `mine:${miner[0]}`, text: `${miner[1].name} ist in der Mine`, button: "Dazukommen", join: () => this.enterMine(miner[1].cell) } : null);
   }
 
   /** The first player in the room says how the waves run where somebody surfs. */
@@ -9180,9 +9190,12 @@ export class Game {
     const passages = minePassages(this.city, cell);
     const staff = employeesAt(this.city, cell);
     if (!this.mineScene) {
-      this.mineScene = new MineScene(this.view.renderer, this.view.gfxLevel().level === "low");
+      this.mineScene = new MineScene(this.view.renderer, this.view.gfxLevel().level === "low", nameSign);
     }
+    showCoopInvite(null);
     this.mineCell = cell;
+    this.minePoseKey = "";
+    this.mineSyncIn = 0;
     this.mineNearbyWallId = -1;
     this.mineSessionSteel = 0;
     this.mineSessionFunds = 0;
@@ -9190,7 +9203,8 @@ export class Game {
     this.view.renderer.toneMappingExposure = 1.08;
 
     this.mineScene.open(passages, explore.blasted, explore.discovered, activeMats, staff.length, Boolean(status?.shaft), {
-      onHarvest: (mat, assisted) => this.handleMineHarvest(mat, assisted),
+      onHarvest: (mat, assisted, full) => this.handleMineHarvest(mat, assisted, full),
+      onAct: (act, passage, power) => this.sendMine({ cell: this.mineCell, act, passage, power }),
       onEnableMaterial: (mat) => {
         if (this.mineCell < 0) return;
         if (mineVeinCount(this.city, this.mineCell, mat) <= 0) return;
@@ -9222,6 +9236,7 @@ export class Game {
       window.clearTimeout(this.mineDiscoverTimer);
       this.mineDiscoverTimer = null;
     }
+    this.sendMine({ cell, gone: true });
     this.mineScene.close();
     this.mineCell = -1;
     delete document.body.dataset.mine;
@@ -9253,11 +9268,11 @@ export class Game {
     playSfx("toggle");
   }
 
-  private handleMineHarvest(mat: MineMaterial, assisted: boolean): void {
+  private handleMineHarvest(mat: MineMaterial, assisted: boolean, full: boolean): void {
     if (this.mineCell < 0 || !this.mineScene?.active) return;
     const steelBefore = this.city.steel ?? 0;
     const fundsBefore = this.city.funds;
-    this.applyLocal({ type: "mine", index: this.mineCell, action: "harvest", material: mat });
+    this.applyLocal({ type: "mine", index: this.mineCell, action: "harvest", material: mat, ...(full ? { full } : {}) }, true);
     const steelGain = Math.max(0, (this.city.steel ?? 0) - steelBefore);
     const fundsGain = Math.max(0, this.city.funds - fundsBefore);
     this.mineSessionSteel += steelGain;
@@ -9267,7 +9282,7 @@ export class Game {
     if (steelGain > 0) chunks.push(`+${steelGain} Stahl`);
     if (fundsGain > 0) chunks.push(`+${fundsGain.toLocaleString("de-DE")} €`);
     if (chunks.length === 0) chunks.push(spec.id === "iron" ? "Stahllager voll" : spec.rewardLabel);
-    this.showMineYieldPopup(`${spec.short}: ${chunks.join(" · ")}`, spec.accent, assisted);
+    this.showMineYieldPopup(`${full ? "Volle Lore! " : ""}${spec.short}: ${chunks.join(" · ")}`, spec.accent, assisted);
   }
 
   private triggerMineBlast(passageId?: number): void {
@@ -9304,15 +9319,76 @@ export class Game {
   private handleMineDiscover(passageId: number): void {
     if (this.mineCell < 0 || !this.mineScene?.active) return;
     const fundsBefore = this.city.funds;
-    const res = this.applyLocal({ type: "mine", index: this.mineCell, action: "discover", passage: passageId });
+    const res = this.applyLocal({ type: "mine", index: this.mineCell, action: "discover", passage: passageId }, true);
     if (!res.ok) return;
     const fundsGain = Math.max(0, this.city.funds - fundsBefore);
     this.mineSessionFunds += fundsGain;
+    this.announceMineFind(passageId, fundsGain);
     const explore = mineCellExplore(this.city, this.mineCell);
     const activeMats = mineMaterials(this.city, this.mineCell);
     this.mineScene.setExplorationState(explore.blasted, explore.discovered, activeMats);
     this.syncMineHudButtons();
+  }
 
+  private sendMine(message: MineMessage): void {
+    if (this.mode === "multi" && this.peers.length > 1) this.socket?.emit("mine", message);
+  }
+
+  /** Where friends are underground, with or without the own figure beside them. */
+  private readonly mineFriends = new Map<string, { cell: number; name: string; at: number }>();
+  private minePoseAt = 0;
+  private minePoseKey = "";
+  private mineSyncIn = 0;
+
+  private receiveMine(payload: unknown): void {
+    const message = cleanMineMessage(payload);
+    const { playerId: id, name } = (payload ?? {}) as { playerId?: unknown; name?: unknown };
+    if (!message || typeof id !== "string" || !id || id === this.playerId) return;
+    const here = Boolean(this.mineScene?.active) && message.cell === this.mineCell;
+    if (message.gone) {
+      this.mineFriends.delete(id);
+      this.mineScene?.removeFriend(id);
+      return;
+    }
+    const who = typeof name === "string" && name ? name : "Mitspieler";
+    this.mineFriends.set(id, { cell: message.cell, name: who, at: performance.now() });
+    if (!here) return;
+    if (message.act) this.mineScene!.friendAct(id, message.act, message.passage!, message.power ?? 0);
+    else this.mineScene!.setFriend(id, who, this.lookOf(id) ?? defaultAvatarForSeed(id), message.x!, message.z!, message.yaw!);
+  }
+
+  /** Own steps to the friends, their changes into this scene. */
+  private shareMine(dt: number, time: number): void {
+    const mine = this.mineScene!;
+    this.mineSyncIn -= dt;
+    if (this.mineSyncIn <= 0) {
+      this.mineSyncIn = 0.2;
+      const explore = mineCellExplore(this.city, this.mineCell);
+      const key = `${explore.blasted}:${explore.discovered}:${this.city.skills[this.mineCell]}`;
+      const found = mine.syncWithCity(explore.blasted, explore.discovered, mineMaterials(this.city, this.mineCell), 0.2);
+      for (const id of found) this.announceMineFind(id, 0);
+      if (key !== this.mineSeen) {
+        this.mineSeen = key;
+        this.syncMineHudButtons();
+      }
+      // The first of us down here counts what the miners bring up
+      mine.autoLead = this.mode !== "multi" || mine.friendIds().every((id) => id > this.playerId);
+    }
+    if (time - this.minePoseAt < 90) return;
+    const { x, z, yaw } = mine.pose;
+    const key = `${x.toFixed(2)}:${z.toFixed(2)}:${yaw.toFixed(2)}`;
+    if (key === this.minePoseKey && time - this.minePoseAt < 1000) return;
+    this.minePoseKey = key;
+    this.minePoseAt = time;
+    this.sendMine({ cell: this.mineCell, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 100) / 100 });
+  }
+
+  private mineSeen = "";
+
+  /** Banner for a new vein or treasure; without a bonus a friend has found it (the money is in the same till). */
+  private announceMineFind(passageId: number, fundsGain: number): void {
+    const own = fundsGain > 0;
+    const bonus = own ? ` · +${fundsGain} € Fundprämie` : " · von deinem Mitspieler gefunden";
     const spec = minePassages(this.city, this.mineCell)[passageId];
     if (spec?.kind === "vein" && spec.material) {
       const mSpec = mineMaterialSpec(spec.material);
@@ -9322,17 +9398,17 @@ export class Game {
         ? `Neue ${mSpec.name}-Ader entdeckt! (${count}/${total})`
         : `${mSpec.name}-Ader entdeckt!`;
       const sub = count > 1
-        ? `+${Math.round((count - 1) * 45)} % Ertrag · +${fundsGain} € Fundprämie`
-        : `Arbeiter starten automatisch · +${fundsGain} € Fundprämie`;
+        ? `+${Math.round((count - 1) * 45)} % Ertrag${bonus}`
+        : `Arbeiter starten automatisch${bonus}`;
       this.showMineDiscoverBanner(title, sub, mSpec.accent);
-      this.noteMilestone(`hat eine ${mSpec.name}-Ader in der Mine entdeckt`);
+      if (own) this.noteMilestone(`hat eine ${mSpec.name}-Ader in der Mine entdeckt`);
     } else if (spec?.kind === "cache") {
       this.showMineDiscoverBanner(
         `${spec.cacheLabel ?? "Kristall-Fund"} entdeckt!`,
-        `Schatz geborgen · +${fundsGain.toLocaleString("de-DE")} €`,
+        own ? `Schatz geborgen · +${fundsGain.toLocaleString("de-DE")} €` : "Dein Mitspieler hat den Schatz geborgen",
         "#78e4ff",
       );
-      this.noteMilestone("hat einen Kristall-Schatz in der Mine gefunden");
+      if (own) this.noteMilestone("hat einen Kristall-Schatz in der Mine gefunden");
     }
   }
 
@@ -9352,21 +9428,24 @@ export class Game {
     }, 3400);
   }
 
-  private triggerMineAssist(target?: MineMaterial): void {
-    if (!this.mineScene?.active || this.mineCell < 0) return;
-    const discovered = mineDiscoveredMaterials(this.city, this.mineCell);
-    if (discovered.length === 0) {
-      this.showMineYieldPopup("Erst einen Gang aufsprengen & eine Erzader finden!", "#f0a238", false);
-      playSfx("reject");
+  /** One blow at the vein in reach; the button and the space bar only say when. */
+  private strikeMine(): void {
+    const mine = this.mineScene;
+    if (!mine?.active || this.mineCell < 0) return;
+    const hit = mine.strike();
+    if (!hit) {
+      if (!mine.atVein) {
+        this.showMineYieldPopup(mineDiscoveredMaterials(this.city, this.mineCell).length ? "Geh nah an eine Erzader heran." : "Erst einen Gang aufsprengen und eine Erzader finden.", "#f0a238", false);
+        playSfx("reject");
+      }
       return;
     }
-    const activeMats = mineMaterials(this.city, this.mineCell);
-    if (!target && activeMats.length === 0) {
-      this.showMineYieldPopup("Aktiviere erst eine entdeckte Erzader!", "#f0a238", false);
-      playSfx("reject");
-      return;
-    }
-    this.mineScene.assistMine(target);
+    const word = this.mineHud?.querySelector(".mine-hit") as HTMLElement | null;
+    if (!word) return;
+    word.textContent = hit === "perfect" ? "Volltreffer!" : hit === "good" ? "Gut" : "Zu früh oder zu spät";
+    word.dataset.hit = hit;
+    word.getAnimations().forEach((a) => a.cancel());
+    word.animate([{ opacity: 1, transform: "translate(-50%, 6px) scale(1.12)" }, { opacity: 1, transform: "translate(-50%, 0) scale(1)", offset: 0.25 }, { opacity: 0, transform: "translate(-50%, -14px)" }], { duration: 700 });
   }
 
   private attachMineInput(): void {
@@ -9377,6 +9456,11 @@ export class Game {
       if (e.button !== 0 && e.pointerType === "mouse") return;
       this.mineDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false };
       try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      // A blow counts when the finger comes down, not when it leaves
+      if (this.mineScene.atVein && this.mineScene.pickAt(e.clientX, e.clientY, canvas.getBoundingClientRect())?.kind === "vein") {
+        this.strikeMine();
+        this.mineDrag.moved = true;
+      }
     };
     const onPointerMove = (e: PointerEvent) => {
       if (!this.mineScene?.active || !this.mineDrag || e.pointerId !== this.mineDrag.id) return;
@@ -9398,7 +9482,7 @@ export class Game {
         if (hit?.kind === "wall") {
           this.triggerMineBlast(hit.passageId);
         } else if (hit?.kind === "vein") {
-          this.triggerMineAssist(hit.material);
+          this.strikeMine();
         }
       }
     };
@@ -9412,7 +9496,7 @@ export class Game {
       }
       if (e.code === "Space") {
         e.preventDefault();
-        this.triggerMineAssist();
+        if (!e.repeat) this.strikeMine();
         return;
       }
       const k = e.key.toLowerCase();
@@ -9539,6 +9623,7 @@ export class Game {
         <strong>In Deckung!</strong>
         <span class="mine-blast-time">Sprengung in 1,3 s…</span>
       </div>
+      <div class="mine-hit" aria-hidden="true"></div>
       <div class="mine-popups" aria-live="polite"></div>
       <div class="mine-bottom-wrap">
         <p class="mine-warn" hidden>Noch keine Erzader entdeckt – lauf zu einer brüchigen Felswand und sprenge einen Gang auf!</p>
@@ -9552,21 +9637,25 @@ export class Game {
               <span class="mine-blast-meta">Gratis</span>
             </button>
             <button type="button" class="mine-assist-btn" hidden>
-              <span class="mine-assist-label">Mithelfen!</span>
+              <span class="mine-assist-label">Zuschlagen</span>
               <span class="mine-assist-target">Eisen</span>
-              <span class="mine-assist-combo" hidden>x2</span>
+              <span class="mine-assist-combo" hidden></span>
+              <span class="mine-load"><i></i></span>
             </button>
           </div>
         </div>
         <div class="mine-dock">
-          <p class="mine-hint">WASD / Joystick: Laufen · Ziehen: Umschauen · E / Tippen auf Felswand: Aufsprengen · Leertaste: Mithelfen</p>
+          <p class="mine-hint">WASD / Joystick: Laufen · Ziehen: Umschauen · E / Tippen auf Felswand: Aufsprengen · Leertaste: Zuschlagen, wenn der Ring auf dem Punkt sitzt</p>
           <div class="mine-mats">${cardsHtml}</div>
         </div>
       </div>`;
 
     hud.querySelector(".mine-exit-btn")!.addEventListener("click", () => this.exitMine());
     hud.querySelector(".mine-blast-btn")!.addEventListener("click", () => this.triggerMineBlast());
-    hud.querySelector(".mine-assist-btn")!.addEventListener("click", () => this.triggerMineAssist());
+    hud.querySelector(".mine-assist-btn")!.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.strikeMine();
+    });
     hud.querySelectorAll<HTMLButtonElement>(".mine-mat-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mat = btn.dataset.mat as MineMaterial | undefined;
@@ -9612,6 +9701,8 @@ export class Game {
       lastAssistVisible: false,
       lastAssistTarget: "",
       lastCombo: -1,
+      load: assistBtn?.querySelector(".mine-load i") as HTMLElement | null,
+      lastLoad: -1,
     };
     return hud;
   }
@@ -9668,6 +9759,7 @@ export class Game {
     }
     const info = mine.update(dt);
     if (!mine.active) return;
+    this.shareMine(dt, time);
     mine.render();
     this.paintMineHud(info);
     this.emitPresence(time, false);
@@ -9750,22 +9842,29 @@ export class Game {
     }
 
     if (r.assistBtn) {
-      const showAssist = !!info.targetVein;
-      if (r.lastAssistVisible !== showAssist) {
-        r.lastAssistVisible = showAssist;
-        r.assistBtn.hidden = !showAssist;
+      const strike = info.strike;
+      const show = info.discoveredCount > 0 && info.veins.some((vein) => vein.discovered);
+      if (r.lastAssistVisible !== show) {
+        r.lastAssistVisible = show;
+        r.assistBtn.hidden = !show;
       }
-      if (info.targetVein) {
-        const targetSpec = mineMaterialSpec(info.targetVein);
-        const tText = `${targetSpec.short} (${targetSpec.rewardLabel})`;
-        if (r.assistTarget && r.lastAssistTarget !== tText) {
-          r.lastAssistTarget = tText;
-          r.assistTarget.textContent = tText;
+      if (show) {
+        const text = strike ? (strike.ready ? `${mineMaterialSpec(strike.material).short} (${mineMaterialSpec(strike.material).rewardLabel})` : "Neues Erz kommt …") : "Geh an eine Erzader";
+        if (r.assistTarget && r.lastAssistTarget !== text) {
+          r.lastAssistTarget = text;
+          r.assistTarget.textContent = text;
+          r.assistBtn.classList.toggle("away", !strike);
         }
-        if (r.assistCombo && r.lastCombo !== info.combo) {
-          r.lastCombo = info.combo;
-          r.assistCombo.hidden = info.combo < 2;
-          if (info.combo >= 2) r.assistCombo.textContent = `x${info.combo}`;
+        const streak = strike?.streak ?? 0;
+        if (r.assistCombo && r.lastCombo !== streak) {
+          r.lastCombo = streak;
+          r.assistCombo.hidden = streak < 2;
+          r.assistCombo.textContent = `${streak} Volltreffer`;
+        }
+        const load = strike ? Math.round((1 - strike.left) * 100) : 0;
+        if (r.load && r.lastLoad !== load) {
+          r.lastLoad = load;
+          r.load.style.width = `${load}%`;
         }
       }
     }

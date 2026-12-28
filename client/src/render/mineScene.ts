@@ -1,12 +1,20 @@
 import * as THREE from "three";
 import {
   MINE_MATERIALS,
+  MINE_HIT_POWER,
+  MINE_LOAD,
   MINE_PASSAGE_COUNT,
+  MINE_RING_PEAK,
+  mineHitQuality,
   mineMaterialSpec,
+  mineRingPeriod,
+  type MineHit,
   type MineMaterial,
   type MinePassageSpec,
 } from "../../../shared/src/mine.ts";
 import { playSfx } from "../audio/sfx.ts";
+import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { MineFigure, buildPickaxe } from "./mineFigures.ts";
 
 export interface MineVeinProgress {
   id: MineMaterial;
@@ -39,12 +47,16 @@ export interface MineFrameInfo {
   locationLabel: string;
   blastedCount: number;
   discoveredCount: number;
-  combo: number;
-  assistActive: boolean;
+  /** The vein within reach: what is left of the load, full hits in a row. Null too far away. */
+  strike: { material: MineMaterial; left: number; streak: number; ready: boolean } | null;
 }
 
+/** What happened at a vein or wall, for friends in the same mine. */
+export type MineAct = "fuse" | "hit" | "break";
+
 export interface MineSceneHooks {
-  onHarvest: (mat: MineMaterial, assisted: boolean) => void;
+  onHarvest: (mat: MineMaterial, assisted: boolean, full: boolean) => void;
+  onAct: (act: MineAct, passageId: number, power: number) => void;
   onEnableMaterial: (mat: MineMaterial) => void;
   onBlastComplete: (passageId: number) => void;
   onDiscover: (passageId: number) => void;
@@ -71,6 +83,8 @@ interface PassageLayout {
   /** Extra doorway overlap box so wall-sliding never catches on the corridor seam. */
   seam: Box2D;
   featurePos: [number, number, number];
+  /** Where the vein looks: miners and players stand on this side. */
+  face: [number, number];
   lanternPos: [number, number, number];
   chamberLanternPos: [number, number, number];
 }
@@ -85,7 +99,9 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: -1.75, maxX: 1.75, minZ: -10.8, maxZ: -4.5 },
     chamber: { minX: -3.5, maxX: 3.5, minZ: -16.2, maxZ: -10.5 },
     seam: { minX: -1.65, maxX: 1.65, minZ: -11.3, maxZ: -4.2 },
-    featurePos: [0, 0, -14.8],
+    // Beside the way to the deep shaft, not in front of it
+    featurePos: [-2.6, 0, -13.35],
+    face: [1, 0],
     lanternPos: [1.35, 2.55, -7.6],
     chamberLanternPos: [-2.4, 2.9, -13.2],
   },
@@ -96,7 +112,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: -11.2, maxX: -4.9, minZ: -2.9, maxZ: 0.5 },
     chamber: { minX: -16.8, maxX: -10.9, minZ: -4.4, maxZ: 2.0 },
     seam: { minX: -11.7, maxX: -4.6, minZ: -2.75, maxZ: 0.35 },
-    featurePos: [-15.4, 0, -1.2],
+    featurePos: [-13.85, 0, -3.5],
+    face: [0, 1],
     lanternPos: [-8.1, 2.55, -2.45],
     chamberLanternPos: [-13.8, 2.9, 1.1],
   },
@@ -107,7 +124,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: 4.9, maxX: 11.2, minZ: -2.9, maxZ: 0.5 },
     chamber: { minX: 10.9, maxX: 16.8, minZ: -4.4, maxZ: 2.0 },
     seam: { minX: 4.6, maxX: 11.7, minZ: -2.75, maxZ: 0.35 },
-    featurePos: [15.4, 0, -1.2],
+    featurePos: [13.85, 0, -3.5],
+    face: [0, 1],
     lanternPos: [8.1, 2.55, -2.45],
     chamberLanternPos: [13.8, 2.9, 1.1],
   },
@@ -118,7 +136,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: -4.8, maxX: -2.0, minZ: 4.5, maxZ: 10.2 },
     chamber: { minX: -6.8, maxX: -1.2, minZ: 9.9, maxZ: 15.2 },
     seam: { minX: -4.7, maxX: -2.1, minZ: 4.2, maxZ: 10.7 },
-    featurePos: [-4.0, 0, 14.0],
+    featurePos: [-4.0, 0, 14.3],
+    face: [0, -1],
     lanternPos: [-2.35, 2.55, 7.4],
     chamberLanternPos: [-5.6, 2.9, 12.6],
   },
@@ -129,7 +148,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: 2.0, maxX: 4.8, minZ: 4.5, maxZ: 10.2 },
     chamber: { minX: 1.2, maxX: 6.8, minZ: 9.9, maxZ: 15.2 },
     seam: { minX: 2.1, maxX: 4.7, minZ: 4.2, maxZ: 10.7 },
-    featurePos: [4.0, 0, 14.0],
+    featurePos: [4.0, 0, 14.3],
+    face: [0, -1],
     lanternPos: [2.35, 2.55, 7.4],
     chamberLanternPos: [5.6, 2.9, 12.6],
   },
@@ -140,7 +160,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: -1.65, maxX: 1.65, minZ: -21.8, maxZ: -15.9 },
     chamber: { minX: -3.6, maxX: 3.6, minZ: -27.2, maxZ: -21.5 },
     seam: { minX: -1.55, maxX: 1.55, minZ: -22.3, maxZ: -15.6 },
-    featurePos: [0, 0, -25.8],
+    featurePos: [0, 0, -26.3],
+    face: [0, 1],
     lanternPos: [-1.25, 2.55, -18.8],
     chamberLanternPos: [2.4, 2.9, -24.3],
   },
@@ -151,7 +172,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: -22.4, maxX: -16.5, minZ: -2.85, maxZ: 0.45 },
     chamber: { minX: -27.8, maxX: -22.1, minZ: -4.4, maxZ: 2.0 },
     seam: { minX: -22.9, maxX: -16.2, minZ: -2.7, maxZ: 0.3 },
-    featurePos: [-26.4, 0, -1.2],
+    featurePos: [-26.9, 0, -1.2],
+    face: [1, 0],
     lanternPos: [-19.4, 2.55, -2.4],
     chamberLanternPos: [-24.9, 2.9, 1.1],
   },
@@ -162,7 +184,8 @@ export const PASSAGE_LAYOUTS: readonly PassageLayout[] = [
     corridor: { minX: 16.5, maxX: 22.4, minZ: -2.85, maxZ: 0.45 },
     chamber: { minX: 22.1, maxX: 27.8, minZ: -4.4, maxZ: 2.0 },
     seam: { minX: 16.2, maxX: 22.9, minZ: -2.7, maxZ: 0.3 },
-    featurePos: [26.4, 0, -1.2],
+    featurePos: [26.9, 0, -1.2],
+    face: [-1, 0],
     lanternPos: [19.4, 2.55, -2.4],
     chamberLanternPos: [24.9, 2.9, 1.1],
   },
@@ -180,15 +203,17 @@ interface PassageRuntime {
   featureLight: THREE.PointLight | null;
   glowMats: THREE.MeshStandardMaterial[];
   pulse: number;
+  /** Ore that breaks off blow by blow, power left in this load, seconds until the next one. */
+  crystals: THREE.Mesh[];
+  load: number;
+  regrow: number;
   baseScale: number;
   discoveredVisual: boolean;
 }
 
 interface MinerRig {
   group: THREE.Group;
-  rightArm: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
+  figure: MineFigure;
   assignedPassage: number;
   homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
@@ -223,6 +248,23 @@ const EYE_Y = 1.62;
 const WALK_SPEED = 4.45;
 export const WALL_MARGIN = 0.68;
 const BLAST_DURATION = 1.35;
+/** Near enough to swing at a vein, and how near the rock lets anybody. */
+const REACH = 3.4;
+const ROCK_RADIUS = 1.28;
+const REGROW_SEC = 1.5;
+/** State of the room and of this scene may differ that long (the command is still on its way). */
+const DOUBT_SEC = 3;
+
+interface MinePeer {
+  figure: MineFigure;
+  look: string;
+  sign: THREE.Sprite;
+  x: number;
+  z: number;
+  yaw: number;
+  swing: number;
+  at: number;
+}
 
 function insideBox(b: Box2D, x: number, z: number, margin: number): boolean {
   return x >= b.minX + margin && x <= b.maxX - margin && z >= b.minZ + margin && z <= b.maxZ - margin;
@@ -327,9 +369,21 @@ export class MineScene {
   private time = 0;
   private pickSwing = 0;
   private pickSwingPower = 1;
-  private combo = 0;
-  private comboTimer = 0;
-  private assistFlash = 0;
+  private streak = 0;
+  private ring: { group: THREE.Group; outer: THREE.Mesh; outerMat: THREE.MeshBasicMaterial; dotMat: THREE.MeshBasicMaterial } | null = null;
+  private ringPhase = 0;
+  private ringVein = -1;
+  private ringLock = 0;
+  /** Blows on this load: only full hits make a full cart. */
+  private loadHits: Record<MineHit, number> = { perfect: 0, good: 0, weak: 0 };
+  /** Turn towards the rock after a blow, until this runs out or the player looks around. */
+  private faceTime = 0;
+  /** The fuse belongs to a friend: they pay and tell the city. */
+  private blastRemote = false;
+  private doubt = 0;
+  private readonly friends = new Map<string, MinePeer>();
+  /** Only one player in a mine counts the work of the miners. */
+  public autoLead = true;
 
   // Scratch objects (zero-allocation render loop)
   private readonly raycaster = new THREE.Raycaster();
@@ -346,7 +400,7 @@ export class MineScene {
     workers: 0,
   }));
 
-  constructor(renderer: THREE.WebGLRenderer, lowGfx = false) {
+  constructor(renderer: THREE.WebGLRenderer, lowGfx: boolean, private readonly sign: (name: string) => THREE.Sprite) {
     this.renderer = renderer;
     this.lowGfx = lowGfx;
   }
@@ -382,9 +436,12 @@ export class MineScene {
     this.shakeAmt = 0;
     this.time = 0;
     this.pickSwing = 0;
-    this.combo = 0;
-    this.comboTimer = 0;
-    this.assistFlash = 0;
+    this.streak = 0;
+    this.ringVein = -1;
+    this.ringPhase = 0;
+    this.ringLock = 0;
+    this.faceTime = 0;
+    this.doubt = 0;
     this.blastingPassage = -1;
     this.blastRemaining = 0;
     this.stickX = 0;
@@ -411,6 +468,7 @@ export class MineScene {
     this.buildMiners(scene, this.workerCount);
     this.buildFirstPersonPickaxe(camera);
     this.buildParticlePools(scene);
+    this.buildRing(scene);
 
     this.syncPassageVisibility();
     this.assignMinersToActiveVeins(true);
@@ -457,6 +515,8 @@ export class MineScene {
     this.wallHitMeshes = [];
     this.veinHitMeshes = [];
     this.miners = [];
+    this.friends.clear();
+    this.ring = null;
     this.lanterns = [];
     this.headlamp = null;
     this.blastFlash = null;
@@ -499,6 +559,7 @@ export class MineScene {
   }
 
   public lookBy(dx: number, dy: number): void {
+    this.faceTime = 0;
     this.yaw -= dx * 0.0052;
     this.pitch = Math.max(-0.82, Math.min(0.82, this.pitch - dy * 0.0046));
   }
@@ -508,7 +569,7 @@ export class MineScene {
   }
 
   /** Start the 1.35 s dynamite fuse countdown on a reachable, unblasted rock wall. */
-  public startBlast(passageId: number): boolean {
+  public startBlast(passageId: number, remote = false): boolean {
     if (!this.active || this.blastingPassage >= 0) return false;
     const p = this.passages[passageId];
     if (!p) return false;
@@ -516,6 +577,8 @@ export class MineScene {
     if (p.layout.parent >= 0 && (this.blastedMask & (1 << p.layout.parent)) === 0) return false;
 
     this.blastingPassage = passageId;
+    this.blastRemote = remote;
+    if (!remote) this.hooks?.onAct("fuse", passageId, 0);
     this.blastRemaining = BLAST_DURATION;
     this.fuseSparkAcc = 0;
 
@@ -570,43 +633,273 @@ export class MineScene {
     return null;
   }
 
-  public assistMine(preferred?: MineMaterial): MineMaterial | null {
-    if (!this.active) return null;
-    const nearby = this.findNearbyVein();
-    const mat = preferred ?? nearby?.material ?? this.pickTargetMaterial();
-    if (!mat) return null;
+  // ------------------------------------------------------------------ Working a vein by hand
 
-    if (!this.activeMats.includes(mat)) {
-      this.hooks?.onEnableMaterial(mat);
+  /** One blow with the pickaxe at the vein in reach. What counts is the moment: the ring has to sit on the spot. */
+  public strike(): MineHit | null {
+    const near = this.active ? this.findNearbyVein() : null;
+    if (!near || !this.ring) return null;
+    const p = this.passages[near.passageId]!;
+    if (p.regrow > 0 || this.ringLock > 0) return null;
+    if (!this.activeMats.includes(near.material)) this.hooks?.onEnableMaterial(near.material);
+    if (this.ringVein !== p.spec.id) this.placeRing(p);
+    const hit = mineHitQuality(this.ringPhase, mineRingPeriod(this.streak));
+    const power = MINE_HIT_POWER[hit];
+    this.streak = hit === "perfect" ? Math.min(6, this.streak + 1) : hit === "good" ? this.streak : 0;
+    this.loadHits[hit] += 1;
+    this.pickSwing = 1;
+    this.pickSwingPower = hit === "perfect" ? 1.35 : hit === "good" ? 1.05 : 0.7;
+    this.faceTime = 0.35;
+    this.shakeAmt = Math.max(this.shakeAmt, hit === "perfect" ? 0.09 : hit === "good" ? 0.05 : 0.015);
+    const at = this.ring.group.position;
+    this.emitSparks(at.x, at.y, at.z, near.material, hit === "perfect" ? 18 : hit === "good" ? 9 : 2);
+    playSfx(hit === "perfect" ? "pickaxeHeavy" : "pickaxe");
+    this.hooks?.onAct("hit", p.spec.id, power);
+    this.chip(p, power);
+    if (p.load <= 0) {
+      const full = this.loadHits.perfect >= 3 && this.loadHits.weak === 0;
+      this.breakLoad(p);
+      this.hooks?.onAct("break", p.spec.id, 0);
+      this.hooks?.onHarvest(near.material, true, full);
     }
+    this.placeRing(p);
+    this.ringLock = 0.16;
+    return hit;
+  }
 
-    this.combo = Math.min(5, this.combo + 1);
-    this.comboTimer = 2.6;
-    this.pickSwing = 1.0;
-    this.pickSwingPower = 0.9 + this.combo * 0.12;
-    this.assistFlash = 0.25;
-    this.shakeAmt = Math.max(this.shakeAmt, 0.045 + this.combo * 0.01);
+  public get atVein(): boolean {
+    return this.active && this.findNearbyVein() !== null;
+  }
 
-    // Find the best visual vein instance to pulse & emit sparks from
-    const veinInst = this.findBestVeinInstance(mat);
-    if (veinInst) {
-      veinInst.pulse = 1.0;
-      const [fx, , fz] = veinInst.layout.featurePos;
-      this.emitSparks(fx, 1.45, fz, mat, 8 + this.combo * 2);
+  private chip(p: PassageRuntime, power: number): void {
+    p.load -= power;
+    p.pulse = 1;
+    this.showCrystals(p, 1);
+  }
+
+  /** The load comes off: rocks fly, the vein is bare for a moment. */
+  private breakLoad(p: PassageRuntime): void {
+    p.load = 0;
+    p.regrow = REGROW_SEC;
+    p.pulse = 1.4;
+    this.loadHits = { perfect: 0, good: 0, weak: 0 };
+    const [fx, , fz] = p.layout.featurePos;
+    const [dx, dz] = p.layout.face;
+    this.emitBlastDebris(fx + dx, 1.25, fz + dz, dx * 0.35, dz * 0.35, 14);
+    this.emitSparks(fx + dx, 1.4, fz + dz, p.spec.material ?? "gold", 26);
+    this.shakeAmt = Math.max(this.shakeAmt, 0.14);
+    playSfx("mineYield");
+    this.showCrystals(p, 1);
+  }
+
+  private showCrystals(p: PassageRuntime, grown: number): void {
+    const shown = p.regrow > 0 ? (grown < 1 ? p.crystals.length : 0) : Math.ceil((Math.max(0, p.load) / MINE_LOAD) * p.crystals.length);
+    p.crystals.forEach((crystal, i) => {
+      crystal.visible = i < shown;
+      crystal.scale.copy(crystal.userData.size as THREE.Vector3).multiplyScalar(Math.max(0.01, grown));
+    });
+  }
+
+  private updateLoads(dt: number): void {
+    for (const p of this.passages) {
+      if (p.regrow <= 0) continue;
+      p.regrow = Math.max(0, p.regrow - dt);
+      if (p.regrow === 0) {
+        p.load = MINE_LOAD;
+        this.showCrystals(p, 1);
+      } else if (p.regrow < REGROW_SEC * 0.6) this.showCrystals(p, 1 - p.regrow / (REGROW_SEC * 0.6));
     }
+  }
 
-    const boost = 0.20 + this.combo * 0.045;
-    const cur = (this.matProgress.get(mat) ?? 0) + boost;
-    playSfx(this.combo >= 3 ? "pickaxeHeavy" : "pickaxe");
+  private buildRing(scene: THREE.Scene): void {
+    const flat = (color: number, opacity: number): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+    const group = new THREE.Group();
+    const dotMat = flat(0xf5b83a, 0.95);
+    const outerMat = flat(0xfaf3e4, 0.95);
+    const shade = new THREE.Mesh(new THREE.CircleGeometry(0.235, 40), flat(0x3b2f39, 0.55));
+    const goal = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.215, 40), dotMat);
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 24), dotMat);
+    const outer = new THREE.Mesh(new THREE.RingGeometry(0.17, 0.205, 48), outerMat);
+    [shade, goal, dot, outer].forEach((mesh, i) => {
+      mesh.renderOrder = 20 + i;
+      group.add(mesh);
+    });
+    group.visible = false;
+    scene.add(group);
+    this.ring = { group, outer, outerMat, dotMat };
+  }
 
-    if (cur >= 1) {
-      this.matProgress.set(mat, cur - 1);
-      playSfx("mineYield");
-      this.hooks?.onHarvest(mat, true);
-    } else {
-      this.matProgress.set(mat, cur);
+  /** A new weak spot somewhere on the front of the vein. */
+  private placeRing(p: PassageRuntime): void {
+    const [fx, , fz] = p.layout.featurePos;
+    const [dx, dz] = p.layout.face;
+    const old = this.ring!.group.position.y;
+    const across = (Math.random() * 2 - 1) * 0.62;
+    let y = 0.95 + Math.random() * 0.75;
+    if (Math.abs(y - old) < 0.2) y += y > 1.3 ? -0.3 : 0.3;
+    this.ring!.group.position.set(fx + dx * 1.15 + dz * across, y, fz + dz * 1.15 - dx * across);
+    this.ringPhase = 0;
+    this.ringVein = p.spec.id;
+  }
+
+  private updateRing(dt: number): void {
+    const ring = this.ring;
+    if (!ring || !this.camera) return;
+    this.ringLock = Math.max(0, this.ringLock - dt);
+    const near = this.findNearbyVein();
+    const p = near ? this.passages[near.passageId]! : null;
+    ring.group.visible = Boolean(p && p.regrow <= 0);
+    if (!p) {
+      this.ringVein = -1;
+      this.streak = 0;
+      return;
     }
-    return mat;
+    if (p.regrow > 0) return;
+    if (this.ringVein !== p.spec.id) {
+      this.loadHits = { perfect: 0, good: 0, weak: 0 };
+      this.placeRing(p);
+    }
+    const period = mineRingPeriod(this.streak);
+    this.ringPhase += dt / period;
+    if (this.ringPhase >= 1.12) this.ringPhase = 0;
+    ring.outer.scale.setScalar(Math.max(0.45, 1 + (MINE_RING_PEAK - this.ringPhase) * 2.9));
+    const hit = mineHitQuality(this.ringPhase, period);
+    ring.outerMat.color.setHex(hit === "perfect" ? 0x5fd68b : hit === "good" ? 0xf5b83a : 0xfaf3e4);
+    ring.dotMat.color.setHex(hit === "perfect" ? 0x5fd68b : 0xf5b83a);
+    ring.group.quaternion.copy(this.camera.quaternion);
+    if (this.faceTime > 0) {
+      // Turn along, so that the next spot is in the picture
+      this.faceTime = Math.max(0, this.faceTime - dt);
+      const dx = ring.group.position.x - this.posX;
+      const dz = ring.group.position.z - this.posZ;
+      const turn = Math.atan2(-dx, -dz) - this.yaw;
+      const k = 1 - Math.exp(-dt * 9);
+      this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+      this.pitch += (Math.atan2(ring.group.position.y - EYE_Y, Math.hypot(dx, dz)) * 0.6 - this.pitch) * k;
+    }
+  }
+
+  // ------------------------------------------------------------------ Friends in the same mine
+
+  public get pose(): { x: number; z: number; yaw: number } {
+    return { x: this.posX, z: this.posZ, yaw: this.yaw };
+  }
+
+  public setFriend(id: string, name: string, config: AvatarConfig, x: number, z: number, yaw: number): void {
+    if (!this.scene) return;
+    const look = name + JSON.stringify(config);
+    let friend = this.friends.get(id);
+    if (friend && friend.look !== look) {
+      this.removeFriend(id);
+      friend = undefined;
+    }
+    if (!friend) {
+      const figure = new MineFigure(config, 0.7, 0xd9482c);
+      const sign = this.sign(name);
+      sign.scale.set(0.26 * (sign.userData.ratio as number), 0.26, 1);
+      sign.position.y = 2.1;
+      figure.root.add(sign);
+      figure.root.position.set(x, 0, z);
+      this.scene.add(figure.root);
+      friend = { figure, look, sign, x, z, yaw, swing: 0, at: 0 };
+      this.friends.set(id, friend);
+    }
+    friend.x = x;
+    friend.z = z;
+    friend.yaw = yaw;
+    friend.at = this.time;
+  }
+
+  public removeFriend(id: string): void {
+    const friend = this.friends.get(id);
+    if (!friend) return;
+    friend.sign.material.map?.dispose();
+    friend.sign.material.dispose();
+    this.scene?.remove(friend.figure.root);
+    this.friends.delete(id);
+  }
+
+  public friendIds(): string[] {
+    return [...this.friends.keys()];
+  }
+
+  /** Fuse, blow or broken load of a friend, seen and heard here as well. */
+  public friendAct(id: string, act: MineAct, passageId: number, power: number): void {
+    const p = this.passages[passageId];
+    if (!p || !this.active) return;
+    if (act === "fuse") {
+      this.startBlast(passageId, true);
+      return;
+    }
+    const friend = this.friends.get(id);
+    if (friend) friend.swing = 1;
+    if (act === "break") {
+      if (p.regrow <= 0) this.breakLoad(p);
+      return;
+    }
+    if (p.regrow > 0) return;
+    // The one who gives the last blow gets the load, so a bit stays until it is told
+    this.chip(p, Math.min(power, Math.max(0, p.load - 0.2)));
+    const [fx, , fz] = p.layout.featurePos;
+    this.emitSparks(fx + p.layout.face[0], 1.35, fz + p.layout.face[1], p.spec.material ?? "gold", 4);
+    if (Math.hypot(this.posX - fx, this.posZ - fz) < 9) playSfx("pickaxe");
+  }
+
+  private updateFriends(dt: number): void {
+    for (const [id, friend] of this.friends) {
+      if (this.time - friend.at > 5) {
+        this.removeFriend(id);
+        continue;
+      }
+      const at = friend.figure.root.position;
+      const k = 1 - Math.exp(-dt * 11);
+      const mx = (friend.x - at.x) * k;
+      const mz = (friend.z - at.z) * k;
+      at.x += mx;
+      at.z += mz;
+      // Walk yaw 0 looks along -z, figures along +z
+      const turn = friend.yaw + Math.PI - friend.figure.root.rotation.y;
+      friend.figure.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+      friend.swing = Math.max(0, friend.swing - dt * 2.6);
+      friend.figure.update(dt, Math.hypot(mx, mz) / dt, friend.swing > 0 ? Math.sin(friend.swing * Math.PI) : 0, friend.swing > 0);
+      // Nobody looks at the inside of the other head
+      friend.figure.root.visible = Math.hypot(at.x - this.posX, at.z - this.posZ) > 0.45;
+    }
+  }
+
+  /**
+   * What the room knows about this mine. Walls that others opened fall here too, own ones wait for the
+   * answer; returns the chambers somebody else found.
+   */
+  public syncWithCity(blasted: number, discovered: number, mats: MineMaterial[], dt: number): number[] {
+    const opened = blasted & ~this.blastedMask & 0xff;
+    const found = discovered & ~this.discoveredMask & 0xff;
+    for (let id = 0; id < MINE_PASSAGE_COUNT; id += 1) {
+      if ((opened & (1 << id)) === 0) continue;
+      if (this.blastingPassage === id) {
+        this.blastingPassage = -1;
+        if (this.dynamiteGroup) this.dynamiteGroup.visible = false;
+      }
+      this.blow(id);
+    }
+    const pending = (this.blastedMask & ~blasted) | (this.discoveredMask & ~discovered);
+    this.doubt = pending ? this.doubt + dt : 0;
+    if (this.doubt > DOUBT_SEC) {
+      // The room said no (money gone, mine torn down): back to what is really there
+      this.doubt = 0;
+      this.setExplorationState(blasted, discovered, mats);
+      if (!isMinePointWalkable(this.posX, this.posZ, this.blastedMask)) {
+        this.posX = 0;
+        this.posZ = 1.8;
+      }
+      return [];
+    }
+    if (opened || found || mats.length !== this.activeMats.length || mats.some((mat) => !this.activeMats.includes(mat))) {
+      this.setExplorationState(this.blastedMask | blasted, this.discoveredMask | discovered, mats);
+    }
+    const out: number[] = [];
+    for (let id = 0; id < MINE_PASSAGE_COUNT; id += 1) if (found & (1 << id)) out.push(id);
+    return out;
   }
 
   public update(dt: number): MineFrameInfo {
@@ -614,6 +907,9 @@ export class MineScene {
     this.time += step;
 
     this.updateMovement(step);
+    this.updateLoads(step);
+    this.updateFriends(step);
+    this.updateRing(step);
     this.updateDynamite(step);
     this.checkDiscovery();
     this.updateAmbientAnimation(step);
@@ -668,8 +964,7 @@ export class MineScene {
       locationLabel: this.currentLocationLabel(),
       blastedCount,
       discoveredCount,
-      combo: this.combo,
-      assistActive: this.assistFlash > 0,
+      strike: nearbyVein ? { material: nearbyVein.material, left: Math.max(0, this.passages[nearbyVein.passageId]!.load / MINE_LOAD), streak: this.streak, ready: this.passages[nearbyVein.passageId]!.regrow <= 0 } : null,
     };
   }
 
@@ -681,7 +976,15 @@ export class MineScene {
   // ------------------------------------------------------------------ Movement & Collision
 
   private isWalkable(x: number, z: number): boolean {
-    return isMinePointWalkable(x, z, this.blastedMask);
+    if (!isMinePointWalkable(x, z, this.blastedMask)) return false;
+    // Nobody walks into the ore; whoever is in there gets out
+    for (const p of this.passages) {
+      if ((this.blastedMask & (1 << p.spec.id)) === 0) continue;
+      const [fx, , fz] = p.layout.featurePos;
+      const d = Math.hypot(x - fx, z - fz);
+      if (d < ROCK_RADIUS && d < Math.hypot(this.posX - fx, this.posZ - fz)) return false;
+    }
+    return true;
   }
 
   private updateMovement(dt: number): void {
@@ -793,6 +1096,16 @@ export class MineScene {
       this.blastRemaining = 0;
       if (this.dynamiteGroup) this.dynamiteGroup.visible = false;
 
+      this.blow(pid);
+      // Open at once for everybody; the room confirms it
+      this.blastedMask |= 1 << pid;
+      this.syncPassageVisibility();
+      if (!this.blastRemote) this.hooks?.onBlastComplete(pid);
+    }
+  }
+
+  /** Flash, flying rocks and thunder where the wall was. */
+  private blow(pid: number): void {
       const p = this.passages[pid];
       if (p) {
         const [wx, , wz] = p.layout.wallPos;
@@ -807,8 +1120,6 @@ export class MineScene {
 
       this.shakeAmt = 0.32;
       playSfx("mineBlast");
-      this.hooks?.onBlastComplete(pid);
-    }
   }
 
   private checkDiscovery(): void {
@@ -820,7 +1131,7 @@ export class MineScene {
       const [fx, , fz] = p.layout.featurePos;
       const inChamber = insideBoxRaw(p.layout.chamber, this.posX, this.posZ);
       const dist = Math.hypot(this.posX - fx, this.posZ - fz);
-      if (inChamber || dist < 6.0) {
+      if (inChamber || dist < 3) {
         this.discoveredMask |= bit;
         p.pulse = 1.25;
         p.discoveredVisual = true;
@@ -867,7 +1178,7 @@ export class MineScene {
       if ((this.discoveredMask & (1 << p.spec.id)) === 0) continue;
       const [fx, , fz] = p.layout.featurePos;
       const dist = Math.hypot(this.posX - fx, this.posZ - fz);
-      if (dist <= 5.2 && (!best || dist < best.dist)) {
+      if (dist <= REACH && (!best || dist < best.dist)) {
         best = { material: p.spec.material, passageId: p.spec.id, dist };
       }
     }
@@ -1230,6 +1541,9 @@ export class MineScene {
       // 3) Chamber Feature: Ore Vein OR Crystal/Treasure Cache
       const featureGroup = new THREE.Group();
       featureGroup.position.set(layout.featurePos[0], 0, layout.featurePos[2]);
+      // Front of the vein is +z
+      featureGroup.rotation.y = Math.atan2(layout.face[0], layout.face[1]);
+      const crystals: THREE.Mesh[] = [];
       const glowMats: THREE.MeshStandardMaterial[] = [];
       let featureHit: THREE.Mesh | null = null;
       let featureLight: THREE.PointLight | null = null;
@@ -1239,13 +1553,13 @@ export class MineScene {
         const baseCol = new THREE.Color(mSpec.color);
         const accCol = new THREE.Color(mSpec.accent);
 
-        const rockBack = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), rockWallMat);
+        const rockBack = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), new THREE.MeshStandardMaterial({ color: new THREE.Color(0xc9b0a4).lerp(baseCol, 0.18), roughness: 0.92, flatShading: true }));
         rockBack.position.set(0, 1.25, 0);
-        rockBack.scale.set(1.25, 1.15, 0.85);
+        rockBack.scale.set(1.14, 1.12, 0.8);
         featureGroup.add(rockBack);
 
-        const crystalGeo = new THREE.OctahedronGeometry(0.32, 0);
-        for (let k = 0; k < 9; k += 1) {
+        const crystalGeo = new THREE.OctahedronGeometry(0.3, 0);
+        for (let k = 0; k < 12; k += 1) {
           const mat = new THREE.MeshStandardMaterial({
             color: k % 2 === 0 ? accCol : baseCol,
             emissive: accCol,
@@ -1255,19 +1569,20 @@ export class MineScene {
           });
           glowMats.push(mat);
           const c = new THREE.Mesh(crystalGeo, mat);
-          const ang = (k / 9) * Math.PI * 2;
-          c.position.set(
-            Math.cos(ang) * (0.42 + (k % 3) * 0.22),
-            0.72 + (k % 4) * 0.36,
-            Math.sin(ang) * 0.42,
-          );
-          c.scale.set(0.75 + (k % 3) * 0.25, 1.1 + (k % 2) * 0.45, 0.75);
-          c.rotation.set(k * 0.7, ang, k * 0.4);
+          // Set into the front of the rock, all of it in sight and in reach
+          const side = ((k * 5) % 12) / 11 * 2 - 1;
+          const up = 0.72 + (k % 4) * 0.38 + ((k * 7) % 3) * 0.07;
+          const deep = 0.98 - Math.abs(side) * 0.42 - Math.abs(up - 1.3) * 0.2;
+          c.position.set(side * 0.98, up, deep);
+          c.scale.set(0.72 + (k % 3) * 0.2, 1 + (k % 2) * 0.4, 0.72);
+          c.rotation.set(0.9 + (k % 3) * 0.22, side * 0.5, k * 0.9);
+          c.userData.size = c.scale.clone();
+          crystals.push(c);
           featureGroup.add(c);
         }
 
         featureLight = new THREE.PointLight(accCol.getHex(), 1.35, 9.5, 1.6);
-        featureLight.position.set(-layout.dx * 1.1, 1.55, -layout.dz * 1.1);
+        featureLight.position.set(0, 1.75, 1.7);
         featureGroup.add(featureLight);
 
         featureHit = new THREE.Mesh(
@@ -1328,6 +1643,9 @@ export class MineScene {
         featureLight,
         glowMats,
         pulse: 0,
+        crystals,
+        load: MINE_LOAD,
+        regrow: 0,
         baseScale: 1,
         discoveredVisual: (this.discoveredMask & (1 << spec.id)) !== 0,
       });
@@ -1423,48 +1741,10 @@ export class MineScene {
   }
 
   private buildMiners(scene: THREE.Scene, count: number): void {
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x3b5878, roughness: 0.8 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2c343d, roughness: 0.88 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b896, roughness: 0.72 });
-    const helmetMat = new THREE.MeshStandardMaterial({ color: 0xf0be32, roughness: 0.42, metalness: 0.15 });
-    const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffd270, emissiveIntensity: 1.5 });
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a4e26, roughness: 0.85 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0xaab6c4, metalness: 0.78, roughness: 0.28 });
-
+    const boots = ["miner-anna", "miner-emil", "miner-ida", "miner-karl", "miner-lena", "miner-max", "miner-rosa", "miner-theo"];
     for (let i = 0; i < count; i += 1) {
-      const g = new THREE.Group();
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.26), bodyMat);
-      torso.position.y = 0.96;
-      g.add(torso);
-
-      const legGeo = new THREE.BoxGeometry(0.15, 0.58, 0.18);
-      const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-      leftLeg.position.set(-0.11, 0.34, 0);
-      const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-      rightLeg.position.set(0.11, 0.34, 0);
-      g.add(leftLeg, rightLeg);
-
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skinMat);
-      head.position.y = 1.42;
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), helmetMat);
-      helmet.position.y = 1.45;
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.06), lampMat);
-      lamp.position.set(0, 1.5, 0.18);
-      g.add(head, helmet, lamp);
-
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.28, 1.15, 0.02);
-      const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.44, 0.14), bodyMat);
-      armMesh.position.y = -0.18;
-      rightArm.add(armMesh);
-
-      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), woodMat);
-      handle.position.set(0, -0.34, 0.26);
-      handle.rotation.x = Math.PI / 2.2;
-      const pickHead = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.38), steelMat);
-      pickHead.position.set(0, -0.38, 0.58);
-      rightArm.add(handle, pickHead);
-      g.add(rightArm);
+      const figure = new MineFigure({ ...defaultAvatarForSeed(boots[i % boots.length]!), shirtStyle: "jacket", bottomStyle: "jeans", shoeStyle: "boots" }, this.lowGfx ? 0.3 : 0.45);
+      const g = figure.root;
 
       // Idle standby position in hub until veins are discovered
       const standbyX = -2.2 + (i % 3) * 2.1;
@@ -1474,9 +1754,7 @@ export class MineScene {
 
       this.miners.push({
         group: g,
-        rightArm,
-        leftLeg,
-        rightLeg,
+        figure,
         assignedPassage: -1,
         homePos: new THREE.Vector3(standbyX, 0, standbyZ),
         targetPos: new THREE.Vector3(standbyX, 0, standbyZ),
@@ -1492,17 +1770,9 @@ export class MineScene {
     pivot.position.set(0.46, -0.36, -0.58);
     pivot.rotation.set(-0.22, -0.35, 0.12);
 
-    const handle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.026, 0.62, 8),
-      new THREE.MeshStandardMaterial({ color: 0x7c4e24, roughness: 0.85 }),
-    );
-    handle.position.y = 0.24;
-    const head = new THREE.Mesh(
-      new THREE.BoxGeometry(0.05, 0.07, 0.36),
-      new THREE.MeshStandardMaterial({ color: 0xc8d4e0, metalness: 0.82, roughness: 0.24 }),
-    );
-    head.position.set(0, 0.52, -0.02);
-    pivot.add(handle, head);
+    const pick = buildPickaxe();
+    pick.scale.setScalar(0.86);
+    pivot.add(pick);
     camera.add(pivot);
     this.pickPivot = pivot;
   }
@@ -1551,7 +1821,8 @@ export class MineScene {
 
     for (let i = 0; i < this.miners.length; i += 1) {
       const m = this.miners[i];
-      if (activePassages.length === 0) {
+      // Two to a vein, the others wait in the hall instead of standing in the way
+      if (i >= activePassages.length * 2) {
         m.assignedPassage = -1;
         m.targetPos.copy(m.homePos);
         if (snap) m.group.position.copy(m.homePos);
@@ -1561,8 +1832,12 @@ export class MineScene {
       m.assignedPassage = p.spec.id;
       const [fx, , fz] = p.layout.featurePos;
       const sideSlot = Math.floor(i / activePassages.length) - 0.5;
-      const tx = fx - p.layout.dx * 1.85 + (p.layout.dz !== 0 ? sideSlot * 1.05 : 0);
-      const tz = fz - p.layout.dz * 1.85 + (p.layout.dx !== 0 ? sideSlot * 1.05 : 0);
+      // Left and right of the vein: the middle stays free for the players
+      const [dirX, dirZ] = p.layout.face;
+      const across = sideSlot < 0 ? -1.5 : 1.5;
+      const back = 0.75;
+      const tx = fx + dirX * back + dirZ * across;
+      const tz = fz + dirZ * back - dirX * across;
       m.targetPos.set(tx, 0, tz);
       if (snap) m.group.position.set(tx, 0, tz);
     }
@@ -1610,11 +1885,6 @@ export class MineScene {
     }
 
     if (this.shakeAmt > 0) this.shakeAmt = Math.max(0, this.shakeAmt - dt * 0.95);
-    if (this.comboTimer > 0) {
-      this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.combo = 0;
-    }
-    if (this.assistFlash > 0) this.assistFlash = Math.max(0, this.assistFlash - dt);
   }
 
   private updateAutoMining(dt: number): void {
@@ -1632,7 +1902,7 @@ export class MineScene {
       const next = (this.matProgress.get(mat) ?? 0) + rate * dt;
       if (next >= 1) {
         this.matProgress.set(mat, next - 1);
-        this.hooks?.onHarvest(mat, false);
+        if (this.autoLead) this.hooks?.onHarvest(mat, false, false);
       } else {
         this.matProgress.set(mat, next);
       }
@@ -1650,32 +1920,23 @@ export class MineScene {
         m.group.position.x += (dx / dist) * step;
         m.group.position.z += (dz / dist) * step;
         m.group.rotation.y = Math.atan2(dx, dz);
-        const stride = Math.sin(this.time * 8 + m.phase) * 0.42;
-        m.leftLeg.rotation.x = stride;
-        m.rightLeg.rotation.x = -stride;
-        m.rightArm.rotation.x = -0.25;
+        m.figure.update(dt, 2.8, 0, false);
       } else if (m.assignedPassage >= 0) {
         const p = this.passages[m.assignedPassage];
         if (p) {
           const [fx, , fz] = p.layout.featurePos;
           m.group.rotation.y = Math.atan2(fx - m.group.position.x, fz - m.group.position.z);
         }
-        m.leftLeg.rotation.x = 0;
-        m.rightLeg.rotation.x = 0;
         const cycle = this.time * m.swingSpeed + m.phase;
-        m.rightArm.rotation.x = -1.25 + Math.sin(cycle) * 0.95;
+        m.figure.update(dt, 0, 0.5 + Math.sin(cycle) * 0.5, true);
 
         const hitIdx = Math.floor((cycle + Math.PI * 0.5) / (Math.PI * 2));
         if (hitIdx !== m.lastHitCycle && p?.spec.material) {
           m.lastHitCycle = hitIdx;
           const [fx, , fz] = p.layout.featurePos;
-          this.emitSparks(fx, 1.25, fz, p.spec.material, 2);
+          this.emitSparks((fx + m.group.position.x) / 2, 1.15, (fz + m.group.position.z) / 2, p.spec.material, 2);
         }
-      } else {
-        m.leftLeg.rotation.x = 0;
-        m.rightLeg.rotation.x = 0;
-        m.rightArm.rotation.x = -0.15 + Math.sin(this.time * 1.4 + m.phase) * 0.08;
-      }
+      } else m.figure.update(dt, 0, 0, false);
     }
   }
 
@@ -1715,8 +1976,11 @@ export class MineScene {
     }
   }
 
-  private emitBlastDebris(x: number, y: number, z: number, outX: number, outZ: number): void {
+  private emitBlastDebris(x: number, y: number, z: number, outX: number, outZ: number, count = 99): void {
+    let left = count;
     for (const d of this.debris) {
+      if (count < 99 && d.life > 0) continue;
+      if (left-- <= 0) break;
       d.mesh.position.set(
         x + (Math.random() - 0.5) * 2.2,
         y + (Math.random() - 0.4) * 1.6,
