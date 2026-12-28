@@ -40,6 +40,14 @@ function clock(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/** Flat pictures in the colours of the game instead of the emoji of each phone. */
+const GOOD_ICON: Record<OrderGood, string> = {
+  food: `<path d="M5 15c0-6 5-11 11-11s11 5 11 11v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2Z" fill="#c9782e"/><path d="M8 15c0-4.5 3.5-8 8-8s8 3.5 8 8v9H8Z" fill="#f2c57c"/><path d="M12 12l3 3M17 11l3 3" stroke="#c9782e" stroke-width="2" stroke-linecap="round"/>`,
+  goods: `<path d="M4 10l12-6 12 6v13l-12 6-12-6Z" fill="#b8793f"/><path d="M4 10l12 6 12-6-12-6Z" fill="#e0aa6a"/><path d="M16 16v13l12-6V10Z" fill="#9a5f2e"/><path d="M10 7l12 6v5l-3 1.5v-5L7 8.5Z" fill="#f4e7c9"/>`,
+  fish: `<path d="M3 16c4-7 14-8 20-1l6-5v13l-6-5c-6 7-16 5-20-2Z" fill="#2f8585"/><path d="M4 17c5 5 13 5 18 0-6 2-12 2-18 0Z" fill="#bfe0d8"/><circle cx="9" cy="14.5" r="1.6" fill="#fff"/><path d="M14 11.5c1.5 2.5 1.5 5 0 7.5" stroke="#1c5f60" stroke-width="1.6" fill="none"/>`,
+};
+const goodIcon = (good: OrderGood): string => `<i class="order-pic"><svg viewBox="0 0 32 32" aria-hidden="true">${GOOD_ICON[good]}</svg></i>`;
+
 export class OrderBoardView {
   private readonly button: HTMLButtonElement;
   private readonly badge: HTMLElement;
@@ -72,7 +80,7 @@ export class OrderBoardView {
     this.panel.id = "orders";
     this.panel.hidden = true;
     this.panel.setAttribute("aria-label", "Auftragstafel");
-    this.panel.innerHTML = `<div class="panel-head"><p class="eyebrow">Auftragstafel</p><button id="orders-close" type="button" aria-label="Schließen">×</button></div><div id="orders-body"></div>`;
+    this.panel.innerHTML = `<div class="panel-head"><h2>Auftragstafel</h2><button id="orders-close" type="button" aria-label="Schließen">×</button></div><div id="orders-body"></div>`;
     this.body = this.panel.querySelector("#orders-body") as HTMLElement;
     (this.panel.querySelector("#orders-close") as HTMLButtonElement).addEventListener("click", () => this.toggle(false));
     this.body.addEventListener("click", (event) => {
@@ -166,7 +174,7 @@ export class OrderBoardView {
     const stock = (["food", "goods", "fish"] as OrderGood[])
       .map((good) => {
         const on = goods.includes(good);
-        return `<span class="order-stock${on ? "" : " off"}" title="${GOOD_INFO[good].name} ${SOURCE[good]}"><i>${GOOD_INFO[good].icon}</i><b data-stock="${good}">0</b><small>${GOOD_INFO[good].name}</small></span>`;
+        return `<span class="order-stock${on ? "" : " off"}" title="${GOOD_INFO[good].name} ${SOURCE[good]}">${goodIcon(good)}<b data-stock="${good}">0</b><small>${GOOD_INFO[good].name}</small></span>`;
       })
       .join("");
     if (locked) {
@@ -184,7 +192,7 @@ export class OrderBoardView {
   private card(order: DeliveryOrder, slot: number): string {
     const customer = ORDER_CUSTOMERS[order.who] ?? ORDER_CUSTOMERS[0];
     const lines = order.lines
-      .map((line) => `<li data-line="${line.good}"><i>${GOOD_INFO[line.good].icon}</i><span><b data-have="${line.good}">0</b> / ${line.amount} ${GOOD_INFO[line.good].name}</span><em class="tick" aria-hidden="true">✓</em></li>`)
+      .map((line) => `<li data-line="${line.good}">${goodIcon(line.good)}<span><b data-have="${line.good}">0</b> / ${line.amount} ${GOOD_INFO[line.good].name}</span><em class="tick" aria-hidden="true">✓</em></li>`)
       .join("");
     return `<article class="order-card${order.big ? " big" : ""}" data-slot="${slot}" data-order="${order.id}">
       <header><span class="order-who">${customer.name}</span>${order.big ? `<span class="order-tag">Großauftrag</span>` : ""}</header>
@@ -270,11 +278,11 @@ export class OrderBoardView {
     const target = document.querySelector<HTMLElement>('[data-stat="funds"]') ?? this.button;
     const to = target.getBoundingClientRect();
     const order = this.city?.progress?.orders?.slots[slot];
-    const crates = [...(order?.lines.map((line) => GOOD_INFO[line.good].icon) ?? ["📦"]), "€", "€", "€", "€"];
+    const crates = [...(order?.lines.map((line) => goodIcon(line.good)) ?? [goodIcon("goods")]), "€", "€", "€", "€"];
     crates.forEach((icon, index) => {
       const bit = document.createElement("span");
       bit.className = icon === "€" ? "order-fly coin" : "order-fly";
-      bit.textContent = icon;
+      bit.innerHTML = icon;
       const sx = rect.left + rect.width * (0.25 + (index % 3) * 0.25);
       const sy = rect.top + rect.height * 0.55;
       bit.style.left = `${sx}px`;

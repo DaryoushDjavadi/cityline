@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.233.0",
+    at: "28. Dez 2026, 02:47 Uhr",
+    title: "Fenster aufgeräumt",
+    items: [
+      "Familien, Stadt-Übersicht, Aufträge, Einstellungen, Spieler und Chat haben jetzt denselben Rahmen, größere Schrift und größere Knöpfe.",
+      "Öffnest du ein Fenster, schließt sich das vorige. Sie liegen nicht mehr übereinander.",
+      "Auftragstafel mit eigenen Bildern für Nahrung, Waren und Fisch.",
+      "„Relaxed Mode“ heißt jetzt „Ohne Aufträge spielen“.",
+    ],
+  },
+  {
     version: "0.232.0",
     at: "28. Dez 2026, 02:36 Uhr",
     title: "Leben auf dem Wasser",

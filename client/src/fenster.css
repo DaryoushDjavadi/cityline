@@ -1,0 +1,213 @@
+/*
+ * Fenster der Stadt: Familien, Übersicht, Aufträge, Einstellungen, Spieler, Chat, Ereignis.
+ * Alle haben denselben Rahmen: Titel links, Schließen rechts (44 px), Schrift ab 14 px.
+ */
+body :is(#family-dir, #life, #orders, #demand, #roster, #chat) {
+  border: 0;
+  border-radius: 14px;
+  background: var(--ls-karte);
+  box-shadow: 0 5px 0 rgba(56, 45, 54, 0.4);
+  color: var(--ls-tinte);
+  font: 500 15px/1.4 var(--cl-text);
+}
+body :is(#roster, #chat):not([hidden]) { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+body :is(#family-dir, #life, #orders, #demand, #roster, #chat) > :is(.panel-head, .insp-head, .fd-head) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+body :is(#family-dir, #roster, #chat) > header { margin-bottom: 0; }
+body :is(#family-dir, #life, #orders, #demand, #roster, #chat) > :is(.panel-head, .insp-head, .fd-head) h2 {
+  flex: 1;
+  margin: 0;
+  font: 400 21px/1.1 var(--cl-sign);
+  letter-spacing: 0;
+  color: var(--ls-tinte);
+}
+body :is(#life-close, #orders-close, #demand-close, #roster-close, #chat-close, .fd-close) {
+  position: static;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ls-karte-2);
+  color: var(--ls-tinte);
+  font: 700 22px/1 var(--cl-text);
+  box-shadow: 0 3px 0 var(--ls-kante);
+}
+body :is(#life-close, #orders-close, #demand-close, #roster-close, #chat-close, .fd-close):active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ls-kante); }
+
+/* ---------- Familien ---------- */
+#family-dir .fd-count { font-size: 15px; }
+#family-dir.family-dir { gap: 12px; padding: 14px; }
+.fd-overview, .fd-demands, .fd-family { border: 0; border-radius: 12px; background: var(--ls-karte-3); }
+.fd-bar-track { height: 16px; border: 0; border-radius: 8px; background: var(--ls-karte-2); }
+.fd-bar-empty { font-size: 14px; line-height: 16px; }
+.fd-legend, .fd-leg-item { font-size: 14px; color: var(--ls-tinte); }
+.fd-dot { width: 11px; height: 11px; }
+.fd-price-chip, .fd-price-chip:is(.expensive, .cheap) { padding: 5px 9px; border: 0; border-radius: 8px; font-size: 14px; }
+.fd-demands { box-shadow: inset 5px 0 0 var(--ls-rot); padding: 11px 12px 11px 17px; }
+.fd-demands-head { font: 700 15px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; }
+#family-dir .fd-demand-copy :is(strong, span) { font-size: 15px; line-height: 1.35; color: var(--ls-tinte); }
+#family-dir .fd-demand-copy span { font-size: 14px; }
+.fd-filters { gap: 7px; }
+#family-dir .fd-filter { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 14px/1 var(--cl-text); box-shadow: none; }
+#family-dir .fd-filter.active { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+#family-dir .fd-search { min-height: 46px; padding: 0 12px; border: 2px solid var(--ls-reiter); border-radius: 10px; background: #fff; color: var(--ls-tinte); font: 500 16px/1 var(--cl-text); }
+#family-dir .fd-jump-btn { flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+#family-dir .fd-list { gap: 10px; padding-right: 0; }
+.fd-family { padding: 12px; }
+.fd-family-title { font-size: 17px; }
+.fd-family-sub, .fd-member-meta { font-size: 14px; line-height: 1.35; color: var(--ls-tinte); }
+.fd-member-name { font-size: 15px; }
+.fd-avatar { width: 44px; height: 44px; border: 0; border-radius: 10px; }
+.fd-leaning-badge { padding: 3px 8px; border-radius: 7px; font: 700 14px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: #fff; }
+.fd-reason { padding: 3px 8px; border: 0; border-radius: 7px; background: var(--ls-karte); font-size: 14px; color: var(--ls-tinte); }
+.fd-empty { font-size: 15px; color: var(--ls-tinte); }
+
+/* ---------- Stadt-Übersicht ---------- */
+#life .life-rank-name { font: 400 24px/1.1 var(--cl-sign); }
+.life-rank-step { font-size: 15px; color: var(--ls-tinte); }
+.life-bar, .life-bar.small { height: 10px; background: var(--ls-karte-2); }
+.life-bar i { background: var(--ls-gelb); }
+.life-challenge.done .life-bar i { background: #5c9a42; }
+#life section { border-top: 2px solid var(--ls-karte-2); }
+#life section:first-child { border-top: 0; }
+#life h3 { font: 700 17px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#life section > p, #life .life-meta, #life .life-hint { font-size: 14px; line-height: 1.4; color: var(--ls-tinte); }
+.life-count, .life-econ-net { font-size: 15px; }
+.life-list li { padding: 5px 0; font-size: 15px; }
+.life-list li b { text-align: right; }
+.life-chip { padding: 5px 9px; border: 0; border-radius: 8px; font-size: 14px; }
+.life-econ-details { border: 0; border-radius: 10px; }
+.life-econ-summary { gap: 8px; font-size: 14px; }
+.life-econ-summary::after { font-size: 16px; }
+.life-econ-break { border-top: 0; }
+#life .life-tip { padding: 10px 12px; border: 0; border-radius: 10px; background: var(--ls-karte-3); box-shadow: inset 5px 0 0 var(--ls-gelb); padding-left: 17px; font-size: 14px; color: var(--ls-tinte); }
+#life .life-staff { min-height: 46px; border: 0; border-radius: 10px; background: var(--ls-rot); color: #fff; font: 700 15px/1.2 var(--cl-text); box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.life-marks li b { font-size: 15px; }
+.life-marks li small { font-size: 14px; color: var(--ls-tinte); }
+.life-marks li.locked { opacity: 1; }
+.life-marks .tag { padding: 6px 10px; border: 0; border-radius: 8px; background: var(--ls-karte-2); font-size: 14px; color: var(--ls-tinte); }
+.life-marks .tag.ok { color: var(--ls-gruen-text); }
+#life .life-marks .tag.go { min-height: 44px; padding: 0 16px; border-radius: 10px; background: var(--ls-rot); color: #fff; font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.life-ach { gap: 8px; }
+.life-ach li, .life-ach li.got { border: 0; border-radius: 10px; background: var(--ls-karte-3); color: var(--ls-tinte); }
+.life-ach li:not(.got) { opacity: 0.72; }
+.life-ach li.got { background: #fbe3a4; }
+.life-ach b { font-size: 14px; }
+.life-ach small { font-size: 14px; opacity: 1; }
+.life-ach .medal { font-size: 18px; }
+.life-feed li { font-size: 14px; border-bottom: 2px solid var(--ls-karte-2); }
+.life-feed li b { font-size: 14px; letter-spacing: 0; color: var(--ls-tinte-2); }
+
+/* ---------- Auftragstafel ---------- */
+.order-card::before { display: none; }
+.order-cards { gap: 12px; }
+.order-stock .order-pic { width: 30px; height: 30px; }
+.order-pic { display: inline-block; flex: none; width: 24px; height: 24px; }
+.order-pic svg { display: block; width: 100%; height: 100%; }
+.order-fly .order-pic { width: 32px; height: 32px; }
+.order-tag { padding: 4px 9px; border-radius: 7px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 14px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; }
+.order-stock small, .order-reward small, .order-reward small.express, .order-card.empty p { font-size: 14px; }
+.order-skip { font-size: 20px; }
+
+/* ---------- Einstellungen ---------- */
+#demand .settings-quick { gap: 9px; }
+#demand .settings-quick .hud-btn { border: 0; border-radius: 10px; }
+#demand .settings-quick .hud-text { font-size: 15px; }
+#demand .overlays { display: grid; gap: 4px; }
+#demand :is(.overlays label, .audio-row) { min-height: 44px; font: 500 15px/1.3 var(--cl-text); color: var(--ls-tinte); }
+#demand .overlays > label:not(.gfx-field) { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 12px; }
+#demand input[type="checkbox"] {
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  appearance: none;
+  border: 0;
+  border-radius: 15px;
+  background: var(--ls-kante);
+  cursor: pointer;
+  transition: background 120ms;
+}
+#demand input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 0 rgba(56, 45, 54, 0.3);
+  transform: none;
+  transition: transform 120ms;
+}
+#demand input[type="checkbox"]:checked { background: var(--ls-petrol); }
+#demand input[type="checkbox"]:checked::before { transform: translateX(20px); }
+#demand input[type="checkbox"]::after { display: none; }
+#demand select { min-width: 132px; height: 44px; padding: 0 10px; border: 2px solid var(--ls-reiter); border-radius: 10px; background-color: #fff; color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); }
+#demand .audio-settings { border-top: 2px solid var(--ls-karte-2); }
+#demand .audio-head { font: 700 17px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#demand .audio-row { display: grid; grid-template-columns: 50px minmax(0, 1fr) minmax(90px, 40%); align-items: center; gap: 12px; }
+#demand .audio-row input[type="range"] { width: 100%; height: 44px; margin: 0; }
+#demand .audio-row span { font-size: 15px; }
+#demand .audio-note { font-size: 14px; color: var(--ls-tinte); }
+
+/* ---------- Spieler und Chat ---------- */
+body :is(#roster, #chat) > :is(.insp-note, #roster-list, #chat-log, #chat-form, #roster-react) { margin: 0; padding: 0; border: 0; }
+body :is(#roster, #chat) .insp-note { font-size: 15px; color: var(--ls-tinte); }
+#roster .roster-ping { min-height: 48px; margin: 0; border: 0; border-radius: 10px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 16px/1 var(--cl-text); letter-spacing: 0; text-transform: none; box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+#roster .roster-react { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#roster .roster-react button { min-height: 44px; padding: 0 4px; border: 0; border-radius: 10px; background: var(--ls-karte-2); font: 700 15px/1 var(--cl-text); letter-spacing: 0; text-transform: none; }
+.roster-row { border: 0; border-radius: 12px; background: var(--ls-karte-3); padding: 11px 12px; }
+.roster-row b { font-size: 16px; }
+.roster-row span { font-size: 14px; color: var(--ls-tinte); }
+#roster .roster-row button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; font: 700 15px/1 var(--cl-text); }
+#chat-log { flex: 1; min-height: 160px; }
+.chat-row b { font-size: 14px; }
+.chat-row p { font-size: 15px; }
+#chat #chat-form { display: flex; gap: 8px; }
+#chat #chat-input { flex: 1; min-width: 0; height: 46px; border: 2px solid var(--ls-reiter); border-radius: 10px; background: #fff; font-size: 16px; }
+#chat #chat-send { height: 46px; padding: 0 18px; border: 0; border-radius: 10px; }
+
+/* ---------- Ereignis ---------- */
+.event-head small { font-size: 14px; letter-spacing: 0; text-transform: none; }
+.event-text { font-size: 15px; }
+.event-options em { font-size: 15px; }
+.event-options b { font-size: 16px; }
+.event-options small { font-size: 14px; color: var(--ls-tinte); }
+.event-options button { min-height: 56px; border: 0; border-radius: 10px; background: var(--ls-karte-2); }
+.event-timer { height: 6px; }
+.event-foot { font-size: 14px; color: var(--ls-tinte); }
+
+/* Meldungen am Haus liegen hinter offenen Fenstern */
+body:is([data-life="on"], [data-orders="on"], [data-family-dir="on"], [data-roster="on"], [data-chat="on"], [data-demand="open"], [data-inspect="on"]) .cl-delivery-popups { visibility: hidden; }
+
+#demand .audio-settings .audio-note { font-size: 14px; }
+
+/* Alles scrollt zusammen, nur der Titel bleibt stehen: So sieht man mehr Familien */
+body #family-dir.family-dir { overflow-y: auto; overscroll-behavior: contain; padding-top: 0; }
+body #family-dir.family-dir > .fd-head { position: sticky; top: 0; z-index: 2; padding: 12px 0 8px; background: var(--ls-karte); }
+#family-dir > * { flex: none; }
+#family-dir .fd-list { overflow: visible; max-height: none; }
+#chat #chat-log { min-height: 0; }
+
+@media (max-width: 760px) {
+  body #family-dir.family-dir { top: calc(env(safe-area-inset-top) + 74px); }
+  body :is(#demand, #roster, #chat) { left: 8px; right: 8px; width: auto; max-width: none; }
+}

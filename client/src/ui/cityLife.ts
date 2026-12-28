@@ -104,7 +104,7 @@ export class CityLife {
     this.panel.id = "life";
     this.panel.hidden = true;
     this.panel.setAttribute("aria-label", "Stadt-Übersicht");
-    this.panel.innerHTML = `<div class="panel-head"><p class="eyebrow">Deine Stadt</p><button id="life-close" type="button" aria-label="Schließen">×</button></div><div id="life-body"></div>`;
+    this.panel.innerHTML = `<div class="panel-head"><h2>Deine Stadt</h2><button id="life-close" type="button" aria-label="Schließen">×</button></div><div id="life-body"></div>`;
     this.body = this.panel.querySelector("#life-body") as HTMLElement;
     (this.panel.querySelector("#life-close") as HTMLButtonElement).addEventListener("click", () => this.toggle(false));
     this.body.addEventListener("click", (event) => {
@@ -378,7 +378,7 @@ export class CityLife {
     const effects = p.effects.filter((effect) => effect.until > city.tick);
     const achCount = ACHIEVEMENTS.filter((ach) => p.ach & ach.bit).length;
 
-    const rankHtml = `<section class="life-rank"><div class="life-rank-top"><span class="life-rank-step">Rang ${p.rank + 1}/${RANKS.length}</span><h2>${esc(rank.name)}</h2></div><div class="life-bar"><i style="transform:scaleX(${pct.toFixed(3)})"></i></div><p>${
+    const rankHtml = `<section class="life-rank"><div class="life-rank-top"><span class="life-rank-step">Rang ${p.rank + 1}/${RANKS.length}</span><strong class="life-rank-name">${esc(rank.name)}</strong></div><div class="life-bar"><i style="transform:scaleX(${pct.toFixed(3)})"></i></div><p>${
       next
         ? `${m.population.toLocaleString("de-DE")} / ${next.at.toLocaleString("de-DE")} Einwohner bis <b>${esc(next.name)}</b> · Belohnung ${money(next.reward)}<br><span class="life-perk">Dann: ${esc(next.perk)}</span>`
         : `${m.population.toLocaleString("de-DE")} Einwohner – höchster Rang erreicht.`

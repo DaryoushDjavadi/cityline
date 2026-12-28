@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/src/leisten.css" />
     <link rel="stylesheet" href="/src/zoo.css" />
     <link rel="stylesheet" href="/src/figur.css" />
+    <link rel="stylesheet" href="/src/fenster.css" />
     <meta name="theme-color" content="#5b4c58" />
     <link rel="preload" href="/fonts/cl-bungee.woff2" as="font" type="font/woff2" crossorigin />
     <style>
@@ -400,7 +401,7 @@
     </div>
     <aside id="demand">
       <header class="panel-head">
-        <p class="eyebrow">Einstellungen</p>
+        <h2>Einstellungen</h2>
         <button id="demand-close" type="button" aria-label="Schließen">×</button>
       </header>
       <div class="settings-quick">
@@ -427,7 +428,7 @@
           <label><input id="ov-services" type="checkbox" /> Dienst-Abdeckung</label>
           <label><input id="ov-logistics" type="checkbox" /> Logistik &amp; Lieferketten</label>
         </div>
-        <label id="opt-relaxed-row" title="Keine Tutorial-Aufträge und kein Quest-HUD"><input id="opt-relaxed" type="checkbox" /> Relaxed Mode</label>
+        <label id="opt-relaxed-row" title="Keine Aufträge, einfach bauen"><input id="opt-relaxed" type="checkbox" /> Ohne Aufträge spielen</label>
         <label id="opt-demo-buddy-row" title="Lokaler Test-Mitspieler: schaut Panels an und fährt mit — baut nie"><input id="opt-demo-buddy" type="checkbox" /> Test-Mitspieler</label>
         <label class="gfx-field">Grafik
           <select id="gfx-quality">
@@ -453,7 +454,7 @@
         <label class="audio-row master"><input id="snd-on" type="checkbox" aria-label="Ton an" /><span>Ton</span><input id="snd-master" type="range" min="0" max="100" step="1" aria-label="Gesamtlautstärke" /></label>
         <label class="audio-row"><input id="snd-music-on" type="checkbox" /><span>Musik</span><input id="snd-music" type="range" min="0" max="100" step="1" aria-label="Musiklautstärke" /></label>
         <label class="audio-row"><input id="snd-amb-on" type="checkbox" /><span>Stadtgeräusche</span><input id="snd-amb" type="range" min="0" max="100" step="1" aria-label="Lautstärke Stadtgeräusche" /></label>
-        <label class="audio-row"><input id="snd-ui-on" type="checkbox" /><span>UI-Sounds</span><input id="snd-ui" type="range" min="0" max="100" step="1" aria-label="Lautstärke UI-Sounds" /></label>
+        <label class="audio-row"><input id="snd-ui-on" type="checkbox" /><span>Knöpfe und Meldungen</span><input id="snd-ui" type="range" min="0" max="100" step="1" aria-label="Lautstärke Knöpfe und Meldungen" /></label>
         <p class="audio-note">Ruhige Klaviermusik, die dem Tag folgt. Stadtgeräusche hängen von Kamera und Zoom ab.</p>
       </section>
     </aside>
@@ -502,20 +503,18 @@
     <aside id="roster" hidden>
       <header class="insp-head">
         <div>
-          <p class="eyebrow">Koop</p>
-          <h2>Spielerliste</h2>
+          <h2>Spieler</h2>
         </div>
         <button id="roster-close" type="button" aria-label="Schließen">×</button>
       </header>
       <p id="roster-note" class="insp-note">Du spielst allein.</p>
-      <button id="roster-ping" type="button" class="roster-ping" title="Setzt für alle eine Markierung dort, wo du gerade hinschaust">Schau hier! · Markierung setzen</button>
+      <button id="roster-ping" type="button" class="roster-ping" title="Setzt für alle eine Markierung dort, wo du gerade hinschaust">Schau hier!</button>
       <div id="roster-react" class="roster-react" aria-label="Kurze Reaktion an alle"></div>
       <div id="roster-list"></div>
     </aside>
     <aside id="chat" hidden>
       <header class="insp-head">
         <div>
-          <p class="eyebrow">Koop</p>
           <h2>Chat</h2>
         </div>
         <button id="chat-close" type="button" aria-label="Schließen">×</button>

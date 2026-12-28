@@ -231,13 +231,10 @@ export class FamilyDirectoryPanel {
     return `
       <header class="fd-head">
         <div>
-          <span class="fd-kicker">Einwohnermeldeamt</span>
-          <h2>Bewohner &amp; Familien</h2>
+          <h2>Familien</h2>
+          <span class="fd-count">${summary.totalFamilies.toLocaleString("de-DE")} Familien, ${summary.totalResidents.toLocaleString("de-DE")} Bewohner</span>
         </div>
-        <div class="fd-head-meta">
-          <span class="fd-count-pill">${summary.totalFamilies} Familien · ${summary.totalResidents} Bew.</span>
-          <button type="button" class="fd-close" data-fd="close" aria-label="Schließen">×</button>
-        </div>
+        <button type="button" class="fd-close" data-fd="close" aria-label="Schließen">×</button>
       </header>
       <section class="fd-overview" aria-label="Stadt-Stimmung">
         <div class="fd-bar-track" role="img" aria-label="Verteilung der politischen Gesinnungen">

@@ -1085,7 +1085,10 @@ export class Game {
       opened: () => {
         this.focus = null;
         this.hud.hideInspect();
+        this.life?.toggle(false);
+        this.orders?.toggle(false);
         this.cityFb?.toggle(false);
+        this.setBriefOpen(false);
         this.setRosterOpen(false);
         this.setChatOpen(false);
         if (isCompactHud()) {
@@ -6577,6 +6580,8 @@ export class Game {
   private setChatOpen(open: boolean): void {
     if (open) {
       this.life.toggle(false);
+      this.cityFb.toggle(false);
+      this.familyDir.toggle(false);
       this.orders.toggle(false);
       this.focus = null;
       this.hud.hideInspect();
@@ -6593,6 +6598,10 @@ export class Game {
   private onCompactPanel(panel: "menu" | "demand" | "stats"): void {
     if (!isCompactHud()) return;
     if (panel === "stats") return;
+    this.life.toggle(false);
+    this.cityFb.toggle(false);
+    this.familyDir.toggle(false);
+    this.orders.toggle(false);
     this.briefOpen = false;
     this.hud.setBriefOpen(false);
     this.chatOpen = false;
