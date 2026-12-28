@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { Server, Socket } from "socket.io";
 import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
+import { cleanDiveMessage } from "../../shared/src/diveCoop.ts";
 import { cleanMineMessage } from "../../shared/src/mine.ts";
 import { cleanLiftSeat } from "../../shared/src/ski.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
@@ -548,6 +549,22 @@ export function attachCityServer(io: Server): {
       }
     });
 
+    // Divers see each other, the same monster and each other's catch
+    let diveSecond = 0;
+    let diveCount = 0;
+    socket.on("dive", (payload: unknown) => {
+      if (!joined) return;
+      const message = cleanDiveMessage(payload);
+      if (!message) return;
+      const second = Math.floor(Date.now() / 1000);
+      if (second !== diveSecond) diveCount = 0;
+      diveSecond = second;
+      if (++diveCount > 30) return;
+      for (const player of joined.room.players) {
+        if (player.id !== joined.player.id) player.socket.emit("dive", { ...message, playerId: joined.player.id, name: joined.player.name });
+      }
+    });
+
     // 0.177: Park-Prügelei 1v1 PvP & AI room sync
     socket.on("brawlJoin", (payload: unknown) => {
       if (!joined) return;
@@ -625,6 +642,11 @@ export function attachCityServer(io: Server): {
       }
       // 0.139: the server says who built a boat or dives (never trust the client's name).
       if (command.type === "sea" && "who" in command.sea) command.sea.who = joined.player.name;
+      // Whoever has left the room (or was saved under water) does not hold the boat
+      if (command.type === "sea") {
+        const here = new Set(joined.room.players.map((player) => player.name));
+        for (const boat of joined.room.city.progress?.sea?.boats ?? []) if (boat.divers.some((name) => !here.has(name))) boat.divers = boat.divers.filter((name) => here.has(name));
+      }
       // Steering, selling and scrapping stay with the boat's owner while they are in the room (diving is open to everyone).
       if (command.type === "sea" && (command.sea.op === "move" || command.sea.op === "home" || command.sea.op === "sell" || command.sea.op === "scrap")) {
         const boatId = command.sea.boat;
@@ -701,8 +723,8 @@ export function attachCityServer(io: Server): {
       if (seaBoats && !room.players.some((entry) => entry.name === player.name)) {
         let diverReleased = false;
         for (const boat of seaBoats) {
-          if (boat.diver === player.name) {
-            boat.diver = "";
+          if (boat.divers.includes(player.name)) {
+            boat.divers = boat.divers.filter((name) => name !== player.name);
             diverReleased = true;
           }
         }

@@ -426,8 +426,8 @@ export class SeaLayer {
       bodyMat.opacity = ready ? 1 : 0.55;
       const sub = !ready
         ? `Im Bau · ${Math.max(1, Math.ceil((boat.readyAt - city.tick) / 2))} s`
-        : boat.diver
-          ? `Taucher: ${boat.diver}`
+        : boat.divers.length > 0
+          ? `Taucher: ${boat.divers.join(" und ")}`
           : boat.hold.length > 0
             ? `Fang ${boat.hold.length}/12`
             : "Forschungsboot";
@@ -442,7 +442,7 @@ export class SeaLayer {
       // Waving masthead pennant & diver-down flag
       const waveFreq = (moving ? 6.8 : 3.2) * bFreq;
       view.pennant.rotation.y = Math.sin(t * waveFreq + boat.id * 1.7) * 0.3 + Math.sin(t * waveFreq * 1.9 + boat.id) * 0.1;
-      view.flag.visible = !!boat.diver;
+      view.flag.visible = boat.divers.length > 0;
       if (view.flag.visible) {
         view.flag.rotation.y = Math.sin(t * 4.4 + boat.id) * 0.22;
       }

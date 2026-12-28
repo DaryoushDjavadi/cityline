@@ -224,6 +224,7 @@ function parseSeaOp(raw: unknown): SeaOp | null {
     case "dive": return int(r.boat) ? { op: "dive", boat: r.boat as number, who, on: r.on === true } : null;
     case "catch": return int(r.boat) && typeof r.species === "string" ? { op: "catch", boat: r.boat as number, species: r.species.slice(0, 16) } : null;
     case "find": return int(r.boat) && typeof r.id === "string" ? { op: "find", boat: r.boat as number, id: r.id.slice(0, 8) } : null;
+    case "bounty": return int(r.boat) ? { op: "bounty", boat: r.boat as number } : null;
     case "sell": return int(r.boat) ? { op: "sell", boat: r.boat as number } : null;
     case "scrap": return int(r.boat) ? { op: "scrap", boat: r.boat as number } : null;
     default: return null;

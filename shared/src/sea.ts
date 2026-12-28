@@ -25,6 +25,8 @@ export const BOAT_SPEED = 7;
 export const TREASURE_RESPAWN = 1200;
 /** A diver may surface this far (world units) from the boat; treasure must be within it. */
 export const DIVE_RADIUS = 120;
+/** Reward for chasing off the sea monster. */
+export const MONSTER_BOUNTY = 150;
 /** Sell at a harbour when the boat is within this many world units of it. */
 export const SELL_RANGE = 34;
 
@@ -42,9 +44,11 @@ export interface ResearchBoat {
   readyAt: number;
   /** Catches and finds (species / find ids) waiting to be sold. */
   hold: string[];
-  /** Name of the player diving from this boat (empty = nobody). */
-  diver: string;
+  /** Names of the players diving from this boat right now. */
+  divers: string[];
   lastCatch: number;
+  /** Tick of the last reward for chasing off the monster here. */
+  lastBounty: number;
 }
 
 export interface SeaState {
@@ -64,6 +68,7 @@ export type SeaOp =
   | { op: "home"; boat: number }
   | { op: "dive"; boat: number; who: string; on: boolean }
   | { op: "catch"; boat: number; species: string }
+  | { op: "bounty"; boat: number }
   | { op: "find"; boat: number; id: string }
   | { op: "sell"; boat: number }
   | { op: "scrap"; boat: number };
@@ -550,8 +555,9 @@ export function cloneSea(raw: unknown): SeaState | undefined {
       path: Array.isArray(b?.path) ? b.path.slice(0, 256).map((v) => n(v)) : [],
       readyAt: n(b?.readyAt) | 0,
       hold: Array.isArray(b?.hold) ? b.hold.slice(0, HOLD_MAX).map((v) => s(v, 16)).filter((v) => itemPrice(v) > 0) : [],
-      diver: s(b?.diver),
+      divers: (Array.isArray(b?.divers) ? b.divers : [(b as { diver?: unknown } | null)?.diver]).slice(0, 8).map((v) => s(v)).filter(Boolean),
       lastCatch: n(b?.lastCatch) | 0,
+      lastBounty: n(b?.lastBounty) | 0,
     }))
     : [];
   const taken: Record<string, number> = {};
@@ -674,14 +680,14 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
     if (reason) return fail(reason === "Zu wenig Geld." ? "funds" : "sea_boat");
     const berth = boatSpawnSpot(city, op.harbor) ?? boatBerth(city, op.harbor)!;
     city.funds -= BOAT_COST;
-    sea.boats.push({ id: sea.seq++, owner: op.who.slice(0, 24) || "Crew", home: op.harbor, x: berth.x, z: berth.z, heading: 0, path: [], readyAt: city.tick + BOAT_BUILD_TICKS, hold: [], diver: "", lastCatch: 0 });
+    sea.boats.push({ id: sea.seq++, owner: op.who.slice(0, 24) || "Crew", home: op.harbor, x: berth.x, z: berth.z, heading: 0, path: [], readyAt: city.tick + BOAT_BUILD_TICKS, hold: [], divers: [], lastCatch: 0, lastBounty: 0 });
     city.revision += 1;
     return done(BOAT_COST);
   }
   const boat = sea.boats.find((entry) => entry.id === op.boat);
   if (!boat) return fail("sea_gone");
   if (op.op === "scrap") {
-    if (boat.diver) return fail("sea_diving");
+    if (boat.divers.length > 0) return fail("sea_diving");
     sea.boats = sea.boats.filter((entry) => entry !== boat);
     city.funds = Math.min(50_000_000, city.funds + Math.round(BOAT_COST / 2));
     city.revision += 1;
@@ -689,7 +695,7 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
   }
   if (!boatReady(city, boat)) return fail("sea_building");
   if (op.op === "move" || op.op === "home") {
-    if (boat.diver) return fail("sea_diving");
+    if (boat.divers.length > 0) return fail("sea_diving");
     let tx: number;
     let tz: number;
     if (op.op === "home") {
@@ -707,25 +713,31 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
     return done();
   }
   if (op.op === "dive") {
-    if (op.on) {
-      if (boat.path.length > 0) return fail("sea_moving");
-      if (boat.diver && boat.diver !== op.who) return fail("sea_taken");
-      boat.diver = op.who.slice(0, 24) || "Taucher";
-    } else if (!boat.diver || boat.diver === op.who || !op.who) boat.diver = "";
+    const who = op.who.slice(0, 24) || "Taucher";
+    if (op.on && boat.path.length > 0) return fail("sea_moving");
+    boat.divers = boat.divers.filter((name) => name !== who);
+    if (op.on) boat.divers.push(who);
     return done();
   }
   if (op.op === "catch") {
     const species = speciesById(op.species);
-    if (!species || !boat.diver) return fail("rejected");
+    if (!species || boat.divers.length === 0) return fail("rejected");
     if (boat.hold.length >= HOLD_MAX) return fail("sea_hold");
-    if (city.tick - boat.lastCatch < 2 && boat.lastCatch > 0) return fail("sea_slow");
+    // Two divers may well hit something at the same moment
+    if (boat.divers.length === 1 && city.tick - boat.lastCatch < 2 && boat.lastCatch > 0) return fail("sea_slow");
     boat.lastCatch = city.tick;
     boat.hold.push(species.id);
     sea.book[species.id] = (sea.book[species.id] ?? 0) + 1;
     return done();
   }
+  if (op.op === "bounty") {
+    if (boat.divers.length === 0 || (boat.lastBounty > 0 && city.tick - boat.lastBounty < 30)) return fail("rejected");
+    boat.lastBounty = city.tick;
+    city.funds = Math.min(50_000_000, city.funds + MONSTER_BOUNTY);
+    return done();
+  }
   if (op.op === "find") {
-    if (!boat.diver) return fail("rejected");
+    if (boat.divers.length === 0) return fail("rejected");
     if (boat.hold.length >= HOLD_MAX) return fail("sea_hold");
     const spot = seaSpots(city).treasure.find((entry) => entry.id === op.id);
     if (!spot) return fail("rejected");
@@ -779,7 +791,7 @@ export function stepSea(city: CityState): void {
       boat.path = [];
     }
     // Land was built under the boat (fill) — check both moving and parked boats so none strand on land.
-    if (!boat.diver && waterCellAt(city, boat.x, boat.z) < 0) {
+    if (boat.divers.length === 0 && waterCellAt(city, boat.x, boat.z) < 0) {
       const berth = boatBerth(city, boat.home) ?? nearestHarbor(city, boat.x, boat.z)?.berth;
       if (berth) {
         boat.x = berth.x;
