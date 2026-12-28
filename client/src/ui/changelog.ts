@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.229.1",
+    at: "28. Dez 2026, 01:27 Uhr",
+    title: "Heckwelle mit leichter Mulde",
+    items: [
+      "Wakeboard: Hinter dem Boot geht es in der Mitte jetzt ein bisschen runter, aber nicht mehr so tief wie früher.",
+    ],
+  },
+  {
     version: "0.229.0",
     at: "28. Dez 2026, 01:25 Uhr",
     title: "Hohe Berge und Ollies",

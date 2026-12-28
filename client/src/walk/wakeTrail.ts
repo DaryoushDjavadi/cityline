@@ -22,10 +22,10 @@ export function wakeCrestHeight(distBehind: number, along: number, speed: number
   return 1.3 * build * decay * uneven * power;
 }
 
-/** Cross section: long ramp outside up to the lip, between the lips the water stays up like a table. */
+/** Cross section: long ramp outside up to the lip, between the lips the water stays up and only dips a little towards the middle. */
 export function wakeProfile(absLateral: number, crestOffset: number, crestHeight: number, distBehind: number): number {
   const s = absLateral - crestOffset;
-  const lip = s > 0 ? Math.exp(-Math.pow(s / 1.35, 2)) : 0.88 + 0.12 * Math.exp(-Math.pow(s / 0.8, 2));
+  const lip = s > 0 ? Math.exp(-Math.pow(s / 1.35, 2)) : 0.7 + 0.3 * Math.pow(absLateral / crestOffset, 2);
   const second = Math.exp(-Math.pow((s - 2.7) / 0.6, 2)) * 0.13;
   const wash = Math.exp(-Math.pow(absLateral / 0.7, 2)) * 0.16 * Math.exp(-distBehind / 4);
   return WAKE_REST + crestHeight * (lip + second) + wash;
