@@ -31,6 +31,7 @@ function show(): void {
   shown = true;
   const el = document.createElement("div");
   el.id = "update-banner";
+  el.className = "cl-note";
   el.setAttribute("role", "status");
   el.innerHTML = '<span>Neue Version da. Deine Stadt bleibt gespeichert.</span><button type="button">Neu laden</button><button type="button" class="ub-later" aria-label="Später">×</button>';
   const [reload, later] = el.querySelectorAll("button");

@@ -1465,7 +1465,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.scene.add(this.hover);
   }
 
-  readonly peerFigures = new PeerFigures(nameSign);
+  readonly peerFigures = new PeerFigures(nameSign, (cell) => this.skiResort.liftAt(cell));
 
   setPeers(peers: { x: number; z: number; name?: string; doing?: string }[]): void {
     while (this.peerMarks.length < peers.length) {
@@ -3146,7 +3146,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.waterPeople.sync(this.shown, this.surfWaves, this.population);
     }
     this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65, nightAmt);
-    this.peerFigures.update(dt);
+    this.peerFigures.update();
     this.surfWaves.update(dt, {
       deep: this.seaMaterial.uniforms.uDeep.value,
       mid: this.seaMaterial.uniforms.uMid.value,

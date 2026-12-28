@@ -32,7 +32,7 @@ import { PisteLayer } from "./skiPiste.ts";
 import { PisteLights } from "./pisteLights.ts";
 import { SnowPlumes } from "./snowPlume.ts";
 import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
-import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, playerSeat, stationParts } from "./skiLiftModels.ts";
+import { CABIN_PAINTS, RIDER_SPOTS, RopeLine, bakeFigure, carrierParts, cellTaken, friendSeats, playerSeat, stationParts } from "./skiLiftModels.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { LIFT_BOARD_Y, LIFT_BOARD_Z, LIFT_SEAT, RiderAnimator, poseSitting, type RiderRigOptions } from "./riderRig.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -526,7 +526,7 @@ export class SkiResortLayer {
         lift.line.place(distance, spot);
         dummy.position.set(spot.x, spot.y, spot.z);
         dummy.rotation.set(0, spot.yaw, Math.sin(this.animTime * 1.6 + i * 2.3) * 0.035, "YXZ");
-        const taken = playerSeat.cell === lift.cell && Math.abs(distance - playerSeat.along) < 7;
+        const taken = playerSeat.cell === lift.cell && Math.abs(distance - playerSeat.along) < 7 || friendSeats.some((seat) => seat.cell === lift.cell && Math.abs(distance - seat.along) < 7);
         dummy.scale.setScalar(taken ? 0 : 1);
         dummy.updateMatrix();
         mesh.setMatrixAt(lift.first + i, dummy.matrix);
@@ -547,6 +547,11 @@ export class SkiResortLayer {
       mesh.instanceMatrix.needsUpdate = true;
     });
     dummy.rotation.set(0, 0, 0, "XYZ");
+  }
+
+  /** Rope and model of the lift with this valley station. */
+  liftAt(cell: number): { line: RopeLine; model: LiftModel } | null {
+    return this.lifts.find((lift) => lift.cell === cell) ?? null;
   }
 
   /** Advance chairlift motion, snow cannon mist plumes. */

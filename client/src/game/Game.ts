@@ -2,6 +2,7 @@ import { BASE_URL } from "../base.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { checkForUpdate } from "../ui/updateBanner.ts";
+import { showLiftInvite } from "../ui/liftInvite.ts";
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
@@ -217,6 +218,7 @@ import {
   constructionJobPhase,
   constructionPhaseLabel,
   computeStats,
+  liftChairToJoin,
   HOUSE_UPGRADE_LIST,
   HOUSE_UPGRADES,
   houseJobsAt,
@@ -2456,6 +2458,7 @@ export class Game {
     this.emitRidePresence(time, false);
     this.emitFigure(time);
     this.emitWaves(time);
+    this.offerLiftSeat(time);
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -2764,6 +2767,7 @@ export class Game {
       playerName: profile?.name ?? "Spieler",
       aside: this.besideFriends(),
       rideLift,
+      liftSeats: () => (this.mode === "multi" ? this.view.peerFigures.liftSeats() : []),
       treat: this.skiTreat,
       onPose: (pose) => {
         if (this.socket && this.socket.connected) {
@@ -5771,6 +5775,22 @@ export class Game {
 
   private wavesAt = 0;
 
+  private liftInviteAt = 0;
+
+  /** A friend rides up and there is a place beside them: sit down with one tap, no matter how far they are. */
+  private offerLiftSeat(time: number): void {
+    if (time - this.liftInviteAt < 400) return;
+    this.liftInviteAt = time;
+    const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.wakeboardRide.active || this.pitbikeRide.active
+      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
+    const seats = busy ? [] : this.view.peerFigures.liftSeats();
+    const friend = seats.find((seat) => {
+      const lift = this.view.skiResort.liftAt(seat.cell);
+      return lift && liftChairToJoin(lift.model.id, lift.line.length, seat.cell, seats) !== null;
+    });
+    showLiftInvite(friend ?? null, (cell) => this.startSnowboarding(cell, true));
+  }
+
   /** The first player in the room says how the waves run where somebody surfs. */
   private emitWaves(time: number): void {
     if (this.mode !== "multi" || !this.socket?.connected || this.peers.length < 2 || time - this.wavesAt < 1600) return;
@@ -5832,7 +5852,7 @@ export class Game {
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.surfRide.active) return { doing: "Surft", focus: "city" };
     if (this.wakeboardRide.active) return { doing: this.wakeboardRide.state.role === "driver" ? "Fährt das Wakeboard-Boot" : "Wakeboardet", focus: "city" };
-    if (this.snowboardRide.active) return { doing: "Auf dem Snowboard", focus: "city" };
+    if (this.snowboardRide.active) return { doing: this.snowboardRide.state.ridingLift ? "Im Sessellift" : "Auf dem Snowboard", focus: "city" };
     if (this.skateRide.active) return { doing: "Auf dem Skateboard", focus: "city" };
     if (this.pitbikeRide.active) return { doing: "Auf dem Pitbike", focus: "city" };
     if (this.excavatorRide.active) return { doing: "Im Bagger", focus: "city" };

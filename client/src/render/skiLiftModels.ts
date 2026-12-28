@@ -140,8 +140,23 @@ export function carrierParts(model: number): Part[] {
   return parts;
 }
 
+/** The player is bigger than the guests on the lift: their chair grows with them, bench top at 0.6. */
+const PLAYER_CHAIR_SCALE = 1.6;
+/** Rope height above the player's feet so they sit on the bench. */
+export const LIFT_ROPE_ABOVE = 0.6 + SEAT_DROP * PLAYER_CHAIR_SCALE;
+
+/** Chair for players, standing on their feet instead of hanging from the rope. */
+export function playerChair(model: number): THREE.Mesh {
+  const chair = new THREE.Mesh(compose(carrierParts(model)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: model === 2 ? CABIN_PAINTS[0] : 0xffffff }));
+  chair.scale.setScalar(PLAYER_CHAIR_SCALE);
+  chair.position.set(0, LIFT_ROPE_ABOVE, model === 2 ? 0.62 : 0.1);
+  return chair;
+}
+
 /** Lift and distance of the player's own chair: the resort layer leaves that place on the rope free. */
-export const playerSeat = { cell: -1, along: 0 };
+export const playerSeat: { cell: number; along: number; root: THREE.Object3D | null; mates: string[] } = { cell: -1, along: 0, root: null, mates: [] };
+/** The same for the chairs of the others in the room. */
+export const friendSeats: { cell: number; along: number }[] = [];
 
 /** Where riders sit on the carrier, in rope coordinates. */
 export const RIDER_SPOTS: readonly (readonly [number, number][])[] = [

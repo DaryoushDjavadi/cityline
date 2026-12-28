@@ -560,6 +560,14 @@ export const LIFT_SEAT: SittingPose = { foot: [0.23, 0.19, 0.27], hand: [0.2, 0.
 export const LIFT_BOARD_Y = 0.08;
 export const LIFT_BOARD_Z = 0.3;
 
+/** Player on the bench: facing uphill, hips on the seat, the board hangs crosswise from both boots. */
+export function seatOnLift(rig: THREE.Object3D, board: THREE.Object3D | null): void {
+  rig.rotation.set(0, 0, 0);
+  rig.position.set(0, -0.06, 0.12);
+  board?.position.set(0, -0.06 + LIFT_BOARD_Y, 0.12 + LIFT_BOARD_Z);
+  board?.rotation.set(0, Math.PI * 0.5, 0);
+}
+
 /** One-time IK pose for people on a seat (chairlift, boat helm, pitbike). */
 export function poseSitting(avatar: THREE.Object3D, pose: SittingPose): void {
   if (!RiderAnimator.supports(avatar)) return;

@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { Server, Socket } from "socket.io";
 import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
+import { cleanLiftSeat } from "../../shared/src/ski.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
@@ -479,6 +480,7 @@ export function attachCityServer(io: Server): {
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
         ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" ? { gear: body.gear } : {}),
+        ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
         active: true,
       };
       for (const player of joined.room.players) {

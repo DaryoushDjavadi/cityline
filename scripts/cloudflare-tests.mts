@@ -45,8 +45,9 @@ assert.ok(first.cells instanceof Uint8Array && first.cells.length > 10_000, "the
 assert.ok(a.got.some((m) => m.event === "state" && m.payload.patch), "then only the changes");
 
 a.send("chat", { text: "Hallo Bo" });
-b.send("snowboard", { x: 5, y: 1, z: 6, yaw: 1, speed: 3, active: true });
+b.send("snowboard", { x: 5, y: 1, z: 6, yaw: 1, speed: 3, gear: "lift", lift: { cell: 9, along: 12.5, seat: 1 }, active: true });
 await wait(700);
+assert.deepEqual(a.last("snowboard")?.lift, { cell: 9, along: 12.5, seat: 1 }, "the place on the chairlift arrives");
 assert.ok(JSON.stringify(b.last("chat")).includes("Hallo Bo"), "chat arrives");
 
 // Ada builds a road: Bo gets the same city

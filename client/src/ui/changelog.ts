@@ -9,7 +9,7 @@ export const CHANGELOG: PatchNote[] = [
   {
     version: "0.244.0",
     at: "28. Dez 2026, 19:45 Uhr",
-    title: "Gärten",
+    title: "Gärten und Lift zu zweit",
     items: [
       "Neues Haus-Upgrade Garten: Terrasse, Beete, Obstbaum, Zaun und Hecken",
       "Jedes Haus hält von Anfang an Platz frei: hinten Rasen für Garten, Pool, Pavillon und Gewächshaus, seitlich eine Einfahrt fürs Carport",
@@ -18,6 +18,8 @@ export const CHANGELOG: PatchNote[] = [
       "Achterbahnen werden sofort neu bewertet, wenn du daneben Bäume oder Blumen pflanzt",
       "Hinweis mit Knopf, wenn eine neue Version da ist",
       "Im Park bringt dich erst das zweite Esc zurück in die Stadt",
+      "Zusammen im Sessellift: Setz dich neben deinen Freund, auch wenn er schon unterwegs ist",
+      "Meldungen wie das Hafenfest sind viel kleiner und gehen mit × weg, Entscheidungen lassen sich zur Seite legen",
     ],
   },
   {
