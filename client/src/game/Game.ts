@@ -39,7 +39,8 @@ import {
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
 import { avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
-import { createHud, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
+import { openGeneratorGame } from "../ui/generatorGame.ts";
+import { createHud, type InspectStat, type InspectTrade, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
@@ -214,6 +215,17 @@ import {
   wasCoopJoined,
   listAllCityIds,
   createShowTown,
+  boostAmount,
+  isPlant,
+  PLANTS,
+  POWER_CLASS_LABEL,
+  POWER_ORDERS,
+  powerBook,
+  type PowerMood,
+  sunAt,
+  surgeAt,
+  windAt,
+  windShare,
   SHOW_TOWNS,
   readyTown,
   showTown,
@@ -453,7 +465,13 @@ const HINTS: Partial<Record<ToolId, string>> = {
   railerase: "Gleis abreißen: ziehen. Eine Haltestelle verschwindet zuerst, ein zweiter Zug über dasselbe Feld nimmt das Gleis mit.",
   mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} € · ${BUILDINGS.mine.woodCost} Holz.`,
   lumber: `${BUILDINGS.lumber.name}. Arbeiter fällen Bäume und liefern Bauholz. Im Infofenster zum Sägewerk ausbauen. ${BUILDINGS.lumber.cost} € (kein Holz nötig).`,
-  power: `Kraftwerk direkt neben eine Straße. ${COST.power} €.`,
+  power: `Gaskraftwerk auf freies Land. ${COST.power.toLocaleString("de-DE")} €.`,
+  windmill: `Windrad dorthin, wo es rot oder gelb leuchtet: da weht viel Wind. ${COST.windTurbine.toLocaleString("de-DE")} €.`,
+  solarpark: `Solarpark auf freies Land. Liefert nur tagsüber. ${COST.solarPark.toLocaleString("de-DE")} €.`,
+  waveplant: `Wellenkraftwerk ins Meer, bis 3 Felder vor die Küste. ${COST.wavePlant.toLocaleString("de-DE")} €.`,
+  hydroplant: `Wasserkraftwerk in einen Fluss oder See, direkt ans Ufer. ${COST.hydroPlant.toLocaleString("de-DE")} €.`,
+  coalplant: `Kohlekraftwerk neben eine Straße, mit Abstand zu Häusern. ${COST.coalPlant.toLocaleString("de-DE")} €.`,
+  battery: `Batteriespeicher an eine Leitung oder ein versorgtes Haus. ${COST.battery.toLocaleString("de-DE")} €.`,
   water: `Wasserwerk direkt neben eine Straße. ${COST.water} €.`,
   school: `Schule, damit Bewohner einen Abschluss bekommen. ${COST.school} €.`,
   university: `Universität für bessere Jobs. ${COST.university} €.`,
@@ -492,6 +510,12 @@ const HINTS: Partial<Record<ToolId, string>> = {
 
 const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   power: ServiceKind.Power,
+  windmill: ServiceKind.WindTurbine,
+  solarpark: ServiceKind.SolarPark,
+  waveplant: ServiceKind.WavePlant,
+  hydroplant: ServiceKind.HydroPlant,
+  coalplant: ServiceKind.CoalPlant,
+  battery: ServiceKind.Battery,
   water: ServiceKind.Water,
   school: ServiceKind.School,
   clinic: ServiceKind.Clinic,
@@ -548,6 +572,8 @@ const REASONS: Record<string, string> = {
   sea_empty: "Nichts an Bord zum Verkaufen.",
   sea_not_home: "Verkaufen geht nur am Hafen. Fahr das Boot zurück.",
   sea_owner: "Das ist das Boot von jemand anderem. Tauchen darfst du trotzdem.",
+  power_none: "Bau zuerst ein Kraftwerk.",
+  power_fine: "Der Strom reicht gerade, Notstrom ist nicht nötig.",
   room_full: `Raum voll: hier bauen schon ${ROOM_MAX_PLAYERS} Leute. Gleich noch einmal versuchen oder eine eigene Stadt starten.`,
   bad_room: "Der Raumname braucht mindestens zwei Buchstaben oder Ziffern.",
   level_mismatch: "Dieser Raum läuft auf einem anderen Level.",
@@ -2571,6 +2597,7 @@ export class Game {
     this.emitWaves(time);
     this.emitStreets(time);
     this.offerCompany(time);
+    this.view.powerFocus = this.focus === "cell" && this.selected >= 0 && (isPlant(this.city.services[this.selected]) || this.city.services[this.selected] === ServiceKind.Battery) ? this.selected : -1;
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -3668,12 +3695,13 @@ export class Game {
     private liveOverlays(): OverlayFlags {
     return {
       zones: this.overlays.zones,
-      power: this.overlays.power || this.tool === "line" || this.tool === "power",
+      power: this.overlays.power || this.tool === "line" || isPlant(SERVICES[this.tool]) || this.tool === "battery",
       water: this.overlays.water || this.tool === "pipe" || this.tool === "water",
       mood: this.overlays.mood,
       services: this.overlays.services,
       logistics: this.overlays.logistics,
       contour: this.overlays.contour,
+      wind: this.overlays.wind || this.tool === "windmill",
       surf: this.overlays.surf,
     };
   }
@@ -3770,10 +3798,12 @@ export class Game {
 
   /** Handy: one button cycles Zonen → Strom → Wasser → Stimmung → Dienste → Logistik → aus. */
   private cycleOverlay(): void {
-    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "surf", "off"] as const;
+    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf", "off"] as const;
     const current =
       this.overlays.surf
         ? "surf"
+        : this.overlays.wind
+        ? "wind"
         : this.overlays.contour
         ? "contour"
         : this.overlays.mood
@@ -3794,7 +3824,7 @@ export class Game {
     return;
   }
 
-  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "surf"): void {
+  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf"): void {
     this.overlays = {
       zones: next === "zones",
       power: next === "power",
@@ -3803,6 +3833,7 @@ export class Game {
       services: next === "services",
       logistics: next === "logistics",
       contour: next === "contour",
+      wind: next === "wind",
       surf: next === "surf",
     };
     saveOverlays(this.overlays);
@@ -3817,6 +3848,7 @@ export class Game {
       services: "Dienst-Abdeckung",
       logistics: "Logistik & Lieferketten",
       contour: "Höhenlinien (Taste G)",
+      wind: "Wind",
       surf: "Wellen und Swell",
     } as const;
     this.flash(labels[next]);
@@ -4849,6 +4881,7 @@ export class Game {
       { title: "Fehler melden", also: "Bug Problem kaputt", note: "Mit Bild verschicken", run: press("#open-bug") },
       { title: "Dev-Menü", also: "Wellen Uhrzeit Wetter Regen Nacht einstellen Entwickler", note: "Wellen, Uhrzeit, Wetter", run: () => openDevMenu() },
       { title: "Ansicht Strom", also: "Overlay Stromnetz Leitung", note: "Wo Strom ankommt", run: view("power") },
+      { title: "Ansicht Wind", also: "Overlay Windrad stürmisch wehen", note: "Wo der Wind am stärksten weht", run: view("wind") },
       { title: "Ansicht Wasser", also: "Overlay Wassernetz Leitung", note: "Wo Wasser ankommt", run: view("water") },
       { title: "Ansicht Stimmung", also: "Overlay Zufriedenheit glücklich", note: "Wer zufrieden ist", run: view("mood") },
       { title: "Ansicht Dienste", also: "Overlay Polizei Feuerwehr Klinik Reichweite", note: "Wie weit sie reichen", run: view("services") },
@@ -5716,7 +5749,7 @@ export class Game {
     const dirLabels = ["Süd", "Ost", "Nord", "West"];
     const park = sKind && isFunparkService(sKind) ? this.funparkDraft(idx, sKind) : null;
     const dirNote = park ? (park.snapped ? " · Schließt ans nächste Stück an" : "") : this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
-    const hint = ok && !park && !isDeco(sKind) && !this.ghostSupplied(idx) && this.tool !== "power" && this.tool !== "water" && this.tool !== "lamp"
+    const hint = ok && !park && !isDeco(sKind) && !this.ghostSupplied(idx) && !isPlant(sKind) && this.tool !== "water" && this.tool !== "lamp"
       ? "Noch ohne Strom/Wasser" + dirNote
       : "";
     const size = sKind === ServiceKind.Tierpark || sKind === ServiceKind.Seaworld ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : sKind === ServiceKind.Skatepark ? "4×4" : "1×1";
@@ -6421,6 +6454,7 @@ export class Game {
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit), (bit) => (this.briefOpen ? goalStep(this.city, bit) : null));
     this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
+    this.watchPower();
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
     this.cityFb.update(this.city, this.view.policeStatus());
@@ -8853,10 +8887,10 @@ export class Game {
       return;
     }
     this.hud.showInspect({
-      kind: service?.kind === ServiceKind.Power ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : mine ? "mine" : lumber ? "lumber" : workplace ? "work" : families.length > 0 ? "home" : "field",
+      kind: isPlant(service?.kind) || service?.kind === ServiceKind.Battery ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : mine ? "mine" : lumber ? "lumber" : workplace ? "work" : families.length > 0 ? "home" : "field",
       kicker: farm ? "Landwirtschaft" : mine ? "Bergbau" : lumber ? "Holzwirtschaft" : service ? "Gebäude" : workplace ? (this.city.zones[index] === Zone.Industrial ? "Industrie" : "Gewerbe") : families.length > 0 ? "Wohnhaus" : "Feld",
       title: service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : mine ? (mineInfo?.modeLabel ?? "Bergwerk") : lumber ? (lumberInfo?.modeLabel ?? "Holzfällerhütte") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
-      stats: [
+      stats: isPlant(service?.kind) || service?.kind === ServiceKind.Battery ? this.powerStats(index) : [
         { icon: "bolt", label: "Strom", value: powered ? "versorgt" : "ohne", tone: powered ? "good" : "bad" },
         { icon: "drop", label: "Wasser", value: watered ? "versorgt" : "ohne", tone: watered ? "good" : "bad" },
         ...(families.length > 0 ? [
@@ -8934,7 +8968,7 @@ export class Game {
           tracksSummary: part.trainedSummary,
         };
       })(),
-      trade: farm
+      trade: isPlant(service?.kind) || service?.kind === ServiceKind.Battery ? this.powerDeals() : farm
         ? (["livestock", "wheat", "irrigation", "silo"] as const).map((action) => {
           const upgrade = FARM_UPGRADES[action];
           const available = farmActionAvailable(this.city, index, action);
@@ -9352,8 +9386,89 @@ export class Game {
     if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
   }
 
+  private powerDeals(): InspectTrade[] {
+    const book = powerBook(this.city);
+    const state = this.city.progress?.power;
+    if (!state) return [];
+    const order = POWER_ORDERS[state.order] ?? POWER_ORDERS[0];
+    const short = book.mood === "dark" || book.mood === "flicker";
+    const left = state.boost ? Math.max(0, Math.round((state.boost.until - this.city.tick) / 2)) : 0;
+    return [
+      { id: "power:boost", name: "Notstrom", side: "import", detail: book.boost > 0 ? `Läuft noch ${left} s mit ${book.boost}. Ein Freund kann auch einen anwerfen.` : "Kabel richtig verbinden, dann hilft der Generator eine Minute lang.", price: "Kabel stecken", enabled: short || book.boost > 0, hint: "Nur bei Strommangel nötig. Gerade reicht der Strom." },
+      { id: "power:order", name: "Wer zuerst abgeschaltet wird", side: "import", detail: `${order.classes.map((as) => POWER_CLASS_LABEL[as]).join(", dann ")}. Klinik, Polizei und Feuerwehr nie.`, price: "Ändern", enabled: true, hint: null },
+      { id: "power:sell", name: "Übrigen Strom verkaufen", side: "export", detail: state.sell ? `Bringt gerade +${book.sale} € je Abrechnung. Bisher ${Math.round(state.sold).toLocaleString("de-DE")} €.` : "Ausgeschaltet. Übriger Strom verfällt.", price: state.sell ? "Ausschalten" : "Einschalten", enabled: true, hint: null },
+    ];
+  }
+
+  /** Everything about the plant that was tapped, and how it fits into the whole net. */
+  private powerStats(index: number): InspectStat[] {
+    const book = powerBook(this.city);
+    const kind = this.city.services[index]!;
+    const mine = book.plants.find((plant) => plant.cell === index);
+    const others = new Map<string, { count: number; out: number }>();
+    for (const plant of book.plants) {
+      if (plant.cell === index) continue;
+      const label = PLANTS[plant.kind]!.label;
+      const sum = others.get(label) ?? { count: 0, out: 0 };
+      sum.count += 1;
+      sum.out += plant.out;
+      others.set(label, sum);
+    }
+    const share = book.supply > 0 && mine ? Math.round((mine.out / book.supply) * 100) : 0;
+    const why = kind === ServiceKind.WindTurbine ? `Wind hier ${Math.round(windAt(this.city.tick) * windShare(this.city, index) * 100)} %`
+      : kind === ServiceKind.SolarPark ? `Sonne ${Math.round(sunAt(this.city.tick) * 100)} %`
+      : kind === ServiceKind.WavePlant ? `Wellen ${Math.round(surgeAt(this.city, this.city.tick) * 100)} %`
+      : kind === ServiceKind.CoalPlant ? (mine && mine.out >= mine.max ? "Kohle aus dem Bergwerk" : "Keine Kohle: Bergwerk mit Arbeitern fehlt")
+      : null;
+    return [
+      ...(mine ? [
+        { icon: "bolt" as const, label: "Liefert jetzt", value: `${mine.out} von ${mine.max} (${share} % der Stadt)`, tone: mine.out > 0 ? "good" as const : "bad" as const },
+        ...(why ? [{ icon: "bolt" as const, label: "Warum", value: why }] : []),
+      ] : []),
+      ...(book.battery.count > 0 ? [{ icon: "bolt" as const, label: "Speicher", value: `${Math.round((book.battery.charge / book.battery.max) * 100)} % · ${book.battery.flow > 0 ? `lädt +${book.battery.flow}` : book.battery.flow < 0 ? `gibt ${-book.battery.flow} ab` : "ruht"}`, tone: "good" as const }] : []),
+      { icon: "bolt", label: "Alle zusammen", value: String(book.supply), tone: book.supply >= book.need ? "good" : "bad" },
+      { icon: "home", label: "Bedarf jetzt", value: `${book.need} (abends bis ${book.peak})`, tone: book.mood === "good" ? "good" : "bad" },
+      ...[...others].map(([label, sum]) => ({ icon: "bolt" as const, label: `${sum.count}× ${label}`, value: String(sum.out) })),
+      ...(book.roofs > 0 ? [{ icon: "home" as const, label: "Solardächer", value: String(book.roofs) }] : []),
+      ...(book.gift > 0 ? [{ icon: "bolt" as const, label: "Vom Festland", value: String(book.gift) }] : []),
+    ];
+  }
+
+  /** The cable puzzle: solved well it brings emergency power for a minute. */
+  private startGenerator(): void {
+    openGeneratorGame((stars) => {
+      const res = this.applyLocal({ type: "power", action: "boost", stars });
+      if (!res.ok) return;
+      playSfx("achievement");
+      this.flash(`Generator läuft: +${boostAmount(this.city, stars)} Strom für eine Minute.`);
+      if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
+    });
+  }
+
+  private lastMood: PowerMood = "good";
+
+  /** Says once what happens with the electricity, not again and again. */
+  private watchPower(): void {
+    const { mood } = powerBook(this.city);
+    if (mood === this.lastMood) return;
+    const was = this.lastMood;
+    this.lastMood = mood;
+    if (!document.querySelector<HTMLElement>("#lobby")?.hidden || !this.city.progress?.power) return;
+    if (mood === "flicker") this.flash("Strom wird knapp, die Lichter flackern. Kraftwerk oder Speicher bauen, oder Notstrom anwerfen (Kraftwerk antippen).");
+    else if (mood === "dark" && was !== "dark") this.flash("Stromausfall in einigen Vierteln. Kraftwerk antippen: Notstrom hilft sofort.");
+    else if ((was === "dark") && (mood === "good" || mood === "low")) this.flash("Der Strom ist überall wieder da.");
+  }
+
   private trade(deal: string): void {
     if (this.selected < 0) return;
+    if (deal === "power:boost") return this.startGenerator();
+    if (deal === "power:sell" || deal === "power:order") {
+      const state = this.city.progress?.power;
+      if (!state) return;
+      this.applyLocal(deal === "power:sell" ? { type: "power", action: "sell", on: !state.sell } : { type: "power", action: "order", order: (state.order + 1) % POWER_ORDERS.length });
+      if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+      return;
+    }
     if (deal === "sea:boat") {
       this.buildBoat(this.selected);
       return;
@@ -11263,12 +11378,12 @@ export class Game {
 const OVERLAY_KEY = "cityline.overlays";
 const ROOM_KEY = "cityline.lastRoom";
 
-type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; surf: boolean };
+type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; wind: boolean; surf: boolean };
 
 function loadOverlays(): OverlayFlags {
   try {
     const raw = localStorage.getItem(OVERLAY_KEY);
-    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, surf: false };
+    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, wind: false, surf: false };
     const parsed = JSON.parse(raw) as Partial<OverlayFlags>;
     return {
       zones: parsed.zones !== false,
@@ -11278,10 +11393,11 @@ function loadOverlays(): OverlayFlags {
       services: !!parsed.services,
       logistics: !!parsed.logistics,
       contour: !!parsed.contour,
+      wind: !!parsed.wind,
       surf: !!parsed.surf,
     };
   } catch {
-    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, surf: false };
+    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, wind: false, surf: false };
   }
 }
 

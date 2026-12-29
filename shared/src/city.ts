@@ -3,6 +3,7 @@ import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost, skateDiff, type SkateExt } from "./skatePieces.ts";
 import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
 import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
+import { applyPower, isPlant, plantProblem } from "./power.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { layRuns, runSignature, setRun } from "./piste.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
@@ -612,6 +613,10 @@ export function placeBlockReason(
   if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) ?? "Hier geht der Skatepark nicht.";
   if (action === "service" && extra?.kind === ServiceKind.Seaworld) return seaworldProblem(city, index) ?? "Hier geht die Meereswelt nicht.";
   if (isLiftSummit(city, index)) return "Hier steht die Gipfelstation eines Lifts.";
+  if (action === "service" && (isPlant(extra?.kind) || extra?.kind === ServiceKind.Battery)) {
+    const problem = plantProblem(city, index, extra!.kind!);
+    if (problem) return problem;
+  }
   if (isWater(city, index) && action === "service") return "Auf Wasser kann man nicht bauen.";
   if (isBeach(city, index) && skiKind(extra?.kind)) return "Skigebiet und Funpark gehören auf den Berg, nicht an den Strand.";
   if (isRoad(city, index)) return "Feld ist belegt.";
@@ -712,6 +717,9 @@ export function canPlace(
   if (action === "service" && extra?.kind === ServiceKind.Seaworld) return seaworldProblem(city, index) === null;
   if (action === "service" && extra?.kind === ServiceKind.Tierpark) return tierparkBlock(city, extra.kind) === null && tierparkLotFree(city, index);
   if (action === "service" && extra?.kind === ServiceKind.Airport) return airportLotFree(city, index);
+  if (action === "service" && (extra?.kind === ServiceKind.WavePlant || extra?.kind === ServiceKind.HydroPlant)) {
+    return !isRoad(city, index) && city.services[index] === ServiceKind.None && plantProblem(city, index, extra.kind) === null;
+  }
   if (action !== "bulldoze" && isWater(city, index)) return false;
   if (action === "road") {
     const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
@@ -769,6 +777,10 @@ export function canPlace(
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
   if (isDeco(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;
+  // Clean power needs no street
+  if (extra?.kind === ServiceKind.WindTurbine || extra?.kind === ServiceKind.SolarPark || extra?.kind === ServiceKind.Battery) {
+    return city.levels[index] === 0 && city.zones[index] === Zone.None && plantProblem(city, index, extra.kind) === null;
+  }
   // 0.207 / 0.209: Ski resort buildings, snow cannons and Funpark obstacles need no road; Sessellift requires a real mountain.
   if (
     extra?.kind === ServiceKind.SkiLift ||
@@ -850,6 +862,7 @@ function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"):
 
 /** Services that span several cells or anchor ships/planes/parks stay where they are. */
 const FIXED_SERVICES: readonly number[] = [
+  ServiceKind.WavePlant, ServiceKind.HydroPlant,
   ServiceKind.Harbor, ServiceKind.Airport, ServiceKind.AirportPart, ServiceKind.Skatepark, ServiceKind.SkateparkPart, ServiceKind.Seaworld, ServiceKind.SeaworldPart, ServiceKind.Tierpark, ServiceKind.TierparkPart,
   ServiceKind.ZooSavanna, ServiceKind.ZooForest, ServiceKind.ZooWater, ServiceKind.ZooPolar, ServiceKind.ZooMeadow,
 ];
@@ -1349,6 +1362,12 @@ function carryOut(city: CityState, command: Command): ApplyResult {
   if (command.type === "sea") {
     ensureProgress(city);
     return applySea(city, command.sea);
+  }
+  if (command.type === "power") {
+    const reason = applyPower(city, command);
+    if (reason) return { ok: false, reason, spent: 0, applied, rejected };
+    city.revision += 1;
+    return { ok: true, spent: 0, applied, rejected };
   }
   if (command.type === "tourism") {
     ensureProgress(city);

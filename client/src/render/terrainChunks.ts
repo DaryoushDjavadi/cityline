@@ -1,3 +1,4 @@
+import { WIND_GLSL, WIND_VIEW_GLSL, type WindField } from "./windField.ts";
 import * as THREE from "three";
 import { snowBalance } from "./look.ts";
 import {
@@ -137,7 +138,7 @@ export class TerrainChunkManager {
     uSnowLine: { value: 21.0 },
   };
 
-  constructor(private readonly material: THREE.MeshStandardMaterial) {
+  constructor(private readonly material: THREE.MeshStandardMaterial, private readonly wind?: WindField) {
     this.group.name = "terrain-chunks";
     this.attachContourShader(material);
   }
@@ -150,24 +151,26 @@ export class TerrainChunkManager {
   private attachContourShader(mat: THREE.MeshStandardMaterial): void {
     const prevCompile = mat.onBeforeCompile;
     const prevKey = mat.customProgramCacheKey;
-    mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) + "-contour-v2" : "terrain-contour-v2");
+    mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) + "-contour-v3" : "terrain-contour-v3");
     mat.onBeforeCompile = (shader, renderer) => {
       if (prevCompile) prevCompile.call(mat, shader, renderer);
       shader.uniforms.uContourEnabled = this.contourUniforms.uContourEnabled;
       shader.uniforms.uSnowLine = this.contourUniforms.uSnowLine;
+      const wind = this.wind;
+      if (wind) Object.assign(shader.uniforms, wind.uniforms);
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
-          "#include <common>\nvarying float vContourWorldY;",
+          "#include <common>\nvarying float vContourWorldY;\nvarying vec2 vWindXZ;",
         )
         .replace(
           "#include <worldpos_vertex>",
-          "#include <worldpos_vertex>\nvContourWorldY = (modelMatrix * vec4(transformed, 1.0)).y;",
+          "#include <worldpos_vertex>\nvContourWorldY = (modelMatrix * vec4(transformed, 1.0)).y;\nvWindXZ = (modelMatrix * vec4(transformed, 1.0)).xz;",
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           "#include <common>",
-          "#include <common>\nuniform float uContourEnabled;\nuniform float uSnowLine;\nvarying float vContourWorldY;",
+          "#include <common>\nuniform float uContourEnabled;\nuniform float uSnowLine;\nvarying float vContourWorldY;\nvarying vec2 vWindXZ;" + (wind ? WIND_GLSL + "\nuniform float uWindShow;\nuniform float uWindClock;" : ""),
         )
         .replace(
           "#include <dithering_fragment>",
@@ -198,6 +201,7 @@ export class TerrainChunkManager {
             gl_FragColor.rgb = mix(gl_FragColor.rgb, majorCol, majorLine * 0.9);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, snowCol, snowBand * 0.72);
           }
+          ${wind ? WIND_VIEW_GLSL : ""}
           #include <dithering_fragment>`,
         );
     };

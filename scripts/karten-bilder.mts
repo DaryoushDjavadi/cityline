@@ -13,7 +13,7 @@ import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 const OUT = path.resolve("client/public/karten");
 /** Werkzeug → Modell, wo der Name abweicht. */
 const MODEL: Record<string, string> = {
-  water: "waterworks", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
+  water: "waterworks", windmill: "windTurbine", solarpark: "solarPark", waveplant: "wavePlant", hydroplant: "hydroPlant", coalplant: "coalPlant", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
   snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
 };
 const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
@@ -50,6 +50,12 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   // Sessellifte: Sessel oder Kabine am Seil; im Baumenü die Station
   const lift = await load("/src/render/skiLiftModels.ts");
   const { compose } = await load("/src/render/models.ts");
+  const { buildRotorGeometry, buildWindHeadGeometry } = await load("/src/render/models.ts");
+  const { mergeGeometries } = await load("/@id/three/examples/jsm/utils/BufferGeometryUtils.js");
+  const mast = models.get("windTurbine");
+  const top = [buildRotorGeometry().rotateZ(0.4), buildWindHeadGeometry()].map((g: any) => g.translate(0, 15.4, 0));
+  const plain = (g: any) => { const out = g.index ? g.toNonIndexed() : g; for (const name of Object.keys(out.attributes)) if (!["position", "normal", "color"].includes(name)) out.deleteAttribute(name); return out; };
+  models.set("windTurbine", mergeGeometries([mast.clone(), ...top].map(plain)));
   models.set("skiLift", compose(lift.stationParts(0, false)));
 
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });

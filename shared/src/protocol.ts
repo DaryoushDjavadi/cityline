@@ -370,6 +370,13 @@ export function parseCommand(raw: unknown): Command | null {
     if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
     return { type: "move", from, to };
   }
+  if (command.type === "power") {
+    const { action, on, order, stars } = raw as { action?: unknown; on?: unknown; order?: unknown; stars?: unknown };
+    if (action === "sell" && typeof on === "boolean") return { type: "power", action, on };
+    if (action === "order" && Number.isInteger(order) && (order as number) >= 0 && (order as number) < 9) return { type: "power", action, order: order as number };
+    if (action === "boost" && Number.isInteger(stars) && (stars as number) >= 1 && (stars as number) <= 3) return { type: "power", action, stars: stars as number };
+    return null;
+  }
   if (command.type === "liftLight") return Number.isInteger(command.index) ? { type: "liftLight", index: command.index as number } : null;
   if (command.type === "liftStyle") {
     const { name, color } = raw as { name?: unknown; color?: unknown };
@@ -501,7 +508,7 @@ export function parseCommand(raw: unknown): Command | null {
 
 export function commandCells(command: Command): number[] {
   if (command.type === "terraform") return [];
-  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];

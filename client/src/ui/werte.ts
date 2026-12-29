@@ -10,7 +10,7 @@ const HILFE: Record<string, string> = {
   funds: "Dein Geld zum Bauen und Handeln. Daneben steht, was Steuern und laufende Kosten gerade bringen.",
   pop: "Menschen in bebauten Wohnungen. Mehr Wohnraum und gute Versorgung lassen die Stadt wachsen.",
   jobs: "Arbeitsplätze in Gewerbe, Industrie und Betrieben. Ohne Jobs bleiben Erwachsene arbeitslos und verdienen weniger.",
-  power: "Verbrauch / Kapazität. Kraftwerke speisen Leitungen; ohne Strom bleiben Gebäude unversorgt und entwickeln sich nicht.",
+  power: "Bedarf / Leistung gerade jetzt. Abends braucht die Stadt am meisten. Ein Kraftwerk antippen zeigt alles genau.",
   water: "Verbrauch / Kapazität. Wasserwerke speisen die Leitungen; ohne Wasser stockt Wachstum und Versorgung.",
   food: "Vorrat in der Stadt. Daneben stehen Bedarf und Erzeugung (Höfe). Reicht die Versorgung nicht, hungert die Stadt.",
   wood: "Bauholz aus Holzfällerhütten und Sägewerken. Häuser und viele Gebäude brauchen Holz zum Bauen. Holzfällerhütten selbst kosten kein Holz.",

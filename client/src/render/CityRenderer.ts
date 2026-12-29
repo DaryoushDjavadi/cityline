@@ -57,6 +57,7 @@ import {
   hasRusticBridgeAt,
   hasShorePierAt,
   shorePierOverWater,
+  isPlant,
   isWater,
   occupancyStamp,
   withStillTerrain,
@@ -128,6 +129,8 @@ import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/
 import { LumberLayer } from "./lumberLayer.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
+import { PowerLayer } from "./powerLayer.ts";
+import { WIND_GLSL, WindField } from "./windField.ts";
 import { fleetKeyFor, fleetModels, loadFleet, wheelSpinMaterial } from "./cityFleet.ts";
 import { civilianVariantFor } from "./characterModels.ts";
 import { UPGRADE_SPOTS, computeSitePlacement, computeSiteWorkers, gardenPlan, homeShift, type GardenItem } from "./constructionLayout.ts";
@@ -428,6 +431,7 @@ interface Overlays {
   services?: boolean;
   logistics?: boolean;
   contour?: boolean;
+  wind?: boolean;
 }
 
 interface Flight {
@@ -461,6 +465,7 @@ export class CityRenderer {
   private bloom: UnrealBloomPass | null = null;
   private renderPass: RenderPass | null = null;
   private readonly windowNight = { value: 0 };
+  private windowLight = 0;
   private readonly terrainDetail = { value: 1 };
   /** 0.138.1: one soft light map for the whole city at night (lamps, windows, hubs). */
   private readonly glow = new GlowMap();
@@ -528,6 +533,12 @@ export class CityRenderer {
   /** 0.137: Parkplatz bays and the parking search of city cars. */
   private readonly parking: CityParking;
   private readonly cityWind = { value: 0 };
+  readonly wind = new WindField();
+  readonly powerLayer = new PowerLayer((index) => this.heightOf(index));
+  /** The electricity view is open, or this plant is selected. */
+  powerFocus = -1;
+  private showPower = false;
+  private showWind = false;
   private frameDt = 0.016;
   private readonly rain: THREE.InstancedMesh;
   private readonly rainDrops: Array<{ x: number; y: number; z: number; len: number; speed: number }> = [];
@@ -905,7 +916,7 @@ export class CityRenderer {
     this.ground.renderOrder = 1;
     this.ground.receiveShadow = true;
     this.ground.visible = false;
-    this.terrainChunks = new TerrainChunkManager(this.ground.material as THREE.MeshStandardMaterial);
+    this.terrainChunks = new TerrainChunkManager(this.ground.material as THREE.MeshStandardMaterial, this.wind);
     this.terrainChunks.setReceiveShadow(this.quality.shadows);
     this.plot = new THREE.LineSegments(
       new THREE.BufferGeometry(),
@@ -1299,7 +1310,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
-    this.scene.add(this.funpark.group, this.skateparks.group, this.runEdit.group);
+    this.scene.add(this.funpark.group, this.skateparks.group, this.runEdit.group, this.powerLayer.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
     void this.installFleet();
@@ -1311,9 +1322,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     treeMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTreeFade = treeFade;
       shader.uniforms.uCityWind = cityWind;
+      Object.assign(shader.uniforms, this.wind.uniforms);
       // 0.137: gentle wind sway (crowns move, trunks stay), per-tree phase from its position.
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying float vFadeDepth;\nuniform float uCityWind;")
+        .replace("#include <common>", "#include <common>\nvarying float vFadeDepth;\nuniform float uCityWind;" + WIND_GLSL)
         .replace(
           "#include <begin_vertex>",
           `#include <begin_vertex>
@@ -1326,8 +1338,14 @@ gl_Position = projectionMatrix * mvPosition;`,
             float ph = root.x * 0.13 + root.z * 0.09;
             float gust = 0.65 + 0.45 * sin(uCityWind * 0.42 + root.x * 0.035 - root.z * 0.025);
             float flutter = sin(uCityWind * 2.8 + ph * 2.1 + h * 1.4) * 0.012 * h;
-            transformed.x += (sin(uCityWind * 1.45 + ph) * 0.034 * h * h + flutter) * gust;
-            transformed.z += (cos(uCityWind * 1.18 + ph * 1.3) * 0.024 * h * h + flutter * 0.7) * gust;
+            // Bent the way the wind blows, more where it is strong; the tree may be turned, the wind is not
+            float blow = windOver(root.xz);
+            float lean = (0.012 + 0.022 * blow + sin(uCityWind * (1.0 + blow * 0.5) + ph) * 0.026) * blow * h * h * gust;
+            vec2 push = uWindDir * lean + vec2(-uWindDir.y, uWindDir.x) * cos(uCityWind * 1.18 + ph * 1.3) * 0.012 * h * h * gust;
+            #ifdef USE_INSTANCING
+              push = vec2(dot(push, normalize(instanceMatrix[0].xz)), dot(push, normalize(instanceMatrix[2].xz)));
+            #endif
+            transformed.xz += push + vec2(flutter, flutter * 0.7) * gust * (0.5 + blow);
           }`,
         )
         .replace("#include <project_vertex>", "#include <project_vertex>\nvFadeDepth = -mvPosition.z;");
@@ -1343,7 +1361,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           }`,
         );
     };
-    treeMat.customProgramCacheKey = () => "tree-fade-wind";
+    treeMat.customProgramCacheKey = () => "tree-fade-wind-2";
     for (const model of buildTreeModels()) {
       const instances = new THREE.InstancedMesh(model.geometry, treeMat, CAP);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
@@ -1723,6 +1741,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.laterCity !== city) this.later.clear();
     this.shown = city;
     this.terrainChunks.setContourOverlay(!!overlays.contour, snowLineOf(city.gen));
+    this.showPower = overlays.power;
+    this.showWind = !!overlays.wind;
     const revChanged = city.revision !== this.syncRev;
     if (revChanged) {
       this.syncRev = city.revision;
@@ -1759,6 +1779,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       return;
     }
     this.staticStamp = stamp;
+    this.powerLayer.place(city);
     this.birthSlots = [];
     this.wheelCells = [];
 
@@ -2160,7 +2181,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       }
 
-      if (overlays.power && (city.levels[index] > 0 || city.services[index] === ServiceKind.Power || isCivicSupply(city.services[index]) || ((city.utility[index] & POWER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
+      if (overlays.power && (city.levels[index] > 0 || isPlant(city.services[index]) || isCivicSupply(city.services[index]) || ((city.utility[index] & POWER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
         const live = (city.utility[index] & POWER_BIT) !== 0;
         this.power.addCell(city, index, 0.86, 0.10, live ? 0xffe08a : 0x8a3d36);
         powerCount += 1;
@@ -2313,7 +2334,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const hz = world.z + (dir ? dir.dy * harborPush : bigAir ? CELL_SIZE * 0.5 : 0);
         // Chairlifts are drawn whole by the ski layer, turned to face their summit
         if (service === ServiceKind.SkiLift || service === ServiceKind.Skatepark || isFunparkService(service)) { /* see SkiResortLayer, FunparkLayer and SkateparkLayer */ }
-        else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, this.heightOf(index), facing);
+        else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, isWater(city, index) ? BOAT_SEA_Y : this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
         const kept = this.greenery.recall(index, crowded);
@@ -3102,6 +3123,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.frameDt = dt;
     this.seaTime += dt;
     this.cityWind.value = this.seaTime;
+    if (this.shown) {
+      this.wind.update(dt, this.shown, this.showWind);
+      this.powerLayer.update(dt, this.shown, this.seaTime, this.showPower || this.powerFocus >= 0, this.powerFocus);
+      this.windowNight.value = this.windowLight * PowerLayer.flicker(this.shown, this.seaTime);
+    }
     this.fountains.update(this.seaTime, this.renderer.domElement.height || 800);
     this.seaMaterial.uniforms.uTime.value = this.seaTime;
     this.grassWindTime.value = this.seaTime;
@@ -5427,7 +5453,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const rainyAmt = lookClimate.weather === "rain" ? 1 : 0;
     // 0.195: Smoother golden-hour & dusk warmth so lit shopfronts, windows & street pools glow invitingly at evening.
     const duskGlow = Math.min(1, Math.max(nightAmt * 1.58, goldAmt * 0.56, rainyAmt * 0.54));
-    this.windowNight.value = Math.min(1, Math.max(nightAmt * 1.68, goldAmt * 0.46, rainyAmt * 0.6));
+    this.windowNight.value = this.windowLight = Math.min(1, Math.max(nightAmt * 1.68, goldAmt * 0.46, rainyAmt * 0.6));
     this.glow.uniforms.uGlowNight.value = duskGlow;
     // 0.181: warmer, slightly stronger lamp pools at dusk & night.
     (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.84 * duskGlow;
@@ -8525,7 +8551,7 @@ function isHubService(kind: number): boolean {
 
 /** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
 function isCivicSupply(kind: number): boolean {
-  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && kind !== ServiceKind.Power && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && kind !== ServiceKind.Seaworld && kind !== ServiceKind.SeaworldPart && !isDeco(kind);
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && !isPlant(kind) && kind !== ServiceKind.Battery && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && kind !== ServiceKind.Seaworld && kind !== ServiceKind.SeaworldPart && !isDeco(kind);
 }
 
 /** Sprung zur Seite, Meter pro Sekunde. */

@@ -105,7 +105,7 @@ const slice = (ahead: number, hollow = 1) => {
   shapeWaveColumn(column, ahead, 3, hollow, 90, 0, 0);
   return { ...column };
 };
-assert.ok(slice(-25).broken > 0.9, "Behind the breaking point there must be whitewater");
+assert.ok(slice(-46).broken > 0.9 && slice(-34).broken < 0.05 && slice(-34).thrown > 0.95, "A long open tube, whitewater behind it");
 assert.ok(slice(-4).thrown > 0.7 && slice(-4).broken < 0.4, "Right behind the breaking point the lip must be thrown and the tube open");
 assert.ok(slice(-4, 0.2).broken > slice(-4).broken, "Soft sections must crumble earlier than hollow ones");
 assert.ok(slice(45).height < slice(4).height * 0.7 && slice(45).thrown === 0, "Far ahead the wave must flatten into a shoulder");

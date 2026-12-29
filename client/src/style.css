@@ -401,6 +401,8 @@ body[data-look="shot"] #zoom-rail { display: none; }
 #toggle-overlay-hud[data-overlay="services"] .ov-services,
 #toggle-overlay-hud[data-overlay="logistics"] .ov-logistics,
 #toggle-overlay-hud[data-overlay="contour"] .ov-contour { display: block !important; }
+#toggle-overlay-hud .ov-wind { display: none; }
+#toggle-overlay-hud[data-overlay="wind"] .ov-wind { display: block !important; }
 .chevron {
   width: 8px;
   height: 8px;

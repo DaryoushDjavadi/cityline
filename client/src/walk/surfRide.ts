@@ -794,7 +794,7 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   // In the tube the surfer trims with it, until the stick says something else
   const tube = sample.inBarrel && push <= 0.18 && Math.abs(throttle) < 0.2 ? (pace * (1 + clamp((-5.5 - sample.distToPeel) * 0.05, -0.2, 0.3)) - st.trim) * 3 :
     // Weight back: stall and let the lip run on, deeper and deeper, in the end the foam ball catches up
-    sample.inBarrel && ahead < -0.2 ? (pace * (1 + clamp((-9 - st.barrelTime * 0.4 - sample.distToPeel) * 0.07, -0.28, 0.35)) - st.trim) * 3 :
+    sample.inBarrel && ahead < -0.2 ? (pace * (1 + clamp((-10 - st.barrelTime * 1.1 - sample.distToPeel) * 0.07, -0.3, 0.35)) - st.trim) * 3 :
     // Full speed ahead gets out of it again
     ahead > 0.6 && rel < 0 && sample.distToPeel < -1.8 && sample.foam < 0.6 ? Math.max(0, pace * (1.15 + clamp((-4 - sample.distToPeel) * 0.03, 0, 0.25)) - st.trim) * 3 : 0;
   // Without the push of a wave the board sinks in

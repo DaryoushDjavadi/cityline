@@ -97,6 +97,7 @@ const SMOKE: Record<string, { size: number; puffs: number; tint: number }> = {
   factory: { size: 0.85, puffs: 4, tint: 0xd8d4d0 },
   plant: { size: 1.2, puffs: 4, tint: 0xd2cec8 },
   power: { size: 1.2, puffs: 6, tint: 0xeeeae4 },
+  coalPlant: { size: 1.35, puffs: 6, tint: 0x857c7c },
   lumber: { size: 0.5, puffs: 3, tint: 0xf0ece5 },
   lumberSawmill: { size: 0.6, puffs: 3, tint: 0xf0ece5 },
 };
@@ -106,6 +107,7 @@ const OUTLETS: Record<string, SmokeOutlet[]> = {
   factory: [{ x: 2.25, y: 10.4, z: -2.35 }, { x: -2.9, y: 8.5, z: -2.35 }],
   plant: [{ x: -3.1, y: 12, z: -1.8 }],
   power: [{ x: 2.2, y: 10.94, z: -0.6 }],
+  coalPlant: [{ x: 2.7, y: 12.1, z: -2.6 }, { x: 0.9, y: 10, z: -3.3 }],
   lumber: [{ x: -3.1, y: 3.65, z: -1.9 }],
   lumberSawmill: [{ x: -3.1, y: 3.65, z: -1.9 }, { x: 3.55, y: 4.82, z: -2.45 }],
 };
@@ -117,6 +119,7 @@ export function smokeOutlets(key: string): SmokeOutlet[] {
 
 function chimneyKey(city: CityState, index: number): string | null {
   if (city.services[index] === ServiceKind.Power) return "power";
+  if (city.services[index] === ServiceKind.CoalPlant) return "coalPlant";
   const level = city.levels[index];
   if (level <= 0) return null;
   if (city.zones[index] === Zone.Residential && level <= 2) return variantKey("cottage", index);
