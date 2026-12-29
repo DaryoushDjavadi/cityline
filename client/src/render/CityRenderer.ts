@@ -1,3 +1,4 @@
+import type { SolidMesh } from "../walk/citySolids.ts";
 import { buildBoatGeometry, type BoatKind } from "./boatModels.ts";
 import { GreeneryMemory } from "./greeneryMemory.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
@@ -7104,6 +7105,27 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.modelSlot.set(key, slot + 1);
   }
 
+  /** Everything standing on the lots, for walking and riding between it. Park, zoo and skate park have rules of their own. */
+  solidMeshes(): SolidMesh[] {
+    if (this.solids.length === 0) {
+      for (const [key, mesh] of this.models) if (!OWN_RULES.has(key)) this.solids.push({ mesh, building: true });
+      for (const mesh of [
+        this.yardHedges, this.yardFences, this.backyardTables, this.backyardBeds, this.backyardSheds, this.backyardGrills, this.upgradePools,
+        this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSitesP1, this.upgradeSitesP2, this.upgradeSitesP3, this.streetShelters, this.streetPlanters,
+      ]) this.solids.push({ mesh });
+      for (const mesh of [...this.funpark.meshes, ...this.skiResort.stationWalls]) this.solids.push({ mesh, building: true });
+      this.solids.push({ mesh: this.backyardTrees, trunk: true });
+      for (const mesh of this.treeMeshes.values()) this.solids.push({ mesh, round: 0.5 });
+    }
+    return this.solids;
+  }
+  private readonly solids: SolidMesh[] = [];
+
+  /** The city on screen, the one the drawn models belong to. */
+  shownCity(): CityState | null {
+    return this.shown ?? null;
+  }
+
   /** 0.168: Render completed 3D house upgrades & active mini construction sites with yellow-helmet workers. */
   private placeHouseUpgrades(
     city: CityState,
@@ -7825,6 +7847,8 @@ function linearColor(hex: number): THREE.Color {
   }
   return color;
 }
+
+const OWN_RULES = new Set(["tierpark", "tierparkSmall", "seaworld", "skatepark"]);
 
 /** Colour of the distance on a clear day, matches the sky at the horizon. */
 const DAY_HAZE = new THREE.Color(0xc4e2f4);

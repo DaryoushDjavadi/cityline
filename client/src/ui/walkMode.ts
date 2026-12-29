@@ -5,6 +5,7 @@
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
  * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
+import { glide } from "../walk/glide.ts";
 import { keepTouch } from "../walk/padStick.ts";
 import type { Object3D } from "three";
 import { lookSens } from "../game/devPrefs.ts";
@@ -454,13 +455,11 @@ export class WalkMode {
     this.host.pose(this.x, this.y + bobY, this.z, this.yaw, this.pitch);
   }
 
-  /** Move; if blocked, slide along one axis. */
+  /** Move; if blocked, slide along the wall, whichever way it stands. */
   private slide(dx: number, dz: number): void {
-    if (!this.host.blocked(this.x + dx, this.z + dz)) {
-      this.x += dx;
-      this.z += dz;
-    } else if (dx !== 0 && !this.host.blocked(this.x + dx, this.z)) this.x += dx;
-    else if (dz !== 0 && !this.host.blocked(this.x, this.z + dz)) this.z += dz;
+    const at = glide(this.host.blocked, this, this.x + dx, this.z + dz);
+    this.x = at.x;
+    this.z = at.z;
   }
 
   private apply(): void {

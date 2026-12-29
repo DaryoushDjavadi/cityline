@@ -1,3 +1,4 @@
+import { CitySolids } from "../walk/citySolids.ts";
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
@@ -391,6 +392,7 @@ import {
   type WelcomePayload, type SpeedClock, CITY_WALK_SPEED,
   WALK_EYE,
   cityBlocked,
+  useDrawnSolids,
   cityGroundY,
   cityStart,
   cityStreetStart,
@@ -902,6 +904,7 @@ export class Game {
   private canvasSize: CanvasSize | null = null;
   private readonly surfRide = new SurfRide();
   private readonly snowboardRide = new SnowboardRide();
+  private readonly solids = new CitySolids(() => this.view.solidMeshes());
   private readonly skateRide = new SkateRide();
   private readonly skateBuilder = new SkateBuilder();
   private readonly runBuilder = new RunBuilder();
@@ -1335,6 +1338,7 @@ export class Game {
         this.selected = -1;
       },
     });
+    useDrawnSolids((city, x, z) => (city === this.view.shownCity() ? this.solids.at(x, z) : undefined));
     this.walk = new WalkMode({
       eye: WALK_EYE,
       speed: CITY_WALK_SPEED,
@@ -2985,6 +2989,7 @@ export class Game {
     const profile = listProfiles(localStorage).find((p) => p.id === this.profileId);
     this.view.setWalking(true);
     this.skateRide.begin(this.view.getScene(), this.camera.camera, this.city, { x, z, yaw }, {
+      street: this.solids,
       avatar: profile?.avatar,
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",

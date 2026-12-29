@@ -49,6 +49,16 @@ function skateGround(city: CityState, index: number, wx: number, wz: number): nu
   return onSlab(site, wx, wz) ? siteHeight(site, wx, wz) : null;
 }
 
+/**
+ * What the drawn buildings leave free: true = something stands here, false = free part of a lot,
+ * null = nothing drawn known here, a whole lot counts as solid; undefined = this city is not on screen.
+ * The server draws nothing and never sets it.
+ */
+let drawn: ((city: CityState, wx: number, wz: number) => boolean | null | undefined) | null = null;
+export function useDrawnSolids(find: typeof drawn): void {
+  drawn = find;
+}
+
 /** Is this single point inside something solid? */
 export function cityPointBlocked(city: CityState, wx: number, wz: number): boolean {
   const cell = worldToCell(city, wx, wz);
@@ -60,8 +70,12 @@ export function cityPointBlocked(city: CityState, wx: number, wz: number): boole
     const top = skateGround(city, index, wx, wz);
     return top !== null && top > skateSite(city, skateparkAnchorOf(city, index)).y + RAMP_CLIMB;
   }
-  if (service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park && service !== ServiceKind.Parking && !isDeco(service)) return true;
-  if (city.levels[index] > 0 && city.zones[index] !== Zone.None) return true;
+  const seen = drawn?.(city, wx, wz);
+  if (seen) return true;
+  if (seen !== false && service !== ServiceKind.None && service !== ServiceKind.Lamp && service !== ServiceKind.Park && service !== ServiceKind.Parking && !isDeco(service)) return true;
+  if (seen !== false && city.levels[index] > 0 && city.zones[index] !== Zone.None) return true;
+  // The drawn trees are already in `seen`; the rule below only guesses them
+  if (seen !== undefined) return false;
   for (let dy = -1; dy <= 1; dy += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
       const tree = cityTreeAt(city, cell.x + dx, cell.y + dy);
