@@ -7,7 +7,7 @@
  */
 import { islandPlace, monsterSurf, seaState, spotSurf, WAVE_METRES, type IslandPlace, type SwellState, type SpotSurf } from "../../../shared/src/swell.ts";
 import * as THREE from "three";
-import {
+import { CELL_SIZE,
   ServiceKind,
   cellCoords,
   cellToWorld,
@@ -835,6 +835,8 @@ function makeUniforms() {
     uWaveDeep: { value: new THREE.Color(0x17608c) },
     uWaveMid: { value: new THREE.Color(0x2176a4) },
     uWaveLagoon: { value: new THREE.Color(0x4fd4c4) },
+    /** Half the width of the map, for the change from the rough north to the tropical south. */
+    uSeaHalf: { value: 640 },
     uWaveSunDir: { value: new THREE.Vector3(0.55, 0.35, -0.4) },
   };
 }
@@ -866,6 +868,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         uniform vec3 uWaveMid;
         uniform vec3 uWaveLagoon;
         uniform vec3 uWaveSunDir;
+        uniform float uSeaHalf;
         varying float vWaveAlpha;
         varying vec3 vWaveData;
         varying vec3 vFlow;
@@ -897,6 +900,10 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         glow = max(glow, smoothstep(0.04, 0.5, wLip) * 0.8);
         vec3 waterCol = mix(deepCol, glowCol, clamp(glow, 0.0, 0.92));
         waterCol *= 0.9 + 0.2 * streak;
+        // Same colours as the sea around it: grey-green Atlantic in the north
+        float north = 1.0 - smoothstep(-0.95, 0.55, wp.y / uSeaHalf);
+        float grey = dot(waterCol, vec3(0.3, 0.5, 0.2));
+        waterCol = mix(waterCol, mix(waterCol, vec3(grey) * vec3(0.66, 1.0, 1.04), 0.5) * 0.76, north);
         // Whitewater: dense at the front of the bore, torn open behind it
         float boil = wNoise(wp * 1.7 + vec2(uWaveTime * 1.6, uWaveTime * 0.9)) * 0.6 + wNoise(wp * 4.1 - vec2(uWaveTime * 2.1, 0.0)) * 0.4;
         float lace = wLace(wp * 0.75 + vec2(0.0, uWaveTime * 0.2));
@@ -920,7 +927,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         outgoingLight = mix(outgoingLight, foamLit, totalFoam * 0.78);
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => "cityline-surf-wave-v5";
+  mat.customProgramCacheKey = () => "cityline-surf-wave-v6";
   return mat;
 }
 
@@ -965,6 +972,7 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
       uniform vec3 uWaveLagoon;
       uniform vec3 uWaveSunDir;
       uniform sampler2D uReefFloor;
+      uniform float uSeaHalf;
       varying float vReef;
       varying float vShelf;
       varying float vFoam;
@@ -1019,7 +1027,7 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
         vec2 sun = normalize(uWaveSunDir.xz + 0.001) * 0.32;
         float flank = texture2DGradEXT(uReefFloor, (q - sun) * TILE, sharpX, sharpY).a - texture2DGradEXT(uReefFloor, (q + sun) * TILE, sharpX, sharpY).a;
         float coral = smoothstep(0.03, 0.12, high) * smoothstep(0.05, 0.4, grow);
-        vec3 sandCol = vec3(0.80, 0.74, 0.52) * (0.94 + 0.08 * sin(q.x * 1.7 + q.y * 2.3 + 5.0 * uneven + 3.0 * wNoise(q * 0.22)));
+        vec3 sandCol = vec3(0.80, 0.74, 0.52) * (0.94 + 0.05 * sin(q.x * 0.9 + q.y * 1.5 + 5.0 * uneven + 9.0 * wNoise(q * 0.16)) * smoothstep(0.35, 0.7, wNoise(q * 0.09 + 21.0)) * (1.0 - smoothstep(40.0, 190.0, length(vPos - cameraPosition))));
         vec3 bottom = mix(sandCol, floorTex.rgb * floorTex.rgb * 1.05, coral);
         bottom *= clamp(1.0 - flank * grow * 0.6, 0.5, 1.3);
         // Moving light net on the bottom
@@ -1029,6 +1037,10 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
         float way = down * mix(1.0, length(vec3(run, 1.0)), 0.5);
         vec3 water = mix(uWaveMid, uWaveLagoon * vec3(0.36, 0.84, 0.88), smoothstep(0.05, 0.85, vShelf));
         vec3 col = mix(water, bottom, exp(-way * vec3(0.34, 0.15, 0.13)));
+        // Same colours as the sea around it: grey-green Atlantic in the north
+        float north = 1.0 - smoothstep(-0.95, 0.55, p.y / uSeaHalf);
+        float grey = dot(col, vec3(0.3, 0.5, 0.2));
+        col = mix(col, mix(col, vec3(grey) * vec3(0.66, 1.0, 1.04), 0.5) * 0.76, north);
         col *= mix(1.0, 0.4, uWaveNight);
         float alpha = smoothstep(0.0, 0.8, vShelf);
         alpha *= alpha * 0.4 + 0.56;
@@ -1487,6 +1499,7 @@ export class SurfWavesLayer {
     this.calmHarbors(city);
     if (key === this.mapSeedKey && this.sim) return;
     this.mapSeedKey = key;
+    this.uniforms.uSeaHalf.value = (city.height * CELL_SIZE) / 2;
     for (const v of this.views) {
       this.group.remove(v.group);
       v.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());

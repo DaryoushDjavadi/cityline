@@ -247,6 +247,11 @@ export class PeerFigures {
   waterAt: (x: number, z: number) => number = () => 0;
 
   /** In real time: friends move on while the city is paused or runs faster. */
+  /** Friends on foot with both feet on the ground, for their prints in the sand. */
+  walkers(each: (id: string, at: THREE.Vector3) => void): void {
+    for (const [id, peer] of this.peers) if (peer.gear === "walk" && peer.root.visible) each(id, peer.root.position);
+  }
+
   update(): void {
     friendSeats.length = 0;
     const now = performance.now();

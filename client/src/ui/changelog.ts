@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.259.0",
+    at: "29. Dez 2026, 06:37 Uhr",
+    title: "Raue Küste, weicher Strand",
+    items: [
+      "Im Norden ist das Meer jetzt wie der Atlantik: dunkler, rauer, mit weißen Schaumkronen. Im Süden bleibt es tropisch.",
+      "Neue Felsen: Klippen mit Gischt, Nadeln und Inselchen im Wasser, dazu Bögen und eine Grotte, durch die du mit dem Boot fahren kannst. Du kannst auf die Felsen klettern.",
+      "Am Strand: Dünen mit Gras, Treibholz, Muscheln, Seesterne, Gezeitenbecken und Krebse. Im Süden auch Schirme, Handtücher, Sandburgen und Volleyballnetze.",
+      "Wellen laufen auf den Sand und machen ihn nass. Zu Fuß hinterlässt du Spuren, die das Wasser wieder wegspült.",
+      "Flüsse haben eine Strömung statt Streifen, und an Fischplätzen siehst du die Fische schwimmen.",
+      "Rund um die Uhr dreht sich ein Kompass mit. Der rote Pfeil zeigt nach Norden.",
+      "Steht die Kamera still, wird das Bild auch auf schwächeren Geräten wieder ganz scharf.",
+    ],
+  },
+  {
     version: "0.258.0",
     at: "29. Dez 2026, 06:14 Uhr",
     title: "Parkour und eine Kamera, die mitdreht",

@@ -190,6 +190,18 @@ interface BoatView {
   wakeTimer: number;
 }
 
+const MAX_FISH_SHADOWS = 320;
+
+/** Outline of a fish from above, head towards +z. */
+function fishShadowGeometry(): THREE.BufferGeometry {
+  const half: [number, number][] = [[0, 1], [0.13, 0.86], [0.24, 0.55], [0.27, 0.2], [0.2, -0.25], [0.09, -0.62], [0.07, -0.74], [0.3, -1.1], [0.02, -0.96]];
+  const pos: number[] = [];
+  const index: number[] = [];
+  for (const [x, z] of half) pos.push(-x, 0, z, x, 0, z);
+  for (let i = 0; i < half.length - 1; i += 1) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  return new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)).setIndex(index);
+}
+
 export class SeaLayer {
   readonly group = new THREE.Group();
   private readonly boats = new Map<number, BoatView>();
@@ -269,14 +281,24 @@ export class SeaLayer {
     this.ripples = new THREE.InstancedMesh(rippleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.55 }), 96);
     this.ripples.count = 0;
     this.ripples.frustumCulled = false;
-    const shadowGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2);
+    const shadowGeo = fishShadowGeometry();
     const shadowMat = new THREE.ShaderMaterial({
-      vertexShader: "varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }",
-      fragmentShader: "varying vec2 vP; void main(){ float r = length(vP); float a = smoothstep(1.0, 0.15, r) * 0.42; gl_FragColor = vec4(0.01, 0.06, 0.1, a); }",
+      vertexShader: `uniform float uTime; varying float vP;
+        void main() {
+          vec3 p = position;
+          // The tail beats, the head stays calm
+          float phase = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2] * 1.3;
+          p.x += sin(uTime * 7.0 + phase * 0.2 + p.z * 2.2) * 0.13 * smoothstep(0.5, -1.0, p.z);
+          vP = p.z;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: "varying float vP; void main(){ gl_FragColor = vec4(0.01, 0.07, 0.12, 0.34 + 0.1 * smoothstep(-1.0, 0.6, vP)); }",
+      uniforms: { uTime: this.fishTime },
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
     });
-    this.shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, 64);
+    this.shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, MAX_FISH_SHADOWS);
     this.shadows.count = 0;
     this.shadows.frustumCulled = false;
     this.shadows.renderOrder = 2;
@@ -662,7 +684,10 @@ export class SeaLayer {
     return view;
   }
 
+  private readonly fishTime = { value: 0 };
+
   private updateHotspots(city: CityState, dt: number): void {
+    this.fishTime.value = this.time % 3600;
     const spots = seaSpots(city).fish.filter((f) => f.species !== "seeteufel");
     const t = this.time;
     let r = 0;
@@ -674,23 +699,19 @@ export class SeaLayer {
       // school drifting in a slow loop
       const ox = Math.cos(t * 0.11 + k) * 2.5;
       const oz = Math.sin(t * 0.09 + k * 2) * 2.5;
-      if (s < 64) {
-        const size = 2.2 + Math.sqrt(spot.count) * 1.1 * Math.max(0.6, sp?.size ?? 0.6);
-        this.e.set(0, t * 0.05 + k, 0);
+      // A school of real fish shapes just below the surface, round and round in loose order
+      const school = Math.min(9, 3 + Math.round(Math.sqrt(spot.count) * 1.6));
+      const long = 0.5 + 0.75 * Math.min(1.6, sp?.size ?? 0.6);
+      const round = 1.5 + school * 0.24 + long * 0.8;
+      for (let i = 0; i < school && s < MAX_FISH_SHADOWS; i += 1) {
+        const lane = round * (0.55 + ((i * 7 + k * 3) % 5) * 0.14);
+        const turn = k % 2 ? 1 : -1;
+        const a = turn * t * (0.42 / Math.sqrt(lane)) * 1.6 + (i / school) * 5.2 + k;
+        const sway = Math.sin(t * 0.8 + i * 2.1) * 0.16;
+        this.e.set(0, (turn > 0 ? 0 : Math.PI) - a + sway, 0);
         this.q.setFromEuler(this.e);
-        this.m.compose(this.v.set(spot.x + ox, SEA_Y - 0.02, spot.z + oz), this.q, this.s.set(size * 1.3, 1, size));
+        this.m.compose(this.v.set(spot.x + ox + Math.cos(a) * lane, SEA_Y - 0.01 + (i % 3) * 0.004, spot.z + oz + Math.sin(a) * lane), this.q, this.s.setScalar(long * (0.85 + (i % 4) * 0.1)));
         this.shadows.setMatrixAt(s++, this.m);
-      }
-      // ripples: 1–2 rings per spot, staggered
-      for (let i = 0; i < Math.min(2, rich) && r < 96; i += 1) {
-        const phase = (t * 0.35 + k * 0.37 + i * 0.5) % 1;
-        const rad = 0.6 + phase * (2 + rich);
-        this.q.identity();
-        this.m.compose(this.v.set(spot.x + ox + (i ? 1.4 : -0.8), SEA_Y + 0.04, spot.z + oz + (i ? -0.9 : 0.6)), this.q, this.s.set(rad, 1, rad));
-        this.ripples.setMatrixAt(r, this.m);
-        const fade = (1 - phase) * 0.6;
-        this.ripples.setColorAt(r, this.c.setRGB(fade, fade, fade));
-        r += 1;
       }
       // gulls circling over the richer schools
       const gullCount = rich >= 2 ? rich : (k % 3 === 0 ? 1 : 0);

@@ -267,9 +267,17 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float dist = length(vWorld.xz);
         vec2 uv = (vWorld.xz + uMapHalf) / max(uMapExtent, 1.0);
         float land = 0.0;
+        // Open sea 1, river or lake 0; where a river runs to
+        float open = 1.0;
+        vec2 flow = vec2(0.0);
         if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-          land = texture2D(uLand, uv).r;
+          vec4 shore = texture2D(uLand, uv);
+          land = shore.r;
+          open = shore.g;
+          flow = (shore.ba - 0.5) * 2.0;
         }
+        // The Atlantic in the north: darker, greyer, rougher. The south stays tropical.
+        float north = 1.0 - smoothstep(-0.95, 0.55, vWorld.z / uMapHalf);
         float camDist = length(cameraPosition - vWorld);
         // Smooth, wide scale weights — no abrupt threshold when zooming in or out.
         float midW = mix(0.32, 1.0, 1.0 - smoothstep(220.0, 920.0, camDist));
@@ -279,14 +287,17 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float foam = smoothstep(0.16, 0.34, land) * smoothstep(0.52, 0.3, land);
         foam *= 0.5 + 0.5 * sin(uTime * 1.7 + vWorld.x * 0.31 + vWorld.z * 0.27);
         // Rolling whitewater bands that wash onto the beach.
-        float surf = smoothstep(0.06, 0.3, land) * smoothstep(0.5, 0.22, land);
+        float surf = smoothstep(0.06, 0.3, land) * smoothstep(0.5, 0.22, land) * open;
         float roll = sin(land * 34.0 - uTime * 2.6 + vWorld.x * 0.09 + vWorld.z * 0.07);
         float wash = surf * smoothstep(0.05, 0.9, roll);
         float lace = surf * smoothstep(0.55, 0.95, sin(land * 52.0 + uTime * 3.1 + vWorld.z * 0.12));
         // 0.180: Subtle organic shoreline foam lip right where shallow water laps the sand.
         float shoreWave = 0.65 + 0.35 * sin(uTime * 1.9 + vWorld.x * 0.24 - vWorld.z * 0.21);
         float shoreLip = smoothstep(0.28, 0.44, land) * (1.0 - smoothstep(0.46, 0.60, land)) * shoreWave * 0.62;
-        foam = max(foam, max(wash * 0.95 + lace * 0.55, shoreLip));
+        foam = max(foam * open, max(wash * (0.85 + north * 0.25) + lace * 0.55, shoreLip * mix(0.35, 1.0, open)));
+        // Broken up like real foam instead of an even veil
+        float torn = vnoise(vWorld.xz * 0.55 + uTime * 0.12) * 0.6 + vnoise(vWorld.xz * 1.7 - uTime * 0.17) * 0.4;
+        foam *= mix(1.0, smoothstep(0.24, 0.62, torn + foam * 0.22), 0.8 * (1.0 - smoothstep(140.0, 420.0, camDist)));
         // Depth gradient — translucent turquoise shallows, sunlit shelf, rich mid-blue & deep ocean offshore.
         float box = max(abs(vWorld.x), abs(vWorld.z));
         float offshore = smoothstep(uMapHalf * 0.82, uMapHalf * 2.45, box);
@@ -296,6 +307,11 @@ export function seaMaterial(): THREE.ShaderMaterial {
         color = mix(color, uShallow * 1.08, shelf * 0.62);
         color = mix(color, uLagoon * vec3(0.88, 1.02, 0.98), nearShore * mix(0.68, 0.28, uNight));
         color = mix(color, uLagoon * vec3(0.96, 1.05, 1.0), innerShallow * mix(0.26, 0.08, uNight));
+        float grey = dot(color, vec3(0.3, 0.5, 0.2));
+        color = mix(color, mix(color, vec3(grey) * vec3(0.62, 1.0, 1.08), 0.55) * 0.72, north);
+        color = mix(color, color * vec3(0.86, 1.05, 1.03), (1.0 - north) * nearShore * (1.0 - uNight));
+        // Rivers: a calm green-blue with streaks that run with the current
+        color = mix(color, mix(uShallow, uMid, 0.35) * vec3(0.86, 1.02, 0.92), (1.0 - open) * 0.6);
         // Multi-scale wave normal (consistent apparent roughness from street level to island overview).
         vec2 rp = rippleMulti(vWorld.xz, uTime, midW, fineW);
         // 0.174: Dual-scrolling mipmapped bump/normal map for crisp, subtle micro-waves & sun glints at every zoom.
@@ -305,7 +321,7 @@ export function seaMaterial(): THREE.ShaderMaterial {
         vec2 bn2 = texture2D(uNormalMap, bmUv2).xy * 2.0 - 1.0;
         // From high up the small ripples are finer than a pixel and the sun turned them into a grey grid: keep them calm there
         float high = smoothstep(150.0, 480.0, camDist);
-        float bumpW = mix(0.28, 1.0, midW) * (1.0 - 0.85 * high);
+        float bumpW = mix(0.28, 1.0, midW) * (1.0 - 0.85 * high) * (0.85 + north * open * 0.75);
         vec2 bumpXZ = (bn1 * 0.58 + bn2 * 0.42) * 0.24 * bumpW;
         vec3 n = normalize(vNormalW + vec3(rp.x * 0.30 + bumpXZ.x, 0.0, rp.y * 0.30 + bumpXZ.y));
         vec3 view = normalize(cameraPosition - vWorld);
@@ -317,6 +333,26 @@ export function seaMaterial(): THREE.ShaderMaterial {
         float caus = abs(sin(cp.x + uTime * 0.9 + sin(cp.y * 0.8 - uTime * 0.6) * 1.7) * sin(cp.y - uTime * 0.7 + sin(cp.x * 0.9 + uTime * 0.5) * 1.7));
         caus = pow(max(1.0 - caus, 0.0001), 7.2) * nearShore * (1.0 - foam) * causFade * (1.0 - uNight);
         color += vec3(0.86, 1.0, 0.96) * caus * 0.135;
+        float speed = length(flow) * (1.0 - open);
+        if (speed > 0.05 && camDist < 420.0) {
+          // Two layers that take turns, so the pattern never stretches
+          float ph0 = fract(uTime * 0.28);
+          float ph1 = fract(uTime * 0.28 + 0.5);
+          vec2 dir = flow / max(length(flow), 0.001);
+          vec2 q = vec2(dot(vWorld.xz, vec2(-dir.y, dir.x)) * 1.1, dot(vWorld.xz, dir) * 0.24);
+          float s0 = vnoise(q - vec2(0.0, ph0 * 1.9));
+          float s1 = vnoise(q + 17.3 - vec2(0.0, ph1 * 1.9));
+          float run = mix(s0, s1, abs(ph0 * 2.0 - 1.0));
+          float fade = speed * (1.0 - smoothstep(160.0, 420.0, camDist));
+          color *= 1.0 + (run - 0.5) * 0.3 * fade;
+          foam = max(foam, smoothstep(0.74, 0.9, run) * 0.34 * fade);
+        }
+        // White horses out on the rough sea
+        float gust = vnoise(vWorld.xz * 0.045 + vec2(uTime * 0.05, uTime * 0.09));
+        float crest = vnoise(vec2(vWorld.x * 0.3 + uTime * 0.16, vWorld.z * 1.05 - uTime * 0.7));
+        float froth = vnoise(vWorld.xz * vec2(1.3, 2.6) + uTime * vec2(0.2, -0.6));
+        float horses = smoothstep(0.7, 0.92, crest * 0.7 + gust * 0.3 - 0.02) * smoothstep(0.2, 0.62, froth) * north * open * (1.0 - nearShore) * (1.0 - smoothstep(140.0, 420.0, camDist));
+        foam = max(foam, horses * 0.8);
         // Zero-mean wave luminance modulation keeps surface texture readable at every zoom without colour shift.
         // Aus großer Höhe ruhig: das Wellenmuster sah sonst wie grauer Nebel aus.
         float calm = 1.0 - 0.8 * smoothstep(160.0, 700.0, camDist);
