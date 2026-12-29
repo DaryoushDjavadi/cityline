@@ -1,5 +1,6 @@
 /** Shop for the player's own money: board designs, things to wear, and gifts to the city. */
 import "./shop.css";
+import "../walk/trickList.css";
 import { CITY_RATE, SHOP, SHOP_BOARDS, type ShopItem } from "../../../shared/src/index.ts";
 import { wallet } from "../game/wallet.ts";
 import { drawAvatarThumb } from "../render/avatarBuilder.ts";

@@ -178,3 +178,5 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 .wr-jump.on { background: var(--ls-gelb); }
 .wr-jump i { position: absolute; inset: 0; background: var(--ls-rot); transform: scaleY(0); transform-origin: bottom; }
 .wr-jump span { position: relative; }
+/* Hochformat: Punkte in zwei schmalen Zeilen, damit alle Knöpfe daneben passen */
+@media (max-width: 430px) { .sk-top .sk-actions { flex: none; gap: 5px; } .sk-top .sk-btn { min-width: 44px; padding-inline: 9px; } .sk-top .sk-card { min-width: 0; padding-inline: 8px; } .sk-top .sk-card .sk-best { display: none; } }

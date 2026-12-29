@@ -1650,6 +1650,21 @@ export class SurfRide {
     });
   }
 
+  /** For the trick list: names as in TRICKS.surf. */
+  private countTricks(p: SurfPhysicsState): void {
+    if (p.event === "ollie") sportGoals.tried("Ollie");
+    else if (p.event === "wipeout") sportGoals.failed();
+    else if (p.event === "catch" && p.takeoff === "perfect") sportGoals.did("Perfekter Take-off");
+    else if (p.event === "dive_ok") sportGoals.did("Duckdive");
+    else if (p.event === "barrel_exit") sportGoals.did("Tube");
+    else if (p.event === "turn") sportGoals.did(p.trick === "snap" ? "Snap" : p.trick === "cutback" ? "Cutback" : "Top Turn");
+    else if (p.event === "grind_end") sportGoals.did(...this.moves.names);
+    else if (p.event === "air_land") {
+      const grab = p.grabTime > 0.25 && p.grab ? { indy: "Indy", melon: "Melon", nose: "Nose-Grab", tail: "Tail-Grab" }[p.grab] : "";
+      sportGoals.did("Air", `${p.airTurn}°`, p.airFlips > 0 ? "Flip" : "", grab);
+    }
+  }
+
   private countGoals(p: SurfPhysicsState): void {
     if (p.event === "catch") {
       sportGoals.hit("catch");
@@ -1662,6 +1677,7 @@ export class SurfRide {
     else if (p.event === "dive_ok") sportGoals.hit("duck");
     else if (p.event === "grind_end") sportGoals.hit("lip");
     if (p.event === "air_land" && p.airTurn > 0) sportGoals.hit("spin");
+    this.countTricks(p);
     if (p.event === "turn" || p.event === "barrel_exit" || p.event === "air_land" || p.event === "grind_end") sportGoals.hit("chain", p.chain);
     sportGoals.points(p.score + p.rideScore);
   }

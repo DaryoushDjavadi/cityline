@@ -808,6 +808,7 @@ export class WakeboardRide {
       // 1.6 m with a quick flick, 3.2 m with deep knees
       this.fly(7.2 + load * 2.9, 3, false);
       this.showCallout(nollie ? "NOLLIE" : "OLLIE");
+      sportGoals.tried(nollie ? "Nollie" : "Ollie");
       if (nollie) this.airPoints += 40;
     }
     this.popOpen = false;
@@ -912,6 +913,7 @@ export class WakeboardRide {
     this.fly(vy, 9, popped && kind === "kicker");
     if (this.slidePoints > 0) {
       sportGoals.hit("slide");
+      sportGoals.tried(...this.moves.names);
       this.airPoints += Math.round(this.slidePoints);
       this.airCombo += 1;
       this.slidePoints = 0;
@@ -994,6 +996,7 @@ export class WakeboardRide {
     this.airPoints += pts;
 
     const label = "INDY GRAB";
+    sportGoals.tried("Indy Grab");
     this.lastTrickLabel = label + " +" + pts;
     this.showCallout(this.airCombo > 1 ? this.airCombo + "× COMBO · " + label + " +" + pts : label + " +" + pts);
     playSfx("whoosh");
@@ -1325,6 +1328,7 @@ export class WakeboardRide {
           this.airCombo = 0;
           this.airPoints = 0;
           this.chain.reset();
+          sportGoals.failed();
           this.splashDown(1);
           this.boatRig?.crew.react("shock", 1.6);
           playSfx("splash");
@@ -1341,7 +1345,10 @@ export class WakeboardRide {
           if (spun && landing.halfTurns > 0) {
             sportGoals.hit("spin180");
             sportGoals.hit("spin", landing.halfTurns);
+            sportGoals.tried(`${landing.halfTurns * 180}°`);
           }
+          if (flippedOver > 0) sportGoals.tried((flippedOver > 1 ? "2× " : "") + (back ? "Backflip" : "Frontflip"));
+          sportGoals.landed();
           const totalAward = big ? this.chain.land(basic) : basic;
           const times = chainFactor(this.chain.count);
           if (totalAward > 0) {
