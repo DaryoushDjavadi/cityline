@@ -335,10 +335,11 @@ export class SeaAnimals {
   }
 
   /** The animal nearest to a place on the water. */
-  nearest(x: number, z: number, within: number): AnimalPlace | null {
+  nearest(x: number, z: number, within: number, only?: SeaAnimalKind): AnimalPlace | null {
     let best: AnimalPlace | null = null;
     let dist = within;
     for (const place of this.places) {
+      if (only && place.kind !== only) continue;
       const d = Math.hypot(place.x - x, place.z - z);
       if (d < dist && place.up > -6) { dist = d; best = place; }
     }

@@ -71,6 +71,8 @@ export interface SurfRideHost {
   seat?: number;
   harborCell: number;
   riderConfig?: AvatarConfig;
+  /** Jetski of a friend close by, to be pulled into the wave. */
+  tow?: (x: number, z: number) => { id: string; name: string; x: number; z: number; yaw: number; speed: number } | null;
   onExit: (x: number, z: number) => void;
 }
 
@@ -1310,6 +1312,12 @@ export class SurfRide {
     }
     this.marks?.dispose();
     this.marks = null;
+    this.towed = false;
+    if (this.rope) {
+      host.scene.remove(this.rope);
+      disposeObject3D(this.rope);
+      this.rope = null;
+    }
     if (this.sprayPoints) {
       host.scene.remove(this.sprayPoints);
       disposeObject3D(this.sprayPoints);
@@ -1375,6 +1383,59 @@ export class SurfRide {
     );
     this.camReady = false;
     this.showCallout("IM LINEUP — WARTE AUF DIE NÄCHSTE WELLE");
+  }
+
+  private grabRope(): void {
+    const p = this.phys;
+    if (this.towed || !p || p.mode !== "paddling" || !this.host?.tow?.(p.x, p.z)) return;
+    this.towed = true;
+    this.showCallout("FESTHALTEN! LOSLASSEN MIT TAKE-OFF");
+  }
+
+  private towed = false;
+  private towWait = 0;
+  private rope: THREE.Line | null = null;
+
+  /** Behind the jetski of a friend: fast enough for the giants. The rope goes when the wave takes over or the surfer lets go. */
+  private pullAlong(dt: number, steer: number, letGo: boolean): void {
+    const p = this.phys!;
+    const button = this.hud?.querySelector<HTMLElement>('[data-act="tow"]');
+    if (!this.towed && (this.towWait -= dt) > 0) return;
+    this.towWait = 0.3;
+    const lead = this.host!.tow?.(p.x, p.z) ?? null;
+    if (button) button.hidden = this.towed || !lead || p.mode !== "paddling";
+    if (!this.towed) return;
+    const caught = p.mode === "surfing" && !p.weak;
+    if (!lead || letGo || caught || p.mode === "wipeout") {
+      this.towed = false;
+      if (this.rope) this.rope.visible = false;
+      if (caught) this.showCallout("DIE WELLE HAT DICH: LEINE LOS!");
+      return;
+    }
+    const fx = Math.sin(lead.yaw);
+    const fz = Math.cos(lead.yaw);
+    const wantX = lead.x - fx * 11 - fz * steer * 6;
+    const wantZ = lead.z - fz * 11 + fx * steer * 6;
+    const k = 1 - Math.exp(-dt * 3.2);
+    p.x += (wantX - p.x) * k;
+    p.z += (wantZ - p.z) * k;
+    p.y = this.host!.sim.heightAt(p.x, p.z);
+    p.yaw += wrapAngle(lead.yaw - p.yaw) * Math.min(1, dt * 4);
+    p.speed = p.trim = Math.max(3, lead.speed);
+    p.vx = fx * p.speed;
+    p.vz = fz * p.speed;
+    if (!this.rope) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+      this.rope = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xe0c894 }));
+      this.rope.frustumCulled = false;
+      this.host!.scene.add(this.rope);
+    }
+    this.rope.visible = true;
+    const at = this.rope.geometry.getAttribute("position") as THREE.BufferAttribute;
+    at.setXYZ(0, p.x + fx * 0.4, p.y + 1.15, p.z + fz * 0.4);
+    at.setXYZ(1, lead.x - fx * 1.3, this.host!.sim.heightAt(lead.x, lead.z) + 0.5, lead.z - fz * 1.3);
+    at.needsUpdate = true;
   }
 
   step(dt: number): void {
@@ -1447,6 +1508,14 @@ export class SurfRide {
       return isWater(host.city, cellIndex(host.city, c.x, c.y));
     };
 
+    if (this.towed) {
+      p.mode = "surfing";
+      p.weak = true;
+      p.offWaveTimer = 0;
+      p.rideTime = Math.max(p.rideTime, 0.1);
+    }
+    const letGo = this.towed && (this.takeoffPressed || this.actionPressed);
+    if (this.towed) this.takeoffPressed = this.actionPressed = false;
     const sample = stepSurfPhysics(
       p,
       host.sim,
@@ -1469,6 +1538,7 @@ export class SurfRide {
     this.actionPressed = false;
     this.takeoffPressed = false;
     this.findBreak(cdt);
+    this.pullAlong(cdt, steer, letGo);
 
     // Handle physics events (callouts + spray bursts + cues)
     if (p.event) this.countGoals(p);
@@ -2032,6 +2102,7 @@ export class SurfRide {
       '  </div>',
       '  <div class="wb-actions">',
       '    <button type="button" class="wb-btn" data-act="spot"' + ((this.host?.sims?.length ?? 0) > 1 ? "" : " hidden") + ' aria-label="Nächster Spot">' + rideButtonInner("spot", "Nächster Spot") + "</button>",
+      '    <button type="button" class="wb-btn" data-act="tow" hidden>Leine nehmen</button>',
       '    <button type="button" class="wb-btn" data-act="lineup" aria-label="Zum Lineup">' + rideButtonInner("lineup", "Lineup") + "</button>",
       '    <button type="button" class="wb-btn" data-act="cam" aria-label="Kamera wechseln">' + rideButtonInner("camera", "Kamera: " + VIEW_NAMES[this.view]) + "</button>",
       '    <span class="wb-zoom" role="group" aria-label="Kameraabstand">',
@@ -2114,6 +2185,7 @@ export class SurfRide {
     });
     this.takeoffBtnEl = hud.querySelector('[data-act="takeoff"]');
     this.takeoffAt = -1;
+    hud.querySelector('[data-act="tow"]')?.addEventListener("click", () => this.grabRope());
     this.takeoffBtnEl?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.takeoffPressed = true;
@@ -2253,6 +2325,7 @@ export class SurfRide {
       this.actionHeld = true;
       return;
     }
+    if (e.code === "KeyT") this.grabRope();
     const hand = ({ KeyE: "indy", KeyI: "nose", KeyK: "tail" } as Record<string, SurfGrab>)[e.code];
     if (hand && this.phys?.mode === "surfing") {
       e.preventDefault();

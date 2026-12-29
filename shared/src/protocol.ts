@@ -120,7 +120,7 @@ export interface SnowboardPosePayload {
   airborne: boolean;
   lookSeed: number;
   /** What the player is on, a snowboard if missing. */
-  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air";
+  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air" | "jetski" | "dolphin" | "kite" | "sail";
   /** Design on the board or bike, index in BOARD_STYLES, 0 if missing. */
   board?: number;
   /** On the chairlift: which lift, metres from the valley, place on the bench. */

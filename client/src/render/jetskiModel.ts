@@ -15,7 +15,8 @@ const LOOKS = [
 ] as const;
 export const JETSKI_LOOKS = LOOKS.length;
 
-function craft(main: number, second: number): THREE.BufferGeometry {
+/** The craft without a rider. */
+export function jetskiCraft(main: number, second: number): THREE.BufferGeometry {
   const y = new Yard();
   const hull = y.hull({
     stern: -1.2, bow: 1.34, beam: 0.98, keel: -0.24, bands: [[0.05, HUE.plumDark], [0.13, second], [0.2, HUE.white]], side: main, edge: 0.33, rise: 0.13, riseStern: 0.02,
@@ -67,7 +68,7 @@ export function jetskiShape(look: number): THREE.BufferGeometry {
     const { main, second, vest, seed } = LOOKS[look % LOOKS.length]!;
     const root = new THREE.Group();
     const material = new THREE.MeshStandardMaterial({ vertexColors: true });
-    const body = craft(main, second);
+    const body = jetskiCraft(main, second);
     root.add(new THREE.Mesh(body, material));
     const rider = buildAvatarRig({ ...defaultAvatarForSeed(seed), bottomStyle: "shorts", shirtStyle: "tee", accessory: "sunglasses" }, { articulated: true, detail: 0.35 });
     poseSitting(rider, { foot: [0.3, 0.09, 0.2], hand: [0.31, 0.85, 0.34], bend: 0.42, kneesOut: 0.42 });

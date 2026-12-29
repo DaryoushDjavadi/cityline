@@ -25,7 +25,7 @@ tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map(
 /** Teile für den Skatepark. */
 tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "boat", "signal", "search"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search"].map((kind) => `rad_${kind}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
@@ -159,6 +159,8 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   const { buildSkateboard } = await load("/src/render/skateRider.ts");
   const { buildBoardModel } = await load("/src/render/boardModel.ts");
   const { buildResearchBoatGeometry } = await load("/src/render/boatModels.ts");
+  const { jetskiCraft } = await load("/src/render/jetskiModel.ts");
+  const { boatHull, kiteShape, sailSet } = await load("/src/render/waterCraft.ts");
   const { buildSnowboard } = await load("/src/render/skiResortLayer.ts");
   const { buildBinding } = await load("/src/render/riderGear.ts");
   /** Upright with the top sheet to the viewer. */
@@ -185,6 +187,9 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
     round(g, 1.7, 1.95, -0.15, 0.2, 0.2, 0.4, YELLOW, 12);
   };
   SCENES.rad_boat = (g) => { const boat = new T.Mesh(buildResearchBoatGeometry(), vertex); boat.rotation.y = 2; g.add(boat); };
+  SCENES.rad_jetski = (g) => { const ski = new T.Mesh(jetskiCraft(0xd9482c, 0xf5b83a), vertex); ski.rotation.y = 0.9; g.add(ski); };
+  SCENES.rad_sail = (g) => { const boat = new T.Mesh(boatHull(0xd9482c), vertex); const sails = new T.Mesh(sailSet(0xd9482c), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.75 })); const all = new T.Group(); all.add(boat, sails); all.rotation.y = 1.25; g.add(all); };
+  SCENES.rad_kite = (g) => { const kite = new T.Mesh(kiteShape(0xd9482c), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.75 })); kite.rotation.set(0.85, 0.45, 0.2); g.add(kite); };
   SCENES.rad_signal = (g) => {
     // Rakete mit Sternen
     const rocket = new T.Group(); g.add(rocket); rocket.rotation.z = -0.5;

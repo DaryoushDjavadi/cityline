@@ -168,3 +168,13 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
 .pk-combo.lost { opacity: 0.5; text-decoration: line-through; }
 /* Bauen und Springen zugleich geht nicht: offen gehört der Platz den Kacheln */
 body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
+
+/* On the water: jetski, dolphin, kite, sailing boat */
+.wr-left { display: grid; justify-items: start; gap: 8px; }
+.wr-wind { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 13px 4px 7px; border-radius: 12px; background: var(--ls-karte); font-size: 14px; font-weight: 700; box-shadow: 0 4px 0 rgb(56 45 54 / 0.3); }
+.wr-wind svg { width: 32px; height: 32px; }
+.wr-wind path { fill: var(--ls-rot); }
+.wr-jump { position: relative; width: 104px; height: 104px; border-radius: 50%; background: var(--ls-gelb); box-shadow: 0 5px 0 var(--ls-gelb-tief); overflow: hidden; }
+.wr-jump.on { background: var(--ls-gelb); }
+.wr-jump i { position: absolute; inset: 0; background: var(--ls-rot); transform: scaleY(0); transform-origin: bottom; }
+.wr-jump span { position: relative; }

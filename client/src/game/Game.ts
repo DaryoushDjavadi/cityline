@@ -70,6 +70,8 @@ import { SurfRide } from "../walk/surfRide.ts";
 import type { AnimalPlace } from "../render/seaAnimals.ts";
 import { ANIMAL_NAMES, AnimalPhoto } from "../ui/animalPhoto.ts";
 import { SkateRide } from "../walk/skateRide.ts";
+import { WaterRide, openWaterNear } from "../walk/waterRide.ts";
+import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
 import { sportGoals } from "../walk/sportGoals.ts";
@@ -241,6 +243,7 @@ import {
   sunAt,
   surgeAt,
   windAt,
+  windDirAt,
   windShare,
   SHOW_TOWNS,
   readyTown,
@@ -929,6 +932,7 @@ export class Game {
   private readonly snowboardRide = new SnowboardRide();
   private readonly solids = new CitySolids(() => this.view.solidMeshes());
   private readonly skateRide = new SkateRide();
+  private readonly waterRide = new WaterRide();
   private readonly skateBuilder = new SkateBuilder();
   private readonly runBuilder = new RunBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
@@ -2592,9 +2596,10 @@ export class Game {
     if (this.surfRide.active) {
       this.surfRide.step(dt);
     }
-    this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active);
+    if (this.waterRide.active) this.waterRide.step(dt);
+    this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active || this.waterRide.active);
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
-    this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
+    this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
     this.view.friendBoat = this.wakeWatch.active ? { x: this.wakeWatch.state.riderX, z: this.wakeWatch.state.riderZ } : null;
     this.offerPhoto();
@@ -2643,7 +2648,7 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     this.emitFigure(time);
@@ -2654,13 +2659,13 @@ export class Game {
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.liftAt ??= this.view.peerFigures.waterAt = (x, z) => this.view.surfWaves.liftAt(x, z);
     this.seaLayer.sight.zoom = this.camera.distance;
     this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
     this.signals.update(dt);
     this.seaLayer.sight.tall = this.canvas.clientHeight;
-    this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
+    this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
@@ -2947,12 +2952,53 @@ export class Game {
         riderConfig,
         startAt: near,
         seat: this.mode === "multi" ? this.playerSlot : 0,
+        tow: (x, z) => this.view.peerFigures.jetski(x, z),
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);
         },
       },
     );
+  }
+
+  /** Jetski, dolphin, kite or sailing boat, from a place on the water or the closest one. */
+  private startWaterRide(kind: WaterKind, near: { x: number; z: number } = this.camera.target): void {
+    this.view.surfWaves.sync(this.city);
+    const at = openWaterNear(this.city, this.view.surfWaves, near.x, near.z);
+    if (!at) {
+      this.flash("Hier ist weit und breit kein offenes Wasser.");
+      return;
+    }
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.closeAllPanels();
+    this.seaPanel.hide();
+    this.view.setTerrainBrush(null);
+    if (this.tfBar) this.tfBar.hidden = true;
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const out = Math.atan2(at.x, at.z);
+    // With the wind from the side a sail pulls at once
+    const wind = windDirAt(this.city.tick);
+    const side = Math.atan2(-Math.sin(wind), Math.cos(wind));
+    const yaw = WATER_KINDS[kind].wind ? (Math.cos(side - out) >= 0 ? side : side + Math.PI) : out;
+    const aside = this.besideFriends();
+    this.view.setWalking(true);
+    this.waterRide.begin(kind, {
+      scene: this.view.getScene(),
+      camera: this.camera.camera,
+      city: this.city,
+      surf: this.view.surfWaves,
+      avatar: listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar,
+      at: { x: at.x + aside, z: at.z, yaw },
+      night: () => this.view.nightNow,
+      onStop: (x, z) => {
+        this.view.setWalking(false);
+        this.camera.lookAt(x, z);
+        this.camera.update(0);
+      },
+    });
   }
 
   /** 0.207: Launch 3D Snowboard Mode (1P & 3P) from any Sessellift, Berghütte or Verleih. */
@@ -4242,7 +4288,7 @@ export class Game {
         return;
       }
       if (event.key === "g" || event.key === "G") {
-        if (this.walk.active || this.snowboardRide.active || this.surfRide.active || this.skateRide.active) return;
+        if (this.walk.active || this.snowboardRide.active || this.surfRide.active || this.waterRide.active || this.skateRide.active) return;
         event.preventDefault();
         this.selectOverlay(this.overlays.contour ? "off" : "contour");
         return;
@@ -4329,7 +4375,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -4424,7 +4470,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -4504,7 +4550,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -4680,7 +4726,7 @@ export class Game {
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
     if (this.tool !== "inspect") return false;
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -5029,6 +5075,10 @@ export class Game {
     const list = [
       { title: "Surfen", also: "Welle Brett Meer Tube", note: "Sofort an die Wellen", run: () => this.startSurfing(harbor) },
       { title: "Wakeboard fahren", also: "Boot Wasser Brett", note: "Hinter dem Boot", run: () => this.startWakeboarding(harbor) },
+      { title: "Jetski fahren", also: "Wasser Motor Meer Freund ziehen", note: "Über die Wellen springen", run: () => this.startWaterRide("jetski") },
+      { title: "Kitesurfen", also: "Wind Drachen Wasser springen", note: "Hohe Sprünge mit Wind", run: () => this.startWaterRide("kite") },
+      { title: "Segeln", also: "Segelboot Wind Wasser Boot", note: "Mit dem Wind ums Eiland", run: () => this.startWaterRide("sail") },
+      { title: "Auf einem Delfin reiten", also: "Delfin Tier Meer tauchen", note: "Tauchen und springen", run: () => this.startWaterRide("dolphin") },
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
@@ -6363,7 +6413,7 @@ export class Game {
   private offerCompany(time: number): void {
     if (time - this.liftInviteAt < 400) return;
     this.liftInviteAt = time;
-    const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.wakeboardRide.active || this.pitbikeRide.active
+    const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.waterRide.active || this.wakeboardRide.active || this.pitbikeRide.active
       || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
     const call = this.called;
     if (call && performance.now() - call.at > 14_000) this.called = null;
@@ -6418,6 +6468,7 @@ export class Game {
     if (this.peers.some((player) => !this.isSelfPlayer(player.id) && player.slot < this.playerSlot)) return;
     const places: { x: number; z: number }[] = this.peers.flatMap((player) => (player.doing === "Surft" ? this.view.peerFigures.place(player.id) ?? [] : []));
     if (this.surfRide.active) places.unshift(this.surfRide.state);
+    if (this.waterRide.active) places.unshift(this.waterRide.body);
     // Someone on the wakeboard near a break needs the same waves too
     const boat = this.wakeboardRide.active ? { x: this.wakeboardRide.state.boatX, z: this.wakeboardRide.state.boatZ } : this.wakeWatch.active ? this.wakeBoat : null;
     if (boat && this.view.surfWaves.sims.some((sim) => !sim.calm && Math.hypot(sim.spot.originX - boat.x, sim.spot.originZ - boat.z) < 160)) places.push(boat);
@@ -6482,6 +6533,7 @@ export class Game {
       else if (this.dive?.active) pose = { ...flat, x: this.diveWalk.x, y: this.diveWalk.y, z: this.diveWalk.z, yaw: this.diveWalk.yaw + Math.PI, gear: "dive" };
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
       else if (this.surfRide.active) pose = this.surfRide.pose;
+      else if (this.waterRide.active) pose = this.waterRide.pose;
       else if (this.pitbikeRide.active) pose = this.pitbikeRide.pose;
       else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, ...this.walk.move, gear: "walk" };
       else if (this.looksFromAbove) pose = { ...flat, ...this.angelPlace(), gear: "angel" };
@@ -6497,7 +6549,7 @@ export class Game {
     this.figureKey = key;
     this.figureAt = time;
     this.figureOut = true;
-    this.socket.emit("snowboard", { ...pose, ...(pose.gear === "surf" || pose.gear === "pitbike" ? { board: sportGoals.worn } : {}), active: true });
+    this.socket.emit("snowboard", { ...pose, ...(pose.gear === "surf" || pose.gear === "pitbike" || this.waterRide.active ? { board: sportGoals.worn } : {}), active: true });
   }
 
   /** What this client is doing right now (for coop partners). */
@@ -6509,6 +6561,7 @@ export class Game {
     if (this.seaworld?.active) return { doing: "In der Meereswelt", focus: "city" };
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.surfRide.active) return { doing: "Surft", focus: "city" };
+    if (this.waterRide.active) return { doing: { jetski: "Auf dem Jetski", dolphin: "Reitet auf einem Delfin", kite: "Beim Kitesurfen", sail: "Im Segelboot" }[this.waterRide.body.kind], focus: "city" };
     if (this.wakeboardRide.active) return { doing: this.wakeboardRide.state.role === "driver" ? "Fährt das Wakeboard-Boot" : "Wakeboardet", focus: "city" };
     if (this.snowboardRide.active) return { doing: this.snowboardRide.state.ridingLift ? "Im Sessellift" : "Auf dem Snowboard", focus: "city" };
     if (this.skateRide.active) return { doing: "Auf dem Skateboard", focus: "city" };
@@ -6815,6 +6868,7 @@ export class Game {
     this.seaworld?.exit();
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
     if (this.surfRide?.active) this.surfRide.stop(false);
+    if (this.waterRide?.active) this.waterRide.stop(false);
     if (this.snowboardRide?.active) this.snowboardRide.stop(false);
     if (this.skateRide?.active) this.skateRide.stop(false);
     this.skateBuilder?.close(false, false);
@@ -6999,7 +7053,7 @@ export class Game {
   private waveInView(): SurfWaveSim | null {
     if (!this.playing) return null;
     const wake = this.wakeboardRide.state;
-    const at = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: wake.boatX, z: wake.boatZ } : this.camera.target;
+    const at = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: wake.boatX, z: wake.boatZ } : this.camera.target;
     return this.view.surfWaves.nearest(at.x, at.z);
   }
 
@@ -7950,7 +8004,7 @@ export class Game {
 
   /** Card of the friend and the camera behind or in them. */
   private stepMate(dt: number): void {
-    const riding = this.walk.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active || this.wakeboardRide.active || this.pitbikeRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active;
+    const riding = this.walk.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active || this.wakeboardRide.active || this.pitbikeRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active;
     if (this.followId && riding) this.stopFollow();
     const id = this.followId ?? this.mateShown;
     const peer = id ? this.peers.find((entry) => entry.id === id) : undefined;
@@ -9697,6 +9751,7 @@ export class Game {
     const classes = document.body.className;
     const activity =
       /snowboard/.test(classes) ? "Snowboard"
+      : /water-mode/.test(classes) ? WATER_KINDS[this.waterRide.body.kind].name
       : /skate/.test(classes) ? "Skateboard"
       : /wakeboard/.test(classes) ? "Wakeboard"
       : /surf-mode/.test(classes) ? "Surfen"
@@ -9951,7 +10006,13 @@ export class Game {
       { id: "dive", label: mate ? "Mittauchen" : "Tauchen", image: "dive", off: noDive || undefined, note: mate ? `Bei ${mate.divers.join(" und ")}` : far ? `Boot kommt, ${far}` : "Boot kommt hin", onPick: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); } },
     ];
     if (wave) items.unshift({ id: "surf", label: "Surfen", image: "surf", note: `${away < 70 ? "Hier" : `In ${away} m`}, ${Math.round(wave.metres)} m hoch`, onPick: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }) });
+    items.push(
+      { id: "jetski", label: "Jetski", image: "jetski", note: "Freunde mitziehen", onPick: () => this.startWaterRide("jetski", spot) },
+      { id: "kite", label: "Kitesurfen", image: "kite", note: "Mit dem Wind", onPick: () => this.startWaterRide("kite", spot) },
+      { id: "sail", label: "Segelboot", image: "sail", note: "Mit dem Wind", onPick: () => this.startWaterRide("sail", spot) },
+    );
     const animal = this.view.seaAnimals.nearest(spot.x, spot.z, 60);
+    if (this.view.seaAnimals.nearest(spot.x, spot.z, 160, "dolphin")) items.push({ id: "ride", label: "Delfin reiten", image: "dolphin", note: "Festhalten!", onPick: () => this.startWaterRide("dolphin", spot) });
     if (animal) items.push({ id: "photo", label: ANIMAL_NAMES[animal.kind][1], image: "dolphin", note: "Foto machen", onPick: () => this.shootAnimal(animal) });
     if (boat && way) items.push({ id: "send", label: "Boot holen", image: "boat", note: `${far} Fahrt`, onPick: () => this.sendBoatTo(boat, spot) });
     return items;

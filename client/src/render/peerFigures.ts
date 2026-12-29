@@ -11,17 +11,19 @@ import { AngelFigure } from "./angelFigure.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { DiverFigure } from "./diverFigure.ts";
+import { CRAFT_SIZE, WaterCraft } from "./waterCraft.ts";
 import { buildPitbikeGroup, type PitbikeRig } from "./pitbikeModel.ts";
 import { RiderAnimator, seatOnLift } from "./riderRig.ts";
 import { LIFT_ROPE_ABOVE, friendSeats, playerChair, playerSeat, type RopeLine } from "./skiLiftModels.ts";
 import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
+import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import { BOARD_STYLES, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, SNOW_RIDER, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
-type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air";
-const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9 };
+type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | WaterKind;
+const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top };
 /** Eyes above the feet, the board or the seat. */
-const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5 };
+const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye };
 const GONE_MS = 8000;
 const PARKOUR: readonly ParkourMode[] = ["air", "climb", "wall", "roll", "crash"];
 /** Same first look as the bike of the player. */
@@ -41,6 +43,9 @@ interface Peer {
   angel: AngelFigure | null;
   diver: DiverFigure | null;
   air: AirFigure | null;
+  craft: WaterCraft | null;
+  /** Seconds since the fall. */
+  fallen: number;
   /** Metres per second between the last two messages: planes are too fast to follow from message to message. */
   drift: THREE.Vector3;
   /** Design on the board or bike. */
@@ -101,7 +106,20 @@ export class PeerFigures {
 
   /** Friends on a surfboard or behind the boat right now. */
   onWater(out: { x: number; z: number }[]): void {
-    for (const peer of this.peers.values()) if (peer.gear === "surf" && peer.root.visible) out.push({ x: peer.root.position.x, z: peer.root.position.z });
+    for (const peer of this.peers.values()) if ((peer.gear === "surf" || peer.craft) && peer.root.visible) out.push({ x: peer.root.position.x, z: peer.root.position.z });
+  }
+
+  /** The jetski of a friend close by, to hold on to. */
+  jetski(x: number, z: number): { id: string; name: string; x: number; z: number; yaw: number; speed: number } | null {
+    let best: Peer | null = null;
+    let who = "";
+    let dist = 45;
+    for (const [id, peer] of this.peers) {
+      const d = Math.hypot(peer.pos.x - x, peer.pos.z - z);
+      if (peer.gear !== "jetski" || d > dist) continue;
+      [best, who, dist] = [peer, id, d];
+    }
+    return best && { id: who, name: best.name, x: best.pos.x, z: best.pos.z, yaw: best.yaw, speed: best.pose.speed };
   }
 
   /** Whose head the camera sits in: not drawn. */
@@ -162,7 +180,8 @@ export class PeerFigures {
     const board = Math.min(BOARD_STYLES.length - 1, pose.board ?? 0);
     if (board !== peer.board) {
       peer.board = board;
-      if (peer.bike) wearBike(peer.root, BIKE_PAINT, board);
+      if (peer.craft) peer.craft.wear(board);
+      else if (peer.bike) wearBike(peer.root, BIKE_PAINT, board);
       else wearBoard(peer.root, board);
     }
     peer.pose = pose;
@@ -179,6 +198,7 @@ export class PeerFigures {
     peer.sign.material.map?.dispose();
     peer.sign.material.dispose();
     peer.root.remove(peer.sign);
+    peer.craft?.dispose();
     disposeObject3D(peer.root);
     this.peers.delete(id);
   }
@@ -198,11 +218,15 @@ export class PeerFigures {
     let angel: AngelFigure | null = null;
     let diver: DiverFigure | null = null;
     let air: AirFigure | null = null;
+    let craft: WaterCraft | null = null;
     if (gear === "surf") {
       const rig = buildSurferRig(config);
       root.add(rig.root);
       surfer = rig.avatar;
       animator = rig.animator;
+    } else if (gear in WATER_KINDS) {
+      craft = new WaterCraft(gear as WaterKind, config, pose.board ?? 0);
+      root.add(craft.root);
     } else if (gear === "pitbike") {
       bike = buildPitbikeGroup(BIKE_PAINT, { withRider: true, riderConfig: config });
       root.add(bike.root);
@@ -240,7 +264,7 @@ export class PeerFigures {
     root.add(sign);
     this.group.add(root);
     return {
-      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
+      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, fallen: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
       airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(), doing: "",
     };
@@ -325,6 +349,12 @@ export class PeerFigures {
       this.want.set(0, top + size * 0.6, 0).applyQuaternion(root.quaternion.clone().invert());
       peer.sign.position.copy(this.want);
       peer.airTime = pose.airborne ? peer.airTime + dt : 0;
+      if (peer.craft) {
+        peer.fallen = pose.trick === "STURZ" ? peer.fallen + dt : 0;
+        root.updateMatrixWorld();
+        peer.craft.update(dt, { yaw: peer.yaw, speed: pose.speed, airborne: pose.airborne, crash: Math.min(1, peer.fallen / 2), grab: pose.trick === "Grab", steer: Math.max(-1, Math.min(1, peer.roll / 0.5)), load: 0, vy: 0 });
+        continue;
+      }
       if (peer.walker) {
         const mode = PARKOUR.find((m) => m === pose.trick);
         if (mode !== peer.doing) peer.stride = 0;

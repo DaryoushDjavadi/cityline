@@ -138,6 +138,7 @@ import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
 import { PowerLayer } from "./powerLayer.ts";
 import { WIND_GLSL, WindField } from "./windField.ts";
+import { waterWind } from "./waterCraft.ts";
 import { fleetKeyFor, fleetModels, loadFleet, wheelSpinMaterial } from "./cityFleet.ts";
 import { civilianVariantFor } from "./characterModels.ts";
 import { UPGRADE_SPOTS, computeSitePlacement, computeSiteWorkers, gardenPlan, homeShift, type GardenItem } from "./constructionLayout.ts";
@@ -3182,6 +3183,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.cityWind.value = this.seaTime;
     if (this.shown) {
       this.wind.update(dt, this.shown, this.showWind);
+      const blow = this.wind.uniforms;
+      waterWind.x = blow.uWindDir.value.x;
+      waterWind.z = blow.uWindDir.value.y;
+      waterWind.power = blow.uWindPower.value;
       this.powerLayer.update(dt, this.shown, this.seaTime, this.showPower || this.powerFocus >= 0, this.powerFocus);
       this.windowNight.value = this.windowLight * PowerLayer.flicker(this.shown, this.seaTime);
     }
@@ -3465,6 +3470,10 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   getScene(): THREE.Scene {
     return this.scene;
+  }
+
+  get nightNow(): number {
+    return this.lastNightAmt;
   }
 
   get stage(): THREE.Object3D {
