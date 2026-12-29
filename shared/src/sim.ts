@@ -240,6 +240,11 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
   }
   if (sources.length === 0 && solarSources.length === 0) return;
 
+  // The only cells that can take or pass on supply without a line of their own
+  const takers: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    if (isSupplyBuilding(city, index) || (city.zones[index] !== Zone.None && !isRoad(city, index))) takers.push(index);
+  }
   const distance = new Int16Array(count);
   let liveLines = -1;
   for (let pass = 0; pass < SUPPLY_PASSES; pass += 1) {
@@ -264,8 +269,8 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
       }
     }
     // Supplied buildings seed the flood so lines on their far side light up.
-    for (let index = 0; index < count; index += 1) {
-      if (!conducts(city, layer, index, bit) || isLink(layer, index)) continue;
+    for (const index of takers) {
+      if ((city.utility[index] & bit) === 0 || isLink(layer, index) || !conducts(city, layer, index, bit)) continue;
       if (bit === POWER_BIT && city.services[index] === ServiceKind.Lamp) continue;
       const { x, y } = cellCoords(city, index);
       for (const dir of DIRS) {
@@ -361,10 +366,9 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
     let grew = true;
     while (grew) {
       grew = false;
-      for (let index = 0; index < count; index += 1) {
+      for (const index of takers) {
         if ((city.utility[index] & bit) !== 0) continue;
         // Civic/zoned buildings and freshly zoned (still empty) cells next to a supplied building or live line.
-        if (!isSupplyBuilding(city, index) && !(city.zones[index] !== Zone.None && !isRoad(city, index))) continue;
         if (!touchesSuppliedNeighbor(city, index, bit, layer)) continue;
         const use = city.zones[index] !== Zone.None && city.levels[index] > 0 ? utilityUse(city.zones[index], city.levels[index]) : 0;
         if (use > 0 && use > remaining) continue;

@@ -142,7 +142,7 @@ export class StaffPanel {
       }).join("")}</ul>`;
     const detail = person ? this.detail(person, funds, litter, zoo.visitors) : "";
     const html = `<header class="fb-head"><h3>${parkDockIcon("staff", 20)} Personal</h3><button type="button" class="fb-x" data-act="stf-close" aria-label="Personal schließen">×</button></header>
-      <div class="stf-body">${list}${this.mechanics(zoo)}${detail}</div>
+      <div class="stf-body"><div class="stf-crew">${list}${this.mechanics(zoo)}</div>${detail}</div>
       ${this.hireBar(zoo, funds)}`;
     this.zoo = zoo;
     this.funds = funds;

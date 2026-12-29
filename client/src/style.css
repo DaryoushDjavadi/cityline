@@ -2902,6 +2902,7 @@ body[data-city-fb="on"] #inspector { display: none; }
 .pk-staff { width: 440px; }
 .pk-staff .stf-body { min-height: 0; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
 .stf-empty, .stf-list, .stf-detail { flex: 0 0 auto; }
+.stf-crew { display: grid; gap: 10px; }
 .stf-empty { margin: 4px 2px 0; font-size: 13px; line-height: 1.4; color: var(--ls-tinte-2); }
 .stf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .stf-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 5px 8px; border-radius: 10px; font: inherit; text-align: left; color: var(--ls-tinte); cursor: pointer; border: 1px solid rgba(91, 76, 88, 0.31); background: rgba(255, 240, 210, 0.06); }
@@ -2943,9 +2944,9 @@ body[data-city-fb="on"] #inspector { display: none; }
 .stf-hire-btn.poor, .stf-hire-btn:disabled { opacity: 0.45; cursor: default; }
 @media (min-width: 1101px) and (min-height: 521px) {
   /* JS setzt Höhe und max-height, damit der Detail-Teil scrollt und die Bauleiste frei bleibt. */
-  .pk-staff { width: 520px; max-height: calc(100% - 250px); overflow: hidden; }
+  .pk-staff { width: 620px; max-height: calc(100% - 250px); overflow: hidden; }
   .pk-staff .stf-body { flex-direction: row; align-items: stretch; min-height: 0; gap: 10px; }
-  .stf-list, .stf-empty { flex: 0 0 196px; overflow-y: auto; min-height: 0; align-self: stretch; }
+  .stf-crew { flex: 0 0 280px; overflow-y: auto; min-height: 0; align-self: stretch; align-content: start; }
   .stf-detail {
     flex: 1 1 auto; overflow-y: auto; min-height: 0;
     border-top: none; border-left: 1px dashed rgba(91, 76, 88, 0.4);
@@ -2971,7 +2972,7 @@ body[data-city-fb="on"] #inspector { display: none; }
     gap: 10px;
     min-height: 0;
   }
-  .stf-list, .stf-empty {
+  .stf-crew {
     flex: 0 0 min(270px, 34%);
     overflow-y: auto;
     min-height: 0;

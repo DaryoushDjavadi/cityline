@@ -127,6 +127,7 @@ export class TerrainChunkManager {
   private lastCannons = "";
   /** Chunks that still show the old snow cover. */
   private readonly snowQueue = new Set<number>();
+  private readonly groundQueue = new Set<number>();
   private lastDeltaH = new Map<string, number>();
   private lastDeltaM = new Map<string, number>();
   private lastSnow: Record<string, number> = {};
@@ -286,6 +287,7 @@ export class TerrainChunkManager {
     this.lastCannons = activeSnowCannonSignature(city);
     this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 5)) + ":" + this.lastCannons;
     this.snowQueue.clear();
+    this.groundQueue.clear();
     const { chunksX, chunksY } = chunkGridSize(city);
     const total = chunksX * chunksY;
 
@@ -345,7 +347,9 @@ export class TerrainChunkManager {
         for (let cy = cy0; cy <= cy1; cy += 1) for (let cx = cx0; cx <= cx1; cx += 1) dirty.add(cy * chunksX + cx);
       }
     }
-    for (const idx of dirty) this.rebuildSingleChunk(city, idx % chunksX, Math.floor(idx / chunksX));
+    // A road or house: the new ground follows over the next frames, one piece each. New land shows at once.
+    if (sameLand) for (const idx of dirty) this.groundQueue.add(idx);
+    else for (const idx of dirty) this.rebuildSingleChunk(city, idx % chunksX, Math.floor(idx / chunksX));
     // Terraforming and snow that changed in the same step
     this.syncDeltas(city);
   }
@@ -413,11 +417,17 @@ export class TerrainChunkManager {
 
   /** Once per frame: repaint a few chunks of the changed snow cover, `budgetMs` at most. */
   paintSnow(city: CityState, budgetMs = 3): void {
-    if (this.snowQueue.size === 0) return;
+    if (this.snowQueue.size + this.groundQueue.size === 0) return;
     const base = this.baseCache;
     if (!base || base.width !== city.width || base.height !== city.height) return;
     const { chunksX } = chunkGridSize(city);
     const until = performance.now() + budgetMs;
+    for (const key of this.groundQueue) {
+      this.groundQueue.delete(key);
+      this.snowQueue.delete(key);
+      this.rebuildSingleChunk(city, key % chunksX, Math.floor(key / chunksX));
+      if (performance.now() >= until) return;
+    }
     for (const key of this.snowQueue) {
       this.snowQueue.delete(key);
       this.rebuildSingleChunk(city, key % chunksX, Math.floor(key / chunksX));

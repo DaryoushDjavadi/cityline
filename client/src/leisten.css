@@ -498,7 +498,10 @@ body[data-menu="closed"] #rail { display: none; }
 #zoom-rail button.active { background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
 #zoom-rail #toggle-pan { margin-top: 10px; }
 #timebar .tb-toggle, #timebar .tb-bar { border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgba(56, 45, 54, 0.28); }
-#timebar .tb-toggle { min-height: 48px; font-size: 14px; }
+/* Small tag, the finger still gets 44 px */
+#timebar .tb-toggle { position: relative; min-width: 34px; min-height: 28px; padding: 2px 7px; border-radius: 9px; font-size: 14px; background: color-mix(in srgb, var(--ls-karte) 86%, transparent); box-shadow: 0 2px 0 rgba(56, 45, 54, 0.24); }
+#timebar .tb-toggle::after { content: ""; position: absolute; inset: -8px -5px; }
+#timebar .tb-toggle .tb-ic { display: none; }
 #timebar .tb-bar button { min-width: 44px; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--ls-tinte); }
 #timebar .tb-bar button:is(.on, .active, [aria-pressed="true"]) { background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: none; }
 body[data-speed="0"] #timebar .tb-toggle { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
@@ -1581,12 +1584,13 @@ body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
 .sg-design:nth-child(3) { background-position: 0 38%; }
 .sg-design[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ls-karte), 0 0 0 5px var(--ls-rot); }
 .sg-design b { position: absolute; inset: auto 0 0; padding: 2px 0; background: var(--ls-pflaume, #5b4c58); color: #fff; font: 600 14px/1.2 var(--cl-text); text-align: center; white-space: nowrap; }
-#sport-goals[data-view="chip"] { background: color-mix(in srgb, var(--ls-karte) 82%, transparent); box-shadow: none; }
-#sport-goals[data-view="won"] { grid-auto-flow: column; justify-content: start; gap: 8px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); animation: sg-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+#sport-goals[data-view="chip"] { padding: 0 9px; background: none; box-shadow: none; font-size: 14px; }
+#sport-goals[data-view="chip"] .sg-star { padding: 4px 8px; border-radius: 9px; background: color-mix(in srgb, var(--ls-pflaume-tief, #382d36) 38%, transparent); color: #fff; }
+#sport-goals[data-view="won"] { grid-auto-flow: column; min-height: 36px; padding: 5px 10px; justify-content: start; gap: 8px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); animation: sg-pop 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
 #sport-goals[data-view="won"] .sg-star { color: var(--ls-tinte); }
 @keyframes sg-pop { from { transform: scale(0.8); } }
 @media (max-width: 720px) { #sport-goals { max-width: 218px; font-size: 14px; } }
-@media (max-height: 480px) { #sport-goals { top: 64px; } }
+@media (max-height: 480px) { #sport-goals { top: 84px; } }
 @media (prefers-reduced-motion: reduce) { #sport-goals { animation: none !important; } }
 
 /* Pitbike: gleiche Steuerung wie auf den Brettern */
@@ -1729,3 +1733,21 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
 
 /* Während der Fahrt zur Meereswelt, sitzt wie der Knopf in der Halle */
 #keep-skip { position: fixed; z-index: 400; right: max(12px, env(safe-area-inset-right)); bottom: max(16px, calc(env(safe-area-inset-bottom) + 12px)); min-height: 48px; padding: 8px 18px; border: 0; border-radius: 12px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 16px/1.1 var(--cl-text); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+
+/* Personal im Park, breites Fenster: Einstellen in einer Reihe, damit die Liste Platz hat */
+.stf-mech h4 { margin: 0 0 6px; font-size: 15px; }
+.stf-who b { font-size: 14px; }
+.stf-who small { font-size: 14px; line-height: 1.2; }
+@media (min-width: 1101px) and (min-height: 521px), (min-width: 700px) and (max-height: 520px) {
+  .pk-staff .stf-hire-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .pk-staff .stf-hire-btn, .pk-staff .stf-hire-btn.stf-ranger-row { grid-column: auto; grid-template: auto / minmax(0, 1fr); align-content: start; gap: 1px; min-height: 58px; padding: 7px 8px; opacity: 1; }
+  .pk-staff .stf-hire-btn.poor { opacity: 0.6; }
+  .pk-staff .stf-hire-btn > span { display: none; }
+  .pk-staff .stf-hire-btn b { font-size: 14px; hyphens: auto; }
+  .pk-staff .stf-hire-btn small { padding: 0; font-size: 14px; text-align: left; white-space: normal; }
+  .pk-staff .stf-res { display: none; }
+}
+@media (min-width: 700px) and (max-height: 520px) {
+  .pk-staff .stf-hire h4 { display: none; }
+  .pk-staff .stf-hire-btn, .pk-staff .stf-hire-btn.stf-ranger-row { min-height: 44px; padding: 4px 8px; }
+}

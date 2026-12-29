@@ -2451,7 +2451,7 @@ export class Game {
 
   private frame(time: number): void {
     if (this.canvasSize?.take()) this.resize();
-    const dt = Math.min(0.05, (time - this.lastFrame) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
     const simDt = dt * gameSpeed();

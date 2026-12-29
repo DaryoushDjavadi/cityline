@@ -180,7 +180,7 @@ class SportGoals {
   private lastPoints = 0;
   private wear: ((design: number) => void) | null = null;
   private design = 0;
-  /** Opened by hand: the designs are shown too. On its own the card stays small. */
+  /** Opened by hand: goals and designs are shown. */
   private picking = false;
 
   /** Design on the board right now, so friends see the same one. */
@@ -204,14 +204,14 @@ class SportGoals {
     box.addEventListener("pointerdown", (event) => event.stopPropagation());
     box.addEventListener("click", () => {
       window.clearTimeout(this.timer);
-      this.picking = box.dataset.view !== "list" || !this.picking;
+      this.picking = box.dataset.view !== "list";
       this.show(this.picking ? "list" : "chip");
+      if (this.picking) this.later(9000);
     });
     this.box = box;
     document.body.append(box);
-    this.picking = false;
-    this.show("list");
-    this.later(8000);
+    // Only the small star: the card opens when it is tapped, never on its own
+    this.show("chip");
   }
 
   hit(what: string, amount = 1): void {
@@ -230,9 +230,6 @@ class SportGoals {
         this.choose(rank);
       }
       if (this.box.dataset.view !== "won") this.nextWin();
-    } else if (this.box.dataset.view === "chip") {
-      this.show("list");
-      this.later(2200);
     }
   }
 
@@ -306,7 +303,7 @@ class SportGoals {
     if (!text) return this.show("chip");
     this.show("won", text);
     playSfx("achievement");
-    this.later(2600);
+    this.later(2000);
   }
 
   private show(view: "list" | "chip" | "won", text = ""): void {
@@ -320,7 +317,7 @@ class SportGoals {
       node.textContent = content;
       return node;
     };
-    const star = line("sg-star", `★ ${book.done.size}/${all}`);
+    const star = line("sg-star", book.done.size >= all ? "★" : `★ ${book.done.size}/${all}`);
     if (view === "won") {
       box.replaceChildren(line("sg-star", "★"), line("sg-won", text));
       return;
