@@ -2,7 +2,7 @@
 import type * as THREE from "three";
 import {
   FIXED, HELPERS_MAX, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
-  cleanHomeBall, cleanHomeRoom, type Home, type HomeKind, type HomePiece, type HomeRoom, type RoomId, type SnowboardPosePayload,
+  cleanHomeBall, cleanHomeGame, cleanHomeRoom, type Home, type HomeKind, type HomePiece, type HomeRoom, type RoomId, type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { getAudioSettings, playRecord, playSfx, playSound, recordLevel } from "../audio/sfx.ts";
 import { SONGS, songSeconds } from "../audio/songs.ts";
@@ -13,6 +13,7 @@ import { HomeParty } from "../render/homeParty.ts";
 import { PeerFigures } from "../render/peerFigures.ts";
 import { Ball, barAt, barPower, barWidth, hoopOf, SWEET, throwSpeed, type V3 } from "../walk/hoop.ts";
 import { seatText, seatsOf } from "../walk/homeSeats.ts";
+import { GAME_TEXT, HomeGames, isGame } from "./homeGames.ts";
 import { WalkMode } from "./walkMode.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
 
@@ -31,7 +32,7 @@ export interface HomeHost {
   ride(kind: HomeRide): void;
   left(): void;
   /** To the friends in the same home. */
-  tell(act: "room" | "ball" | "party", more?: object): void;
+  tell(act: "room" | "ball" | "party" | "game", more?: object): void;
 }
 
 /** In a relayed figure: it walks in the home of this dwelling and not in the city. */
@@ -72,6 +73,7 @@ export class HomeView {
   /** What plays and which lamps are off: the same for everybody in here. */
   private room = { at: 0, song: -1, start: 0, party: false };
   private greetAt = 0;
+  readonly games: HomeGames;
   private readonly known = new Set<string>();
   private levelWait = 0;
   /** Throwing at a basket: the bar runs, then the ball flies. */
@@ -117,6 +119,15 @@ export class HomeView {
         <span class="hm-coins"></span><button type="button" class="hm-undo" data-act="undo">Zurück</button><button type="button" class="hm-done" data-act="edit">Fertig</button>
         <div class="hm-list" role="tabpanel"></div></div>`;
     document.body.append(this.hud);
+    this.games = new HomeGames({
+      scene: () => this.scene!,
+      tell: (message) => host.tell("game", message),
+      say: (text, seconds) => this.say(text, seconds),
+      left: () => {
+        delete this.hud.dataset.game;
+        if (this.active && !this.editing) this.toWalk(this.back.x, this.back.z, this.back.yaw);
+      },
+    }, this.hud);
     this.hud.addEventListener("click", (event) => this.click((event.target as HTMLElement).closest("button")));
   }
 
@@ -166,7 +177,7 @@ export class HomeView {
     if (home === this.seen || !this.scene) return;
     this.seen = home;
     // While furnishing the own hand decides
-    if (this.editing || this.dirty) return;
+    if (this.editing || this.dirty || this.games.active) return;
     const before = JSON.stringify(this.home);
     if (before === JSON.stringify(home)) return;
     const name = (piece: HomePiece): string => `${piece.k}|${piece.x}|${piece.z}`;
@@ -182,6 +193,7 @@ export class HomeView {
     this.switching = true;
     this.walk.exit();
     this.switching = false;
+    if (this.games.active) this.games.close(true);
     const at = this.freeSpot(x, z) ?? { x, z };
     this.walk.enter(at.x, at.z, yaw);
     this.walk.say(coarse() ? "Links laufen · rechts umsehen · Sachen antippen" : `WASD laufen · Maus umsehen · V Ansicht${this.may ? " · B Einrichten" : ""} · Esc raus`);
@@ -229,14 +241,14 @@ export class HomeView {
       const kind = homeKind(piece.k);
       const words = kind?.use && WORDS[kind.use];
       const seat = kind && seatText(kind.id);
-      if (!kind || (!words && !seat && piece.k !== "korb")) continue;
+      if (!kind || (!words && !seat && piece.k !== "korb" && !isGame(kind.id))) continue;
       const half = Math.max(kind.w, kind.d) / 2;
       const d = near({ x0: piece.x - half, x1: piece.x + half, z0: piece.z - half, z1: piece.z + half });
       if (d < best) {
         if (seat && !this.freeSeat(piece)) continue;
         best = d;
         this.offered = { piece };
-        text = kind.use === "music" ? "Musik" : words ? words[this.scene!.isOn(piece) ? 0 : 1] : seat ?? "Körbe werfen";
+        text = kind.use === "music" ? "Musik" : isGame(kind.id) ? GAME_TEXT[kind.id] : words ? words[this.scene!.isOn(piece) ? 0 : 1] : seat ?? "Körbe werfen";
       }
     }
     if (z > 8.7 && x > -0.4 && x < 1.7 && Math.cos(yaw) < 0) { this.offered = { out: true }; text = "Rausgehen"; }
@@ -294,6 +306,7 @@ export class HomeView {
       return;
     }
     if (piece.k === "korb") return this.startHoop(piece);
+    if (isGame(piece.k)) return this.playGame(piece);
     if (!use) return;
     if (use === "music") {
       if (document.pointerLockElement) document.exitPointerLock();
@@ -360,6 +373,10 @@ export class HomeView {
       this.applyRoom(room.off);
       if (news) this.say(news);
       this.paintMusic(!this.el(".hm-music").hidden);
+    } else if (act === "game") {
+      const message = cleanHomeGame(body);
+      const piece = message && this.home.pieces[message.piece];
+      if (message && piece) this.games.receive(id, name, message, homeKind(piece.k)!.name);
     } else if (act === "ball") {
       const shot = cleanHomeBall(body);
       const piece = shot && this.home.pieces[shot.hoop];
@@ -423,12 +440,25 @@ export class HomeView {
       this.levelWait = 0.25;
       const player = this.home.pieces.find((piece) => homeKind(piece.k)?.use === "music");
       if (!player) return this.play(-1);
-      const { x, z } = this.walk;
-      const far = this.walk.active ? Math.hypot(player.x - x, player.z - z) : 6;
+      const { x, z } = this.games.active ? this.back : this.walk;
+      const far = this.walk.active || this.games.active ? Math.hypot(player.x - x, player.z - z) : 6;
       const [here, there] = [roomAt(x, z)?.id, roomAt(player.x, player.z)?.id];
-      recordLevel(Math.max(0.16, 0.95 - far / 26), !this.walk.active || here === there ? 1 : here === "garden" ? 0.42 : 0.55);
+      recordLevel(Math.max(0.16, 0.95 - far / 26), (!this.walk.active && !this.games.active) || here === there ? 1 : here === "garden" ? 0.42 : 0.55);
     }
     if (room.party) this.scene!.frameParty(dt, time, HomeParty.ball(this.home.pieces, (piece) => this.scene!.isOn(piece)));
+  }
+
+  /** At the table: the own figure stays where it stood. */
+  private playGame(piece: HomePiece): void {
+    const { x, z } = this.walk;
+    this.back = { x, z, yaw: Math.atan2(x - piece.x, z - piece.z) };
+    this.hoop = null;
+    this.switching = true;
+    this.walk.exit();
+    this.switching = false;
+    playSound("tap");
+    this.hud.dataset.game = "true";
+    this.games.open(piece, this.home.pieces.indexOf(piece), this.home.cell + piece.x * 4);
   }
 
   // ------------------------------------------------------------ basketball
@@ -799,10 +829,11 @@ export class HomeView {
     this.friendAt(pose, avatar);
   }
   private friendAt(pose: SnowboardPosePayload, avatar: AvatarConfig | null): void { this.peers?.set({ ...pose, gear: "walk", trick: pose.trick.split("@")[1] ? `@${pose.trick.split("@")[1]}` : "" }, avatar); }
-  friendGone(id: string): void { this.known.delete(id); this.peers?.remove(id); }
+  friendGone(id: string): void { this.known.delete(id); this.games.gone(id); this.peers?.remove(id); }
   /** The own figure for the others, null while it is not on its feet. */
   get figure(): { x: number; y: number; z: number; yaw: number; trick: string } | null {
-    return this.walk.active ? { x: this.walk.x, y: this.walk.seat?.y ?? homeGround(this.walk.x, this.walk.z), z: this.walk.z, yaw: this.walk.facing, trick: `${HOME_TAG}${this.home.cell}${this.walk.move.trick}` } : null;
+    return this.walk.active ? { x: this.walk.x, y: this.walk.seat?.y ?? homeGround(this.walk.x, this.walk.z), z: this.walk.z, yaw: this.walk.facing, trick: `${HOME_TAG}${this.home.cell}${this.walk.move.trick}` }
+      : this.games.active ? { x: this.back.x, y: 0, z: this.back.z, yaw: this.back.yaw + Math.PI, trick: `${HOME_TAG}${this.home.cell}` } : null;
   }
 
   // ------------------------------------------------------------ frame
@@ -828,6 +859,10 @@ export class HomeView {
     if (this.greetAt && performance.now() > this.greetAt) {
       this.greetAt = 0;
       this.sendRoom();
+    }
+    if (this.games.active) {
+      if (this.home.pieces.includes(this.games.piece)) this.games.frame(dt);
+      else this.games.close();
     }
     this.frameMusic(dt);
     this.frameHoop(dt);
@@ -855,6 +890,8 @@ export class HomeView {
     this.active = false;
     this.greetAt = 0;
     playRecord(-1, 0);
+    if (this.games.active) this.games.close(true);
+    delete this.hud.dataset.game;
     this.flying.clear();
     this.switching = true;
     this.walk.exit();
@@ -881,7 +918,7 @@ export class HomeView {
     };
     // With the mouse caught in the view, the button is out of reach
     const furnish = (event: KeyboardEvent): void => {
-      if (event.code !== "KeyB" || event.repeat || event.ctrlKey || event.metaKey || !this.may) return;
+      if (event.code !== "KeyB" || event.repeat || event.ctrlKey || event.metaKey || !this.may || this.games.active) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       this.setEditing(!this.editing);

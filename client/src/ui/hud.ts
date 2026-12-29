@@ -1,3 +1,5 @@
+import { allNews, showNews } from "./news.ts";
+import { latest } from "./newsList.ts";
 import { SEASON_INFO, type SeasonPlan } from "../../../shared/src/season.ts";
 import type { SkateKind, WakeKind } from "../../../shared/src/index.ts";
 import { viewClimate, viewSeason } from "../game/devPrefs.ts";
@@ -767,6 +769,7 @@ export function createHud(events: HudControls): Hud {
     if (open && !notesPaneChecklist.hidden) checklist.refresh();
   };
   requiredButton("#open-notes").addEventListener("click", () => paintNotes(notes.hidden));
+  requiredButton("#open-news").addEventListener("click", () => showNews(allNews, latest()));
   requiredButton("#notes-close").addEventListener("click", () => paintNotes(false));
   let menuOpen = !isCompactHud();
   let activeTool: ToolId = "inspect";

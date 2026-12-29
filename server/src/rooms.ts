@@ -14,7 +14,7 @@ import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFight
 import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { cleanDevTune, isPlainTune, type DevTune } from "../../shared/src/devTune.ts";
 import { STREET_CELL, cleanSkateDraft } from "../../shared/src/skatePieces.ts";
-import { HOME_ACTS, cleanHomeBall, cleanHomeRoom } from "../../shared/src/homeRoom.ts";
+import { HOME_ACTS, cleanHomeBall, cleanHomeGame, cleanHomeRoom } from "../../shared/src/homeRoom.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
@@ -537,6 +537,7 @@ export function attachCityServer(io: Server): {
     let peerReactAt = 0;
     let peerMileAt = 0;
     const peerBellAt: Record<string, number> = {};
+    let gameCredit = 20;
     let peerWaveAt = 0;
     let peerStreetAt = 0;
     let peerCopAt = 0;
@@ -572,8 +573,14 @@ export function attachCityServer(io: Server): {
         // At the door of a home: ringing, and being let in
         const { act, cell } = body as { act?: unknown; cell?: unknown };
         if (typeof act !== "string" || !HOME_ACTS.has(act) || !Number.isInteger(cell) || (cell as number) < 0 || now - (peerBellAt[act] ?? 0) < HOME_ACTS.get(act)!) return;
+        if (act === "game") {
+          // Messages arrive in bunches and none may be missing: a bucket instead of a gap
+          gameCredit = Math.min(20, gameCredit + (now - (peerBellAt[act] ?? 0)) / 30);
+          if (gameCredit < 1) return;
+          gameCredit -= 1;
+        }
         peerBellAt[act] = now;
-        const more = act === "room" ? cleanHomeRoom(body) : act === "ball" ? cleanHomeBall(body) : {};
+        const more = act === "room" ? cleanHomeRoom(body) : act === "ball" ? cleanHomeBall(body) : act === "game" ? cleanHomeGame(body) : {};
         if (!more) return;
         out = { k: "h", act, cell, ...more };
       } else if (body.k === "m") {

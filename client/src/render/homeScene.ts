@@ -581,6 +581,13 @@ export class HomeScene {
     if (one.move?.how === "flame") one.move.mesh.visible = one.on;
     return one.on;
   }
+  /** Loose things on it (balls, rods) are there or cleared away. */
+  rest(piece: HomePiece, there: boolean): void {
+    const one = this.standing.get(piece);
+    if (one?.move?.how !== "rest") return;
+    one.move.mesh.visible = there;
+    this.shadows();
+  }
   isOn(piece: HomePiece): boolean { return this.standing.get(piece)?.on ?? false; }
   setOn(piece: HomePiece, on: boolean): void { if (this.isOn(piece) !== on) this.use(piece); }
 

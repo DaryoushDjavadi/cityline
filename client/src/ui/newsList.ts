@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.288.0", shot: "billard", title: "Billard und Kicker", text: "Spiel zuhause gegen die Nachbarn oder mit einem Freund am selben Tisch." },
+  { version: "0.288.0", shot: "automat", title: "Möwenalarm", text: "Der Spielautomat läuft: Rette die Pommes und knack den Rekord." },
   { version: "0.287.0", shot: "party", title: "Party zuhause", text: "Platte auflegen, Discokugel an, Freunde einladen: Die Nachbarn tanzen schon." },
   { version: "0.287.0", shot: "koerbe", title: "Körbe werfen, ausruhen", text: "Basketball im Garten mit Serie und Rekord. Und Sofa, Bett und Whirlpool kannst du benutzen." },
   { version: "0.286.0", shot: "crossstrecke", title: "Eigene Crossstrecke", text: "Baumenü „Pitbike“: Absprünge, Tables, Steilkurven und Whoops frei in die Stadt stellen." },
@@ -37,6 +39,8 @@ export const NEWS: readonly News[] = [
 ];
 
 export const NEWS_MAX = 5;
+/** The latest pictures once more, from the settings. */
+export const latest = (count = 10): News[] => NEWS.filter((one) => !newer(one.version, VERSION)).slice(0, count);
 /** What somebody has not seen yet. Without a memory: the latest few. */
 export function unseen(seen: string | null, list: readonly News[] = NEWS, now: string = VERSION): News[] {
   return list.filter((one) => !newer(one.version, now) && (!seen || newer(one.version, seen))).slice(0, NEWS_MAX);
