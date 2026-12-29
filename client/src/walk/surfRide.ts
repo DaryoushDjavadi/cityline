@@ -4,6 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
+import { sportLevel } from "./sportLevel.ts";
 import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { keepTouch, PadStick } from "./padStick.ts";
 import { coastName } from "../render/surfForecast.ts";
@@ -568,7 +569,7 @@ export function stepSurfPhysics(
         st.whitewaterTimer = Math.max(0, st.whitewaterTimer - cdt * 1.5);
       }
 
-      if (st.whitewaterTimer > 1.7) {
+      if (st.whitewaterTimer > 1.7 * sportLevel.ease) {
         st.mode = "wipeout";
         st.wipeoutTimer = 1.15;
         st.score += Math.round(st.rideScore * 0.5);
@@ -984,7 +985,7 @@ function stepAir(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSamp
   st.air = false;
   st.airCooldown = 0.5;
   st.y = sample.y;
-  if (Math.abs(wrapAngle(line - st.yaw)) > 1.25 || Math.abs(Math.sin(st.flip / 2)) > 0.5) {
+  if (Math.abs(wrapAngle(line - st.yaw)) > 1.25 * sportLevel.ease || Math.abs(Math.sin(st.flip / 2)) > 0.5 * sportLevel.ease) {
     st.mode = "wipeout";
     st.wipeoutTimer = 1.3;
     st.score += Math.round(st.rideScore * 0.5);
@@ -1994,7 +1995,7 @@ export class SurfRide {
     const { spot } = host.sim;
     const g = readSurfGuide(this.guide, host.sim, p.x, p.z, sample.onFace && sample.relDepth > -4.3);
     host.camera.updateMatrixWorld();
-    this.marks?.update(dt, host.sim, on ? g : null, p.x, p.z, host.camera);
+    this.marks?.update(dt, host.sim, on ? g : null, p.x, p.z, p.yaw, host.camera);
     this.updateStickLabels(p);
     const el = this.guideEl;
     if (!el) return;

@@ -3,6 +3,7 @@
  * Whip: the further the stick goes sideways, the further the bike swings out; bring the stick back to land straight.
  * Flip: leaning back (or forward) keeps the bike turning only while the stick is held.
  */
+import { sportLevel } from "./sportLevel.ts";
 
 /** Furthest whip, in radians (about 106 degrees). */
 export const WHIP_MAX = 1.85;
@@ -60,7 +61,7 @@ export class PitbikeAir {
 
   land(level: number): BikeLanding {
     const off = Math.max(Math.abs(wrap(this.pitch - level)), Math.abs(this.whip)) * (180 / Math.PI);
-    return off <= BIKE_CLEAN_DEG ? "clean" : off < BIKE_CRASH_DEG ? "shaky" : "crash";
+    return off <= BIKE_CLEAN_DEG * sportLevel.ease ? "clean" : off < BIKE_CRASH_DEG * sportLevel.ease ? "shaky" : "crash";
   }
 }
 
@@ -101,6 +102,6 @@ export class Wheelie {
       return null;
     }
     this.time = this.angle > 0.22 ? this.time + dt : this.time;
-    return this.angle > WHEELIE_OVER ? "over" : null;
+    return this.angle > WHEELIE_OVER + (sportLevel.ease - 1) * 0.3 ? "over" : null;
   }
 }

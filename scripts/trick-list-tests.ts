@@ -2,6 +2,8 @@
 import { GoalBook, type Sport } from "../client/src/walk/sportGoals.ts";
 import { howHtml, TRICKS, tricksCalled } from "../client/src/walk/trickList.ts";
 import { SKATE_TRICKS, TrickStick } from "../client/src/walk/skateTricks.ts";
+import { sportLevel } from "../client/src/walk/sportLevel.ts";
+import { judgeFlipLanding, judgeSpinLanding } from "../client/src/walk/boardSpin.ts";
 import { grindName } from "../client/src/walk/boardStick.ts";
 import { WATER_KINDS } from "../client/src/walk/waterPhysics.ts";
 
@@ -59,3 +61,19 @@ const again = new GoalBook("skate", book.save());
 ok(again.tricks.size === 2 && again.aim === "laserflip", "kept");
 ok(new GoalBook("skate", '{"done":[],"count":{},"tricks":["weg"],"aim":"weg"}').tricks.size === 0, "unknown ones dropped");
 console.log(`trick-list-tests: ${checks} ok`);
+
+// Difficulty
+{
+  const deg = Math.PI / 180;
+  const grades = [0, 1, 2].map((level) => {
+    sportLevel.pick(level);
+    return [judgeSpinLanding(50 * deg).grade, judgeFlipLanding(60 * deg).grade, judgeSpinLanding(Math.PI + 70 * deg).halfTurns];
+  });
+  sportLevel.pick(1);
+  ok(JSON.stringify(grades) === JSON.stringify([["shaky", "shaky", 1], ["shaky", "shaky", 1], ["crash", "crash", 1]]), `levels ${JSON.stringify(grades)}`);
+  sportLevel.pick(0);
+  ok(judgeSpinLanding(40 * deg).grade === "clean" && judgeSpinLanding(80 * deg).grade === "shaky", "beginners stand it");
+  sportLevel.pick(99);
+  ok(sportLevel.index === 1 && sportLevel.ease === 1, "unknown level is normal");
+}
+console.log(`trick-list-tests: ${checks} ok with levels`);

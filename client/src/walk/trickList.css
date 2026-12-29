@@ -32,3 +32,8 @@
 
 /* Unten steht beim Sport die Kombo: das Geld meldet sich oben */
 body:has(#sport-goals) #coin-note { bottom: auto; top: calc(env(safe-area-inset-top) + 72px); }
+
+/* Schwierigkeit in der Karte beim Stern */
+.sg-level { display: grid; grid-template-columns: repeat(3, auto); gap: 2px; padding: 2px; border-radius: 10px; background: var(--ls-karte-2); }
+.sg-level button { min-height: 44px; margin: 0; padding: 0 7px; border: 0; border-radius: 8px; background: none; color: var(--ls-tinte-2); font: 600 14px/1 var(--cl-text); text-transform: none; letter-spacing: 0; cursor: pointer; }
+.sg-level button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 2px 0 var(--ls-gelb-tief); color: var(--ls-tinte); }

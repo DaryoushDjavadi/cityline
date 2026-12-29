@@ -5,6 +5,7 @@
 import { playSfx } from "../audio/sfx.ts";
 import { EARN_CAP, SHOP_BOARDS } from "../../../shared/src/wallet.ts";
 import { wallet } from "../game/wallet.ts";
+import { LEVELS, sportLevel } from "./sportLevel.ts";
 import { howHtml, TRICKS, tricksCalled, type TrickEntry } from "./trickList.ts";
 import { BOARD_STYLES, RANK_STYLES, styleCanvas } from "./boardStyles.ts";
 
@@ -247,6 +248,7 @@ class SportGoals {
   /** `wear` puts a design (index in BOARD_STYLES) on the board of this ride. */
   begin(sport: Sport, wear: (design: number) => void): void {
     this.end();
+    sportLevel.load();
     this.book = new GoalBook(sport, read(KEY + sport));
     this.wear = wear;
     const wish = Number(read(LOOK + sport)) || 0;
@@ -335,7 +337,7 @@ class SportGoals {
   }
 
   end(): void {
-    if (this.book) wallet.earn("ride", ridePay(this.book.sport, this.lastPoints));
+    if (this.book) wallet.earn("ride", Math.min(EARN_CAP.ride, Math.round(ridePay(this.book.sport, this.lastPoints) * sportLevel.pay)));
     this.lastPoints = 0;
     this.open.clear();
     this.closeTricks();
@@ -383,6 +385,31 @@ class SportGoals {
         if (locked) return;
         playSfx("click");
         this.choose(index);
+        this.show("list");
+        this.later(4000);
+      });
+      row.append(button);
+    });
+    return row;
+  }
+
+  /** How easily one falls: beginner, normal, pro. */
+  private levelRow(): HTMLElement {
+    const row = document.createElement("span");
+    row.className = "sg-level";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Schwierigkeit");
+    LEVELS.forEach((level, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = level.name;
+      button.title = ["Stürze sind selten", "Wie bisher", "Sauber landen, dafür mehr Taler"][index]!;
+      button.setAttribute("aria-pressed", String(index === sportLevel.index));
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        button.blur();
+        sportLevel.save(index);
+        playSfx("click");
         this.show("list");
         this.later(4000);
       });
@@ -509,7 +536,7 @@ class SportGoals {
       if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
       return row;
     });
-    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.tricksButton(book), this.designs(book, all), this.shopButton()] : []));
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.levelRow(), this.tricksButton(book), this.designs(book, all), this.shopButton()] : []));
   }
 }
 

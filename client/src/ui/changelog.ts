@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.263.0",
+    at: "29. Dez 2026, 08:08 Uhr",
+    title: "Trick-Liste und Schwierigkeit",
+    items: [
+      "Trick-Liste für jede Sportart: beim Fahren auf den Stern tippen. Jeder Trick zeigt die Stick-Bewegung und bekommt einen Haken, wenn du ihn landest.",
+      "Tippe einen Trick an, dann bleibt er zum Üben neben dem Stern stehen. Jeder neue Trick bringt 25 Taler.",
+      "Schwierigkeit für alle Bretter, Pitbike und Wasserfahrten: Einsteiger, Normal oder Profi. Jeder stellt sie für sich ein.",
+      "Surfen: Eine Pfeilspur führt dich zum Startpunkt, und der Ring dort füllt sich, bis die Welle da ist.",
+    ],
+  },
+  {
     version: "0.262.0",
     at: "29. Dez 2026, 07:46 Uhr",
     title: "Neue Geräusche und eigenes Geld",
