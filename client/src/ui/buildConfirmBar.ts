@@ -80,6 +80,19 @@ export class PlacementController<TAnchor> {
   }
 }
 
+let asks: boolean | null = null;
+/** Show a preview with "Bauen" first (as always), or build right where the player taps? */
+export function buildAsks(): boolean {
+  return (asks ??= localStorage.getItem("cityline.bauen-sofort") !== "1");
+}
+export function setBuildAsks(on: boolean): void {
+  asks = on;
+  localStorage.setItem("cityline.bauen-sofort", on ? "0" : "1");
+  const box = document.querySelector<HTMLInputElement>("#opt-direct-build");
+  if (box) box.checked = !on;
+}
+export const BUILD_ASK_OFF = "Ab jetzt baut ein Tippen sofort. Zurückstellen: Menü, „Sofort bauen“.";
+
 const DIRECT_CITY_TOOLS = new Set([
   "inspect",
   "road",
@@ -151,6 +164,8 @@ export function mountBuildConfirmBar(
     onConfirm: () => void;
     onCancel: () => void;
     onRotate: () => void;
+    /** Player chose to build without asking from now on. */
+    onAlways?: () => void;
     onChoice?: (id: number) => void;
     onPart?: (id: string) => void;
     /** Optional function returning the bottom offset in px above the build menu. */
@@ -173,6 +188,11 @@ export function mountBuildConfirmBar(
     const act = button?.dataset.bcb;
     if (act === "choice") options.onChoice?.(Number(button!.dataset.id));
     if (act === "part") options.onPart?.(button!.dataset.id!);
+    if (act === "always") {
+      setBuildAsks(false);
+      options.onConfirm();
+      options.onAlways?.();
+    }
     if (act === "confirm") options.onConfirm();
     else if (act === "cancel") options.onCancel();
     else if (act === "rotate") options.onRotate();
@@ -206,6 +226,7 @@ export function mountBuildConfirmBar(
       + '<button type="button" class="bcb-btn bcb-cancel" data-bcb="cancel" aria-label="Abbrechen" title="Abbrechen (Esc)">' + ICON_CANCEL + '</button>'
       + rotBtn
       + '<button type="button" class="bcb-btn bcb-ok" data-bcb="confirm"' + (view.ok ? "" : " disabled") + '>' + ICON_CHECK + '<span>' + escapeHtml(view.confirmLabel) + '</span></button>'
+      + (options.onAlways && !view.parts && view.ok ? '<button type="button" class="bcb-always" data-bcb="always" title="Ab jetzt ohne Nachfrage bauen">Immer sofort</button>' : "")
       + '</div>';
     setHtml(bar, html);
     bar.dataset.state = view.ok ? "ok" : "bad";

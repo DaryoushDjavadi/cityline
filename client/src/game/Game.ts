@@ -117,6 +117,8 @@ import {
   PlacementController,
   isCityConfirmTool,
   isCityToolRotatable,
+  BUILD_ASK_OFF,
+  buildAsks,
   mountBuildConfirmBar,
   type BuildConfirmBar,
 } from "../ui/buildConfirmBar.ts";
@@ -756,6 +758,15 @@ interface TickMessage {
 /** 0.139: a teammate marker travels as chat text "Schau hier! [@x,y]" (server keeps it authoritative). */
 const PING_RE = /\s*\[@(\d{1,3}),(\d{1,3})\]$/;
 
+/** `back`: the command that takes a build in the park back; in the city the cells are torn down. */
+interface UndoEntry {
+  cells: number[];
+  layer: "bulldoze" | "line" | "pipe";
+  label: string;
+  spent: number;
+  back?: Command;
+}
+
 type TerrainBrushSize = "small" | "medium" | "large" | "mountain";
 
 export class Game {
@@ -1305,7 +1316,9 @@ export class Game {
   private buildModeBar!: HTMLElement;
   private undoPill!: HTMLButtonElement;
   private undoTimer: number | null = null;
-  private lastUndo: { cells: number[]; layer: "bulldoze" | "line" | "pipe"; label: string; spent: number } | null = null;
+  private lastUndo: UndoEntry | null = null;
+  /** Quarter turns chosen with R before the click, while building without asking. */
+  private buildTurn = 0;
   private lastLookTap = 0;
   private lastLookCell = -1;
   /** Compact HUD: long-press opens a Zu Fuß context menu. */
@@ -1717,6 +1730,8 @@ export class Game {
     this.familyDir.update(this.city);
       },
       command: (zoo) => this.applyLocal({ type: "zoo", zoo }),
+      offerUndo: (label, zoo, spent) => this.offerUndo({ cells: [], layer: "bulldoze", label, spent, back: { type: "zoo", zoo } }),
+      undo: () => this.performUndo(),
       sound: (cue) => playSfx(cue),
       opened: () => {
         this.clearWalkHold();
@@ -3939,6 +3954,7 @@ export class Game {
     this.liftDrag = null;
     this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
+    this.buildTurn = 0;
     this.funparkTurn = 0;
     this.cityConfirmBar?.hide();
     this.hud.setTool(tool);
@@ -4050,7 +4066,7 @@ export class Game {
     }
   }
 
-  private offerUndo(entry: { cells: number[]; layer: "bulldoze" | "line" | "pipe"; label: string; spent: number }): void {
+  private offerUndo(entry: UndoEntry): void {
     this.lastUndo = entry;
     if (this.undoTimer !== null) window.clearTimeout(this.undoTimer);
     this.undoPill.innerHTML = `<b>Rückgängig</b><span>${entry.label}</span>`;
@@ -4077,6 +4093,16 @@ export class Game {
     this.undoPill.hidden = true;
     this.undoPill.classList.remove("fading");
     const fundsBefore = this.city.funds;
+    if (entry.back) {
+      const res = applyCommand(this.city, entry.back);
+      if (!res.ok) return void this.flash("Das lässt sich nicht mehr zurücknehmen.");
+      this.city.funds += Math.max(0, entry.spent - Math.max(0, this.city.funds - fundsBefore));
+      playSfx("demolish");
+      if (this.mode === "single") this.rememberWorker(true);
+      if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command: entry.back, ...(entry.spent > 0 ? { undo: true } : {}) });
+      this.publish();
+      return;
+    }
     const undoCmd: Command = entry.layer === "bulldoze"
       ? { type: "bulldoze", cells: entry.cells }
       : { type: "strip", cells: entry.cells, layer: entry.layer };
@@ -4410,6 +4436,11 @@ export class Game {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
     if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || this.parkView.isOpen) return;
+    if (down && event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !this.walk.active && this.lastUndo) {
+      event.preventDefault();
+      if (!event.repeat) this.performUndo();
+      return;
+    }
     if (down && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Categories 1–6 (slim menu); R T Z U I O picks from the open palette. Also while Zu Fuß.
       const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
@@ -4425,6 +4456,13 @@ export class Game {
       if ((event.code === "KeyR" || event.key === "r" || event.key === "R") && this.cityPlacement.hasPending) {
         event.preventDefault();
         this.rotateCityPreview();
+        return;
+      }
+      if (event.code === "KeyR" && this.buildsAtOnce && isCityToolRotatable(this.tool)) {
+        event.preventDefault();
+        this.buildTurn = (this.buildTurn + 1) & 3;
+        playSfx("click");
+        this.refreshPreview();
         return;
       }
       if (event.code === "Enter" && this.cityPlacement.hasPending) {
@@ -5923,6 +5961,16 @@ export class Game {
 
   /** Direction a fresh preview faces: towards the road, on the slope down the piste. */
   private startRot(idx: number): number {
+    return (this.freeRot(idx) + this.buildTurn) & 3;
+  }
+
+  /** Funpark pieces are tuned and lifts have two ends: those always ask. */
+  private get buildsAtOnce(): boolean {
+    const service = SERVICES[this.tool];
+    return !buildAsks() && isCityConfirmTool(this.tool) && this.tool !== "ski_lift" && !(service && isFunparkService(service));
+  }
+
+  private freeRot(idx: number): number {
     if (!isCityToolRotatable(this.tool)) return 0;
     const service = SERVICES[this.tool];
     return service && isSkiService(service) ? downhillRot(this.city, idx) : defaultCityBuildingRot(this.city, idx);
@@ -6296,6 +6344,11 @@ export class Game {
     this.anchor = cell;
     this.stroke = [idx];
     this.strokeComplete = true;
+    if (this.buildsAtOnce) {
+      this.commitCityConfirm();
+      if (this.cityPlacement.hasPending) this.cancelCityConfirm();
+      return;
+    }
     this.refreshPreview();
     this.renderCityConfirmBar();
     playSfx("click");
@@ -6526,6 +6579,7 @@ export class Game {
         onConfirm: () => this.commitCityConfirm(),
         onCancel: () => this.cancelCityConfirm(),
         onRotate: () => this.rotateCityPreview(),
+        onAlways: () => this.flash(BUILD_ASK_OFF),
         onPart: (id) => {
           if (id !== "snap") {
             this.pickLiftEnd(id === "summit" ? "summit" : "valley");

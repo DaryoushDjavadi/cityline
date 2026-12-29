@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.271.0",
+    at: "29. Dez 2026, 12:28 Uhr",
+    title: "Bequemer bauen",
+    items: [
+      "Im Park gibt es jetzt einen Rückgängig-Knopf, auch nach dem Verschieben. Das ganze Geld kommt zurück.",
+      "Neu im Menü: „Sofort bauen, ohne Nachfrage“. Dann baut jedes Tippen gleich, in der Stadt und im Park.",
+      "Am PC nimmt Strg+Z den letzten Bau zurück.",
+    ],
+  },
+  {
     version: "0.270.0",
     at: "29. Dez 2026, 12:11 Uhr",
     title: "Ski und Snowblades",

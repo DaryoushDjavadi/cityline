@@ -61,6 +61,7 @@ import type { CloudStatus } from "../game/cloudProfile.ts";
 import type { OpenProfile } from "../../../shared/src/index.ts";
 import { SKI_TREATS, type SkiTreat } from "../walk/snowboardRide.ts";
 import { SNOW_KITS } from "../../../shared/src/snowKits.ts";
+import { buildAsks, setBuildAsks } from "./buildConfirmBar.ts";
 import { kitIndex, pickKit, rideText } from "../walk/snowKit.ts";
 import { cleanProfileName, isProfile, openProfileStats, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
@@ -921,6 +922,10 @@ export function createHud(events: HudControls): Hud {
     if (syncingRelaxed) return;
     events.onRelaxed?.(optRelaxed.checked);
   });
+
+  const optDirect = requiredInput("#opt-direct-build");
+  optDirect.checked = !buildAsks();
+  optDirect.addEventListener("change", () => setBuildAsks(!optDirect.checked));
 
   optDemoBuddy.addEventListener("change", () => {
     if (syncingDemoBuddy) return;
