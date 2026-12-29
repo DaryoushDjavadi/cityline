@@ -19,6 +19,7 @@ export const CHANGELOG: PatchNote[] = [
       "Der Wellen-Kasten und die Schilder an den Wellen sind viel kleiner.",
       "Städte löschen klappt wieder, auch ohne die Seite neu zu laden, und gelöschte Städte kommen nicht zurück.",
       "Charakter-Editor: Mit zwei Fingern oder dem Mausrad heran- und wegzoomen.",
+      "Regen, Wind und Meeresrauschen sind leiser.",
       "Gibt es eine neue Version, sagt dir das Spiel jetzt auch während du spielst Bescheid.",
     ],
   },

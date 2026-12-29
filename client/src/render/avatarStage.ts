@@ -152,7 +152,7 @@ export class AvatarPreviewStage {
 
   /** Never into the face, never further off than a bit more than the whole figure. */
   private setZoom(zoom: number): void {
-    this.zoom = Math.max(0.62 / this.goal.d, Math.min(Math.max(1, 4.6 / this.goal.d), zoom));
+    this.zoom = Math.max(0.75 / this.goal.d, Math.min(Math.max(1, 4.6 / this.goal.d), zoom));
     this.slide(0);
   }
 
@@ -198,7 +198,7 @@ export class AvatarPreviewStage {
 
   private readonly tick = (stamp: number): void => {
     this.raf = requestAnimationFrame(this.tick);
-    const dt = Math.min(0.05, this.last ? (stamp - this.last) / 1000 : 0.016);
+    const dt = Math.max(0, Math.min(0.05, this.last ? (stamp - this.last) / 1000 : 0.016));
     this.last = stamp;
     this.time += dt;
     const ease = 1 - Math.exp(-dt * 7);
