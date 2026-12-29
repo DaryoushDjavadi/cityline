@@ -280,6 +280,11 @@ export class WalkMode {
     };
   }
 
+  /** The arm goes along the wall while spraying. */
+  spray(on: boolean): void {
+    if (on ? !this.doing : this.doing === "spray") this.gesture(on ? "spray" : null);
+  }
+
   /** What the figure shows the others while it stands; walking on ends it. */
   gesture(id: GestureId | null): void {
     if (id && this.parkour && this.parkour.mode !== "ground") return;
@@ -287,7 +292,7 @@ export class WalkMode {
     this.doingTime = 0;
     const want = id !== null;
     // Nobody sees the own arms from inside: look from behind as long as it lasts
-    if (this.camBtn && want && !this.third) {
+    if (this.camBtn && want && id !== "spray" && !this.third) {
       this.lent = true;
       this.third = true;
       this.syncView();
@@ -628,7 +633,7 @@ export class WalkMode {
       this.doingTime += dt;
       const { x, z } = this.input();
       const up = this.parkour !== null && this.parkour !== undefined && this.parkour.mode !== "ground";
-      if (up || Math.hypot(x, z) > 0.2 || this.doingTime > GESTURES.find((entry) => entry.id === this.doing)!.time) this.gesture(null);
+      if (up || Math.hypot(x, z) > 0.2 || this.doingTime > (GESTURES.find((entry) => entry.id === this.doing)?.time ?? Infinity)) this.gesture(null);
     }
     if (this.body) this.body.gesture = this.doing ? { id: this.doing, time: this.doingTime } : null;
   }

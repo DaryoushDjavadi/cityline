@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.278.0",
+    at: "29. Dez 2026, 17:12 Uhr",
+    title: "Graffiti sprühen",
+    items: [
+      "Geh zu Fuß nah an eine Hauswand und sprüh dein eigenes Bild. Alle in der Stadt sehen es",
+      "Vorsicht: Sieht dich eine Streife, jagt sie dich. Renn weg oder kletter aufs Dach",
+      "Erwischt? Dann ist das Bild weg und du stehst vor der Wache",
+      "Freunde sehen die Verfolgung",
+      "Jedes Graffiti lässt sich wegputzen oder übersprühen",
+      "Malen im Atelier, neuer Reiter Graffiti",
+      "Kommt ein Update, während ihr spielt, sagt euch das Spiel vorher Bescheid",
+      "Beim Start steht jetzt die Version, mit goldenem „Neu“ beim ersten Mal",
+      "Nach einem Update zeigt eine kurze Karte mit Bildern, was neu ist",
+    ],
+  },
+  {
     version: "0.277.0",
     at: "29. Dez 2026, 16:15 Uhr",
     title: "Selbst malen: Brett, Shirt, Flagge",

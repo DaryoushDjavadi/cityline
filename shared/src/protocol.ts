@@ -1,4 +1,5 @@
 import { cleanLook, LOOK_CELLS_MAX } from "./looks.ts";
+import { cleanTag } from "./tags.ts";
 import { MINE_PASSAGE_COUNT, isMineMaterial } from "./mine.ts";
 import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
@@ -316,6 +317,12 @@ export function parseCommand(raw: unknown): Command | null {
     const { art } = raw as { art?: unknown };
     return art === null || isArtId(art) ? { type: "flag", art } : null;
   }
+  if (command.type === "tag") {
+    const { tag: raw_, drop } = raw as { tag?: unknown; drop?: unknown };
+    if (Number.isInteger(drop)) return { type: "tag", drop: drop as number };
+    const tag = cleanTag(raw_);
+    return tag ? { type: "tag", tag } : null;
+  }
   if (command.type === "look") {
     const { cells, look: raw_ } = raw as { cells?: unknown; look?: unknown };
     const look = cleanLook(raw_);
@@ -561,7 +568,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "flag" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return [];
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" && command.cells?.length) return command.cells;
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];

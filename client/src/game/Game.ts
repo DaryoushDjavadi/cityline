@@ -4,6 +4,8 @@ import { MateCard } from "../ui/mateCard.ts";
 import { PhotoMode } from "../ui/photoMode.ts";
 import { Atelier } from "../ui/atelier.ts";
 import { Painter } from "../ui/painter.ts";
+import { Graffiti, OFFICER_TALL } from "../walk/graffiti.ts";
+import { FarOfficer, type OfficerAct } from "../render/officer.ts";
 import { myArt } from "../render/artTextures.ts";
 import { AlbumCard, albumCall } from "../ui/albumCard.ts";
 import { PlacesCard } from "../ui/placesCard.ts";
@@ -18,7 +20,8 @@ import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
-import { checkForUpdate, watchForUpdate } from "../ui/updateBanner.ts";
+import { showNews } from "../ui/news.ts";
+import { checkForUpdate, updateComing, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
 import { RaceDirector } from "../race/raceDirector.ts";
 import { RaceBuilder } from "../race/raceBuilder.ts";
@@ -1114,11 +1117,24 @@ export class Game {
     city: () => this.albumCity(),
     me: () => this.hud.playerName(),
     worn: (kind) => {
+      if (kind === "tag") return this.graffiti.here?.art ?? "";
       const look = this.ownAvatar();
       if (kind === "flag") return this.city.progress?.flag ?? "";
       return kind === "shirt" ? look?.artShirt ?? "" : wornEverywhere(OWN_BOARD) ? look?.artBoard ?? "" : "";
     },
+    wall: () => {
+      const old = this.graffiti.here;
+      return this.walk.active && (old || this.graffiti.wall) ? { old } : null;
+    },
+    scrub: () => this.scrubWall(),
     use: (kind, id) => {
+      if (kind === "tag") {
+        if (!id) this.scrubWall();
+        else if (this.walk.active && this.graffiti.start(id)) this.walk.offer("Aufhören");
+        else return this.flash("Geh zu Fuß nah an eine Hauswand, dann kannst du sprühen.");
+        this.atelier.close();
+        return;
+      }
       playSfx("place");
       if (kind === "flag") {
         this.applyLocal({ type: "flag", art: id || null }, true);
@@ -1306,7 +1322,7 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
   /** On foot: what stands right in front. */
-  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" } | null = null;
+  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" } | null = null;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -1660,6 +1676,33 @@ export class Game {
         this.resize();
       },
     }, "city");
+    this.graffiti = new Graffiti({
+      city: () => this.city,
+      scene: this.view.stage,
+      tags: this.view.wallTags,
+      meshes: () => this.view.solidMeshes(),
+      lift: (x, z) => snowVisualLiftAt(this.city, x, z),
+      night: () => this.view.isNight,
+      say: (text) => this.walk.say(text),
+      flash: (text) => this.flash(text),
+      save: (tag) => {
+        if (!this.applyLocal({ type: "tag", tag }, true).ok) return false;
+        const saved = this.city.progress?.tags?.at(-1);
+        if (saved) this.view.wallTags.keep(saved);
+        return true;
+      },
+      drop: (id) => void (this.view.wallTags.forget(), this.applyLocal({ type: "tag", drop: id }, true)),
+      me: () => this.hud.playerName(),
+      tell: (cop) => { if (this.mode === "multi") this.socket?.emit("peer", { k: "c", ...(cop ?? { act: "off" }) }); },
+      caught: (station) => {
+        const at = cellCoords(this.city, station);
+        const spot = cellToWorld(this.city, at.x, at.y);
+        const start = cityStreetStart(this.city, spot.x, spot.z, 14) ?? cityStart(this.city, spot.x, spot.z);
+        if (!start) return;
+        this.walk.exit();
+        this.commitWalkStart(start.x, start.z, Math.atan2(start.x - spot.x, start.z - spot.z));
+      },
+    });
     this.balloon = new BalloonRide({
       canvas: () => this.canvas,
       pose: (x, y, z, yaw, pitch, fovOverride) => {
@@ -2922,10 +2965,18 @@ export class Game {
     } else {
       this.walk.update(ride);
       if (this.walk.active) {
+        this.graffiti.step(ride, { x: this.walk.x, z: this.walk.z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
+        this.walk.spray(this.graffiti.spraying);
         this.lookForOffer(dt);
         if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
       }
     }
+    if (!this.walk.active) this.graffiti.leave();
+    for (const [id, far] of this.farOfficers) {
+      far.step(dt, (x, z) => streetY(this.city, x, z) + snowVisualLiftAt(this.city, x, z));
+      if (far.silent > 3) this.dropOfficer(id);
+    }
+    this.view.wallTags.update(dt, this.camera.camera.position, () => this.view.solidMeshes());
     this.stepReplay(dt);
     const e = this.camera.camera.matrixWorld.elements;
     if (Math.abs(e[8]!) + Math.abs(e[10]!) > 0.01) this.hud.setCompass(Math.atan2(e[8]!, e[10]!));
@@ -4076,16 +4127,52 @@ export class Game {
     }
     const kind = best >= 0 ? this.city.services[best] : ServiceKind.None;
     this.offer = best < 0 ? null : { cell: best, act: top ? "down" : kind === ServiceKind.SkiLift ? "up" : "open" };
+    const wall = this.offer ? null : this.graffiti.offer({ x, z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
+    if (wall) {
+      this.offer = { cell: -1, act: "wall" };
+      this.walk.offer(wall);
+      return;
+    }
     this.walk.offer(!this.offer ? null
       : top ? (myKit().kind === "board" ? "Mit dem Snowboard abfahren" : "Mit Ski abfahren")
         : kind === ServiceKind.SkiLift ? "Mit dem Lift hochfahren"
           : kind === ServiceKind.SkiLodge ? "In die Skibar" : "Zum Verleih");
   }
 
+  private scrubWall(): void {
+    const old = this.graffiti.here;
+    if (old) this.view.wallTags.forget();
+    if (old && this.applyLocal({ type: "tag", drop: old.id }, true).ok) {
+      playSfx("whoosh");
+      this.walk.say("Sauber! Die Wand ist wieder frei.");
+    }
+  }
+
+  private dropOfficer(id: string): void {
+    this.farOfficers.get(id)?.officer.dispose();
+    this.farOfficers.delete(id);
+    this.chaseTold.delete(id);
+  }
+
+  /** Policemen after friends. */
+  private readonly farOfficers = new Map<string, FarOfficer>();
+  private readonly chaseTold = new Set<string>();
+  private graffiti!: Graffiti;
+
   private takeOffer(): void {
     const offer = this.offer;
     if (!offer) return;
     playSfx("click");
+    if (offer.act === "wall") {
+      if (this.graffiti.spraying) {
+        this.graffiti.stop();
+        this.walk.say("Aufgehört. Das Graffiti ist nicht fertig.");
+      } else {
+        this.walk.releaseLock();
+        this.atelier.show("tag");
+      }
+      return;
+    }
     if (offer.act === "home") return this.enterHome(this.homeAt(offer.cell));
     if (offer.act !== "open") {
       this.startSnowboarding(offer.cell, offer.act === "up");
@@ -5992,7 +6079,7 @@ export class Game {
       { title: "Einschienenbahn", also: "Bahn Zug Monorail Linie Haltestelle Schwebebahn mitfahren fahren", note: "Linien bauen, mitfahren, selbst steuern", run: () => this.trainCard.show(null) },
       { title: "Foto machen", also: "Fotomodus Bild Screenshot Kamera Postkarte ausblenden", note: "Alles ausblenden und abdrücken", run: () => this.openPhoto() },
       { title: "Fotoalbum", also: "Bilder Fotos Erinnerung Album", note: "Fotos aus dieser Stadt", run: () => this.album.show() },
-      { title: "Atelier", also: "malen zeichnen Design Brett Shirt Kleidung Flagge Sticker Graffiti selbst gemalt bemalen", note: "Brett, Shirt und Stadtflagge selbst malen", run: () => this.atelier.show() },
+      { title: "Atelier", also: "malen zeichnen Design Brett Shirt Kleidung Flagge Sticker Graffiti selbst gemalt bemalen", note: "Brett, Shirt, Stadtflagge und Graffiti selbst malen", run: () => this.atelier.show() },
       { title: "Orte", also: "Lieblingsort Viertel Straße Name benennen merken Schild", note: "Hinspringen und Namen geben", run: () => this.placesCard.show() },
       { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
       { title: "Feste", also: "Fest Party Strandparty Stadtfest Konzert Weihnachtsmarkt Contest Feuerwerk Lagerfeuer feiern", note: "Etwas feiern", run: () => this.festCard.show(this.camera.target.x, this.camera.target.z) },
@@ -7109,6 +7196,7 @@ export class Game {
     socket.on("peer", (payload: unknown) => this.receivePeer(payload));
     socket.on("mine", (payload: unknown) => this.receiveMine(payload));
     socket.on("dive", (payload: unknown) => this.receiveDive(payload));
+    socket.on("update", updateComing);
     socket.on("brawlState", (payload: unknown) => {
       this.parkView.receiveNetBrawl(payload ? parseBrawlSnapshot(payload) : null);
     });
@@ -8947,6 +9035,19 @@ export class Game {
       this.called = { name, x, z, at: performance.now() };
       this.liftInviteAt = 0;
       playSfx("achievement");
+    } else if (body.k === "c") {
+      const { act, x, z, yaw } = body as { act?: unknown; x?: unknown; z?: unknown; yaw?: unknown };
+      if (act === "off" || typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number") return this.dropOfficer(playerId);
+      let far = this.farOfficers.get(playerId);
+      if (!far) {
+        this.farOfficers.set(playerId, (far = new FarOfficer(OFFICER_TALL)));
+        this.view.stage.add(far.officer.root);
+      }
+      if (act === "run" && !this.chaseTold.has(playerId)) {
+        this.chaseTold.add(playerId);
+        this.flash(`Die Polizei jagt ${name}!`);
+      }
+      far.hear(x, z, yaw, act as OfficerAct);
     } else if (body.k === "s") {
       const { cell, draft } = body as { cell?: unknown; draft?: unknown };
       if (Number.isInteger(cell)) this.receiveSkateDraft(playerId, name, cell as number, cleanSkateDraft(draft));
@@ -9276,6 +9377,7 @@ export class Game {
     this.paintCloud();
     void this.cloud.sync(profile.id);
     void this.refreshLobby();
+    this.tellNews();
   }
 
   private refreshProfileStats(): void {
@@ -9581,6 +9683,11 @@ export class Game {
     if (fromLevelEnd) this.hud.hideLevelEnd();
     if (this.playKind === "level" && this.mode === "single" && !this.levelSettled) this.rememberWorker(false);
     void this.refreshLobby();
+  }
+
+  /** Once per version, after logging in. Test runs stay undisturbed. */
+  private tellNews(): void {
+    if (!new URLSearchParams(location.search).has("e2e")) showNews(() => document.querySelector<HTMLButtonElement>("#open-notes")?.click());
   }
 
   private closeLobby(): void {

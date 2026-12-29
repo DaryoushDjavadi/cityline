@@ -1,4 +1,5 @@
 import type { BuildLook } from "./looks.ts";
+import type { WallTag } from "./tags.ts";
 import type { FestKind } from "./festState.ts";
 import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
@@ -256,6 +257,8 @@ export type Command =
   /** Paints and roof of these buildings, null = as built. */
   | { type: "look"; cells: number[]; look: BuildLook | null }
   | { type: "flag"; art: string | null }
+  /** Graffiti: a new one, or one that is washed off. */
+  | { type: "tag"; tag: WallTag } | { type: "tag"; drop: number }
   | { type: "line"; cells: number[] }
   | { type: "pipe"; cells: number[] }
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" }

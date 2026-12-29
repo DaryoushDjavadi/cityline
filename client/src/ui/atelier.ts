@@ -46,6 +46,10 @@ export interface AtelierHooks {
   /** What is worn or hoisted right now, "" for nothing. */
   worn: (kind: ArtKind) => string;
   use: (kind: ArtKind, id: string) => void;
+  /** On foot in front of a wall: may be sprayed; `old` hangs there already. */
+  wall: () => { old: { art: string; by: string } | null } | null;
+  /** Wash the picture off the wall. */
+  scrub: () => void;
   /** Colour of the shirt behind a print. */
   cloth: () => string;
 }
@@ -54,6 +58,7 @@ const TABS: readonly { kind: ArtKind; label: string; empty: string; use: string;
   { kind: "board", label: "Brett", empty: "Male dein eigenes Design. Es passt auf Skateboard, Snowboard, Surfbrett und Wakeboard.", use: "Drauf damit", on: "Ist auf deinem Brett", off: "Runter damit" },
   { kind: "shirt", label: "Shirt", empty: "Male einen Aufdruck für Brust und Rücken.", use: "Anziehen", on: "Hast du an", off: "Ausziehen" },
   { kind: "flag", label: "Stadtflagge", empty: "Male eine Flagge für eure Stadt. Sie weht am Rathaus, an Schulen und bei der Polizei.", use: "Hissen", on: "Weht über der Stadt", off: "Einholen" },
+  { kind: "tag", label: "Graffiti", empty: "Male ein Graffiti. Durchsichtige Stellen lassen die Wand frei.", use: "An die Wand sprühen", on: "Hängt vor dir", off: "Wegputzen" },
 ];
 
 export class Atelier extends Sheet {
@@ -113,7 +118,9 @@ export class Atelier extends Sheet {
       return;
     }
     const list = this.list();
-    this.fill("Atelier", false, `<div class="at-tabs" role="tablist">${TABS.map((entry) => `<button type="button" role="tab" data-act="tab" data-kind="${entry.kind}" aria-selected="${entry.kind === this.kind}">${entry.label}</button>`).join("")}</div>${this.why ? `<p>${this.why}</p>` : list.length === 0 ? `<p>${tab.empty}</p>` : ""}${this.hooks.city() ? '<button type="button" class="rc-main" data-act="new">Neu malen</button>' : ""}${list.length > 0 ? `<div class="at-grid" data-kind="${this.kind}">${list.map((entry) => `<button type="button" data-act="big" data-id="${entry.id}"><span class="at-pic"${look}><img src="${artUrl(entry.id)}" crossorigin="anonymous" alt="" loading="lazy"></span><span>${entry.id === worn ? tab.on : escapeText(entry.mine ? "Von dir" : entry.by || "Von Freunden")}</span></button>`).join("")}</div>` : ""}`);
+    const wall = this.kind === "tag" ? this.hooks.wall() : null;
+    const hint = this.kind !== "tag" ? "" : !wall ? "<p>Geh zu Fuß nah an eine Hauswand, dann kannst du sprühen.</p>" : wall.old ? `<div class="rc-foot"><button type="button" class="tc-small" data-act="scrub">Von der Wand putzen</button></div>` : "<p>Such dir ein Bild aus oder male ein neues. Achtung, die Polizei darf dich nicht sehen.</p>";
+    this.fill("Atelier", false, `<div class="at-tabs" role="tablist">${TABS.map((entry) => `<button type="button" role="tab" data-act="tab" data-kind="${entry.kind}" aria-selected="${entry.kind === this.kind}">${entry.label}</button>`).join("")}</div>${this.why ? `<p>${this.why}</p>` : list.length === 0 ? `<p>${tab.empty}</p>` : ""}${this.hooks.city() ? '<button type="button" class="rc-main" data-act="new">Neu malen</button>' : ""}${hint}${list.length > 0 ? `<div class="at-grid" data-kind="${this.kind}">${list.map((entry) => `<button type="button" data-act="big" data-id="${entry.id}"><span class="at-pic"${look}><img src="${artUrl(entry.id)}" crossorigin="anonymous" alt="" loading="lazy"></span><span>${entry.id === worn ? tab.on : escapeText(entry.mine ? "Von dir" : entry.by || "Von Freunden")}</span></button>`).join("")}</div>` : ""}`);
   }
 
   protected act(name: string, button: HTMLButtonElement): void {
@@ -123,7 +130,10 @@ export class Atelier extends Sheet {
     else if (name === "big") this.big = button.dataset.id!;
     else if (name === "back") this.big = null;
     else if (name === "use") this.hooks.use(this.kind, this.big!);
-    else if (name === "off") this.hooks.use(this.kind, "");
+    else if (name === "scrub") {
+      this.hooks.scrub();
+      return this.close();
+    } else if (name === "off") this.hooks.use(this.kind, "");
     else if (name === "new") return this.start(null);
     else if (name === "edit") {
       const image = this.root.querySelector<HTMLImageElement>(".at-big");
@@ -159,7 +169,7 @@ export class Atelier extends Sheet {
         keep([{ id, kind }, ...mine().filter((entry) => entry.id !== id)]);
         this.arts = answer.arts;
         this.big = null;
-        this.hooks.use(kind, id);
+        if (kind !== "tag" || this.hooks.wall()) this.hooks.use(kind, id);
         if (this.open) this.paint();
         return null;
       },
