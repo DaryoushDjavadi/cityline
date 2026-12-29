@@ -1,3 +1,4 @@
+import { seasonOf } from "../../../shared/src/season.ts";
 import { BASE_URL } from "../base.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
 import type * as THREE from "three";
@@ -4109,7 +4110,7 @@ export class ParkView {
     const tickets = Math.round(Math.max(0, zoo.income - zoo.sales - (zoo.rideSales ?? 0)) * PER_DAY);
     const sales = Math.round(zoo.sales * PER_DAY);
     const climate = viewClimate(this.city?.tick ?? 0);
-    const report = parkReport(zoo, this.city?.tick ?? 0);
+    const report = parkReport(zoo, this.city?.tick ?? 0, this.city ? seasonOf(this.city).id : undefined);
     const drinkSales = Math.round((report?.economy.stands.filter((stand) => stand.kind === "drink").reduce((sum, stand) => sum + stand.sales, 0) ?? 0) * PER_DAY);
     const cost = Math.round(zoo.cost * PER_DAY);
     const animals = zoo.animals.filter((a) => a.cell >= 0);

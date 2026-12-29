@@ -2,8 +2,9 @@
  * Riding on land: car, BMX and snowmobile share one ride.
  * landPhysics.ts moves the body, landCraft.ts draws it; here are the ground, input, camera, tracks, smoke and the display.
  */
+import { snowUnder } from "./winterSnow.ts";
 import * as THREE from "three";
-import { cellIndex, inBounds, isRoad, isWater, localSnowDepthMeters, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, ServiceKind, type CityState } from "../../../shared/src/index.ts";
+import { cellIndex, inBounds, isRoad, isWater, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, ServiceKind, type CityState } from "../../../shared/src/index.ts";
 import { loopSound, playSfx, playSound, updatePitbikeAudio } from "../audio/sfx.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { LAND_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
@@ -75,7 +76,7 @@ export class CityLandWorld implements LandWorld {
 
   snow(x: number, z: number): number {
     const cell = this.cell(x, z);
-    return cell < 0 || isRoad(this.city, cell) ? 0 : localSnowDepthMeters(this.city, x, z);
+    return cell < 0 || isRoad(this.city, cell) ? 0 : snowUnder(this.city, x, z);
   }
 
   height(x: number, z: number): number {

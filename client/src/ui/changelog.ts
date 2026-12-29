@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.279.0",
+    at: "29. Dez 2026, 17:35 Uhr",
+    title: "Jahreszeiten",
+    items: [
+      "Frühling, Sommer, Herbst und Winter wechseln alle 20 Minuten: Bäume blühen und färben sich, Blätter und Schneeflocken fallen, im Winter liegt Schnee auf Wiesen, Bäumen und Dächern.",
+      "Im Winter kannst du überall auf den Wiesen Ski, Snowboard und Schneemobil fahren, nicht nur auf dem Berg. Surfen und Baden geht das ganze Jahr.",
+      "Vor den Häusern steht jede Jahreszeit andere Deko: Schneemänner und Lichterbäume, Kürbisse, Blumen, Sonnenschirme.",
+      "In jeder Jahreszeit sind zehn Sachen versteckt: Ostereier, Muscheln, Kürbisse, Geschenke. Jeder Fund bringt 10 Taler, alle zehn noch 50 dazu.",
+      "Mittlere Wirkung: im Herbst mehr Ernte, im Sommer mehr Sonnenstrom, im Winter braucht die Stadt mehr Strom.",
+      "Behoben: Beim Skifahren, Skaten, Surfen und Fahren kommen Schatten, Himmel, Regen, Stadtgeräusche, Autos und Passanten jetzt mit dir mit.",
+      "Beim Insel-Erstellen wählst du die erste Jahreszeit oder lässt sie immer gleich. Im Dev-Menü unter Himmel lässt sie sich umschalten. In Wüste und Tropen fällt kein Schnee.",
+    ],
+  },
+  {
     version: "0.278.0",
     at: "29. Dez 2026, 17:12 Uhr",
     title: "Graffiti sprühen",

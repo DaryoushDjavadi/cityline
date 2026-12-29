@@ -1,3 +1,4 @@
+import type { SeasonPlan } from "../../../shared/src/season.ts";
 import {
   BIOMES, biomePreset, createCity, normalizeSeed, randomSeed, reliefPlan, summitHeight, isWater, type BiomeId, type MapGenOptions,
 } from "../../../shared/src/index.ts";
@@ -11,6 +12,7 @@ export interface IslandMaker {
   close: () => void;
   /** What the screen is set to: the island that "Insel erstellen" makes. */
   options: () => MapGenOptions;
+  season: () => SeasonPlan;
 }
 
 function need<T extends HTMLElement>(selector: string): T {
@@ -165,5 +167,16 @@ export function mountIslandMaker(): IslandMaker {
 
   chooseBiome("temperate");
   seed.value = String(randomSeed());
-  return { open, close, options };
+  const picks = [...document.querySelectorAll<HTMLButtonElement>("#map-season button")];
+  const hold = need<HTMLInputElement>("#map-season-hold");
+  let start = 0;
+  const pickSeason = (index: number) => {
+    start = index;
+    for (const [i, pick] of picks.entries()) pick.setAttribute("aria-checked", String(i === start));
+  };
+  for (const [i, pick] of picks.entries()) pick.addEventListener("click", () => pickSeason(i));
+  pickSeason(0);
+  const season = (): SeasonPlan => (hold.checked ? { start, hold: true } : { start });
+
+  return { open, close, options, season };
 }

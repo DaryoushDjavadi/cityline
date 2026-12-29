@@ -1,3 +1,4 @@
+import { seasonOf } from "./season.ts";
 import { cellsWith } from "./cells.ts";
 import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
@@ -235,7 +236,7 @@ export function formatSnowDepth(meters: number): string {
  * - Active snow cannons boost snow depth so pistes stay skiable during dry spells.
  */
 export function stepSnowDepth(city: CityState, weatherOverride?: WeatherKind): number {
-  const climate = climateAt(city.tick);
+  const climate = climateAt(city.tick, seasonOf(city).id);
   const weather = weatherOverride ?? climate.weather;
   let depth = citySnowDepth(city);
 
@@ -245,7 +246,7 @@ export function stepSnowDepth(city: CityState, weatherOverride?: WeatherKind): n
     depth += climate.tempC <= 14 ? 0.08 : -0.04;
   } else {
     // Clear sky: melts slowly when warm
-    const melt = climate.tempC >= 24 ? 0.24 : climate.tempC >= 16 ? 0.14 : 0.06;
+    const melt = climate.tempC >= 24 ? 0.24 : climate.tempC >= 16 ? 0.14 : climate.tempC >= 8 ? 0.06 : 0;
     depth -= melt;
   }
 

@@ -6,6 +6,7 @@
  * build mode (grid, furniture preview, removal marker), animal selection and care reactions
  * (hearts, stars) live here too – there is no separate interior scene anymore.
  */
+import { seasonCaps } from "./seasonLook.ts";
 import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { personPoseKey as personKey } from "./personKey.ts";
 import * as THREE from "three";
@@ -663,6 +664,7 @@ export class ParkScene {
     for (const [mat, gain, air, key] of glowed) {
       mat.onBeforeCompile = (shader) => glowCompile(shader, this.nightLights.glowMap.uniforms, gain, air);
       mat.customProgramCacheKey = () => key;
+      if (key === "park-ground-glow" || key === "park-object-glow") seasonCaps(mat, key);
     }
     this.scene.add(this.nightLights.group);
     this.buildFountain();
@@ -2123,7 +2125,7 @@ export class ParkScene {
     }
     const climate = viewClimate(this.tick);
     this.applyClimate(climate);
-    const rainLit = climate.weather === "rain" ? 0.55 : 0;
+    const rainLit = (climate.weather === "rain" && !climate.snowing) ? 0.55 : 0;
     const duskLit = goldenAmount(climate.hour) * 0.24;
     const nightGlow = Math.max(nightAmount(climate.hour), duskLit, rainLit);
     this.coasters.setNight(nightGlow);
@@ -2137,7 +2139,7 @@ export class ParkScene {
     }
     const focus = this.riding ? this.rideFocus : this.walking ? this.walkFocus.set(0, 0, -8).applyQuaternion(this.camera.quaternion).add(this.camera.position) : this.target;
     const night = nightAmount(climate.hour);
-    const rainy = climate.weather === "rain";
+    const rainy = (climate.weather === "rain" && !climate.snowing);
     const haze = rainy ? 0.62 : 0.45 * (1 - night * 0.35);
     this.cullNature(this.camera);
     if (!this.shadersReady()) return events;
@@ -3021,13 +3023,13 @@ export class ParkScene {
    * readable; evening is a soft gold, not a gloomy filter. The usual concept-art look is the noon baseline.
    */
   private applyClimate(climate: Climate): void {
-    const key = `${climate.clock}:${climate.weather}:${climate.daylight.toFixed(3)}`;
+    const key = `${climate.clock}:${climate.weather}${climate.snowing ? "s" : ""}:${climate.daylight.toFixed(3)}`;
     if (key === this.lookKey) return;
     this.lookKey = key;
     const night = nightAmount(climate.hour);
     const gold = goldenAmount(climate.hour);
     const elev = sunElevation(climate.hour);
-    const rainy = climate.weather === "rain";
+    const rainy = (climate.weather === "rain" && !climate.snowing);
     const cloudy = climate.weather === "cloud" || rainy;
     this.rainy = rainy;
     this.crowd.setRain(rainy);

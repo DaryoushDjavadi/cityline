@@ -1,5 +1,6 @@
+import { SEASON_INFO, type SeasonPlan } from "../../../shared/src/season.ts";
 import type { SkateKind, WakeKind } from "../../../shared/src/index.ts";
-import { viewClimate } from "../game/devPrefs.ts";
+import { viewClimate, viewSeason } from "../game/devPrefs.ts";
 import { devTap, openDevMenu } from "./devMenu.ts";
 import { closeSurfReport, renderSurfReport } from "./surfReport.ts";
 import { liftStylePanel, type LiftStyleView } from "./liftStylePanel.ts";
@@ -571,6 +572,8 @@ export interface Hud {
   mapGenOptions: () => MapGenOptions;
   /** Lobby checkbox: start the next city without tutorial contracts. */
   relaxedMode: () => boolean;
+  /** Season the next city begins with. */
+  startSeason: () => SeasonPlan;
 }
 
 export function createHud(events: HudControls): Hud {
@@ -593,6 +596,7 @@ export function createHud(events: HudControls): Hud {
   const weather = required<HTMLElement>("#weather");
   const weatherLabel = required("#weather-label");
   const vibeLabel = required("#vibe-label");
+  const seasonLabel = required("#season-label");
   const pop = required("#pop");
   const popFull = required("#pop-full");
   const fundsFull = required("#funds-full");
@@ -1349,7 +1353,11 @@ export function createHud(events: HudControls): Hud {
       werte.setClock(climate.clock, climate.weatherLabel);
       weather.dataset.weather = climate.weather;
       weather.title = climate.weatherLabel;
+      const season = viewSeason(meta.tick);
+      const info = SEASON_INFO[season.id];
       weatherLabel.textContent = climate.weatherLabel;
+      seasonLabel.textContent = `${info.name}, ${climate.tempC}°`;
+      seasonLabel.title = `${info.note}${season.left === null ? "" : ` Noch ${Math.max(1, Math.round(season.left / 120))} Minuten.`}`;
       vibeLabel.textContent = climate.vibeLabel;
       vibeLabel.dataset.rush = climate.rushHour ? "on" : "off";
       funds.textContent = `${compactMoney(meta.stats.funds)} €`;
@@ -2425,6 +2433,7 @@ export function createHud(events: HudControls): Hud {
     roomName: () => room.value,
     mapGenOptions: () => islandMaker.options(),
     relaxedMode: () => mapRelaxed.checked,
+    startSeason: () => islandMaker.season(),
   };
 }
 

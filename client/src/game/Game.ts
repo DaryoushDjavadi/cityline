@@ -1,3 +1,7 @@
+import { FIND_NAMES } from "../render/seasonDecor.ts";
+import { FIND_ALL_COINS, FIND_COINS, SeasonFinds } from "../walk/seasonFinds.ts";
+import { SEASON_INFO, SEASONS, seasonOf } from "../../../shared/src/season.ts";
+import { snowUnder } from "../walk/winterSnow.ts";
 import { CitySolids } from "../walk/citySolids.ts";
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
@@ -526,7 +530,7 @@ import {
 } from "../ui/profiles.ts";
 import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
-import { devTune, setDevPreview, setDevTune, zoomSens } from "./devPrefs.ts";
+import { devTune, setDevPreview, setDevTune, viewSeason, zoomSens } from "./devPrefs.ts";
 import { cleanDevTune, isPlainTune, plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
@@ -2977,6 +2981,7 @@ export class Game {
       if (far.silent > 3) this.dropOfficer(id);
     }
     this.view.wallTags.update(dt, this.camera.camera.position, () => this.view.solidMeshes());
+    this.lookForFinds();
     this.stepReplay(dt);
     const e = this.camera.camera.matrixWorld.elements;
     if (Math.abs(e[8]!) + Math.abs(e[10]!) > 0.01) this.hud.setCompass(Math.atan2(e[8]!, e[10]!));
@@ -3009,6 +3014,13 @@ export class Game {
       }
     }
     if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
+    else {
+      // Rides move the camera themselves: light, shadows, weather, sounds and people have to come along
+      const m = this.camera.camera.matrixWorld.elements;
+      const flat = Math.hypot(m[8]!, m[10]!) || 1;
+      const at = this.camera.camera.position;
+      this.camera.target.set(at.x - (m[8]! / flat) * 7, 0, at.z - (m[10]! / flat) * 7);
+    }
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     this.emitFigure(time);
@@ -4137,6 +4149,41 @@ export class Game {
       : top ? (myKit().kind === "board" ? "Mit dem Snowboard abfahren" : "Mit Ski abfahren")
         : kind === ServiceKind.SkiLift ? "Mit dem Lift hochfahren"
           : kind === ServiceKind.SkiLodge ? "In die Skibar" : "Zum Verleih");
+  }
+
+  private readonly finds = new SeasonFinds();
+  private findsAt = 0;
+  private toldSeason = "";
+  /** Hidden things of the season: on foot and from every vehicle. */
+  private lookForFinds(): void {
+    const now = performance.now();
+    if (now < this.findsAt || !this.activeCityId || this.city.progress?.off) return;
+    this.findsAt = now + 120;
+    const season = viewSeason(this.city.tick);
+    const names = FIND_NAMES[season.id];
+    const round = season.id === seasonOf(this.city).id ? season.round : 4000 + SEASONS.indexOf(season.id);
+    if (this.finds.sync(this.city, this.activeCityId, round, this.view.houses)) this.view.seasonDecor.setFinds(this.finds.open);
+    const at = this.walk.active ? { x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z } : this.camera.target;
+    const got = this.finds.take(at.x, at.y, at.z);
+    if (!got) return;
+    this.view.seasonDecor.setFinds(this.finds.open);
+    playSfx(got.last ? "achievement" : "cash");
+    const coins = FIND_COINS + (got.last ? FIND_ALL_COINS : 0);
+    wallet.earn("goal", coins);
+    const text = got.last ? `Alle ${got.found} ${names[1]} gefunden! +${coins} Taler` : `${names[0]} gefunden, ${got.found} von ${this.finds.total}. +${coins} Taler`;
+    if (this.walk.active) this.walk.say(text);
+    else this.flash(text);
+  }
+
+  /** Tells when a new season begins. */
+  private tellSeason(): void {
+    const { id, left } = viewSeason(this.city.tick);
+    const key = `${this.activeCityId}:${id}`;
+    const before = this.toldSeason;
+    this.toldSeason = key;
+    if (left === null || key === before || before.split(":")[0] !== this.activeCityId) return;
+    playSfx("event");
+    this.flash(`Es wird ${SEASON_INFO[id].name}. ${SEASON_INFO[id].note}`);
   }
 
   private scrubWall(): void {
@@ -5511,7 +5558,7 @@ export class Game {
       { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
     );
     items.push({ id: "more", label: "Mehr", image: "more", note: more.slice(0, 3).map((item) => item.label).join(", "), items: more });
-    const snow = water || !cell ? 0 : localSnowDepthMeters(this.city, at.x, at.z);
+    const snow = water || !cell ? 0 : snowUnder(this.city, at.x, at.z);
     const title = water ? (water.depth >= 12 ? "Tiefsee" : water.depth >= 6 ? "Meer" : "Flachwasser") : snow >= 0.15 ? "Schnee" : "Was jetzt?";
     this.wheel.show(x, y, {
       title,
@@ -5525,7 +5572,7 @@ export class Game {
 
   /** What to drive from here. */
   private garage(at: { x: number; z: number; yaw: number }): WheelItem[] {
-    const snow = localSnowDepthMeters(this.city, at.x, at.z);
+    const snow = snowUnder(this.city, at.x, at.z);
     return [
       { id: "car", label: "Auto", image: "car", note: "Driften, Freunde mitnehmen", onPick: () => this.startLandRide("car", at) },
       { id: "bmx", label: "BMX", image: "bmx", note: "Rampen und Tricks", onPick: () => this.startLandRide("bmx", at) },
@@ -5543,7 +5590,7 @@ export class Game {
       { id: "skate", label: "Skateboard", image: "skate", note: "Hier losrollen", off, onPick: () => { if (start) this.startSkating(start.x, start.z, start.yaw + Math.PI); } },
       { id: "drive", label: "Fahrzeuge", image: "car", note: "Auto, BMX, Pitbike", off, items: start ? this.garage(start) : [] },
     ];
-    if (localSnowDepthMeters(this.city, at.x, at.z) >= 0.15) {
+    if (snowUnder(this.city, at.x, at.z) >= 0.15) {
       const ride = (ski: boolean) => (): void => {
         pickSort(ski);
         this.startSnowboarding(cellIndex(this.city, cell.x, cell.y), false, at);
@@ -5769,7 +5816,7 @@ export class Game {
         const cell = cellIndex(this.city, at.x, at.y);
         if (sport === "jetski") return isWater(this.city, cell);
         if (isWater(this.city, cell) && !isRoad(this.city, cell)) return false;
-        return sport === "snow" ? localSnowDepthMeters(this.city, x, z) >= 0.15 : !cityBlocked(this.city, x, z, 0.5);
+        return sport === "snow" ? snowUnder(this.city, x, z) >= 0.15 : !cityBlocked(this.city, x, z, 0.5);
       },
       screen: (points) => {
         const rect = this.canvas.getBoundingClientRect();
@@ -7785,6 +7832,7 @@ export class Game {
     document.body.dataset.powerNet = live.power ? "on" : "off";
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
+    this.tellSeason();
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit), (bit) => (this.briefOpen ? goalStep(this.city, bit) : null));
     this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
@@ -8471,6 +8519,7 @@ export class Game {
     if (!this.beginLobbyLoad("new")) return;
     const fresh = createCity(undefined, undefined, this.hud.mapGenOptions());
     if (this.hud.relaxedMode()) fresh.relaxed = true;
+    ensureProgress(fresh).season = this.hud.startSeason();
     await this.launchCity(fresh, typed || id, id, "Neue Insel");
   }
 
@@ -11169,7 +11218,7 @@ export class Game {
     if (streetTop(this.city, x, z) > 0.06) return "stepWood";
     if (isWater(this.city, cell)) return isBridge(this.city, cell) ? "stepStreet" : "stepWater";
     if (this.city.roads[cell]) return "stepStreet";
-    if (localSnowDepthMeters(this.city, x, z, this.walk.y - WALK_EYE) > 0.04) return "stepSnow";
+    if (snowUnder(this.city, x, z, this.walk.y - WALK_EYE) > 0.04) return "stepSnow";
     if (this.city.services[cell] !== ServiceKind.None && this.city.services[cell] !== ServiceKind.Park) return "stepStreet";
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const nx = at.x + dx;
@@ -11527,7 +11576,7 @@ export class Game {
       ride: (kind) => {
         const from = this.atHome(this.homeView!.home.cell) ?? undefined;
         if (kind === "pitbike") this.startCityPitbike(from);
-        else if (kind === "sled" && from && localSnowDepthMeters(this.city, from.x, from.z) < 0.12) this.flash("Vor dem Haus liegt kein Schnee.");
+        else if (kind === "sled" && from && snowUnder(this.city, from.x, from.z) < 0.12) this.flash("Vor dem Haus liegt kein Schnee.");
         else this.startLandRide(kind, from);
       },
       left: () => {

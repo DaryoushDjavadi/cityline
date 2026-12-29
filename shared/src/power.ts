@@ -3,6 +3,7 @@
  * between, what is sold, and which quarters go dark when it is not enough. Which building hangs on the net at all is
  * decided in sim.ts. Pure and deterministic: every client works out the same from the same city.
  */
+import { SEASON_INFO, seasonOf } from "./season.ts";
 import { climateAt, DAY_TICKS } from "./climate.ts";
 import { cellBudget } from "./city.ts";
 import { solarPowerCapacity } from "./construction.ts";
@@ -198,7 +199,7 @@ function coalComes(city: CityState, net: PowerNet): boolean {
 /** Output of one plant now, as a share of its full output (its budget not included). */
 function plantShare(city: CityState, plant: PowerPlant, tick: number, coal: boolean): number {
   if (plant.kind === ServiceKind.WindTurbine) return Math.min(1.2, windAt(tick) * plant.site);
-  if (plant.kind === ServiceKind.SolarPark) return sunAt(tick);
+  if (plant.kind === ServiceKind.SolarPark) return Math.min(1, sunAt(tick) * SEASON_INFO[seasonOf(city).id].sun);
   if (plant.kind === ServiceKind.WavePlant) return surgeAt(city, tick);
   if (plant.kind === ServiceKind.CoalPlant) return coal ? 1 : COAL_POOR;
   return 1;
@@ -313,7 +314,7 @@ function balance(city: CityState, net: PowerNet): PowerBook {
   const gift = own + roofs > 0 ? state?.gift ?? 0 : 0;
   const boost = state?.boost && state.boost.until > city.tick ? state.boost.amount : 0;
   const supply = own + roofs + gift + boost;
-  const need = loadAt(net.loads, climateAt(city.tick).hour);
+  const need = Math.round(loadAt(net.loads, climateAt(city.tick).hour) * SEASON_INFO[seasonOf(city).id].need);
   const count = net.batteries.length;
   const max = count * BATTERY_MAX;
   const charge = Math.min(max, state?.charge ?? 0);

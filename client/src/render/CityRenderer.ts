@@ -1,3 +1,7 @@
+import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
+import { SeasonDecor } from "./seasonDecor.ts";
+import { SeasonFall } from "./seasonFall.ts";
+import { snowyBiome } from "../../../shared/src/season.ts";
 import type { SolidMesh } from "../walk/citySolids.ts";
 import { WallTags } from "./wallTags.ts";
 import { CoastDecor, WASH_GLSL } from "./coastDecor.ts";
@@ -29,7 +33,7 @@ import { personPoseKey as personKey } from "./personKey.ts";
 import { CityFountains } from "./cityFountains.ts";
 import { CityParking, type ParkingNews } from "./cityParking.ts";
 import { buildParkingModel, modelForParking } from "./parkingModel.ts";
-import { viewClimate, withSky } from "../game/devPrefs.ts";
+import { setCalendar, viewClimate, viewSeason, viewSeasonMix, withSky } from "../game/devPrefs.ts";
 import type { SkyKind } from "../../../shared/src/climate.ts";
 import {
   CELL_SIZE,
@@ -971,8 +975,9 @@ export class CityRenderer {
                }
              }`,
           );
+        seasonCompile(shader, "ground");
       };
-      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v4";
+      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v5";
     }
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
@@ -1132,7 +1137,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.skateparks.material.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.34, 0.012);
     this.skateparks.material.customProgramCacheKey = () => "cityline-skatepark-glow";
     detailMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.22, 0.01);
-    detailMat.customProgramCacheKey = () => "cityline-detail-glow";
+    seasonCaps(detailMat, "cityline-detail-glow");
     this.roofDetails = mesh(new THREE.BoxGeometry(1, 1, 1), detailMat, 1400);
     this.roofMasts = mesh(new THREE.CylinderGeometry(0.05, 0.07, 1, 5), detailMat, 400);
     const streetMarkMat = new THREE.MeshStandardMaterial({
@@ -1147,7 +1152,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.streetMarks = mesh(new THREE.BoxGeometry(1, 1, 1), streetMarkMat, 6000);
     const streetFurnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.08 });
     streetFurnMat.onBeforeCompile = (shader) => glowCompile(shader, this.glow.uniforms, 0.34, 0.015);
-    streetFurnMat.customProgramCacheKey = () => "cityline-streetfurn-glow";
+    seasonCaps(streetFurnMat, "cityline-streetfurn-glow");
     this.streetSigns = mesh(buildBusStopSignGeometry(), streetFurnMat, 180);
     this.streetPostboxes = mesh(buildPostboxGeometry(), streetFurnMat, 180);
     this.streetPlanters = mesh(buildStreetPlanterGeometry(), streetFurnMat, 320);
@@ -1239,6 +1244,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       );
     };
     tuftMat.customProgramCacheKey = () => "cityline-grass-tuft-sway-v2";
+    seasonCaps(tuftMat, "cityline-grass-tuft-sway-v2");
     this.tufts = mesh(buildGrassTuftGeometry(), tuftMat, 1600);
     const wakeTexCanvas = document.createElement("canvas");
     wakeTexCanvas.width = 64;
@@ -1265,7 +1271,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       96,
     );
     this.boatNavLights.renderOrder = 5;
-    const beachMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.02 });
+    const beachMat = seasonCaps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.02 }), "beach");
     this.beachStones = mesh(buildBeachStoneGeometry(), beachMat, 260);
     this.beachGrass = mesh(buildBeachGrassGeometry(), beachMat, 320);
     this.beachPilings = mesh(buildBeachPilingGeometry(), beachMat, 140);
@@ -1274,7 +1280,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.waterLilies = mesh(buildWaterLilyGeometry(), beachMat, 360);
     this.shorePiers = mesh(buildShorePierGeometry(), beachMat, 80);
     this.rusticBridges = mesh(buildRusticWoodBridgeGeometry(), beachMat, 64);
-    const floraMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide });
+    const floraMat = seasonCaps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide }), "flora");
     this.wildBushes = mesh(buildWildBushGeometry(), beachMat, 1400);
     this.wildFlowers = mesh(buildWildFlowerGeometry(), beachMat, 1200);
     this.wildFerns = mesh(buildFernGeometry(), floraMat, 1200);
@@ -1340,7 +1346,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.roofs = mesh(new THREE.ConeGeometry(0.5, 1, 4), lit);
     this.stones = mesh(new THREE.DodecahedronGeometry(0.55, 0), lit);
     this.stones.visible = false;
-    const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 });
+    const rockMat = seasonCaps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 }), "rock");
     for (const model of buildRockModels()) {
       const instances = new THREE.InstancedMesh(model.geometry, rockMat, CAP);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
@@ -1359,7 +1365,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       // 0.142: facades pick up the warm street light around them.
       glowCompile(shader, this.glow.uniforms, 0.22, 0.010);
     };
-    litBuildings.customProgramCacheKey = () => "cityline-windows-glow";
+    seasonCaps(litBuildings, "cityline-windows-glow");
     this.buildingMat = litBuildings;
     for (const model of [...buildModels(), buildTourismModel(), buildParkingModel(), ...buildGreenModels()]) {
       const instances = new THREE.InstancedMesh(model.geometry, litBuildings, 700);
@@ -1423,8 +1429,9 @@ gl_Position = projectionMatrix * mvPosition;`,
             if (keep < noise) discard;
           }`,
         );
+      seasonCompile(shader, "tree");
     };
-    treeMat.customProgramCacheKey = () => "tree-fade-wind-2";
+    treeMat.customProgramCacheKey = () => "tree-fade-wind-3";
     for (const model of buildTreeModels()) {
       const instances = new THREE.InstancedMesh(model.geometry, treeMat, CAP);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
@@ -1856,6 +1863,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.streetCrowd.plan(city, built);
     this.paintCafes(built);
     this.greens.sync(city, built);
+    this.houses = built;
+    this.seasonDecor.sync(city, viewSeason(city.tick).id, built);
     this.syncFlights(city);
     this.syncNoticeBoard(city);
     this.rebuildGround(city);
@@ -3216,9 +3225,11 @@ gl_Position = projectionMatrix * mvPosition;`,
   private updateScene(dt: number, target: THREE.Vector3): void {
     this.focus.copy(target);
     this.wobbleMove();
-    const climate = viewClimate(this.shown?.tick ?? 0);
-    this.applyClimate(climate, target);
     const tick = this.shown?.tick ?? 0;
+    setCalendar(this.shown?.progress?.season, snowyBiome(this.shown?.gen?.biome));
+    const climate = viewClimate(tick);
+    this.applyClimate(climate, target);
+    this.updateSeason(dt, tick, climate, target);
     const flashed = this.storm.flash;
     this.storm.update(dt, this.skyExtra === "storm", tick, target, this.camPos);
     if (flashed > 0 || this.storm.flash > 0) this.renderer.toneMappingExposure = this.dayExposure * (1 + this.storm.flash * 0.85);
@@ -5589,7 +5600,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.skyExtra = lookClimate.extra;
     this.streetActivity = lookClimate.streetActivity;
     this.bustle = lifeActivity(lookClimate);
-    this.rainyWalk = lookClimate.weather === "rain";
+    this.rainyWalk = lookClimate.weather === "rain" && !lookClimate.snowing;
     this.rainyPace = this.rainyWalk ? 0.72 : 1;
     const day = lookClimate.daylight;
     const sunPos = poseSun(lookClimate.hour, target);
@@ -5642,8 +5653,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
     this.dayExposure = this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
-    this.rain.visible = lookClimate.weather === "rain";
-    this.snowFlakes.visible = lookClimate.weather === "rain";
+    this.rain.visible = lookClimate.weather === "rain" && !lookClimate.snowing;
+    this.snowFlakes.visible = this.rain.visible;
     this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
       const gold = goldenAmount(lookClimate.hour);
@@ -6081,6 +6092,28 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   removePeerFigure(playerId: string): void {
     this.peerFigures.remove(playerId);
+  }
+
+  private readonly seasonFall = new SeasonFall();
+  private readonly fallMid = new THREE.Vector3();
+  readonly seasonDecor = new SeasonDecor();
+  /** Changes with houses and roads. */
+  houses = "";
+  /** The land follows the calendar; leaves, petals or snow fall around the player. */
+  private updateSeason(dt: number, tick: number, climate: Climate, target: THREE.Vector3): void {
+    const mix = viewSeasonMix(tick);
+    setSeasonLook(mix);
+    const kind = climate.snowing ? 2 : mix.autumn > mix.spring ? 1 : 0;
+    const amount = climate.snowing ? 1 : kind === 1 ? mix.autumn * 0.16 : mix.spring * 0.12;
+    const fall = this.seasonFall;
+    if (!this.seasonDecor.group.parent) this.scene.add(this.seasonDecor.group);
+    if (this.shown && this.houses) this.seasonDecor.sync(this.shown, viewSeason(tick).id, this.houses);
+    this.seasonDecor.update(this.flightTime, this.camPos, this.camPos.distanceTo(target));
+    if (!fall.mesh.parent) this.scene.add(fall.mesh);
+    // Between the camera and what it looks at, on foot right around the head
+    const away = this.camPos.distanceTo(target);
+    this.fallMid.copy(target).sub(this.camPos).multiplyScalar(away < 26 ? 0 : 19 / away).add(this.camPos);
+    fall.update(dt, this.fallMid, this.wind.uniforms.uWindDir.value, kind, climate.weather === "rain" && !climate.snowing ? 0 : amount, 0.35 + 0.65 * (1 - nightAmount(climate.hour)), away < 180);
   }
 
   private updateRain(dt: number, target: THREE.Vector3, _climate: Climate): void {

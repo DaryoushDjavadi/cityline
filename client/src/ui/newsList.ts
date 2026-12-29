@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.279.0", shot: "jahreszeiten", title: "Jahreszeiten", text: "Alle 20 Minuten wechselt die Jahreszeit. Im Winter fährst du auf jeder Wiese Ski!" },
+  { version: "0.279.0", shot: "funde", title: "Versteckte Sachen", text: "Ostereier, Muscheln, Kürbisse, Geschenke: Finde alle zehn und kassiere Taler." },
   { version: "0.278.0", shot: "graffiti", title: "Graffiti sprühen", text: "Geh nah an eine Hauswand und sprüh dein eigenes Bild. Aber lass dich nicht erwischen!" },
   { version: "0.277.0", shot: "malen", title: "Selbst malen", text: "Bretter, Shirts und die Stadtflagge gestaltest du jetzt im Atelier." },
   { version: "0.276.0", shot: "gestalten", title: "Gebäude gestalten", text: "Farben, Dächer, Balkone und Schilder. Einfach ein Haus antippen." },

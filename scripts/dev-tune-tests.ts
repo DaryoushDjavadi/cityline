@@ -5,7 +5,7 @@ import { cleanDevTune, createCity, findSurfSpots, isPlainTune, plainTune, plainW
 
 assert.ok(isPlainTune(cleanDevTune(null)) && isPlainTune(cleanDevTune({ wave: { height: "9", kind: 99 }, weather: "snow", hour: NaN })), "nonsense changes nothing");
 const wild = cleanDevTune({ hour: 25.1, weather: "rain", wave: { height: 1e9, hollow: -4, pace: 0, kind: 2, extra: 1 } });
-assert.deepEqual(wild, { hour: 1, weather: "rain", wave: { ...plainWave(), height: 2, hollow: 0, pace: 0.5, kind: 2 } });
+assert.deepEqual(wild, { hour: 1, weather: "rain", season: null, wave: { ...plainWave(), height: 2, hollow: 0, pace: 0.5, kind: 2 } });
 assert.deepEqual(cleanDevTune(wild), wild, "clean twice is the same");
 assert.ok(isPlainTune(plainTune()));
 

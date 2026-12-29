@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.278.0",
+  "version": "0.279.0",
   "private": true,
   "workspaces": [
     "client",
@@ -32,6 +32,7 @@
     "land-ride-tests": "tsx scripts/land-ride-tests.ts",
     "looks-tests": "tsx scripts/looks-tests.ts",
     "art-tests": "tsx scripts/art-tests.mts",
+    "season-tests": "tsx scripts/season-tests.mts",
     "graffiti-tests": "tsx scripts/graffiti-tests.mts",
     "update-tests": "tsx scripts/update-tests.mts",
     "snow-tow-tests": "tsx scripts/snow-tow-tests.ts",

@@ -6,6 +6,7 @@
  * sim (worker in solo, server in coop) drives it and both coop players see the same.
  * Old saves without `progress` are seeded silently (no retroactive cash, no toasts).
  */
+import { seasonOf } from "./season.ts";
 import { homeCells } from "./cells.ts";
 import { DAY_TICKS, climateAt } from "./climate.ts";
 import { cellCoords, cellIndex, inBounds } from "./grid.ts";
@@ -373,7 +374,7 @@ export const EVENTS: CityEventDef[] = [
   {
     id: "storm",
     title: "Sturmwarnung",
-    text: "Der Wetterdienst meldet einen Herbststurm von See. Sichern wir Küste und Dächer?",
+    text: "Der Wetterdienst meldet einen Sturm von See. Sichern wir Küste und Dächer?",
     options: [
       { label: "Alles sichern", cost: 2_500, hint: "Kein Schaden. Die Stadt bleibt ruhig." },
       { label: "Abwarten", cost: 0, hint: "Mit Glück passiert nichts – sonst kostet der Schaden." },
@@ -408,7 +409,7 @@ export const EVENTS: CityEventDef[] = [
       { label: "Eiswagen & Schirme", cost: 1_200, hint: "Strandparty: Glück steigt für einen halben Tag." },
       { label: "Nichts tun", cost: 0, hint: "Die Hitze schlägt auf die Laune." },
     ],
-    can: (m, city) => m.beachHomes > 0 && climateAt(city.tick).weather !== "rain",
+    can: (m, city) => m.beachHomes > 0 && climateAt(city.tick).weather !== "rain" && ["spring", "summer"].includes(seasonOf(city).id),
   },
   {
     id: "harvest",
