@@ -599,7 +599,7 @@ export class CityRenderer {
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
   private readonly trucks: TruckLayer;
-  private readonly monorail: MonorailLayer;
+  readonly trains: MonorailLayer;
   private readonly railPassengers: PassengerView[] = [];
   private ambientStamp = "";
   private ambientPlannedAt = 0;
@@ -1035,7 +1035,7 @@ export class CityRenderer {
     this.buildFx = new BuildFxLayer(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
-    this.monorail = new MonorailLayer(this.scene);
+    this.trains = new MonorailLayer(this.scene);
     this.towels = mesh(buildTowelGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 48);
     this.umbrellas = mesh(buildUmbrellaGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), 24);
     const smileMap = smileyTexture();
@@ -1821,8 +1821,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.greens.sync(city, built);
     this.syncFlights(city);
     this.syncNoticeBoard(city);
-    // 0.196: Monorail & Haltestelle vorerst pausiert.
-    if (city.rail.some((v) => v !== 0)) this.monorail.show(city);
     this.rebuildGround(city);
     this.syncBoats(city);
     const stamp = this.staticSignature(city, overlays);
@@ -3233,7 +3231,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.boats.length > 0) this.paintBoats(dt);
     if (this.offshore.length > 0) this.paintOffshoreSails();
     const dayAmt = 1 - nightAmt;
-    // 0.196: Monorail vorerst pausiert – keine Per-Frame-Updates ohne aktive Gleise.
+    if (this.shown) this.trains.show(this.shown, performance.now());
+    this.trains.setNight(nightAmt);
+    this.trains.update();
     // 0.170: On low/mobile, throttle secondary ambient/background animations to every 2nd frame (2× dt keeps speed identical).
     this.animTick += 1;
     const low = this.quality.level === "low";
@@ -5288,7 +5288,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.finish(this.people, 0);
     // Monorail passengers: waiting on the platforms, boarding and leaving the trains (same shared people meshes).
-    for (const person of this.monorail.passengers(this.focus, this.railPassengers)) {
+    for (const person of this.trains.passengers(this.focus, this.railPassengers)) {
       this.placePerson(person.walk ? "walkL" : "idle", person.x, person.y, person.z, person.scale, person.rotY, 0xffffff, person.seed, person.phase);
     }
     let smiles = 0;
@@ -5702,7 +5702,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       mesh.castShadow = on;
       mesh.receiveShadow = on;
     }
-    this.monorail.setShadows(on);
+    this.trains.setShadows(on);
   }
 
   private rebuildComposer(): void {

@@ -86,8 +86,6 @@ const DIRECT_CITY_TOOLS = new Set([
   "bridge",
   "line",
   "pipe",
-  "rail",
-  "railerase",
   "bulldoze",
   "fill",
   "flatten",
@@ -101,7 +99,6 @@ const NON_ROTATABLE_CITY_TOOLS = new Set([
   "skatepark",
   "seaworld",
   "airport",
-  "railstation",
 ]);
 
 /** True when a city tool uses the unified preview -> rotate -> confirm bar instead of direct drag/paint. */

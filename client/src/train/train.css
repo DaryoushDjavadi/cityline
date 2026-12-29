@@ -1,0 +1,39 @@
+/* Einschienenbahn: Karte (trainCard.ts), Fahrt (trainRide.ts), Editor (trainBuilder.ts). Die Karte selbst teilt sich den Aufbau mit den Rennen. */
+.tc-back { position: fixed; inset: 0; z-index: 205; display: grid; place-items: center; padding: 16px; background: rgba(40, 28, 36, 0.6); font-family: var(--cl-text); color: var(--ls-tinte); }
+.tc-back[hidden], .tc-back [hidden], .train-hud [hidden] { display: none; }
+.tc-back button { margin: 0; border: 0; color: inherit; font-family: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; touch-action: manipulation; }
+.tc-back button:focus-visible { outline: 3px solid var(--ls-petrol); outline-offset: 2px; }
+.tc-back .rc-x, .tc-back .rc-back { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 11px; background: var(--ls-karte-2); font: 700 30px/1 system-ui, sans-serif; }
+.tc-back .rc-back { margin-left: -8px; }
+.tc-back .rc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 11px 14px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); text-align: left; font-size: 15px; }
+.tc-back .rc-main, .tc-back .rc-second { min-height: 50px; border-radius: 11px; background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); font-size: 17px; font-weight: 700; }
+.tc-back .rc-second { background: var(--ls-karte-3); box-shadow: 0 4px 0 var(--ls-kante); }
+.tc-back .tc-small { flex: 1 1 auto; min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--ls-karte-2); font-size: 15px; font-weight: 600; }
+.tc-back .tc-bad { color: var(--ls-rot-text); }
+.tc-dot { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 4px; box-shadow: 0 0 0 1.5px var(--ls-tinte); vertical-align: -1px; }
+
+.train-hud .sk-card { display: grid; justify-items: start; }
+.train-hud .sk-card b { max-width: 34vw; overflow: hidden; font-size: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.th-gauge { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 72px); width: min(320px, calc(100vw - 32px)); padding: 10px 14px 12px; border-radius: 13px; background: var(--ls-karte); box-shadow: 0 4px 0 var(--ls-kante); color: var(--ls-tinte); translate: -50% 0; }
+.th-gauge p { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.th-gauge b { font-size: 17px; }
+.th-rail { position: relative; height: 12px; border-radius: 6px; background: var(--ls-karte-2); }
+.th-rail i { position: absolute; inset: 0; width: calc(var(--at, 0) * 100%); border-radius: inherit; background: var(--ls-petrol); }
+.th-rail em { position: absolute; right: -3px; top: -5px; width: 6px; height: 22px; border-radius: 3px; background: var(--ls-rot); }
+.th-rail.now i { background: var(--ls-rot); }
+.th-rail.board i { background: var(--ls-gelb); }
+.th-rail.board em { display: none; }
+.th-pads { position: absolute; right: calc(env(safe-area-inset-right) + 18px); left: calc(env(safe-area-inset-left) + 18px); bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; justify-content: space-between; pointer-events: none; }
+.th-pads[hidden] { display: none; }
+.th-pads .sk-hold { width: 104px; height: 104px; border-radius: 50%; font-size: 17px; pointer-events: auto; }
+.th-pads .sk-hold.wait { opacity: 0.5; }
+@media (pointer: fine) { .th-pads { display: none; } }
+@media (max-height: 480px) { .th-gauge { top: calc(env(safe-area-inset-top) + 8px); width: 260px; } }
+
+.train-build .tb-colors button { display: grid; place-items: center; width: 40px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: transparent; cursor: pointer; pointer-events: auto; }
+.train-build .tb-colors i { width: 26px; height: 26px; border-radius: 8px; box-shadow: 0 0 0 2px var(--ls-karte), 0 0 0 3.5px var(--ls-kante); }
+.train-build .tb-colors button[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--ls-karte), 0 0 0 5px var(--ls-tinte); }
+.train-build .tb-poor { color: var(--ls-rot-text); font-weight: 700; }
+@media (max-width: 560px) { .train-build .tb-colors button { flex: 1 1 40px; } }
+.train-hud .sk-say { top: calc(env(safe-area-inset-top) + 158px); }
+@media (max-height: 480px) { .train-hud .sk-say { top: calc(env(safe-area-inset-top) + 82px); } }

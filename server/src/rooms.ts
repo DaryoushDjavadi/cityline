@@ -527,6 +527,7 @@ export function attachCityServer(io: Server): {
     let peerSkateAt = 0;
     let peerDevAt = 0;
     let peerSignalAt = 0;
+    let peerTrainAt = 0;
     const peerRaceAt: Record<string, number> = {};
     socket.on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
@@ -575,6 +576,16 @@ export function attachCityServer(io: Server): {
         peerRaceAt[act] = now;
         const id = (value: unknown): string => (typeof value === "string" && /^[a-z0-9]{1,16}$/.test(value) ? value : "");
         out = { k: "x", act, race: id(race), duel: id(duel), ...(typeof wait === "number" && wait > 0 && wait <= 30 ? { wait } : {}) };
+      } else if (body.k === "t") {
+        // Somebody drives a train by hand
+        const { line, s, dir, speed, stop, off } = body as Record<string, unknown>;
+        if (!Number.isInteger(line) || (line as number) < 1 || (line as number) > 99) return;
+        if (off === true) out = { k: "t", line, off: true };
+        else {
+          if (now - peerTrainAt < 90 || typeof s !== "number" || typeof speed !== "number" || !Number.isFinite(s + speed) || !Number.isInteger(stop)) return;
+          peerTrainAt = now;
+          out = { k: "t", line, s: Math.round(s * 100) / 100, dir: dir === -1 ? -1 : 1, speed: Math.max(0, Math.min(40, speed)), stop: Math.max(-1, Math.min(39, stop as number)) };
+        }
       } else if (body.k === "d") {
         // Dev menu: open to everybody for now
         const { tune, money, go } = body as { tune?: unknown; money?: unknown; go?: unknown };
@@ -1129,9 +1140,9 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "skatepark" || command.type === "street") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "skatepark" || command.type === "street" || command.type === "train") return { command, blocked: [] };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {
     // Erlebnispark and Meereswelt cover 3×3 cells: a lock on any of them blocks placing them.
     if (command.type === "service" && (command.kind === ServiceKind.Tierpark || command.kind === ServiceKind.Seaworld)) {
       for (const cell of tierparkCells(room.city, command.index) ?? []) {

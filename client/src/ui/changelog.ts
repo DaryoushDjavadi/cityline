@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.265.0",
+    at: "29. Dez 2026, 09:04 Uhr",
+    title: "Einschienenbahn",
+    items: [
+      "Baue deine eigene Bahn: Im Baumenü unter „Verkehr“ Punkte auf die Karte tippen und zurechtziehen. Sie fährt auf Stelzen über Häuser, Straßen und Wasser.",
+      "Vier Züge zur Wahl: Stadtbahn, Panorama, Express und Nostalgie, dazu sechs Farben und mehrere Linien.",
+      "Tippe einen Zug oder eine Haltestelle an und fahr mit, auch vom Fahrerplatz aus.",
+      "Selbst fahren: Halte genau an der Markierung, dann gibt es Taler. Freunde können bei dir mitfahren.",
+      "Auf der Karte eines Rennens sind die Knöpfe „Zeigen“, „Ändern“ und „Löschen“ jetzt zu sehen.",
+    ],
+  },
+  {
     version: "0.264.0",
     at: "29. Dez 2026, 08:34 Uhr",
     title: "Rennen gegen Freunde",

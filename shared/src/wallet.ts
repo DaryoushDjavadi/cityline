@@ -3,10 +3,10 @@
  * city. Earned by riding, goals and pictures, spent in the shop or given to a city. Device and server run the same
  * rules here; the server's copy counts.
  */
-export type EarnKind = "ride" | "goal" | "rank" | "trick" | "photo" | "race";
+export type EarnKind = "ride" | "goal" | "rank" | "trick" | "photo" | "race" | "train";
 
 /** The most one single thing can bring. */
-export const EARN_CAP: Record<EarnKind, number> = { ride: 60, goal: 50, rank: 250, trick: 25, photo: 15, race: 150 };
+export const EARN_CAP: Record<EarnKind, number> = { ride: 60, goal: 50, rank: 250, trick: 25, photo: 15, race: 150, train: 20 };
 /** A day brings the full amount up to the first step, then half, then a quarter, and nothing after the last. */
 export const DAY_STEPS: readonly (readonly [upTo: number, share: number])[] = [[1500, 1], [3000, 0.5], [5000, 0.25]];
 export const START_COINS = 100;

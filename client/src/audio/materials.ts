@@ -5,7 +5,7 @@ import type { Sound } from "./sfx.ts";
 const KITS: [Sound, readonly ToolId[]][] = [
   ["buildWood", ["cottage", "farm", "lumber", "ski_lodge", "ski_rental", "deco_playground", "deco_picnic"]],
   ["buildRoad", ["road", "fill", "flatten", "raise", "tf_raise", "tf_lower", "tf_flatten", "tf_paint", "parking", "mine"]],
-  ["buildMetal", ["workshop", "factory", "plant", "line", "rail", "railstation", "power", "windmill", "solarpark", "coalplant", "battery", "lamp", "logistics", "construction", "gasstation", "ski_lift", "snow_cannon", "fp_kicker", "fp_rail", "fp_box", "fp_pipe", "deco_pingpong"]],
+  ["buildMetal", ["workshop", "factory", "plant", "line", "power", "windmill", "solarpark", "coalplant", "battery", "lamp", "logistics", "construction", "gasstation", "ski_lift", "snow_cannon", "fp_kicker", "fp_rail", "fp_box", "fp_pipe", "deco_pingpong"]],
   ["buildGreen", ["park", "deco_allotment", "deco_orchard", "deco_pitch"]],
   ["buildWater", ["waveplant", "hydroplant", "harbor", "tf_waterpit"]],
   ["buildPipe", ["pipe", "water"]],

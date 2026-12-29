@@ -37,10 +37,10 @@
 .rc-best li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-best li span { font-variant-numeric: tabular-nums; font-weight: 700; }
 .rc-best li.me { background: var(--ls-gelb); }
-.rc footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.rc footer span { flex: 1; min-width: 90px; font-size: 14px; color: var(--ls-tinte-2); }
-#races .rc footer button { min-height: 44px; padding: 0 12px; border-radius: 9px; background: var(--ls-karte-2); font-size: 15px; font-weight: 600; }
-#races .rc footer .bad { color: var(--ls-rot-text); }
+.rc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rc-foot span { flex: 1; min-width: 90px; font-size: 14px; color: var(--ls-tinte-2); }
+#races .rc-foot button { min-height: 44px; padding: 0 12px; border-radius: 9px; background: var(--ls-karte-2); font-size: 15px; font-weight: 600; }
+#races .rc-foot .bad { color: var(--ls-rot-text); }
 
 #race-hud { position: fixed; inset: 0; z-index: 66; pointer-events: none; }
 .rh-card { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 72px); display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 12px; padding: 7px 7px 7px 14px; border-radius: 13px; background: var(--ls-karte); box-shadow: 0 4px 0 var(--ls-kante); translate: -50% 0; }

@@ -31,7 +31,7 @@ import { applyOrder } from "./orders.ts";
 import { applyZoo, isHabitatKind } from "./zoo.ts";
 import { applySea } from "./sea.ts";
 import { applyWildlifeCommand } from "./wildlife.ts";
-import { applyRail, applyStation, isRail, railBlockedService, stripRail } from "./monorail.ts";
+import { applyTrain, isRail } from "./monorail.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
@@ -413,7 +413,7 @@ export { generateTerrain as pourTerrain };
 export function afterLoadCity(city: CityState): void {
   restoreMissingCoast(city);
   upgradeLegacyTierpark(city);
-  // 0.196: Monorail & Haltestelle vorerst pausiert – Altdaten beim Laden sauber leeren, Save-/Koop-Format bleibt unverändert.
+  // Track of the monorail before 0.196
   city.rail.fill(0);
 }
 
@@ -614,6 +614,7 @@ export function placeBlockReason(
   if (action === "service" && extra?.kind === ServiceKind.Skatepark) return skateparkProblem(city, index) ?? "Hier geht der Skatepark nicht.";
   if (action === "service" && extra?.kind === ServiceKind.Seaworld) return seaworldProblem(city, index) ?? "Hier geht die Meereswelt nicht.";
   if (isLiftSummit(city, index)) return "Hier steht die Gipfelstation eines Lifts.";
+  if (isRail(city, index)) return "Hier steht eine Haltestelle der Bahn.";
   if (action === "service" && (isPlant(extra?.kind) || extra?.kind === ServiceKind.Battery)) {
     const problem = plantProblem(city, index, extra!.kind!);
     if (problem) return problem;
@@ -623,7 +624,6 @@ export function placeBlockReason(
   if (isRoad(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
   if (isDeco(extra?.kind)) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
-  if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return "Hier fährt die Einschienenbahn darüber – für dieses Gebäude erst das Gleis abreißen.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
   if (landmark) return landmark;
   const park = extra?.kind !== undefined ? tierparkBlock(city, extra.kind) : null;
@@ -691,7 +691,7 @@ export function canPlace(
 ): boolean {
   if (index < 0 || index >= city.roads.length) return false;
   // The top station of a chairlift occupies its cell
-  if (action !== "bulldoze" && action !== "sculpt" && isLiftSummit(city, index)) return false;
+  if (action !== "bulldoze" && action !== "sculpt" && (isLiftSummit(city, index) || isRail(city, index))) return false;
   if (action === "bridge" || (action === "road" && isWater(city, index))) {
     return isWater(city, index) && !isRoad(city, index) && city.services[index] === ServiceKind.None;
   }
@@ -774,7 +774,6 @@ export function canPlace(
   if (isBeach(city, index) && skiKind(extra?.kind)) return false;
   // 0.198: Normal 1x1 land services can overbuild utility lines/pipes cleanly.
   if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
-  if (extra?.kind !== undefined && isRail(city, index) && railBlockedService(extra.kind)) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
   if (isDeco(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;
@@ -1450,11 +1449,16 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent: 0, applied: hired.map((person) => person.workplace), rejected };
   }
 
-  if (command.type === "rail") return applyRail(city, command.cells);
-  if (command.type === "station") return applyStation(city, command.index);
+  if (command.type === "train") {
+    const { lines, ...result } = applyTrain(city, command.id, command.line, city.progress?.trains ?? []);
+    if (!lines) return result;
+    const progress = ensureProgress(city);
+    if (lines.length > 0) progress.trains = lines;
+    else delete progress.trains;
+    return result;
+  }
 
   if (command.type === "strip") {
-    if (command.layer === "rail") return stripRail(city, command.cells);
     // 0.135: one combined utility line; stripping either old layer removes it for both.
     for (const index of uniqueCells(command.cells)) {
       if (!isLine(city, index) && !isPipe(city, index)) {

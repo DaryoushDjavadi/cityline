@@ -1,3 +1,4 @@
+import type { TrainLine } from "./monorail.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
@@ -199,8 +200,7 @@ export interface CityState {
    */
   sculpt: Uint8Array;
   /**
-   * Monorail track (elevated, on top of everything else): low nibble = links N E S W, bit 4 = track,
-   * bit 5 = station. Missing/zero on old saves = no monorail.
+   * Unused since 0.265 (the monorail runs on free lines, progress.trains); keeps its place in the packed cells.
    */
   rail: Uint8Array;
   /** Per home, POST_SLOTS adults. 0 = unemployed, otherwise workplace index + 1. */
@@ -241,9 +241,9 @@ export type Command =
   | { type: "bulldoze"; cells: number[] }
   | { type: "line"; cells: number[] }
   | { type: "pipe"; cells: number[] }
-  | { type: "strip"; cells: number[]; layer: "line" | "pipe" | "rail" }
-  | { type: "rail"; cells: number[] }
-  | { type: "station"; index: number }
+  | { type: "strip"; cells: number[]; layer: "line" | "pipe" }
+  /** One line of the monorail as it stands after the change, null = gone. */
+  | { type: "train"; id: number; line: TrainLine | null }
   | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
