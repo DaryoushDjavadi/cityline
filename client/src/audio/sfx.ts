@@ -26,7 +26,9 @@ export type Cue =
   /** 0.192: Walkable underground mine fuse hiss, dynamite rock blast, vein discovery chime & stone footstep. */
   | "mineFuse" | "mineBlast" | "mineDiscover" | "mineStep"
   /** Sonar of the research boat: the long ping and the short answer of a find. */
-  | "sonarPing" | "sonarBlip";
+  | "sonarPing" | "sonarBlip"
+  /** Rocket of a signal bursting in the sky. */
+  | "firework";
 
 /** 0.188: Active 3D special mode for smooth ambience crossfades and room/underwater acoustics. */
 export type AudioMode = "normal" | "plane" | "balloon" | "dive" | "mine";

@@ -13,7 +13,7 @@ import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 const OUT = path.resolve("client/public/karten");
 /** Werkzeug → Modell, wo der Name abweicht. */
 const MODEL: Record<string, string> = {
-  water: "waterworks", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
+  water: "waterworks", windmill: "windTurbine", solarpark: "solarPark", waveplant: "wavePlant", hydroplant: "hydroPlant", coalplant: "coalPlant", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
   snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
 };
 const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
@@ -24,6 +24,8 @@ tools.push(...park.map((name) => `pk_${name}`));
 tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map((kind) => `moebel_${kind}`));
 /** Teile für den Skatepark. */
 tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
+/** Auswahl-Rad beim langen Drücken. */
+tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "boat", "signal", "search"].map((kind) => `rad_${kind}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
@@ -48,6 +50,12 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   // Sessellifte: Sessel oder Kabine am Seil; im Baumenü die Station
   const lift = await load("/src/render/skiLiftModels.ts");
   const { compose } = await load("/src/render/models.ts");
+  const { buildRotorGeometry, buildWindHeadGeometry } = await load("/src/render/models.ts");
+  const { mergeGeometries } = await load("/@id/three/examples/jsm/utils/BufferGeometryUtils.js");
+  const mast = models.get("windTurbine");
+  const top = [buildRotorGeometry().rotateZ(0.4), buildWindHeadGeometry()].map((g: any) => g.translate(0, 15.4, 0));
+  const plain = (g: any) => { const out = g.index ? g.toNonIndexed() : g; for (const name of Object.keys(out.attributes)) if (!["position", "normal", "color"].includes(name)) out.deleteAttribute(name); return out; };
+  models.set("windTurbine", mergeGeometries([mast.clone(), ...top].map(plain)));
   models.set("skiLift", compose(lift.stationParts(0, false)));
 
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -145,6 +153,52 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   const SKATE_LOOK: Record<string, number> = { quarter: 0, vert: 2, spine: 5, bowl: 2, kicker: 1, funbox: 2, pyramid: 5, stairs: 0, rail: 1, slant: 0, rainbow: 5, ledge: 1, pad: 4, bench: 3 };
   for (const [kind, paint] of Object.entries(SKATE_LOOK)) SCENES[`skate_${kind}`] = (g) => { const piece = new T.Mesh(pieceGeometry(kind, paint), vertex); piece.rotation.y = kind === "stairs" ? 0.15 : ["rail", "slant", "rainbow", "ledge", "bench"].includes(kind) ? 1.15 : Math.PI + 0.1; g.add(piece); };
 
+  // Auswahl-Rad
+  const { buildAvatarRig } = await load("/src/render/avatarBuilder.ts");
+  const { defaultAvatarForSeed } = await load("/src/ui/avatarConfig.ts");
+  const { buildSkateboard } = await load("/src/render/skateRider.ts");
+  const { buildBoardModel } = await load("/src/render/boardModel.ts");
+  const { buildResearchBoatGeometry } = await load("/src/render/boatModels.ts");
+  const { buildSnowboard } = await load("/src/render/skiResortLayer.ts");
+  const { buildBinding } = await load("/src/render/riderGear.ts");
+  /** Upright with the top sheet to the viewer. */
+  const stand = (g: any, thing: any, lean: number) => { const hold = new T.Group(); thing.rotation.x = Math.PI / 2; hold.add(thing); hold.rotation.set(-0.2, 0.35, lean); g.add(hold); };
+  SCENES.rad_walk = (g) => {
+    const rig = buildAvatarRig(defaultAvatarForSeed("Cityline"), { articulated: true });
+    const u = rig.userData as any;
+    for (const [name, x] of [["leftLeg", -0.6], ["rightLeg", 0.5], ["leftKnee", 0.35], ["rightKnee", 0.7], ["leftArm", 0.6], ["rightArm", -0.6], ["leftElbow", -0.7], ["rightElbow", -0.7]] as const) if (u[name]) u[name].rotation.x = x;
+    rig.rotation.y = 0.75; g.add(rig);
+  };
+  SCENES.rad_skate = (g) => { const b = buildSkateboard(); b.rotation.set(-0.35, 1.9, 0.5); g.add(b); };
+  SCENES.rad_pitbike = SCENES.pk_pitbike!;
+  SCENES.rad_snow = (g) => stand(g, buildSnowboard(0xd9482c), -0.45);
+  SCENES.rad_surf = (g) => stand(g, buildBoardModel({ length: 2.1, width: 0.62, thickness: 0.05, rocker: 0.16, flat: 0.4, sidecut: -0.04, print: "waves", colors: { base: "#faf6ee", a: "#2f9c9c", b: "#f5b83a", ink: "#5b4c58" } }), 0.45);
+  SCENES.rad_wake = (g) => { const b = new T.Group(); b.add(buildBoardModel({ length: 1.76, width: 0.56, thickness: 0.04, rocker: 0.13, flat: 0, sidecut: 0.04, print: "waves", colors: { base: "#2f9c9c", a: "#d9482c", b: "#f5b83a", ink: "#5b4c58" } })); for (const dir of [-1, 1]) { const boot = buildBinding(0xf5b83a, true); boot.position.set(0, 0.04, dir * 0.28); b.add(boot); } stand(g, b, -0.45); };
+  SCENES.rad_dive = (g) => {
+    // Taucherbrille mit Schnorchel
+    const tube = (points: number[][], r: number, c: number) => g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points.map((q) => new T.Vector3(...q))), 24, r, 10), mat(c)));
+    const glass = new T.Mesh(new T.CapsuleGeometry(0.62, 1.15, 8, 20), new T.MeshStandardMaterial({ color: 0x8fdde6, roughness: 0.15 })); glass.rotation.z = Math.PI / 2; glass.scale.z = 0.42; glass.position.z = 0.12; g.add(glass);
+    const rim = new T.Mesh(new T.CapsuleGeometry(0.8, 1.15, 8, 20), mat(YELLOW)); rim.rotation.z = Math.PI / 2; rim.scale.z = 0.36; g.add(rim);
+    box(g, 0, -0.55, 0.22, 0.42, 0.5, 0.4, YELLOW);
+    tube([[-1.3, 0.1, -0.2], [-1.1, 0.15, -1.1], [0, 0.2, -1.5], [1.1, 0.15, -1.1], [1.3, 0.1, -0.2]], 0.1, PLUM);
+    tube([[0.2, -1.35, 0.35], [1.1, -1.5, 0.2], [1.75, -0.9, 0], [1.75, 0.6, -0.1], [1.7, 1.9, -0.15]], 0.15, RED);
+    round(g, 1.7, 1.95, -0.15, 0.2, 0.2, 0.4, YELLOW, 12);
+  };
+  SCENES.rad_boat = (g) => { const boat = new T.Mesh(buildResearchBoatGeometry(), vertex); boat.rotation.y = 2; g.add(boat); };
+  SCENES.rad_signal = (g) => {
+    // Rakete mit Sternen
+    const rocket = new T.Group(); g.add(rocket); rocket.rotation.z = -0.5;
+    round(rocket, 0, 0, 0, 0.42, 0.42, 1.7, RED, 16); round(rocket, 0, 0.1, 0, 0.43, 0.43, 0.36, WHITE, 16); round(rocket, 0, 1.2, 0, 0.02, 0.56, 0.8, YELLOW, 16); round(rocket, 0.3, -1.6, 0, 0.06, 0.06, 2.4, WOOD, 8);
+    const star = (x: number, y: number, r: number, c: number) => { const s = new T.Shape(); for (let i = 0; i < 10; i += 1) { const a = i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; i ? s.lineTo(Math.sin(a) * q, Math.cos(a) * q) : s.moveTo(0, r); } const m = new T.Mesh(new T.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: false }), mat(c)); m.position.set(x, y, 0); m.rotation.y = 0.5; g.add(m); };
+    star(-0.7, 1.5, 0.5, YELLOW); star(1.6, 0.5, 0.42, 0x2f9c9c); star(-1.2, -0.2, 0.32, 0xe8652d);
+  };
+  SCENES.rad_search = (g) => {
+    const ring = new T.Mesh(new T.TorusGeometry(1, 0.2, 14, 36), mat(RED)); g.add(ring);
+    const glass = new T.Mesh(new T.SphereGeometry(0.95, 28, 14), new T.MeshStandardMaterial({ color: 0xa9dfe6, roughness: 0.1 })); glass.scale.z = 0.18; g.add(glass);
+    const grip = new T.Group(); grip.rotation.z = Math.PI / 4; g.add(grip);
+    round(grip, 0, -1.4, 0, 0.13, 0.13, 0.5, YELLOW, 14); round(grip, 0, -2.2, 0, 0.24, 0.2, 1.3, PLUM, 14);
+  };
+
   const out: Record<string, string> = {};
   const missing: string[] = [];
   for (const tool of tools) {
@@ -182,6 +236,14 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
       const w = x1 - x0, h = y1 - y0, side = Math.max(w * 1.1, Math.min(h * 1.08, w * 1.55));
       const top = h * 1.08 > side ? y0 - side * 0.07 : (y0 + y1) / 2 - side / 2;
       pen.drawImage(full, (x0 + x1) / 2 - side / 2, top, side, side, 0, 0, 160, 160);
+    } else if (tool.startsWith("rad_")) {
+      const full = document.createElement("canvas"); full.width = full.height = renderer.domElement.width;
+      const read = full.getContext("2d", { willReadFrequently: true })!; read.drawImage(renderer.domElement, 0, 0);
+      const px = read.getImageData(0, 0, full.width, full.height).data;
+      let x0 = full.width, x1 = 0, y0 = full.width, y1 = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]! > 40) { const at = i >> 2, x = at % full.width, y = Math.floor(at / full.width); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      const side = Math.max(x1 - x0, y1 - y0) * 1.06;
+      pen.drawImage(full, (x0 + x1 - side) / 2, (y0 + y1 - side) / 2, side, side, 0, 0, 160, 160);
     } else pen.drawImage(renderer.domElement, 0, 0, 160, 160);
     out[tool] = small.toDataURL("image/webp", 0.86);
     scene.remove(group);

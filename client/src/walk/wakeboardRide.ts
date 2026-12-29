@@ -803,7 +803,8 @@ export class WakeboardRide {
     if (wake.crestFactor >= 0.42 && wake.crestHeight >= 0.25) this.takeOff(wake.crestHeight, true);
     else if (this.lipIn < 0.4 && wake.crestHeight >= 0.25) this.loadTimer = 0.5;
     else if (this.boatController!.state.speed > 4) {
-      this.fly(4.4 + load * 1.9, 3, false);
+      // 1.6 m with a quick flick, 3.2 m with deep knees
+      this.fly(7.2 + load * 2.9, 3, false);
       this.showCallout(nollie ? "NOLLIE" : "OLLIE");
       if (nollie) this.airPoints += 40;
     }
@@ -896,7 +897,8 @@ export class WakeboardRide {
   /** Off the lip: a high wave, a long run-up from the side and good timing give the most air. */
   private takeOff(crestHeight: number, popped: boolean): void {
     const run = Math.min(17, Math.abs(this.angVel) * this.ropeLength);
-    this.fly(Math.min(12.4, 2.1 + crestHeight * (2.1 + run * 0.34) + (popped ? 2.3 : 0)), run, popped && run > 7);
+    // With an ollie the wake never gives less than flat water
+    this.fly(Math.max(popped ? 9 : 0, Math.min(12.4, 2.1 + crestHeight * (2.1 + run * 0.34) + (popped ? 2.3 : 0))), run, popped && run > 7);
   }
 
   /** Off the end of an obstacle. */

@@ -1065,6 +1065,107 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
       box(2.3, 3.12, 2.1, 1.85, 0.08, 0.08, 0xd8a84a),
     ], { floors: 1 }),
   },
+  windTurbine: {
+    height: 21,
+    parts: [
+      box(0, 0.12, 0, 5.4, 0.24, 5.4, 0xb9ad98),
+      { shape: "cyl", x: 0, y: 0.5, z: 0, sx: 1.5, sy: 0.7, sz: 1.5, color: 0xd8cbb2 },
+      { shape: "cyl", x: 0, y: 3, z: 0, sx: 0.74, sy: 5, sz: 0.74, color: 0xf6efe0 },
+      { shape: "cyl", x: 0, y: 7.5, z: 0, sx: 0.6, sy: 5, sz: 0.6, color: 0xf6efe0 },
+      { shape: "cyl", x: 0, y: 12.2, z: 0, sx: 0.47, sy: 6, sz: 0.47, color: 0xf6efe0 },
+      { shape: "cyl", x: 0, y: 11.1, z: 0, sx: 0.52, sy: 0.8, sz: 0.52, color: 0xd9482c },
+      { shape: "cyl", x: 0, y: 12.7, z: 0, sx: 0.51, sy: 0.8, sz: 0.51, color: 0xd9482c },
+      box(0, 1.35, 0.72, 0.7, 1.3, 0.12, 0x5b4c58),
+      box(1.9, 0.85, -1.6, 1.3, 1.3, 1, 0x7f9a86),
+      box(1.9, 1.55, -1.6, 1.46, 0.14, 1.16, 0x4f6657),
+    ],
+  },
+  solarPark: {
+    height: 2.6,
+    parts: [
+      box(0, 0.06, 0, 9, 0.12, 9, 0x9aa66c),
+      ...[-3, 0, 3].flatMap((z): Part[] => [
+        ...[-3.1, 0, 3.1].map((x): Part => box(x, 1.18, z, 2.86, 0.12, 2, 0x1f6f78, { rx: 0.52 })),
+        ...[-3.1, 0, 3.1].flatMap((x): Part[] => [-0.95, 0, 0.95].map((dx): Part => box(x + dx, 1.25, z, 0.05, 0.06, 1.98, 0xb9d3e0, { rx: 0.52 }))),
+        ...[-3.1, 0, 3.1].map((x): Part => box(x, 1.26, z, 2.84, 0.05, 0.05, 0xb9d3e0, { rx: 0.52 })),
+        ...[-4, -1.5, 1.5, 4].map((x): Part => box(x, 0.8, z - 0.45, 0.14, 1.5, 0.14, 0xc7bda9)),
+        box(0, 0.62, z + 0.62, 9, 0.1, 0.1, 0xc7bda9),
+      ]),
+      box(3.7, 0.7, 4.1, 1.1, 1.2, 0.6, 0xf5b83a),
+      box(3.7, 0.8, 4.42, 0.7, 0.7, 0.05, 0x5b4c58),
+    ],
+  },
+  wavePlant: {
+    height: 4,
+    parts: [
+      ...[-3.2, 0, 3.2].flatMap((x, i): Part[] => [
+        { shape: "cyl", x, y: 0.35, z: 0, sx: 1.7, sy: 2.7, sz: 1.7, color: i === 1 ? 0xf6ebd9 : 0xd9482c, rz: Math.PI / 2 },
+        { shape: "cyl", x, y: 0.35, z: 0, sx: 1.76, sy: 0.4, sz: 1.76, color: i === 1 ? 0xd9482c : 0xf6ebd9, rz: Math.PI / 2 },
+        box(x, 1.28, 0, 1.5, 0.24, 0.9, 0x5b4c58),
+      ]),
+      ...[-1.6, 1.6].map((x): Part => ({ shape: "cyl", x, y: 0.35, z: 0, sx: 0.7, sy: 0.9, sz: 0.7, color: 0x4b545c, rz: Math.PI / 2 })),
+      { shape: "cyl", x: 0, y: 2.4, z: 0, sx: 0.16, sy: 2.2, sz: 0.16, color: 0x4b545c },
+      { shape: "sphere", x: 0, y: 3.6, z: 0, sx: 0.5, sy: 0.5, sz: 0.5, color: 0xf5b83a },
+      box(3.2, 1.62, 0, 0.8, 0.5, 0.6, 0xf5b83a),
+      ...[-3.4, 3.4].flatMap((z): Part[] => [
+        { shape: "sphere", x: 0, y: 0.25, z, sx: 1, sy: 1, sz: 1, color: 0xe8652d },
+        box(0, 0.12, z / 2, 0.08, 0.08, 2.6, 0x5b4c58),
+      ]),
+    ],
+  },
+  hydroPlant: {
+    height: 5,
+    parts: [
+      box(0, 0.7, 0, 9.4, 3.4, 1.9, 0xc9bda6),
+      box(0, 2.5, 0, 9.8, 0.3, 2.3, 0xe5dac4),
+      ...[-3.2, 0, 3.2].flatMap((x): Part[] => [
+        box(x, 1.1, 0.98, 1.8, 1.9, 0.1, 0x4b545c),
+        box(x, 0.6, 1.5, 1.6, 0.16, 1.5, 0xbfe6ea, { rx: 0.62 }),
+        box(x, 0.05, 2.5, 2, 0.14, 1.5, 0xf4fbf9),
+        box(x, 3, -0.2, 0.3, 0.8, 0.3, 0xd9482c),
+      ]),
+      box(3.1, 3.7, -0.2, 2.8, 2.1, 1.8, 0xf6ebd9),
+      ...pitch(0xc4553a, { x: 3.1, z: -0.2, width: 3.1, half: 1.05, wallTop: 4.75, eave: 0.2, angle: 0.5, ridgeColor: 0x8f3a27, gableColor: 0xf6ebd9, gableWidth: 2.76 }),
+      box(2.4, 3.8, 0.72, 0.7, 0.8, 0.06, WIN),
+      box(3.8, 3.8, 0.72, 0.7, 0.8, 0.06, WIN),
+      ...[-4.4, -2.2, 0, 1.4].map((x): Part => box(x, 3.05, 1, 0.1, 0.8, 0.1, 0x5b4c58)),
+      box(-1.5, 3.4, 1, 6, 0.1, 0.1, 0x5b4c58),
+    ],
+  },
+  coalPlant: {
+    height: 13,
+    parts: dress([
+      box(0, 0.2, 0, 9.2, 0.4, 8.8, 0x6b625b),
+      box(-1.7, 3.1, 0.2, 5, 5.4, 5.2, 0x9c5a44),
+      ...pitch(0x4c4550, { x: -1.7, z: 0.2, width: 5.3, half: 2.7, wallTop: 5.8, eave: 0.2, angle: 0.42, ridgeColor: 0x37313c, gableColor: 0x9c5a44, gableWidth: 4.96 }),
+      box(-1.7, 1, 0.2, 5.12, 1.2, 5.32, 0x74402f),
+      ...[-3.3, -1.7, -0.1].map((x): Part => box(x, 3.4, 2.84, 0.9, 2.4, 0.08, WIN)),
+      { shape: "cyl", x: 2.7, y: 6, z: -2.6, sx: 0.85, sy: 11.4, sz: 0.85, color: 0xa8604a },
+      { shape: "cyl", x: 2.7, y: 11.5, z: -2.6, sx: 0.93, sy: 0.9, sz: 0.93, color: 0xf6ebd9 },
+      { shape: "cyl", x: 0.9, y: 5, z: -3.3, sx: 0.68, sy: 9.4, sz: 0.68, color: 0xa8604a },
+      { shape: "cyl", x: 0.9, y: 9.5, z: -3.3, sx: 0.76, sy: 0.8, sz: 0.76, color: 0xf6ebd9 },
+      { shape: "cone", x: 3, y: 1.3, z: 2.3, sx: 3, sy: 2, sz: 3, color: 0x2f2b30 },
+      { shape: "cone", x: 1.7, y: 0.9, z: 3.2, sx: 1.8, sy: 1.2, sz: 1.8, color: 0x3a353b },
+      box(2, 3.2, 1.5, 3.6, 0.35, 0.7, 0x5c6670, { rz: -0.62 }),
+      box(2, 3.45, 1.5, 3.5, 0.08, 0.5, 0x2f2b30, { rz: -0.62 }),
+      box(3.2, 1.2, 1.5, 0.2, 2.2, 0.5, 0x4b545c),
+    ], { floors: 1, sides: false }),
+  },
+  battery: {
+    height: 3.6,
+    parts: [
+      box(0, 0.12, 0, 8.6, 0.24, 8.2, 0xb9ad98),
+      ...[-2.5, 0, 2.5].flatMap((z): Part[] => [
+        box(-0.7, 1.5, z, 5.8, 2.5, 1.7, 0xf6ebd9),
+        box(-0.7, 2.84, z, 6, 0.18, 1.86, 0x5b4c58),
+        box(-0.7, 0.5, z, 5.86, 0.35, 1.76, 0x2f9c9c),
+        ...[-2.6, -0.7, 1.2].map((x): Part => box(x, 1.65, z + 0.88, 1.4, 1.3, 0.06, 0xe5dac4)),
+        ...[-2.6, -0.7, 1.2].map((x): Part => box(x, 2.1, z + 0.92, 0.9, 0.16, 0.05, 0x5fbf6a)),
+      ]),
+      box(3.2, 1.1, 0, 1.3, 1.9, 4.6, 0x7f8d8a),
+      ...[-1.5, 0, 1.5].map((z): Part => ({ shape: "cyl", x: 3.2, y: 2.5, z, sx: 0.3, sy: 0.9, sz: 0.3, color: 0xc86a42 })),
+    ],
+  },
   waterworks: {
     height: 8.6,
     parts: dress([
@@ -2258,6 +2359,12 @@ function farmSiloParts(): Part[] {
 
 export function modelForService(kind: number): { key: string; height: number } | null {
   if (kind === ServiceKind.Power) return { key: "power", height: CATALOG.power.height };
+  if (kind === ServiceKind.WindTurbine) return { key: "windTurbine", height: CATALOG.windTurbine.height };
+  if (kind === ServiceKind.SolarPark) return { key: "solarPark", height: CATALOG.solarPark.height };
+  if (kind === ServiceKind.WavePlant) return { key: "wavePlant", height: CATALOG.wavePlant.height };
+  if (kind === ServiceKind.HydroPlant) return { key: "hydroPlant", height: CATALOG.hydroPlant.height };
+  if (kind === ServiceKind.CoalPlant) return { key: "coalPlant", height: CATALOG.coalPlant.height };
+  if (kind === ServiceKind.Battery) return { key: "battery", height: CATALOG.battery.height };
   if (kind === ServiceKind.Water) return { key: "waterworks", height: CATALOG.waterworks.height };
   if (kind === ServiceKind.School) return { key: "school", height: CATALOG.school.height };
   if (kind === ServiceKind.Clinic) return { key: "clinic", height: CATALOG.clinic.height };
@@ -2809,6 +2916,23 @@ function wheelBaseParts(): Part[] {
 }
 
 /** Rim, spokes and gondolas around the local origin (hub). Rotated each frame about Z. */
+/** Three blades and the hub, turning around z. */
+export function buildRotorGeometry(): THREE.BufferGeometry {
+  const parts: Part[] = [{ shape: "sphere", x: 0, y: 0, z: 1.5, sx: 0.95, sy: 0.95, sz: 0.95, color: 0xd9482c }];
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i / 3) * Math.PI * 2;
+    for (const [far, long, wide, color] of [[1.5, 2.4, 0.62, 0xf6efe0], [3.7, 2.4, 0.46, 0xf6efe0], [5.4, 1.2, 0.32, 0xe8652d]] as const) {
+      parts.push(box(-Math.sin(a) * far, Math.cos(a) * far, 1.5, wide, long, 0.13, color, { rz: a }));
+    }
+  }
+  return compose(parts);
+}
+
+/** The housing behind the blades, turns with the wind. */
+export function buildWindHeadGeometry(): THREE.BufferGeometry {
+  return compose([box(0, 0, 0, 1.25, 1.25, 2.6, 0xf6ebd9), box(0, 0.05, -1.36, 0.9, 0.85, 0.12, 0x5b4c58), box(0, 0.72, -0.5, 0.7, 0.2, 1, 0xd9482c)]);
+}
+
 export function buildWheelRimGeometry(): THREE.BufferGeometry {
   const parts: Part[] = [];
   const radius = 5.6;

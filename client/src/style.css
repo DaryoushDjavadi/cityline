@@ -401,6 +401,8 @@ body[data-look="shot"] #zoom-rail { display: none; }
 #toggle-overlay-hud[data-overlay="services"] .ov-services,
 #toggle-overlay-hud[data-overlay="logistics"] .ov-logistics,
 #toggle-overlay-hud[data-overlay="contour"] .ov-contour { display: block !important; }
+#toggle-overlay-hud .ov-wind { display: none; }
+#toggle-overlay-hud[data-overlay="wind"] .ov-wind { display: block !important; }
 .chevron {
   width: 8px;
   height: 8px;
@@ -2026,18 +2028,7 @@ body[data-look="shot"] #life { display: none !important; }
 /* Klang settings */
 #demand .audio-settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(91, 76, 88, 0.22); }
 #demand .audio-head { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ls-tinte-2); }
-#demand label.audio-row {
-  display: grid;
-  grid-template-columns: auto 1fr 92px;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 4px;
-  min-height: 32px;
-  font-size: 12.5px;
-}
 #demand label.audio-row.master span { font-weight: 700; }
-#demand .audio-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: #e2b15a; }
-#demand .audio-row input[type="range"] { width: 92px; margin: 0; accent-color: #e2b15a; }
 #demand .audio-row input:disabled { opacity: 0.45; }
 #demand p.audio-note { margin: 4px 0 0; font-size: 11px; line-height: 1.35; color: var(--ls-tinte-2); letter-spacing: 0; text-transform: none; }
 

@@ -206,6 +206,9 @@ const backWidth = (height: number): number => clamp(height / 5.5, 1, 2.6);
 /** Along the crest a big wave needs more room for the same shape: a longer tube, a wider pocket. */
 export const crestScale = (height: number): number => clamp(height / 6, 1, 2.2);
 
+/** How far behind the breaking point the tube stays open, in lengths of a wave of up to 6 m. */
+const tubeLength = (hollow: number): number => 0.6 + hollow * 9 + 28 * smoothstep((hollow - 0.32) / 0.4);
+
 /**
  * Build one slice of the wave. `ahead` is the distance to the breaking point:
  * > 0 open shoulder, ~0 the lip starts to throw, < 0 tube, then whitewater.
@@ -217,7 +220,7 @@ export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, 
   const throwing = clamp01((2.4 - ahead) / 6.2);
   const thrown = lerp(throwing, smoothstep(throwing), 0.7) * hollow;
   // Soft sections crumble at once, hollow ones stay open for a while
-  const broken = smoothstep((-ahead - (0.6 + hollow * 7 + 7 * smoothstep((hollow - 0.35) / 0.5))) / (3 + hollow * 3));
+  const broken = smoothstep((-ahead - tubeLength(hollow)) / (3 + hollow * 5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
   const width = faceWidth(height);
   const back = backWidth(height);
@@ -980,12 +983,15 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
         float ground = mix(mix(9.0, 2.3, smoothstep(0.0, 0.92, vShelf)), 0.5, smoothstep(0.95, 1.3, vShelf)) + uneven * 1.3 * smoothstep(1.3, 0.9, vShelf);
         float grow = 1.75 * smoothstep(0.12, 0.6, vReef + uneven * 0.35);
         float top = ground - grow;
+        // Sharpness from the flat surface: beside each other the look meets different heads, that gave coarse blocks
+        vec2 sharpX = dFdx(p) * TILE;
+        vec2 sharpY = dFdy(p) * TILE;
         vec2 q = p + wob + run * top;
         float down = top;
         vec4 floorTex = vec4(0.0);
         float above = 0.0;
         for (int i = 0; i < 6; i++) {
-          floorTex = texture2D(uReefFloor, q * TILE);
+          floorTex = texture2DGradEXT(uReefFloor, q * TILE, sharpX, sharpY);
           float gap = ground - floorTex.a * grow - down;
           if (grow < 0.06) break;
           if (gap <= 0.0) {
@@ -996,7 +1002,7 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
               for (int k = 0; k < 2; k++) {
                 down = mix(up, low, clamp(above / max(0.001, above - gap), 0.05, 0.95));
                 q = p + wob + run * down;
-                floorTex = texture2D(uReefFloor, q * TILE);
+                floorTex = texture2DGradEXT(uReefFloor, q * TILE, sharpX, sharpY);
                 float now = ground - floorTex.a * grow - down;
                 if (now <= 0.0) { low = down; gap = now; } else { up = down; above = now; }
               }
@@ -1011,7 +1017,7 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
         float high = floorTex.a * step(0.01, grow);
         // Light from the side gives every head a bright and a dark flank
         vec2 sun = normalize(uWaveSunDir.xz + 0.001) * 0.32;
-        float flank = texture2D(uReefFloor, (q - sun) * TILE).a - texture2D(uReefFloor, (q + sun) * TILE).a;
+        float flank = texture2DGradEXT(uReefFloor, (q - sun) * TILE, sharpX, sharpY).a - texture2DGradEXT(uReefFloor, (q + sun) * TILE, sharpX, sharpY).a;
         float coral = smoothstep(0.03, 0.12, high) * smoothstep(0.05, 0.4, grow);
         vec3 sandCol = vec3(0.80, 0.74, 0.52) * (0.94 + 0.08 * sin(q.x * 1.7 + q.y * 2.3 + 5.0 * uneven + 3.0 * wNoise(q * 0.22)));
         vec3 bottom = mix(sandCol, floorTex.rgb * floorTex.rgb * 1.05, coral);
@@ -1295,13 +1301,13 @@ export class SurfSpotView {
     const half = spot.zoneLength * 0.5 * REACH;
     const col = this.col;
     // More slices around the breaking point, where the shape changes fast
-    const focus = clamp((wave.peelAlong - spot.peelDir * 3) / half, -0.85, 0.85);
+    const focus = clamp((wave.peelAlong - spot.peelDir * 14) / half, -0.85, 0.85);
     let v = 0;
     for (let ia = 0; ia <= SEG_ALONG; ia += 1) {
       const t = (ia / SEG_ALONG) * 2 - 1;
       const u = t < 0
-        ? focus - (focus + 1) * Math.pow(-t, 1.9)
-        : focus + (1 - focus) * Math.pow(t, 1.9);
+        ? focus - (focus + 1) * Math.pow(-t, 1.75)
+        : focus + (1 - focus) * Math.pow(t, 1.75);
       const along = u * half;
       const alive = sim.shapeColumn(wave, along, col);
       const crest = sim.crestDepth(wave, along);
@@ -1314,7 +1320,7 @@ export class SurfSpotView {
       }
       const alongEdge = smoothstep((1 - Math.abs(u)) / 0.35);
       // Fresh foam is closed, the longer it rolls the more it tears open
-      const old = smoothstep(((wave.peelAlong - along) * spot.peelDir - 16) / 80);
+      const old = smoothstep(((wave.peelAlong - along) * spot.peelDir - 42) / 80);
       const dense = (1 - 0.42 * old) * (0.9 + 0.1 * Math.sin(along * 0.31 + sim.time * 0.8));
       for (let ic = 0; ic <= SEG_CROSS; ic += 1) {
         const row = ROWS[ic]!;
@@ -1362,6 +1368,7 @@ export class SurfSpotView {
       const long = crestScale(w.peakHeight);
       const wide = faceWidth(H);
       const lots = long * long;
+      const open = tubeLength(Math.min(1.1, sec.hollow * w.hollow));
       const put = (ahead: number, z: number): { x: number; z: number } => {
         const along = w.peelAlong + ahead * long * spot.peelDir;
         return sim.localToWorld(along, sim.crestDepth(w, along) - z * wide);
@@ -1374,16 +1381,16 @@ export class SurfSpotView {
       // Lip hits the trough
       const boom = (0.6 + sec.hollow * 2.2) * long;
       for (let i = some(boom); i > 0; i -= 1) {
-        const at = put(-4.8 + r(1.6), -4.2 + r(0.7));
+        const at = put(-4 - Math.pow(Math.random(), 1.6) * open, -4.2 + r(0.7));
         drops.emit(at.x, SURF_WATER_Y + 0.2, at.z, spot.shoreDirX * (w.travelSpeed + 1.5) + r(1.8), (2.6 + Math.random() * 3.6 * sec.hollow + 1) * long, spot.shoreDirZ * (w.travelSpeed + 1.5) + r(1.8), 0.7 + Math.random() * 0.5);
       }
       for (let i = some(0.34 * lots * (0.4 + sec.hollow)); i > 0; i -= 1) {
-        const at = put(-6 + r(2.4), -3.6 + r(1));
+        const at = put(-open + r(3), -3.6 + r(1));
         mist.emit(at.x, SURF_WATER_Y + 0.7 + Math.random() * H * 0.5, at.z, spot.shoreDirX * w.travelSpeed + r(0.8), (1 + Math.random() * 1.2) * lots, spot.shoreDirZ * w.travelSpeed + r(0.8), 0.9 * long + Math.random() * 0.6);
       }
       // Bore keeps boiling
       for (let i = some(1.1 * long); i > 0; i -= 1) {
-        const at = put(-9 - Math.random() * 26, -4.4 + r(1.2));
+        const at = put(-open - 1 - Math.random() * 26, -4.4 + r(1.2));
         drops.emit(at.x, SURF_WATER_Y + H * 0.42, at.z, spot.shoreDirX * w.travelSpeed + r(1), 1 + Math.random() * 1.7, spot.shoreDirZ * w.travelSpeed + r(1), 0.4 + Math.random() * 0.4);
       }
       // Pressed air blows mist out of a closed tube

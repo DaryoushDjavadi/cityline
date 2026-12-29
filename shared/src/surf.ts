@@ -40,7 +40,7 @@ export const SURF_STYLES: readonly SurfSpotStyle[] = [
     name: "Korallenriff",
     sections: [
       { kind: "takeoff", until: 0.16, hollow: 0.74, height: 1.04, pace: 0.8 },
-      { kind: "wall", until: 0.46, hollow: 0.62, height: 0.92, pace: 0.95 },
+      { kind: "wall", until: 0.46, hollow: 0.84, height: 0.98, pace: 0.95 },
       { kind: "barrel", until: 0.78, hollow: 1, height: 1.14, pace: 1.18 },
       { kind: "bowl", until: 1, hollow: 0.78, height: 0.86, pace: 0.9 },
     ],
@@ -61,7 +61,7 @@ export const SURF_STYLES: readonly SurfSpotStyle[] = [
     sections: [
       { kind: "takeoff", until: 0.14, hollow: 0.9, height: 1.12, pace: 0.85 },
       { kind: "barrel", until: 0.52, hollow: 1, height: 1.2, pace: 1.12 },
-      { kind: "wall", until: 0.7, hollow: 0.72, height: 0.95, pace: 0.9 },
+      { kind: "wall", until: 0.7, hollow: 0.84, height: 1, pace: 0.9 },
       { kind: "barrel", until: 1, hollow: 0.95, height: 1.05, pace: 1.1 },
     ],
   },
@@ -82,7 +82,7 @@ export const MONSTER_STYLE: SurfSpotStyle = {
     { kind: "takeoff", until: 0.2, hollow: 0.74, height: 1, pace: 0.85 },
     { kind: "wall", until: 0.44, hollow: 0.78, height: 0.96, pace: 1 },
     { kind: "barrel", until: 0.78, hollow: 1, height: 1.08, pace: 1.1 },
-    { kind: "wall", until: 1, hollow: 0.68, height: 0.88, pace: 0.95 },
+    { kind: "wall", until: 1, hollow: 0.8, height: 0.92, pace: 0.95 },
   ],
 };
 

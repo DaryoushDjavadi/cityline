@@ -6,6 +6,8 @@ export * from "./city.ts";
 export * from "./terrain.ts";
 export * from "./traffic.ts";
 export * from "./sim.ts";
+export * from "./power.ts";
+export * from "./powerState.ts";
 export * from "./protocol.ts";
 export * from "./wakeCoop.ts";
 export * from "./catalog.ts";

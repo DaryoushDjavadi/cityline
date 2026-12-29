@@ -7,6 +7,22 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.254.0",
+    at: "29. Dez 2026, 04:35 Uhr",
+    title: "Strom, Wind und das Auswahl-Rad",
+    items: [
+      "Strom ist jetzt spannend: Windrad, Solarpark, Wellenkraftwerk, Wasserkraftwerk, Kohlekraftwerk und Batteriespeicher. Abends braucht die Stadt am meisten.",
+      "Kraftwerk antippen: Du siehst genau, was es liefert, was die anderen liefern und wie der Strom durch die Leitungen läuft.",
+      "Wird der Strom knapp, flackern erst die Lichter, dann gehen einzelne Viertel aus. Notstrom hilft: Kabel richtig verbinden, auch zu zweit. Übrigen Strom kannst du verkaufen.",
+      "Neue Ansicht Wind. Bäume wiegen sich in Windrichtung, bei allen Spielern gleich.",
+      "Lang drücken öffnet das Auswahl-Rad: zu Fuß, Skateboard, Pitbike, Snowboard, Wakeboard, Surfen, Tauchen. Dort schickst du auch ein Signal mit Feuerwerk an deine Freunde.",
+      "Suche mit Lupe: findet Gebäude, Leute, Freunde, Menüs und Hilfe und fliegt gleich hin.",
+      "Surfen: Die Tube ist etwa dreimal so lang und bleibt innen gut fahrbar. Korallen sind scharf statt klötzchenhaft.",
+      "Snowboard: Ollie aus dem Grind klappt, du landest neben dem Rail. Wakeboard: höherer Ollie auch ohne Welle.",
+      "Behoben: Schalter unter „Klang“ in den Einstellungen sind wieder ganz zu sehen.",
+    ],
+  },
+  {
     version: "0.253.0",
     at: "29. Dez 2026, 03:40 Uhr",
     title: "Dev-Menü, tiefe Tubes, klares Wasser",

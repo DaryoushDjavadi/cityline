@@ -22,6 +22,7 @@ import { canPlaceStation, isRail } from "./monorail.ts";
 import { isBeach, isCoastalLand, oceanMask } from "./terrain.ts";
 import { HOUSE_UPGRADE_LIST } from "./construction.ts";
 import { isWorkplace, jobOpenings, listAdults } from "./people.ts";
+import { isPlant, windShare } from "./power.ts";
 import type { BuildingId } from "./catalog.ts";
 import { POST_SLOTS, POWER_BIT, ServiceKind, WATER_BIT, Zone, type BiomeId, type CityState, type Command, type ServiceId } from "./types.ts";
 
@@ -827,6 +828,56 @@ class Builder {
 
   // ------------------------------------------------------------------ supply, light, train, people
 
+  /** One of every other kind of plant: turbines where the wind blows, panels, a battery, coal away from the homes, and what floats. */
+  energy(): void {
+    const { city } = this;
+    const homes = (i: number, reach: number): number => {
+      let n = 0;
+      for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        const at = i + dy * this.w + dx;
+        if (city.zones[at] === Zone.Residential && city.levels[at]! > 0) n += 1;
+      }
+      return n;
+    };
+    const plan: [ServiceId, string, number, (i: number) => number][] = [
+      [ServiceKind.WindTurbine, "Windrad", 3, (i) => (nearRoad(city, i) && this.free(i) && this.steep(i) < 7 ? windShare(city, i) * 40 - homes(i, 2) * 2 - this.dist(i) * 0.12 : -999)],
+      [ServiceKind.CoalPlant, "Kohlekraftwerk", 1, (i) => (nearRoad(city, i) && this.free(i) && this.steep(i) < 3 ? -homes(i, 5) * 4 - this.dist(i) * 0.3 : -999)],
+      [ServiceKind.SolarPark, "Solarpark", 2, (i) => (nearRoad(city, i) && this.free(i) && this.steep(i) < 2.4 ? -this.dist(i) * 0.4 - homes(i, 1) : -999)],
+      [ServiceKind.Battery, "Batteriespeicher", 1, (i) => (nearRoad(city, i) && this.free(i) && this.steep(i) < 2.4 ? -this.dist(i) - homes(i, 1) : -999)],
+      [ServiceKind.WavePlant, "Wellenkraftwerk", 1, (i) => (this.shore(i) >= 0 ? -this.dist(i) * 0.2 : -999)],
+      [ServiceKind.HydroPlant, "Wasserkraftwerk", 1, (i) => (this.shore(i) >= 0 ? -this.dist(i) * 0.2 : -999)],
+    ];
+    for (const [kind, name, count, score] of plan) {
+      const water = kind === ServiceKind.WavePlant || kind === ServiceKind.HydroPlant;
+      const ranked: { i: number; s: number }[] = [];
+      for (let i = 0; i < city.zones.length; i += 1) {
+        if (isWater(city, i) !== water || city.services[i] !== 0) continue;
+        const s = score(i);
+        if (s > -900) ranked.push({ i, s });
+      }
+      ranked.sort((a, b) => b.s - a.s);
+      const placed: number[] = [];
+      for (const { i } of ranked) {
+        if (placed.length >= count) break;
+        if (placed.every((p) => this.dist(i, p % this.w, Math.floor(p / this.w)) >= 3) && this.put(kind, i)) placed.push(i);
+      }
+      // Some islands have neither river nor lake
+      if (placed.length === 0 && kind !== ServiceKind.HydroPlant) this.missing.push(name);
+    }
+  }
+
+  /** The nearest road within reach of a cable on the sea bed, -1 without one. */
+  shore(i: number): number {
+    let best = -1;
+    let near = 99;
+    for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) {
+      const at = i + dy * this.w + dx;
+      const d = Math.hypot(dx, dy);
+      if (d < near && at >= 0 && at < this.city.roads.length && isRoad(this.city, at) && !isWater(this.city, at)) { best = at; near = d; }
+    }
+    return best;
+  }
+
   /** Lines only where somebody needs them: from the plants outwards along the roads. */
   supply(): void {
     const { city } = this;
@@ -839,7 +890,8 @@ class Builder {
       }
       return out;
     };
-    const plants = [...Array(city.services.length).keys()].filter((i) => city.services[i] === ServiceKind.Power || city.services[i] === ServiceKind.Water);
+    const plants = [...Array(city.services.length).keys()].filter((i) => isPlant(city.services[i]) || city.services[i] === ServiceKind.Battery || city.services[i] === ServiceKind.Water)
+      .sort((a, b) => Number(isWater(city, a)) - Number(isWater(city, b)));
     // One tree of roads that starts at the plants and reaches every building.
     const parent = new Int32Array(city.roads.length).fill(-2);
     const queue: number[] = [];
@@ -858,7 +910,7 @@ class Builder {
     queue.forEach((i, k) => { rank[i] = k; });
     const want = new Set<number>();
     const link = (building: number): void => {
-      let at = this.around(building).filter((i) => rank[i]! < 1e9).sort((a, b) => (want.has(b) ? 1 : 0) - (want.has(a) ? 1 : 0) || rank[a]! - rank[b]!)[0];
+      let at = (isWater(city, building) ? [this.shore(building)] : this.around(building)).filter((i) => rank[i]! < 1e9).sort((a, b) => (want.has(b) ? 1 : 0) - (want.has(a) ? 1 : 0) || rank[a]! - rank[b]!)[0];
       while (at !== undefined && at >= 0 && !want.has(at)) {
         want.add(at);
         at = parent[at]!;
@@ -1048,6 +1100,7 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   for (let i = 0; i < b.keep.length; i += 1) if (b.parkAt >= 0 && Math.abs((i % b.w) - (b.parkAt % b.w)) <= 1 && Math.abs(Math.floor(i / b.w) - Math.floor(b.parkAt / b.w)) <= 1) b.keep[i] = 0;
   b.landmarks();
   if (b.parkAt < 0 || !b.put(ServiceKind.Tierpark, b.parkAt)) b.missing.push("Erlebnispark");
+  b.energy();
   b.supply();
   b.lamps();
   b.train();

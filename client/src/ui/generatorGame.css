@@ -1,0 +1,27 @@
+#generator-game { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 10px; background: rgba(56, 45, 54, 0.45); touch-action: none; }
+.gg-card { display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100vw - 20px), calc(100dvh - 118px)); padding: 12px; border-radius: 18px; background: var(--ls-karte); box-shadow: 0 6px 0 rgba(56, 45, 54, 0.32); color: var(--ls-tinte); font: 600 16px/1.25 var(--cl-text); }
+.gg-card header { display: flex; align-items: center; gap: 10px; }
+.gg-card header strong { font: 400 24px/1 var(--cl-sign); }
+.gg-clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ls-rot-text); }
+.gg-x { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: var(--ls-rot); box-shadow: 0 3px 0 var(--ls-rot-tief); color: #fff; font: 700 26px/1 var(--cl-text); }
+.gg-card p { margin: 0; }
+.gg-field { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 3px; padding: 5px; border-radius: 12px; background: var(--ls-pflaume); }
+.gg-field button { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: 6px; background: #75636f; touch-action: manipulation; }
+.gg-field svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gg-turn { transform-origin: 50px 50px; transition: transform 0.16s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.gg-coat, .gg-core { fill: none; stroke-linecap: butt; }
+.gg-coat { stroke: #3c3039; stroke-width: 20; }
+.gg-core { stroke: #a4929d; stroke-width: 9; }
+.gg-knot { fill: #a4929d; }
+.gg-gen { fill: var(--ls-rot); stroke: #3c3039; stroke-width: 5; }
+.gg-bolt { fill: var(--ls-gelb); }
+.gg-home { fill: #cbb9a4; stroke: #3c3039; stroke-width: 5; stroke-linejoin: round; }
+.gg-win { fill: #54464f; }
+.gg-field .on .gg-core { stroke: var(--ls-gelb); }
+.gg-field .on .gg-knot { fill: var(--ls-gelb); }
+.gg-field .on .gg-home { fill: #f6ebd9; }
+.gg-field .on .gg-win { fill: var(--ls-gelb); }
+#generator-game[data-done] .gg-field { animation: gg-win 0.45s ease-in-out 2; }
+@keyframes gg-win { 50% { background: var(--ls-gelb); } }
+@media (prefers-reduced-motion: reduce) { .gg-turn { transition: none; } #generator-game[data-done] .gg-field { animation: none; } }
+@media (max-height: 500px) { .gg-card { width: min(640px, calc(100vw - 20px)); display: grid; grid-template-columns: minmax(0, 1fr) calc(100dvh - 44px); grid-template-rows: auto 1fr; } .gg-field { grid-column: 2; grid-row: 1 / 3; } .gg-card header { flex-wrap: wrap; } }

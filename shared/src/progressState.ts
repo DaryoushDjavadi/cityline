@@ -6,6 +6,7 @@ import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
 import { cloneLogistics, type LogisticsState } from "./logistics.ts";
 import { cloneConstruction, type ConstructionState } from "./construction.ts";
+import { clonePower, type PowerState } from "./powerState.ts";
 import { cloneWildlife, type WildlifeState } from "./wildlife.ts";
 
 export const FIRST_EVENT_DELAY = 360;
@@ -112,6 +113,8 @@ export interface CityProgress {
   orders?: OrderBoard;
   /** Zoo: habitats' contents and animals. Missing on old saves (created on first step). */
   zoo?: ZooState;
+  /** Electricity: batteries, sales, switched off quarters. Missing on old saves (created on first step). */
+  power?: PowerState;
   /** 0.139: Forschungsboote, Fundstücke, Sammelbuch. Missing until the first boat. */
   sea?: SeaState;
   /** 0.146: Speditionen, Fahrer & fahrende LKWs. Missing on old saves. */
@@ -242,6 +245,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     challenge,
     ...(p.orders ? { orders: cloneOrders(p.orders) } : {}),
     ...(p.zoo ? { zoo: cloneZoo(p.zoo) } : {}),
+    ...(p.power ? (() => { const power = clonePower(p.power); return power ? { power } : {}; })() : {}),
     ...(p.sea ? (() => { const sea = cloneSea(p.sea); return sea ? { sea } : {}; })() : {}),
     ...(p.logistics ? (() => { const logistics = cloneLogistics(p.logistics); return logistics ? { logistics } : {}; })() : {}),
     ...(p.construction ? (() => { const construction = cloneConstruction(p.construction); return construction ? { construction } : {}; })() : {}),

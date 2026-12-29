@@ -13,11 +13,12 @@ import { MINE_FURNACE, MINE_WORKER_INCOME, ORE_PER_WORKER, ORE_STOCK_MAX, STEEL_
 import { WOOD_PER_WORKER, WOOD_STOCK_MAX, hasSawmillNear, lumberStatus } from "./lumber.ts";
 import { isSupplyBoosted, logisticsDriverUpkeep, stepLogistics, SUPPLY_INCOME_BOOST } from "./logistics.ts";
 import { stepWildlife } from "./wildlife.ts";
-import { constructionWorkerUpkeep, greenhouseFoodProduction, hasHouseUpgrade, HOUSE_UPGRADES, houseUpgradeRentBonus, solarPowerCapacity, stepConstruction } from "./construction.ts";
+import { constructionWorkerUpkeep, greenhouseFoodProduction, hasHouseUpgrade, HOUSE_UPGRADES, houseUpgradeRentBonus, stepConstruction } from "./construction.ts";
 import { DIRS, ROAD_FLAG, cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { isWorkplace } from "./people.ts";
 import { computeTraffic } from "./traffic.ts";
 import { railBooks } from "./monorail.ts";
+import { isPlant, PLANTS, powerBook, readPowerNet, shedCells, stepPower } from "./power.ts";
 import {
   POST_SLOTS,
   POWER_BIT,
@@ -29,7 +30,8 @@ import {
   type SimMeta,
 } from "./types.ts";
 
-export const POWER_CAPACITY = 420;
+/** Full output of the gas plant, the first one everybody builds. */
+export const POWER_CAPACITY = PLANTS[ServiceKind.Power]!.max;
 export const WATER_CAPACITY = 520;
 /** Chebyshev radius: a building is supplied if it (or its zone group) touches a live line, pipe, lamp, plant, or supplied building. */
 export const SUPPLY_REACH = 1;
@@ -59,18 +61,14 @@ function clampDemand(value: number): number {
 export function computeStats(city: CityState): CityStats {
   let population = 0;
   let jobs = 0;
-  let powerCapacity = 0;
   let waterCapacity = 0;
-  let powerUsed = 0;
   let waterUsed = 0;
 
   const count = city.width * city.height;
   const staff = staffCounts(city);
   for (let index = 0; index < count; index += 1) {
-    if (city.services[index] === ServiceKind.Power) powerCapacity += Math.round(POWER_CAPACITY * (cellBudget(city, index) / 100));
     if (city.services[index] === ServiceKind.Water) waterCapacity += Math.round(WATER_CAPACITY * (cellBudget(city, index) / 100));
     if (city.services[index] === ServiceKind.SnowCannon && isSnowCannonActive(city, index)) {
-      powerUsed += 2;
       waterUsed += 2;
     }
     const level = city.levels[index];
@@ -78,7 +76,6 @@ export function computeStats(city: CityState): CityStats {
     const zone = city.zones[index];
     if (zone === Zone.Residential) population += level * 12;
     const use = utilityUse(zone, level);
-    if ((city.utility[index] & POWER_BIT) !== 0) powerUsed += use;
     if ((city.utility[index] & WATER_BIT) !== 0) waterUsed += use;
   }
   for (let index = 0; index < city.posts.length; index += 1) {
@@ -86,7 +83,7 @@ export function computeStats(city: CityState): CityStats {
     if (workplace < 0) continue;
     if (isWorkplace(city, workplace)) jobs += 1;
   }
-  powerCapacity += solarPowerCapacity(city);
+  const book = powerBook(city);
   const produced = foodProductionFromStaff(city, staff);
   const oreOut = oreProductionFromStaff(city, staff);
   const woodOut = woodProductionFromStaff(city, staff);
@@ -94,8 +91,8 @@ export function computeStats(city: CityState): CityStats {
   return {
     population,
     jobs,
-    powerCapacity,
-    powerUsed,
+    powerCapacity: Math.round(book.supply + Math.max(0, -book.battery.flow)),
+    powerUsed: book.need,
     waterCapacity,
     waterUsed,
     traffic: computeTraffic(city).score,
@@ -179,7 +176,8 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 /** Power and water for the whole map. Runs every step and after every click, but only calculates when something it depends on changed. */
 export function refreshUtilities(city: CityState): void {
   const inputs = supplyInputs(city);
-  const solar = city.width + ":" + JSON.stringify(city.progress?.construction?.upgrades ?? null);
+  const power = city.progress?.power;
+  const solar = city.width + ":" + (power?.shed ?? 0) + ":" + (power?.order ?? 0) + ":" + JSON.stringify(city.progress?.construction?.upgrades ?? null);
   const known = supplyMemo.get(city);
   if (known && known.solar === solar && sameBytes(known.inputs, inputs)) {
     city.utility.set(known.utility);
@@ -191,7 +189,11 @@ export function refreshUtilities(city: CityState): void {
 
 function calculateUtilities(city: CityState): void {
   city.utility.fill(0);
-  supplyNetwork(city, ServiceKind.Power, POWER_BIT, POWER_CAPACITY, city.lines);
+  // Who hangs on the net; whether it is enough for everybody is a matter of power.ts
+  supplyNetwork(city, ServiceKind.Power, POWER_BIT, Infinity, city.lines);
+  readPowerNet(city);
+  const power = city.progress?.power;
+  if (power && power.shed > 0) for (const index of shedCells(city, power.shed, power.order)) city.utility[index]! &= ~POWER_BIT;
   supplyNetwork(city, ServiceKind.Water, WATER_BIT, WATER_CAPACITY, city.pipes);
 }
 
@@ -228,12 +230,36 @@ function conducts(city: CityState, layer: Uint8Array, index: number, bit: number
   return isSupplyBuilding(city, index) && (city.utility[index] & bit) !== 0;
 }
 
+/** Plants of this net: any power plant, or the water works. */
+function feeds(kind: number, bit: number): boolean {
+  return bit === POWER_BIT ? isPlant(kind) : kind === ServiceKind.Water;
+}
+
+/** Plants in the water reach the nearest cable or house on land by a cable on the sea bed. */
+const CABLE = 4;
+function landCable(city: CityState, source: number, layer: Uint8Array, bit: number, seed: (index: number, dist: number) => void): void {
+  const { x, y } = cellCoords(city, source);
+  let best = -1;
+  let dist = 99;
+  for (let dy = -CABLE; dy <= CABLE; dy += 1) {
+    for (let dx = -CABLE; dx <= CABLE; dx += 1) {
+      if (!inBounds(city, x + dx, y + dy)) continue;
+      const next = cellIndex(city, x + dx, y + dy);
+      if (next === source || Math.hypot(dx, dy) >= dist) continue;
+      if (!isLink(layer, next) && city.services[next] !== ServiceKind.Lamp) continue;
+      best = next;
+      dist = Math.hypot(dx, dy);
+    }
+  }
+  if (best >= 0) { city.utility[best]! |= bit; seed(best, 0); }
+}
+
 function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach: number, layer: Uint8Array): void {
   const count = city.width * city.height;
   const sources: number[] = [];
   const solarSources: number[] = [];
   for (let index = 0; index < count; index += 1) {
-    if (city.services[index] === kind) sources.push(index);
+    if (feeds(city.services[index]!, bit)) sources.push(index);
     else if (bit === POWER_BIT && city.zones[index] === Zone.Residential && city.levels[index] > 0 && hasHouseUpgrade(city, index, "solar")) {
       solarSources.push(index);
     }
@@ -267,6 +293,7 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
         const next = cellIndex(city, nx, ny);
         if (conducts(city, layer, next, bit)) seed(next, 0);
       }
+      if (city.terrain[source] === 1) landCable(city, source, layer, bit, seed);
     }
     // Supplied buildings seed the flood so lines on their far side light up.
     for (const index of takers) {
@@ -303,7 +330,7 @@ function supplyNetwork(city: CityState, kind: number, bit: number, capacityEach:
     // Drop previous building supply, keep plants / live lines / lamps, then reassign by distance.
     for (let index = 0; index < count; index += 1) {
       if ((city.utility[index] & bit) === 0) continue;
-      if (city.services[index] === kind) continue;
+      if (feeds(city.services[index]!, bit)) continue;
       // A building on top of a line takes from the plant like any other
       if (isLink(layer, index) && (city.zones[index] === Zone.None || isRoad(city, index))) continue;
       if (bit === POWER_BIT && city.services[index] === ServiceKind.Lamp) continue;
@@ -399,7 +426,7 @@ function touchesSuppliedNeighbor(city: CityState, index: number, bit: number, la
     // A live line (or street lamp for power) right next to a building supplies it, also without a zoned neighbour.
     if (isLink(layer, next)) return true;
     if (bit === POWER_BIT && city.services[next] === ServiceKind.Lamp) return true;
-    if (city.services[next] === (bit === POWER_BIT ? ServiceKind.Power : ServiceKind.Water)) return true;
+    if (feeds(city.services[next]!, bit)) return true;
   }
   return false;
 }
@@ -414,7 +441,7 @@ function carrierDistance(city: CityState, index: number, layer: Uint8Array, dist
       const ny = y + dy;
       if (!inBounds(city, nx, ny)) continue;
       const carrier = cellIndex(city, nx, ny);
-      if (city.services[carrier] === kind) best = Math.min(best, 0);
+      if (feeds(city.services[carrier]!, bit)) best = Math.min(best, 0);
       // Touching an already-supplied building connects you to the network.
       if ((dx !== 0 || dy !== 0) && isSupplyBuilding(city, carrier) && (city.utility[carrier] & bit) !== 0) {
         best = Math.min(best, Math.max(Math.abs(dx), Math.abs(dy)));
@@ -431,10 +458,9 @@ function carrierDistance(city: CityState, index: number, layer: Uint8Array, dist
 /** Live line/pipe/lamp/plant/supplied building within Chebyshev SUPPLY_REACH of this cell. */
 export function supplyTouches(city: CityState, index: number, bit: number): boolean {
   if (index < 0 || index >= city.utility.length) return false;
-  if ((city.utility[index] & bit) !== 0 && (isLink(bit === POWER_BIT ? city.lines : city.pipes, index) || city.services[index] === (bit === POWER_BIT ? ServiceKind.Power : ServiceKind.Water))) {
+  if ((city.utility[index] & bit) !== 0 && (isLink(bit === POWER_BIT ? city.lines : city.pipes, index) || feeds(city.services[index]!, bit))) {
     return true;
   }
-  const kind = bit === POWER_BIT ? ServiceKind.Power : ServiceKind.Water;
   const layer = bit === POWER_BIT ? city.lines : city.pipes;
   const { x, y } = cellCoords(city, index);
   for (let dy = -SUPPLY_REACH; dy <= SUPPLY_REACH; dy += 1) {
@@ -444,7 +470,7 @@ export function supplyTouches(city: CityState, index: number, bit: number): bool
       const ny = y + dy;
       if (!inBounds(city, nx, ny)) continue;
       const carrier = cellIndex(city, nx, ny);
-      if (city.services[carrier] === kind) return true;
+      if (feeds(city.services[carrier]!, bit)) return true;
       if (bit === POWER_BIT && city.services[carrier] === ServiceKind.Lamp && (city.utility[carrier] & POWER_BIT) !== 0) return true;
       if (isLink(layer, carrier) && (city.utility[carrier] & bit) !== 0) return true;
       if (isSupplyBuilding(city, carrier) && (city.utility[carrier] & bit) !== 0) return true;
@@ -827,7 +853,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
   return {
     // 0.141: from Dorf (48 Einwohner) on, taxes per building sink gently with city size (big cities
     // earn less per house), so money grows slower later without touching the first small town.
-    income: Math.floor(applyBoost(city, income, sizeTaxFactor(city)) + (zoo?.income ?? 0) + rail.income),
+    income: Math.floor(applyBoost(city, income, sizeTaxFactor(city)) + (zoo?.income ?? 0) + rail.income + powerBook(city).sale),
     upkeep: maintenanceCost(city) + Math.round(zoo?.cost ?? 0) + rail.upkeep + cityUpkeep(city) + logisticsDriverUpkeep(city) + constructionWorkerUpkeep(city),
   };
 }
@@ -988,7 +1014,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
   const boostedSum = applyBoost(city, baseSum, sizeFactor);
   const zoo = city.progress && !city.progress.off ? city.progress.zoo : undefined;
   const rail = railBooks(city);
-  const parkAndRailIncome = (zoo?.income ?? 0) + rail.income;
+  const parkAndRailIncome = (zoo?.income ?? 0) + rail.income + powerBook(city).sale;
   const totalIncome = Math.floor(boostedSum + parkAndRailIncome);
 
   const buildingsAndServices = maintenanceCost(city);
@@ -1012,7 +1038,7 @@ export function cityEconomyBreakdown(city: CityState): EconomyBreakdown {
 
   let nextTip = "Gute Balance — Überschuss in Wahrzeichen, Erlebnispark oder Logistik investieren.";
   if (stats.powerCapacity > 0 && stats.powerUsed >= stats.powerCapacity * 0.9) {
-    nextTip = "Stromnetz am Limit — neues Kraftwerk oder Solar-Upgrades auf Wohnhäusern bauen.";
+    nextTip = "Der Strom wird knapp: Kraftwerk, Windrad oder Batteriespeicher bauen.";
   } else if (stats.waterCapacity > 0 && stats.waterUsed >= stats.waterCapacity * 0.9) {
     nextTip = "Wasserversorgung knapp — weiteres Wasserwerk spart Steuerverluste.";
   } else if (unservedHomes > 0) {
@@ -1095,11 +1121,13 @@ export function stepSimulation(city: CityState): void {
   if (!city.relaxed) claimGoals(city);
   stepProgress(city);
   stepWildlife(city);
+  if (stepPower(city)) refreshUtilities(city);
   if (city.tick % GROWTH_EVERY === 0) {
     updateDemand(city);
     educate(city);
     const ledger = cityLedger(city);
     city.funds = Math.max(0, Math.min(MONEY_CAP, city.funds + ledger.income - ledger.upkeep));
+    if (city.progress?.power) city.progress.power.sold += powerBook(city).sale;
     settleFood(city);
     settleMine(city);
     settleLumber(city);

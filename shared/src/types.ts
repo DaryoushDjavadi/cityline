@@ -1,3 +1,4 @@
+import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
 import { cloneProgress, type CityProgress } from "./progressState.ts";
@@ -87,6 +88,13 @@ export const ServiceKind = {
   /** Meereswelt on 3×3 cells: the aquarium for the fish the divers keep (centre and its eight other cells). */
   Seaworld: 45,
   SeaworldPart: 46,
+  /** Electricity: see power.ts. Wave and hydro plants stand in the water. */
+  WindTurbine: 47,
+  SolarPark: 48,
+  WavePlant: 49,
+  HydroPlant: 50,
+  CoalPlant: 51,
+  Battery: 52,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -254,6 +262,7 @@ export type Command =
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
   | { type: "sea"; sea: SeaOp }
+  | PowerCommand
   /** 0.140: move one city building (service or built lot) to a free cell. Free, keeps its state. */
   | { type: "move"; from: number; to: number }
   /** 0.198: rotate one placed city building by 90° clockwise (or to explicit 0–3 facing). */
@@ -430,6 +439,7 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
 
 export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): void {
   unpackCells(state, packed);
+  staleNets.add(state);
   state.tick = meta.tick;
   state.revision = meta.revision;
   state.rng = meta.rng;

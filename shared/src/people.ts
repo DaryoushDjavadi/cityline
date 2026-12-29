@@ -1,3 +1,4 @@
+import { coalDirt } from "./power.ts";
 import { homeCells } from "./cells.ts";
 import { moodBonus } from "./progress.ts";
 import { climateAt, isCommuting, isNightShift, isOnDuty, lifeActivity } from "./climate.ts";
@@ -632,7 +633,7 @@ export function houseHappiness(city: CityState, home: number, retail?: ReturnTyp
   const rail = railRelief(city, home) ? RAIL_HAPPY_BONUS : 0;
   const upgradeMood = houseUpgradeMoodBonus(city, home);
   const retailMood = retailMoodDelta(city, home, retail);
-  const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + upgradeMood + retailMood + moodBonus(city, home)));
+  const score = Math.max(0, Math.min(1, 0.28 + utility + park + clinic + meals + rail + (beach ? 0.38 : 0) + upgradeMood + retailMood + moodBonus(city, home) - coalDirt(city, home)));
   const label = beach ? "Strandglück" : score >= HAPPY_SMILE ? "sehr glücklich" : score >= 0.55 ? "zufrieden" : "unzufrieden";
   return { score, beach, tax: beach ? 0.42 : 0, label };
 }

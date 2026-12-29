@@ -92,6 +92,12 @@ export function cityBuildingHeight(city: CityState, index: number): number {
   if (service !== ServiceKind.None && service !== ServiceKind.Lamp) {
     switch (service) {
       case ServiceKind.Power: return 7.8;
+      case ServiceKind.WindTurbine: return 19;
+      case ServiceKind.SolarPark: return 2.6;
+      case ServiceKind.WavePlant: return 4;
+      case ServiceKind.HydroPlant: return 5;
+      case ServiceKind.CoalPlant: return 12;
+      case ServiceKind.Battery: return 3.6;
       case ServiceKind.Water: return 6.4;
       case ServiceKind.School: return 5.2;
       case ServiceKind.Clinic: return 5.8;

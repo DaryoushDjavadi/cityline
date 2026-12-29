@@ -185,7 +185,13 @@ export const BUILD_MENU: BuildCategory[] = [
     icon: "utility",
     blurb: "Strom, Wasser, Versorgungsleitungen und Straßenlaternen.",
     items: [
-      service("power", ServiceKind.Power, "Kraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
+      service("power", ServiceKind.Power, "Gaskraftwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
+      service("windmill", ServiceKind.WindTurbine, "Windrad", ["Freies Land, am besten hoch oder am Meer", "danach Leitung ziehen"], undefined, "Strom"),
+      service("solarpark", ServiceKind.SolarPark, "Solarpark", ["Freies Land", "danach Leitung ziehen"], undefined, "Strom"),
+      service("waveplant", ServiceKind.WavePlant, "Wellenkraftwerk", ["Im Meer, bis 3 Felder vor der Küste", "Kabel zur nächsten Leitung (4 Felder) liegt von selbst"], undefined, "Strom"),
+      service("hydroplant", ServiceKind.HydroPlant, "Wasserkraftwerk", ["In Fluss oder See, direkt am Ufer", "Kabel zur nächsten Leitung (4 Felder) liegt von selbst"], undefined, "Strom"),
+      service("coalplant", ServiceKind.CoalPlant, "Kohlekraftwerk", ["Straße direkt daneben", "Bergwerk mit Kohle für volle Leistung", "Abstand zu Häusern"], undefined, "Strom"),
+      service("battery", ServiceKind.Battery, "Batteriespeicher", ["Freies Land", "an Leitung oder versorgtes Haus"], undefined, "Strom"),
       service("water", ServiceKind.Water, "Wasserwerk", ["Freies Land", "danach Leitung ziehen"], undefined, "Wasser"),
       { tool: "line", label: "Leitung", name: "Versorgungsleitung", cost: COST.line, per: "pro Feld", group: "Netze", blurb: "Eine Leitung für Strom und Wasser — darf später direkt mit Häusern überbaut werden.", needs: ["Beginnt am Werk oder an einer Leitung"] },
       service("lamp", ServiceKind.Lamp, "Laterne", ["Auf Straße oder Leitung", "Leitet Strom weiter"], "Leuchtet nachts warm und hellt die Straße drumherum auf.", "Licht"),
@@ -301,6 +307,8 @@ export interface BuildMenu {
    * Free-city rank gates advanced tiles. Pass levelMode true in Level-Modus so every building stays available.
    */
   setUnlock: (rank: number, levelMode?: boolean) => void;
+  /** Why a tool is still closed, or null. */
+  lockOf: (tool: ToolId) => string | null;
   /** Hotkey 1–6: open that category's palette (toggles if already open). */
   selectCategory: (index: number) => void;
   /** Hotkey inside the open palette; returns the tool or null. */
@@ -585,6 +593,10 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
           delete entry.button.dataset.locked;
         }
       }
+    },
+    lockOf(tool) {
+      const entry = itemByTool.get(tool);
+      return entry ? rankLock(entry.item) ?? locked.get(tool) ?? null : null;
     },
     setUnlock(rank, inLevel = false) {
       const nextRank = Math.max(0, Math.floor(rank));

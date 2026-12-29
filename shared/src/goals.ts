@@ -1,3 +1,4 @@
+import { isPlant } from "./power.ts";
 import { cellsWith } from "./cells.ts";
 import { RANKS } from "./progress.ts";
 import { isBridge, isRoad } from "./city.ts";
@@ -168,7 +169,7 @@ export function goalStep(city: CityState, bit: number): GoalStep | null {
     case 2: return { label: "Haus bauen", tool: "cottage" };
     case 4: {
       if (home(0) < 0) return { label: "Haus bauen", tool: "cottage" };
-      if (service(ServiceKind.Power) < 0) return { label: "Kraftwerk bauen", tool: "power" };
+      if (!city.services.some((entry) => isPlant(entry))) return { label: "Kraftwerk bauen", tool: "power" };
       if (service(ServiceKind.Water) < 0) return { label: "Wasserwerk bauen", tool: "water" };
       return { label: "Leitung legen", tool: "line" };
     }

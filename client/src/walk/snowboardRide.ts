@@ -92,6 +92,8 @@ export interface SnowboardStartOpts {
   playerId?: string;
   /** Metres beside the middle of the run at the start: friends do not stand in each other. */
   aside?: number;
+  /** Start here on the mountain instead of at the top station. */
+  startAt?: { x: number; z: number };
   rideLift?: boolean;
   /** Friends sitting on a lift right now. */
   liftSeats?: () => LiftSeat[];
@@ -229,6 +231,8 @@ export class SnowboardRide {
   private grindObs: FunparkObstacle | null = null;
   private grindDir: 1 | -1 = 1;
   private grindCooldown = 0;
+  /** The rail just jumped off, with everything joined to it: it may not pull the rider back before the landing. */
+  private readonly leftRail = new Set<number>();
   private grindTime = 0;
   private grindsDone = 0;
 
@@ -719,12 +723,21 @@ export class SnowboardRide {
     this.combo = 0;
 
     // Beside the summit station, in the middle of the run
+    const at = this.opts.startAt;
+    this.opts.startAt = undefined;
     const start = pistePoint(this.route, this.route.path.length);
     const aside = this.opts.aside ?? 0;
     this.runAt = this.route.path.length;
-    const down = pisteDownYaw(this.route, this.runAt);
-    this.x = start.x + Math.cos(down) * aside;
-    this.z = start.z - Math.sin(down) * aside;
+    let down = pisteDownYaw(this.route, this.runAt);
+    this.x = (at ?? start).x + Math.cos(down) * aside;
+    this.z = (at ?? start).z - Math.sin(down) * aside;
+    if (at) {
+      // Nose where it goes down
+      const here = (x: number, z: number): number => this.heightAt(this.x + x, this.z + z);
+      const fallX = here(-3, 0) - here(3, 0);
+      const fallZ = here(0, -3) - here(0, 3);
+      if (Math.hypot(fallX, fallZ) > 0.1) down = Math.atan2(fallX, fallZ);
+    }
     this.y = this.heightAt(this.x, this.z);
     this.safe = { x: this.x, z: this.z };
     this.yaw = down;
@@ -833,6 +846,8 @@ export class SnowboardRide {
     if (this.busy) return false;
     if (this.grinding) {
       const board = this.grindBoard;
+      const rail = this.grindObs;
+      const railDir = this.grindDir;
       // Pop off rail/box with bonus!
       this.finishGrind(true);
       this.takeOff(7 + power * 3.4);
@@ -840,10 +855,19 @@ export class SnowboardRide {
       else {
         // Leaning to a side jumps off that way
         const side = this.steerInput();
-        if (Math.abs(side) > 0.3) {
-          this.vx += Math.cos(this.yaw) * side * 5.2;
-          this.vz -= Math.sin(this.yaw) * side * 5.2;
-          this.grindCooldown = 0.9;
+        // Straight up drifts off a little as well, so the landing is beside the rail and not inside it
+        const push = Math.abs(side) > 0.3 ? side * 5.2 : (this.grindSide || 1) * 2.6;
+        this.vx += Math.cos(this.yaw) * push;
+        this.vz -= Math.sin(this.yaw) * push;
+        this.leftRail.clear();
+        for (const dir of [railDir, -railDir as 1 | -1]) {
+          let at = rail;
+          for (let way = dir, n = 0; at && n < 12; n += 1) {
+            this.leftRail.add(at.cell);
+            const next = nextGrind(this.obstacles, at, way);
+            at = next && !this.leftRail.has(next.obstacle.cell) ? next.obstacle : null;
+            if (next) way = next.dir;
+          }
         }
       }
       return true;
@@ -2007,7 +2031,9 @@ export class SnowboardRide {
   }
 
   private checkFunparkInteractions(): void {
+    if (!this.airborne) this.leftRail.clear();
     for (const obs of this.obstacles) {
+      if (this.leftRail.has(obs.cell)) continue;
       const dx = this.x - obs.x;
       const dz = this.z - obs.z;
       const d2 = dx * dx + dz * dz;
@@ -2022,7 +2048,8 @@ export class SnowboardRide {
         const beside = Math.abs(dx * axisZ - dz * axisX);
         // Only from the end or the side in roughly its direction, with a good piece of it still ahead
         if (Math.abs(dot) < Math.hypot(this.vx, this.vz) * 0.5 || beside > 2.4 || along < -obs.len / 2 - 1.2 || along > obs.len / 2 - 1.5) continue;
-        if (this.y > obs.y + 7) continue;
+        // Out of the air only on the way down and close above it
+        if (this.y > obs.y + 7 || (this.airborne && (this.vy > 1 || this.y > obs.y + GRIND_TOP + 1.6 + Math.abs(obs.rise) * obs.len * 0.5))) continue;
         this.grindDir = dot >= 0 ? 1 : -1;
         this.grinding = true;
         this.grindObs = obs;
