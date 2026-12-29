@@ -167,3 +167,27 @@
 #coop-toast span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 @keyframes coop-toast { from { opacity: 0; transform: translate(-50%, 10px); } }
 #lobby .city-foot span { font: inherit; color: inherit; }
+
+/* Lobby: eine einzige Stadt online nimmt die ganze Breite */
+#live-rooms .live-card:only-child { grid-column: 1 / -1; }
+#live-rooms .live-card:only-child .live-chip, #live-rooms .live-chip { font-size: 14px; color: var(--ls-tinte); background: var(--ls-karte-3); }
+@media (max-width: 760px) {
+  #lobby .profile-panel, #lobby .profile-chip { width: 100%; }
+  #park-view .pk-hint, #park-view .pk-toast { font-size: 14px; line-height: 1.25; }
+}
+#lobby #lobby-back, #lobby #save-city { min-height: 44px; }
+#live-rooms .live-tag { font-size: 14px; }
+/* Handy quer: flachere Menüs, mehr Sicht */
+@media (max-height: 520px) and (orientation: landscape) {
+  .hm-list .hm-card { grid-template: "bild name" 1fr "bild preis" auto / 48px auto; align-content: center; justify-items: start; align-items: center; column-gap: 6px; width: auto; min-width: 118px; min-height: 58px; padding: 4px 12px 4px 4px; text-align: left; }
+  .hm-list .hm-card img { grid-area: bild; width: 48px; height: 48px; }
+  .hm-list .hm-card i { min-height: 0; }
+  .hm-list .hm-card i:empty { display: none; }
+  #park-view .pk-info { height: auto; align-self: center; align-content: center; }
+  body:not([data-walk="on"]) #park-view .pk-tray:not(:has(.pk-subs)) .pk-info { grid-area: 1 / 2; }
+}
+#park-view .stf-pm { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; line-height: 1; }
+@media (max-width: 760px) {
+  #park-view .stf-res { display: none; }
+  #park-view .stf-panel small, #park-view [class*="stf-"] small { overflow: visible; text-overflow: clip; white-space: normal; }
+}
