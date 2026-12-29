@@ -38,6 +38,7 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
     sum("front", "Einen Frontflip landen", "frontflip"),
     once("p2", "5.000 Punkte in einer Abfahrt", "points", 5000),
     sum("groomer", "Über die Pistenraupe springen", "groomer"),
+    sum("tow", "300 m vom Schneemobil ziehen lassen", "tow", 3),
     once("spin7", "Eine 720 landen", "spin", 4),
     once("double", "Einen doppelten Flip landen", "flips", 2),
     once("p3", "15.000 Punkte in einer Abfahrt", "points", 15000),

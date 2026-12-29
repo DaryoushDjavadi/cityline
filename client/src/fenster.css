@@ -215,3 +215,10 @@ body #family-dir.family-dir > .fd-head { position: sticky; top: 0; z-index: 2; p
   body #family-dir.family-dir { top: calc(env(safe-area-inset-top) + 74px); }
   body :is(#demand, #roster, #chat) { left: 8px; right: 8px; width: auto; max-width: none; }
 }
+.roster-away { margin-top: 14px; }
+.roster-away[hidden] { display: none; }
+.roster-away h3 { margin: 0 0 6px; font: 400 17px/1.1 var(--cl-sign); }
+.roster-away p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--ls-karte-3); font-size: 15px; line-height: 1.25; }
+.roster-away p + p { margin-top: 5px; }
+.roster-away span { font-size: 14px; }
+#lobby .roster-away { margin: 0 0 16px; }

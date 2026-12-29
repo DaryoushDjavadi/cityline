@@ -865,6 +865,15 @@ export function liftChairToJoin(model: number, length: number, cell: number, oth
   return null;
 }
 
+/** The snowmobile somebody hangs on, as it goes to the friends. */
+export function cleanTow(value: unknown): { x: number; z: number; yaw: number; host?: string } | null {
+  if (!value || typeof value !== "object") return null;
+  const { x, z, yaw, host } = value as Record<string, unknown>;
+  if (![x, z, yaw].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  const spot = (n: unknown): number => Math.max(-800, Math.min(800, n as number));
+  return { x: spot(x), z: spot(z), yaw: Math.atan2(Math.sin(yaw as number), Math.cos(yaw as number)), ...(typeof host === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(host) ? { host } : {}) };
+}
+
 export function cleanLiftSeat(value: unknown): { cell: number; along: number; seat: number } | null {
   if (!value || typeof value !== "object") return null;
   const { cell, along, seat } = value as Record<string, unknown>;

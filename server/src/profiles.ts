@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import path from "node:path";
 import type { Express, Request, Response } from "express";
 import { isReadyMade } from "../../shared/src/showTowns.ts";
-import { OPEN_PROFILES, cleanCloudCode, cleanOpenKey, type CloudCity, type CloudDoc, type OpenProfile } from "../../shared/src/cloudCode.ts";
+import { OPEN_PROFILES, cleanCloudCode, cleanOpenKey, type CloudCity, type CloudDoc, type LastPlayed, type OpenProfile } from "../../shared/src/cloudCode.ts";
 import { applyWallet, cleanWallet, cleanWalletOps, type Wallet } from "../../shared/src/wallet.ts";
 import { raceRequest } from "./races.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
@@ -26,6 +26,23 @@ export function attachProfiles(app: Express, dataDir: string, giveToCity: (code:
   const cityFile = (key: string, id: string): string => path.join(dir, `${key}.${id}.city.json`);
 
   const walletFile = (key: string): string => path.join(dir, `${key}.geld.json`);
+
+  /** When and where this player was in the game last. */
+  const seenFile = (key: string): string => path.join(dir, `${key}.da.json`);
+  const readSeen = (key: string, doc: CloudDoc): LastPlayed["seen"] => {
+    try {
+      const { at, city } = JSON.parse(readFileSync(seenFile(key), "utf8")) as { at?: unknown; city?: unknown };
+      if (typeof at === "number" && at > 0) return { at, city: typeof city === "string" ? city : "" };
+    } catch {
+      // never told us: the newest own city says about as much
+    }
+    let best: LastPlayed["seen"] = null;
+    for (const [code, city] of Object.entries(doc.cities)) {
+      const at = Date.parse(city.savedAt) || 0;
+      if (!city.gone && !isReadyMade(code) && at > (best?.at ?? 0)) best = { at, city: city.name };
+    }
+    return best;
+  };
 
   const raceFile = (city: string): string => path.join(dataDir, "races", `${city}.json`);
   const readWallet = (key: string): Wallet => cleanWallet(existsSync(walletFile(key)) ? JSON.parse(readFileSync(walletFile(key), "utf8")) : null);
@@ -145,6 +162,33 @@ export function attachProfiles(app: Express, dataDir: string, giveToCity: (code:
     doc.hidden = true;
     write(docFile(key), JSON.stringify(doc));
     response.json({ ok: true });
+  });
+
+  /** Sent every other minute while somebody plays. */
+  route("seen", (body, key, response) => {
+    if (!existsSync(docFile(key))) return bad(response, 404, "missing");
+    const city = typeof body.city === "string" ? body.city.replace(/\s+/g, " ").trim().slice(0, 48) : "";
+    write(seenFile(key), JSON.stringify({ at: Date.now(), city }));
+    response.json({ ok: true });
+  });
+
+  app.get("/api/seen", (_request: Request, response: Response) => {
+    response.setHeader("Cache-Control", "no-store");
+    const list: LastPlayed[] = [];
+    for (const file of OPEN_PROFILES && existsSync(dir) ? readdirSync(dir).map(String) : []) {
+      if (!/^[0-9a-f]{40}\.json$/.test(file)) continue;
+      const key = file.slice(0, 40);
+      try {
+        const doc = read(key);
+        const { id, name, color } = doc?.profile ?? {};
+        if (!doc || doc.hidden || typeof name !== "string" || typeof id !== "string") continue;
+        list.push({ id: id.slice(0, 64), name: name.slice(0, 24), color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : "#2f9c9c", seen: readSeen(key, doc) });
+      } catch (error) {
+        console.error("[profiles] seen", file, error);
+      }
+    }
+    list.sort((a, b) => (b.seen?.at ?? 0) - (a.seen?.at ?? 0));
+    response.json(list.slice(0, 60));
   });
 
   /** The player's own money: the device sends what happened, the server decides what it was worth. */

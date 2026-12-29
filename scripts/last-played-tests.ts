@@ -1,0 +1,18 @@
+import { agoText, awayFriends, lastPlayedText } from "../client/src/ui/lastPlayed.ts";
+let bad = 0;
+const is = (got: string, want: string): void => { if (got !== want) { bad += 1; console.error(`FEHLER: ${got} statt ${want}`); } };
+const now = new Date(2026, 11, 29, 13, 40).getTime();
+const at = (month: number, day: number, h: number, m: number): number => new Date(2026, month, day, h, m).getTime();
+is(agoText(now - 60_000, now), "gerade eben");
+is(agoText(now + 60_000, now), "gerade eben");
+is(agoText(at(11, 29, 13, 9), now), "vor 31 Minuten");
+is(agoText(at(11, 29, 8, 5), now), "heute um 8:05 Uhr");
+is(agoText(at(11, 28, 23, 50), now), "gestern um 23:50 Uhr");
+is(agoText(at(11, 26, 9, 0), now), "vor 3 Tagen");
+is(agoText(at(10, 3, 9, 0), now), "am 3. November");
+is(lastPlayedText({ seen: { at: now, city: "Lindenau" } }, now), "gerade eben in Lindenau");
+is(lastPlayedText({ seen: null }, now), "noch nie gespielt");
+const friend = (name: string, when: number) => ({ id: name, name, color: "#000000", seen: when ? { at: when, city: "" } : null });
+is(awayFriends([friend("Ich", 9), friend("Paul", 8), friend("paul", 7), friend("Neu", 0), friend("Kim", 5)], ["ich"]).map((f) => f.name).join(), "Paul,Kim");
+console.log(bad ? `${bad} Fehler` : "alles ok");
+if (bad) process.exit(1);

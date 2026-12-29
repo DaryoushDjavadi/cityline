@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.273.0",
+    at: "29. Dez 2026, 13:22 Uhr",
+    title: "Ans Seil vom Schneemobil",
+    items: [
+      "Snowboard und Ski: Ein Schneemobil zieht dich am Seil, den Berg hoch und wieder runter. Knopf „Schneemobil“ oder Taste H, dann kommt ein Fahrer vom Skigebiet zu dir.",
+      "Zu zweit: Fährt ein Freund Schneemobil neben dir, hängst du dich mit „Von … ziehen lassen“ an sein Seil. Lenken schwingt dich raus, Sprünge und Tricks gehen auch am Seil.",
+      "Im Hauptmenü und unter „Spieler“ steht, wann deine Freunde zuletzt gespielt haben und in welcher Stadt.",
+      "Handy: Der linke Stick beim Snowboarden ist wieder rund, und „Absteigen“ liegt nicht mehr auf anderen Anzeigen.",
+    ],
+  },
+  {
     version: "0.272.0",
     at: "29. Dez 2026, 13:02 Uhr",
     title: "Auto, BMX und Schneemobil",

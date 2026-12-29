@@ -44,6 +44,14 @@ export interface OpenProfile {
   biggest: string | null;
 }
 
+/** Who was in the game when, for the lists of friends. */
+export interface LastPlayed {
+  id: string;
+  name: string;
+  color: string;
+  seen: { at: number; city: string } | null;
+}
+
 export function cleanOpenKey(raw: unknown): string | null {
   return OPEN_PROFILES && typeof raw === "string" && /^[0-9a-f]{40}$/.test(raw) ? raw : null;
 }

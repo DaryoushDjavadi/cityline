@@ -101,6 +101,7 @@ import { sportGoals } from "../walk/sportGoals.ts";
 import { liftStyleView } from "../ui/liftStylePanel.ts";
 import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
+import { awayFriends } from "../ui/lastPlayed.ts";
 import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
   withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
@@ -266,6 +267,7 @@ import {
   loadCityAuth,
   markCoopJoined,
   rememberCityPush,
+  type LastPlayed,
   type OpenProfile,
   wasCoopJoined,
   listAllCityIds,
@@ -1857,7 +1859,9 @@ export class Game {
       if (!this.playing || !document.getElementById("lobby")?.hidden) void this.refreshLobby();
     };
     window.setInterval(pollLobby, isDevServer ? 4000 : 12_000);
+    window.setInterval(() => { if (!document.hidden) this.tellPlaying(120_000); }, 10_000);
     document.addEventListener("visibilitychange", pollLobby);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.tellPlaying(20_000); });
     watchForUpdate();
     // Leaving the tab: hand over the last minute too. Coming back: look what other devices did.
     document.addEventListener("visibilitychange", () => {
@@ -2876,7 +2880,7 @@ export class Game {
     const figures = this.view.peerFigures;
     figures.ownId = this.playerId ?? "";
     figures.ownRide = this.landRide.craft ? { craft: this.landRide.craft, speed: this.landRide.body.speed } : null;
-    if (figures.ownRide && this.mode === "multi") this.landRide.guests = figures.guestCount(figures.ownId);
+    if (figures.ownRide && this.mode === "multi") this.landRide.guests = figures.guestCount(figures.ownId) + figures.towed(figures.ownId);
     this.view.update(simDt, this.camera.target);
     if (this.landGuest.active) this.landGuest.step(dt, figures.seat, figures.groundAt);
     this.view.lastUpdateMs = performance.now() - updateStart;
@@ -3253,6 +3257,7 @@ export class Game {
       startAt: at,
       liftSeats: () => (this.mode === "multi" ? this.view.peerFigures.liftSeats() : []),
       treat: this.skiTreat,
+      towBy: (x, z, reach) => (this.mode === "multi" ? this.view.peerFigures.sled(x, z, reach) : null),
       onPose: (pose) => {
         if (this.socket && this.socket.connected) {
           this.socket.emit("snowboard", { ...pose, board: sportGoals.worn });
@@ -5893,7 +5898,10 @@ export class Game {
       { title: "Ansicht aus", also: "Overlay Zonen ausblenden normal", note: "Stadt ohne Farben", run: view("off") },
     ];
     const lift = services.indexOf(ServiceKind.SkiLift);
-    if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Abfahrt Berg", note: "Oben am Gipfel starten", run: () => { pickSort(false); this.startSnowboarding(lift); } }, { title: "Ski fahren", also: "Piste Abfahrt Berg Snowblades", note: "Oben am Gipfel starten", run: () => { pickSort(true); this.startSnowboarding(lift); } }, { title: "Lift fahren", also: "Sessellift Gondel", note: "Im Sessel nach oben", run: () => this.startSnowboarding(lift, true) });
+    if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Abfahrt Berg", note: "Oben am Gipfel starten", run: () => { pickSort(false); this.startSnowboarding(lift); } }, { title: "Ski fahren", also: "Piste Abfahrt Berg Snowblades", note: "Oben am Gipfel starten", run: () => { pickSort(true); this.startSnowboarding(lift); } }, { title: "Vom Schneemobil ziehen lassen", also: "Snowboard Ski Seil Motorschlitten", note: "Ein Fahrer kommt zu dir auf die Piste", run: () => {
+      this.startSnowboarding(lift);
+      this.snowboardRide.toggleTow();
+    } }, { title: "Lift fahren", also: "Sessellift Gondel", note: "Im Sessel nach oben", run: () => this.startSnowboarding(lift, true) });
     const skate = services.indexOf(ServiceKind.Skatepark);
     if (skate >= 0) list.push({ title: "Skateboard fahren", also: "Skatepark", note: "Im Skatepark", run: () => this.skateAt(skate) });
     if (services.indexOf(ServiceKind.Tierpark) >= 0) list.push({ title: "Erlebnispark betreten", also: "Achterbahn Zoo Freizeitpark", note: "Drinnen bauen und fahren", run: () => { this.showCell(cellCoords(this.city, services.indexOf(ServiceKind.Tierpark))); } });
@@ -8534,6 +8542,7 @@ export class Game {
       this.shrinkCompactHud("roster");
     }
     this.rosterOpen = open;
+    if (open) void this.showAway();
     this.hud.setRosterOpen(open);
   }
 
@@ -9400,6 +9409,7 @@ export class Game {
         fetch(apiUrl("/api/rooms"), { cache: "no-store" }).then((response) => response.json() as Promise<RoomListEntry[]>),
         fetch(apiUrl("/api/players"), { cache: "no-store" }).then((response) => response.json() as Promise<OnlinePlayerEntry[]>).catch(() => [] as OnlinePlayerEntry[]),
         isDevServer ? fetch(apiUrl("/api/host")).then((response) => response.json() as Promise<{ urls: string[] }>) : { urls: [] as string[] },
+        this.loadLastPlayed(),
       ]);
       remote = rooms;
       keepLobby(rooms);
@@ -9429,8 +9439,33 @@ export class Game {
     // Auf der Karte „Jetzt online“ steht, wer gerade in der Stadt spielt.
     this.hud.setRooms(mergedRooms);
     this.hud.setLobbyPlayers(this.buildLobbyPlayers(online));
+    this.hud.setAway(awayFriends(this.lastPlayed, [this.myName(), ...online.map((entry) => entry.name)]));
     this.hud.setContinueVisible(local.length > 0);
     this.refreshProfileStats();
+  }
+
+  private lastPlayed: LastPlayed[] = [];
+  private playedAt = 0;
+
+  private async loadLastPlayed(): Promise<void> {
+    try {
+      const list = (await (await fetch(apiUrl("/api/seen"), { cache: "no-store" })).json()) as LastPlayed[];
+      if (Array.isArray(list)) this.lastPlayed = list;
+    } catch {
+      // Offline, or an older server
+    }
+  }
+
+  /** Friends can see when one played last. */
+  private tellPlaying(pause: number): void {
+    if (!this.playing || !this.profileId || document.body.dataset.lobby === "open" || performance.now() - this.playedAt < pause) return;
+    this.playedAt = performance.now();
+    this.cloud.seen(this.profileId, this.cityLabel());
+  }
+
+  private async showAway(): Promise<void> {
+    await this.loadLastPlayed();
+    this.hud.setAway(awayFriends(this.lastPlayed, [this.myName(), ...this.peers.map((peer) => peer.name)]));
   }
 
   private buildLobbyPlayers(online: OnlinePlayerEntry[]): LobbyPlayerCard[] {

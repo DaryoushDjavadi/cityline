@@ -110,6 +110,11 @@ export class CloudProfile {
     return this.enqueue(() => this.post("wallet", { code: this.state(profileId).code, ...body }));
   }
 
+  /** "I am playing here right now", for the friends. */
+  seen(profileId: string, city: string): void {
+    void this.post("seen", { code: this.state(profileId).code, city });
+  }
+
   /** Races and duels of a city, see shared/src/race.ts. */
   race(profileId: string, body: Record<string, unknown>): Promise<unknown> {
     return this.enqueue(() => this.post("race", { ...body, code: this.state(profileId).code }));
