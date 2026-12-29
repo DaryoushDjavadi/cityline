@@ -168,6 +168,38 @@ export function modelEdges(geometry: THREE.BufferGeometry, outline: Outline): Mo
   return out;
 }
 
+/** The real height of the model on the squares of its outline, for climbing. Masts and aerials are left out. */
+export function modelHeights(geometry: THREE.BufferGeometry, outline: Outline): Float32Array {
+  const { x0, z0, size, cols, rows } = outline;
+  const raw = new Float32Array(cols * rows);
+  const pos = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  const count = index ? index.count : pos.count;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k)) as [number, number, number];
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = [pos.getX(a), pos.getY(a), pos.getZ(a), pos.getX(b), pos.getY(b), pos.getZ(b), pos.getX(c), pos.getY(c), pos.getZ(c)];
+    const n = Math.max(1, Math.ceil(Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - ax, cz - az), Math.hypot(cx - bx, cz - bz)) / (size * 0.6)));
+    for (let u = 0; u <= n; u += 1) for (let w = 0; w <= n - u; w += 1) {
+      const at = Math.floor((az + ((bz - az) * u + (cz - az) * w) / n - z0) / size) * cols + Math.floor((ax + ((bx - ax) * u + (cx - ax) * w) / n - x0) / size);
+      const y = ay + ((by - ay) * u + (cy - ay) * w) / n;
+      if (y > raw[at]!) raw[at] = y;
+    }
+  }
+  const spread = (from: Float32Array, pick: (a: number, b: number) => number): Float32Array => {
+    const out = from.slice();
+    for (let z = 1; z < rows - 1; z += 1) for (let x = 1; x < cols - 1; x += 1) {
+      const at = z * cols + x;
+      let v = from[at]!;
+      for (const d of [-1, 1, -cols, cols, -cols - 1, -cols + 1, cols - 1, cols + 1]) v = pick(v, from[at + d]!);
+      out[at] = v;
+    }
+    return out;
+  };
+  const broad = spread(spread(raw, Math.min), Math.max);
+  for (let i = 0; i < raw.length; i += 1) if (raw[i]! > 2.6) raw[i] = Math.max(broad[i]!, 0);
+  return raw;
+}
+
 interface Standing {
   of: SolidMesh;
   x: number;
@@ -178,6 +210,8 @@ interface Standing {
   xz: number;
   zx: number;
   zz: number;
+  /** Stretched upwards. */
+  yy: number;
 }
 
 export class CitySolids {
@@ -185,6 +219,7 @@ export class CitySolids {
   step = STEP_OVER;
   private readonly outlines = new WeakMap<THREE.BufferGeometry, Outline>();
   private readonly edges = new WeakMap<THREE.BufferGeometry, ModelEdge[]>();
+  private readonly heights = new WeakMap<THREE.BufferGeometry, Float32Array>();
   private readonly nearLines = new Map<number, SkateLine[]>();
   private readonly cells = new Map<number, Standing[]>();
   private stamp = "";
@@ -216,7 +251,7 @@ export class CitySolids {
         const wide = xx * xx + xz * xz;
         const deep = zx * zx + zz * zz;
         if (wide < 1e-6 || deep < 1e-6) continue;
-        const entry: Standing = { of, x, y: m[o + 13]!, z, xx: xx / wide, xz: xz / wide, zx: zx / deep, zz: zz / deep };
+        const entry: Standing = { of, x, y: m[o + 13]!, z, xx: xx / wide, xz: xz / wide, zx: zx / deep, zz: zz / deep, yy: m[o + 5]! };
         let [left, right, back, front] = [Infinity, -Infinity, Infinity, -Infinity];
         if (round > 0) {
           const r = round * Math.sqrt(wide);
@@ -283,6 +318,26 @@ export class CitySolids {
       if (u < 0 || v < 0 || u >= outline.cols || v >= outline.rows) continue;
       const top = outline.top[v * outline.cols + u]!;
       if (top > KERB && top < HEAD) best = Math.max(best, y + top);
+    }
+    return best;
+  }
+
+  /** World height of whatever stands at a point, roofs included, -Infinity where nothing does. */
+  roofAt(x: number, z: number): number {
+    this.refresh();
+    let best = -Infinity;
+    for (const { of, x: ox, y, z: oz, xx, xz, zx, zz, yy } of this.cells.get(Math.floor(x / CELL_SIZE) * 4096 + Math.floor(z / CELL_SIZE)) ?? []) {
+      if (of.round || of.trunk) continue;
+      const outline = this.outline(of);
+      const dx = x - ox;
+      const dz = z - oz;
+      const u = Math.floor((dx * xx + dz * xz - outline.x0) / outline.size);
+      const v = Math.floor((dx * zx + dz * zz - outline.z0) / outline.size);
+      if (u < 0 || v < 0 || u >= outline.cols || v >= outline.rows) continue;
+      let heights = this.heights.get(of.mesh.geometry);
+      if (!heights) this.heights.set(of.mesh.geometry, (heights = modelHeights(of.mesh.geometry, outline)));
+      const top = heights[v * outline.cols + u]! * yy;
+      if (top > KERB) best = Math.max(best, y + top);
     }
     return best;
   }

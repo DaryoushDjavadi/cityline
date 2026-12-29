@@ -11,6 +11,7 @@ import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import * as THREE from "three";
+import { EyeCam } from "./eyeCam.ts";
 import {
   cellIndex,
   inBounds,
@@ -1117,6 +1118,7 @@ export class SurfRide {
   private phys: SurfPhysicsState | null = null;
   private view: SurfView = "seite";
   private readonly cams = new Map<SurfView, RideCam>();
+  private readonly eyes = new EyeCam();
   private readonly pivot = new THREE.Vector3();
   private diveHeld = false;
   private airHeld = true;
@@ -1702,6 +1704,7 @@ export class SurfRide {
       }
       cam.position.copy(this.camPos);
       cam.lookAt(this.camLook);
+      this.eyes.apply(cam, dt, this.pivot.set(this.camPos.x, this.camPos.y - 0.75, this.camPos.z), p.yaw, { turn: 0, flip: p.air ? -p.flip : 0, roll: p.mode === "surfing" ? -p.carveLean * 0.22 : 0 });
       return;
     }
 

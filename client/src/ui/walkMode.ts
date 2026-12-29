@@ -7,7 +7,11 @@
  */
 import { glide } from "../walk/glide.ts";
 import { keepTouch } from "../walk/padStick.ts";
-import type { Object3D } from "three";
+import { Vector3, type Camera, type Object3D } from "three";
+import { playSfx } from "../audio/sfx.ts";
+import { EyeCam, eyeStrength } from "../walk/eyeCam.ts";
+import { PadStick } from "../walk/padStick.ts";
+import { Parkour, type ParkourInput, type ParkourTrick, type ParkourWorld } from "../walk/parkour.ts";
 import { lookSens } from "../game/devPrefs.ts";
 import { WalkBody, WALK_CAM_MAX, WALK_CAM_MIN } from "../walk/walkBody.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
@@ -22,6 +26,11 @@ export interface WalkHost {
   groundY(x: number, z: number): number;
   /** Put the camera there (yaw 0 looks along −z; positive pitch looks up). */
   pose(x: number, y: number, z: number, yaw: number, pitch: number): void;
+  /** Jumping, climbing and tricks; without it there is only walking. */
+  parkour?: ParkourWorld;
+  camera?(): Camera;
+  /** Tricks landed: people around may cheer. */
+  onShow?(x: number, z: number): void;
   /** Something was built on top of the walker: the nearest free spot (null = stay). */
   rescue?(x: number, z: number): { x: number; z: number } | null;
   /** Click / tap (client px; centre of the view when the pointer is locked). True when it opened a panel (release pointer lock). */
@@ -42,7 +51,7 @@ export interface WalkHost {
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */
-  solid?(x: number, z: number): boolean;
+  solid?(x: number, z: number, y: number): boolean;
   /** The button for the thing right in front was pressed (see `offer`). */
   onOffer?: () => void;
 }
@@ -79,6 +88,15 @@ export class WalkMode {
   private third = localStorage.getItem(CAM_KEY) === "3p";
   private camBack = 4.2;
   private body: WalkBody | null = null;
+  private readonly parkour: Parkour | null;
+  private readonly eyes = new EyeCam();
+  private readonly middle = new Vector3();
+  private readonly tricks: PadStick | null = null;
+  /** The trick stick has to come back before the next flick counts. */
+  private flicked = false;
+  private crouched = false;
+  private tapAt = 0;
+  private sayLeft = 0;
   private readonly camBtn: HTMLElement | null;
   readonly hud: HTMLElement;
   private readonly knob: HTMLElement;
@@ -102,6 +120,8 @@ export class WalkMode {
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
       <div class="walk-stick" aria-label="${host.swim ? "Schwimmen" : "Laufen"}"><i class="walk-knob"></i></div>
+      ${host.parkour ? `<div class="pk-combo" hidden><b></b><span></span></div>
+      <div class="sk-stick sk-tricks walk-tricks" aria-label="Springen und Tricks"><i></i><span class="t">Sprung</span></div>` : ""}
       ${host.swim ? '<div class="walk-vert"><button type="button" class="walk-up" aria-label="Aufsteigen">▲</button><button type="button" class="walk-down" aria-label="Abtauchen">▼</button></div>' : ""}`;
     if (host.swim) this.hud.classList.add("swim");
     for (const [sel, dir] of [[".walk-up", 1], [".walk-down", -1]] as const) {
@@ -153,12 +173,78 @@ export class WalkMode {
     this.stick.addEventListener("pointercancel", release);
     this.stick.addEventListener("lostpointercapture", release);
     keepTouch(this.stick);
+    this.parkour = host.parkour ? new Parkour(host.parkour) : null;
+    const pad = this.hud.querySelector<HTMLElement>(".walk-tricks");
+    if (pad) {
+      this.tricks = new PadStick(pad, () => this.flick());
+      pad.addEventListener("pointerdown", () => (this.tapAt = performance.now()));
+      pad.addEventListener("pointerup", () => {
+        if (!this.flicked && !this.crouched && performance.now() - this.tapAt < 260) this.hop(0.25);
+        this.flicked = this.crouched = false;
+      });
+    }
     document.body.append(this.hud);
   }
 
   /** Which way the figure looks for the others (0 = +z). */
   get facing(): number {
     return this.body?.facing ?? this.yaw + Math.PI;
+  }
+
+  /** On a roof or a wall, out of the way of everybody below. */
+  get high(): boolean {
+    return this.parkour?.high ?? false;
+  }
+
+  /** What the others see of it. */
+  get move(): { yaw: number; pitch: number; trick: string; airborne: boolean } {
+    const p = this.parkour;
+    if (!p || p.mode === "ground") return { yaw: this.facing, pitch: 0, trick: "", airborne: false };
+    return { yaw: this.wayFacing() + p.spin, pitch: p.flip, trick: p.mode, airborne: p.mode === "air" };
+  }
+
+  private wayFacing(): number {
+    const p = this.parkour!;
+    if (p.mode === "climb") return Math.atan2(p.face.x, p.face.z);
+    return p.speed > 1 ? Math.atan2(p.vx, p.vz) : this.yaw + Math.PI;
+  }
+
+  private hop(power: number): void {
+    const p = this.parkour;
+    if (!p) return;
+    const back = this.input().z;
+    if (p.mode === "climb" && back < -0.4) return p.letGo();
+    if (p.jump(power) || p.mode !== "air") return;
+    // In the open air the button turns a flip
+    p.trick(back < -0.4 ? "back" : "front");
+  }
+
+  /** The right stick: down into the knees and up jumps high, in the air every direction is a trick. */
+  private flick(): void {
+    const { x, y } = this.tricks!;
+    const p = this.parkour!;
+    const r = Math.hypot(x, y);
+    if (r < 0.4) this.flicked = false;
+    if (y < -0.55 && p.mode !== "air") this.crouched = true;
+    if (r < 0.72 || this.flicked) return;
+    if (p.mode === "air" && p.time > 0.05) {
+      this.flicked = true;
+      const which: ParkourTrick = Math.abs(x) > Math.abs(y) ? (x < 0 ? "left" : "right") : y > 0 ? "front" : "back";
+      if (which === "front" && p.jump()) return;
+      p.trick(which);
+    } else if (y > 0.6) {
+      this.flicked = true;
+      this.hop(this.crouched ? 1 : 0.55);
+      this.crouched = false;
+    }
+  }
+
+  /** Forwards (z) and sideways (x) as pressed. */
+  private input(): { x: number; z: number } {
+    return {
+      z: (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) - (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0) - this.stickY,
+      x: (this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0) + this.stickX,
+    };
   }
 
   switchView(third = !this.third): void {
@@ -217,6 +303,8 @@ export class WalkMode {
     this.bobPhase = 0;
     this.bobAmp = 0;
     this.y = this.host.groundY(x, z) + this.host.eye;
+    this.parkour?.place(x, z);
+    this.eyes.reset();
     this.syncView();
     this.keys.clear();
     this.looks.clear();
@@ -225,7 +313,7 @@ export class WalkMode {
     this.hud.hidden = false;
     document.body.dataset.walk = "on";
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.say(coarse ? "Links laufen · rechts wischen · tippen baut oder wählt" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
+    this.say(coarse ? this.parkour ? "Links laufen · Sprung-Stick: tippen oder hoch, in der Luft jede Richtung ein Trick · gegen Wände laufen klettert" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · gegen Wände laufen klettert · V Ansicht · Esc beendet" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
     const canvas = this.canvas;
     const swallow = (event: Event) => {
       event.stopImmediatePropagation();
@@ -320,6 +408,17 @@ export class WalkMode {
       else this.keys.delete(event.code);
       return;
     }
+    if (this.parkour && (event.code === "Space" || (this.parkour.mode === "air" && (event.code === "KeyQ" || event.code === "KeyE")))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!down) this.keys.delete(event.code);
+      else if (!event.repeat) {
+        this.keys.add(event.code);
+        if (event.code === "Space") this.hop(0.45);
+        else this.parkour.trick(event.code === "KeyQ" ? "left" : "right");
+      }
+      return;
+    }
     if (down && event.code === "KeyV" && this.camBtn && !event.repeat) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -392,6 +491,7 @@ export class WalkMode {
 
   update(dt: number): void {
     if (!this.active) return;
+    if (this.parkour) return this.updateParkour(dt, this.parkour);
     if (this.host.rescue && this.host.blocked(this.x, this.z)) {
       const free = this.host.rescue(this.x, this.z);
       if (free) {
@@ -453,6 +553,79 @@ export class WalkMode {
     }
     const bobY = Math.sin(this.bobPhase) * this.bobAmp;
     this.host.pose(this.x, this.y + bobY, this.z, this.yaw, this.pitch);
+  }
+
+  private updateParkour(dt: number, p: Parkour): void {
+    const { host } = this;
+    // Somebody else put the walker elsewhere
+    if (Math.hypot(this.x - p.x, this.z - p.z) > 0.01) p.place(this.x, this.z);
+    if (p.stuck && host.rescue) {
+      const free = host.rescue(p.x, p.z);
+      if (free) p.place(free.x, free.z);
+    }
+    this.yaw += ((this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0)) * dt * 1.8;
+    const want = this.input();
+    const len = Math.max(1, Math.hypot(want.x, want.z));
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const hold = this.keys.has("Space") || (this.tricks?.y ?? 0) > 0.5;
+    const go: ParkourInput = {
+      x: (-sin * want.z + cos * want.x) / len,
+      z: (-cos * want.z - sin * want.x) / len,
+      // On the phone the stick pushed all the way forward runs
+      run: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.stickY < -0.93,
+      hold,
+    };
+    // Long falls end in slow motion
+    const slow = p.mode === "crash" && p.hard && p.time < 0.7 ? 0.4 : 1;
+    const before = p.mode;
+    p.step(dt * slow, go);
+    this.x = p.x;
+    this.z = p.z;
+    const goal = p.y + host.eye;
+    this.y = p.mode === "ground" && Math.abs(goal - this.y) < 1.2 ? this.y + (goal - this.y) * Math.min(1, dt * 14) : goal;
+    this.tell(p, dt);
+    const moving = p.mode === "ground" && p.speed > 0.4;
+    if (moving) this.bobPhase += dt * (go.run ? 11.5 : 8.2);
+    const strength = eyeStrength() === "ruhig" ? 0 : eyeStrength() === "sanft" ? 0.6 : 1;
+    this.bobAmp += ((moving ? (go.run ? 0.085 : 0.045) * strength : 0) - this.bobAmp) * Math.min(1, dt * 10);
+    const facing = this.wayFacing();
+    if (this.body) {
+      const move = p.mode === "ground" ? null : { mode: p.mode, flip: p.flip, spin: p.spin, time: p.time, vy: p.vy, side: p.side, quick: p.quick, facing };
+      this.body.update(dt * slow, this.x, this.y - host.eye, this.z, this.yaw, this.pitch, this.camBack, (x, z, y) => p.solid(x, z, y), host.groundY, move);
+      const eye = this.body.eye;
+      host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch);
+      return;
+    }
+    // Through the eyes: steps, breath of the run, and the whole turn of a flip
+    host.pose(this.x + Math.cos(this.yaw) * Math.sin(this.bobPhase / 2) * this.bobAmp * 0.5, this.y + Math.abs(Math.sin(this.bobPhase / 2)) * this.bobAmp, this.z - Math.sin(this.yaw) * Math.sin(this.bobPhase / 2) * this.bobAmp * 0.5, this.yaw, this.pitch);
+    const camera = host.camera?.();
+    if (!camera) return;
+    const flip = p.mode === "roll" ? Math.min(1, p.time / 0.45) * Math.PI * 2 : p.mode === "crash" ? -Math.min(1, p.time / 0.2) * 1.1 : p.flip;
+    if (before !== p.mode && p.mode === "ground") this.eyes.reset();
+    this.middle.set(this.x, this.y - host.eye + (p.mode === "roll" || p.mode === "crash" ? 0.6 : 0.95), this.z);
+    this.eyes.apply(camera, dt, this.middle, p.mode === "ground" ? this.yaw + Math.PI : facing, { turn: p.spin, flip, roll: p.mode === "wall" ? p.side * 0.24 : Math.sin(this.bobPhase / 2) * this.bobAmp * 0.12 });
+  }
+
+  /** Sounds and the line with the tricks. */
+  private tell(p: Parkour, dt: number): void {
+    const box = this.hud.querySelector<HTMLElement>(".pk-combo");
+    for (const event of p.events.splice(0)) {
+      if ((event.kind === "land" || event.kind === "roll") && p.points >= 300) this.host.onShow?.(p.x, p.z);
+      if (event.kind === "jump" || event.kind === "trick") playSfx("whoosh");
+      else if (event.kind === "roll" || event.kind === "crash") playSfx("land");
+      else if (event.kind === "splash") playSfx("splash");
+      else if (event.kind === "beat") playSfx("click");
+      if (box && event.kind === "trick") {
+        box.hidden = false;
+        box.classList.remove("lost");
+        box.firstElementChild!.textContent = String(p.points * p.combo.length);
+        box.lastElementChild!.textContent = p.combo.slice(-3).join(" + ");
+        this.sayLeft = 2.4;
+      }
+      if (box && event.kind === "crash" && !box.hidden) box.classList.add("lost");
+    }
+    if (box && !box.hidden && (this.sayLeft -= dt) <= 0) box.hidden = true;
   }
 
   /** Move; if blocked, slide along the wall, whichever way it stands. */

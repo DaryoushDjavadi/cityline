@@ -4,7 +4,8 @@ import type { MatePlace } from "../walk/mateCam.ts";
 import { LIFT_PLAYER_SEATS, onSameChair, type LiftModel, type LiftSeat, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { avatarKey, avatarSkinNumber, avatarShirtNum, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildSurferRig } from "../walk/surfRide.ts";
-import { walkGait } from "../walk/walkBody.ts";
+import { parkourPose, walkGait } from "../walk/walkBody.ts";
+import type { ParkourMode } from "../walk/parkour.ts";
 import { AirFigure } from "./airFigure.ts";
 import { AngelFigure } from "./angelFigure.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
@@ -22,6 +23,7 @@ const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1,
 /** Eyes above the feet, the board or the seat. */
 const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5 };
 const GONE_MS = 8000;
+const PARKOUR: readonly ParkourMode[] = ["air", "climb", "wall", "roll", "crash"];
 /** Same first look as the bike of the player. */
 const BIKE_PAINT = 0xd94b26;
 
@@ -57,6 +59,8 @@ interface Peer {
   side: number;
   chair: THREE.Object3D | null;
   seen: number;
+  /** Parkour: what the figure does besides walking. */
+  doing: string;
 }
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -233,7 +237,7 @@ export class PeerFigures {
     return {
       gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
-      airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(),
+      airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(), doing: "",
     };
   }
 
@@ -258,6 +262,7 @@ export class PeerFigures {
       const { pose, pos, root } = peer;
       const fromX = pos.x;
       const fromZ = pos.z;
+      const fromY = pos.y;
       const seated = pose.lift ? this.sit(peer, dt, now) : false;
       if (peer.air) {
         // Go on at its own pace and only correct what is off
@@ -275,7 +280,8 @@ export class PeerFigures {
       // Standing on the same spot nobody wants to look at the inside of the other head
       root.visible = Math.hypot(this.eye.x - pos.x, this.eye.z - pos.z) > 0.8 || Math.abs(this.eye.y - pos.y) > 3;
       if (id === this.hidden) root.visible = false;
-      if (!seated) root.rotation.set(peer.pitch, peer.yaw, peer.roll, "YXZ");
+      // On foot a flip turns about the hips, not about the soles
+      if (!seated) root.rotation.set(peer.walker ? 0 : peer.pitch, peer.yaw, peer.roll, "YXZ");
       // The sign stays upright above the head and readable from everywhere
       const far = this.eye.distanceTo(pos);
       const size = Math.min(9, Math.max(Math.min(0.34, far * 0.07), far * 0.034));
@@ -309,7 +315,19 @@ export class PeerFigures {
       this.want.set(0, top + size * 0.6, 0).applyQuaternion(root.quaternion.clone().invert());
       peer.sign.position.copy(this.want);
       peer.airTime = pose.airborne ? peer.airTime + dt : 0;
-      if (peer.walker) walkGait(peer.walker, peer, speed, dt);
+      if (peer.walker) {
+        const mode = PARKOUR.find((m) => m === pose.trick);
+        if (mode !== peer.doing) peer.stride = 0;
+        peer.doing = mode ?? "";
+        if (mode) {
+          peer.stride += dt;
+          parkourPose(peer.walker, { mode, flip: peer.pitch, time: peer.stride, vy: (pos.y - fromY) / Math.max(dt, 0.001), side: 1, quick: false }, dt);
+        } else {
+          peer.walker.rotation.set(0, 0, 0);
+          peer.walker.position.set(0, 0, 0);
+          walkGait(peer.walker, peer, speed, dt);
+        }
+      }
       else if (peer.angel || peer.diver || peer.air) continue;
       else if (peer.bike) {
         peer.bike.frontWheel.rotation.x += pose.speed * dt * 3.1;
