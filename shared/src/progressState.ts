@@ -7,6 +7,7 @@ import type { CityState } from "./types.ts";
 import { cleanTrainLines, type TrainLine } from "./monorail.ts";
 import { cleanPlaces, type Place } from "./places.ts";
 import { cleanHomes, type Home } from "./home.ts";
+import { cleanBonds, type Bond } from "./bonds.ts";
 import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cleanCalls, type CallBoard } from "./callState.ts";
@@ -160,6 +161,8 @@ export interface CityProgress {
   places?: Place[];
   /** Homes of the players (home.ts). */
   homes?: Home[];
+  /** Friends among the residents (bonds.ts). */
+  bonds?: Bond[];
   /** Rounds of the wakeboard boat with their obstacles (boatRoutes.ts). */
   routes?: BoatRoute[];
   /** Feasts and camp fires going on (fests.ts). */
@@ -304,6 +307,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.trains?.length ? { trains: cleanTrainLines(p.trains) } : {}),
     ...(p.places?.length ? { places: cleanPlaces(p.places) } : {}),
     ...(p.homes?.length ? { homes: cleanHomes(p.homes) } : {}),
+    ...(p.bonds?.length ? { bonds: cleanBonds(p.bonds) } : {}),
     ...(p.routes?.length ? { routes: cleanRoutes(p.routes) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
     ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),

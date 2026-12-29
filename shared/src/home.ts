@@ -110,6 +110,7 @@ export const PIECES: readonly HomeKind[] = [
   sold("disco", "deko", 0.5, 0.5, 2.3, "any", { use: "light" }),
   sold("kaktus", "deko", 0.75, 0.75, 1.6, "any"),
   sold("katze", "deko", 0.75, 0.75, 0.5, "any", { use: "cat" }),
+  sold("hund", "deko", 0.75, 0.75, 0.3, "any", { use: "dog" }),
   sold("schirm", "garten", 2.5, 2.5, 2.5, "out"),
   sold("grill", "garten", 1, 0.75, 1.1, "out", { use: "fire" }),
   sold("feuerschale", "garten", 1, 1, 0.6, "out", { use: "fire" }),

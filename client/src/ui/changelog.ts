@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.289.0",
+    at: "29. Dez 2026, 22:03 Uhr",
+    title: "Freunde ziehen ein",
+    items: [
+      "Leute auf der Straße ansprechen: zu Fuß nah herangehen und auf „Mit … reden“ tippen. Jede Person hat ihre eigene Art und mag andere Themen",
+      "Freundschaft wächst durch Gespräche (dreimal am Tag) und Geschenke: Blumen, Kuchen oder Konzertkarten für deine Taler",
+      "Beste Freunde kannst du einladen, bei dir einzuziehen, bis zu drei je Haus. Sie sitzen, gießen, tanzen und kochen",
+      "Zuhause gibt es einmal am Tag etwas Gekochtes: 10 Minuten lang 25 % mehr Taler",
+      "Neu bei der Deko: ein Hund. Er läuft dir nach, lässt sich streicheln und schläft nachts im Körbchen",
+      "Behoben: Beim Laufen verdeckt die Entscheidungs-Karte auf kleinen Bildschirmen nicht mehr die Sicht, sie wartet jetzt rechts am Rand",
+      "Behoben: Zuhause lag die kleine Karte über den Knöpfen",
+    ],
+  },
+  {
     version: "0.288.0",
     at: "29. Dez 2026, 21:28 Uhr",
     title: "Billard, Kicker, Spielautomat",

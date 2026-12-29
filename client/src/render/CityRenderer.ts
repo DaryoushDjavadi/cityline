@@ -158,7 +158,7 @@ import { PowerLayer } from "./powerLayer.ts";
 import { WIND_GLSL, WindField } from "./windField.ts";
 import { waterWind } from "./waterCraft.ts";
 import { fleetKeyFor, fleetModels, loadFleet, wheelSpinMaterial } from "./cityFleet.ts";
-import { civilianVariantFor } from "./characterModels.ts";
+import { civilianLook, civilianVariantFor, type CrowdLook } from "./characterModels.ts";
 import { UPGRADE_SPOTS, computeSitePlacement, computeSiteWorkers, gardenPlan, homeShift, type GardenItem } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
@@ -3989,6 +3989,36 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.trucks.firstTruckScreen(camera, width, height);
   }
 
+  /** A grown-up on the pavement close by, in front of whoever looks around. */
+  personNear(x: number, z: number, yaw: number, reach: number): { id: string; name: string; note: string; x: number; z: number; look: CrowdLook } | null {
+    let best: Pedestrian | null = null;
+    let least = reach;
+    for (const ped of this.pedestrians) {
+      if (ped.child || ped.leaving || ped.visit?.hidden || ped.crossing || ped.vx === undefined || ped.vz === undefined) continue;
+      const [dx, dz] = [ped.vx - x, ped.vz - z];
+      const d = Math.hypot(dx, dz);
+      const away = d + (d > 0.8 && (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d < 0.35 ? 9 : 0);
+      if (away < least) { least = away; best = ped; }
+    }
+    return best && this.personOf(best);
+  }
+  private personOf(ped: Pedestrian): { id: string; name: string; note: string; x: number; z: number; look: CrowdLook } {
+    return { id: ped.id, name: ped.name, note: ped.activityLabel ?? "Unterwegs", x: ped.vx ?? ped.x, z: ped.vz ?? ped.z, look: this.lookOfPerson(ped.id) };
+  }
+  /** Clothes of a resident, on the street or not. */
+  lookOfPerson(id: string): CrowdLook { return civilianLook(civilianVariantFor(Math.abs(hashCode(id)), false)); }
+  /** Stands still and looks at the player for that long. False = not there any more. */
+  holdPerson(id: string, seconds: number, x: number, z: number): { x: number; z: number } | null {
+    const ped = this.pedestrians.find((one) => one.id === id);
+    if (!ped || ped.visit?.hidden) return null;
+    // Whoever walks along with somebody follows them: that one waits as well
+    const lead = ped.with === undefined ? undefined : this.pedById.get(ped.with);
+    if (lead) lead.wait = Math.max(lead.wait ?? 0, seconds);
+    ped.wait = seconds;
+    ped.waitYaw = Math.atan2(x - ped.x, z - ped.z);
+    return { x: ped.vx ?? ped.x, z: ped.vz ?? ped.z };
+  }
+
   firstPedestrianWorld(): { x: number; z: number } | null {
     for (const p of this.pedestrians) {
       if (p.vx !== undefined && p.vz !== undefined) return { x: p.vx, z: p.vz };
@@ -5485,7 +5515,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const stride = waiting
         ? (ped.mood !== undefined ? this.flightTime * (ped.mood === "scold" ? 1.5 : 0.75) : pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
         : (walkDist / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
-      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, ped.color, hSeed, stride, buildW, ped.child);
+      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, 0, hSeed, stride, buildW, ped.child);
       const yaw = ped.vh + lookSway;
       const rx = Math.cos(yaw);
       const rz = -Math.sin(yaw);

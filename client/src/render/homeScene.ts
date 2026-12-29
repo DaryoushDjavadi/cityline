@@ -581,6 +581,8 @@ export class HomeScene {
     if (one.move?.how === "flame") one.move.mesh.visible = one.on;
     return one.on;
   }
+  /** What all solid things are painted with. */
+  get paint(): THREE.Material { return this.solid; }
   /** Loose things on it (balls, rods) are there or cleared away. */
   rest(piece: HomePiece, there: boolean): void {
     const one = this.standing.get(piece);

@@ -10,7 +10,7 @@ export const GESTURES = [
   { id: "sit", name: "Hinsetzen", time: Infinity },
 ] as const;
 /** Without a button: graffiti, a seat, a bed, a lounger, a throw at the basket. */
-const QUIET = ["spray", "chair", "lie", "lounge", "throw"] as const;
+const QUIET = ["spray", "chair", "lie", "lounge", "throw", "stir", "warm", "talk"] as const;
 export type GestureId = (typeof GESTURES)[number]["id"] | (typeof QUIET)[number];
 
 /** In the pose that travels to the friends, `trick` starts with this. */
@@ -104,6 +104,24 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     // Hands behind the head in the sun, at the sides in bed
     both("Arm", up ? -2.55 : -0.1, up ? 0.5 : 0.2);
     both("Elbow", up ? -1.9 : -0.25);
+  } else if (id === "stir") {
+    // One hand holds, the other goes round
+    set("spine", 0.14 + Math.sin(time * 1.1) * 0.02);
+    set("leftArm", -0.62, 0.02);
+    set("leftElbow", -1.0);
+    set("rightArm", -0.78 + Math.sin(time * 4.2) * 0.12, 0.02 + Math.cos(time * 4.2) * 0.12);
+    set("rightElbow", -0.95 + Math.cos(time * 4.2) * 0.12);
+  } else if (id === "warm") {
+    set("spine", 0.1);
+    both("Arm", -1.15 + Math.sin(time * 1.5) * 0.04, 0.06);
+    both("Elbow", -0.3);
+  } else if (id === "talk") {
+    const say = Math.max(0, Math.sin(time * 1.9));
+    set("spine", 0.02 + Math.sin(time * 2.6) * 0.02);
+    set("rightArm", -0.35 - say * 0.45, 0.14 + say * 0.1);
+    set("rightElbow", -1.0 - Math.sin(time * 5) * 0.2 * say);
+    set("leftArm", -0.05, -0.15);
+    set("leftElbow", -0.3);
   } else if (id === "throw") {
     // Up over the head and after the ball
     const go = Math.min(1, time / 0.16);

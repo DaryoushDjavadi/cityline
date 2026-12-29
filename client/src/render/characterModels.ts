@@ -63,6 +63,7 @@ export function palette(seed: number, override: Partial<Palette> = {}): Palette 
 }
 
 const CIVILIAN_LOOKS: CrowdLook[] = Array.from({ length: 24 }, (_, i) => ({ body: CIVILIANS[i % CIVILIANS.length]!, palette: palette(i + 11) }));
+export const civilianLook = (variant: number): CrowdLook => CIVILIAN_LOOKS[variant] ?? CIVILIAN_LOOKS[0]!;
 export const CHARACTER_LOOK_COUNT = CIVILIAN_LOOKS.length;
 
 function worker(kind: keyof typeof WORKERS, i: number, override: Partial<Palette>): CrowdLook {

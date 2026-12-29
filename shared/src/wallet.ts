@@ -58,6 +58,7 @@ export const SHOP: readonly ShopItem[] = [
   { id: "h_kamin", kind: "home", name: "Kamin", price: 450 },
   { id: "h_kicker", kind: "home", name: "Kicker", price: 500 },
   { id: "h_katze", kind: "home", name: "Katze", price: 500 },
+  { id: "h_hund", kind: "home", name: "Hund", price: 500 },
   { id: "h_aquarium", kind: "home", name: "Aquarium", price: 600 },
   { id: "h_billard", kind: "home", name: "Billardtisch", price: 650 },
   { id: "h_automat", kind: "home", name: "Spielautomat", price: 700 },

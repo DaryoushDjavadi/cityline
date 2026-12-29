@@ -13,6 +13,9 @@ import { HomeParty } from "../render/homeParty.ts";
 import { PeerFigures } from "../render/peerFigures.ts";
 import { Ball, barAt, barPower, barWidth, hoopOf, SWEET, throwSpeed, type V3 } from "../walk/hoop.ts";
 import { seatText, seatsOf } from "../walk/homeSeats.ts";
+import { HomeFolks, type Housemate } from "../render/homeFolks.ts";
+import { HomeDog } from "../render/homePet.ts";
+import { HomeWays } from "../walk/folkMind.ts";
 import { GAME_TEXT, HomeGames, isGame } from "./homeGames.ts";
 import { WalkMode } from "./walkMode.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
@@ -31,6 +34,13 @@ export interface HomeHost {
   /** Off with something from the garage. */
   ride(kind: HomeRide): void;
   left(): void;
+  /** Residents who moved in here. */
+  mates(home: Home): Housemate[];
+  /** The talk with one of them. */
+  talk(mate: Housemate): void;
+  /** Who is being talked to, and the end of it. */
+  talking(): string | null;
+  hush(): void;
   /** To the friends in the same home. */
   tell(act: "room" | "ball" | "party" | "game", more?: object): void;
 }
@@ -41,7 +51,7 @@ const EYE = 1.7;
 const RIDES: readonly [HomeRide, string][] = [["car", "Auto fahren"], ["pitbike", "Pitbike fahren"], ["bmx", "BMX fahren"], ["sled", "Schneemobil fahren"]];
 const TABS: readonly [HomeKind["group"] | "farben" | "freunde", string][] = [["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["garten", "Garten"], ["farben", "Farben"], ["freunde", "Freunde"]];
 const PLACES: readonly [RoomId, string][] = [["living", "Wohnen"], ["bed", "Schlafen"], ["hall", "Flur"], ["garden", "Garten"]];
-const WORDS: Record<string, [on: string, off: string]> = { light: ["Licht aus", "Licht an"], screen: ["Ausschalten", "Einschalten"], fire: ["Feuer aus", "Feuer an"], music: ["Musik aus", "Musik an"], piano: ["Klavier spielen", "Klavier spielen"], punch: ["Boxen", "Boxen"], cat: ["Katze streicheln", "Katze streicheln"] };
+const WORDS: Record<string, [on: string, off: string]> = { light: ["Licht aus", "Licht an"], screen: ["Ausschalten", "Einschalten"], fire: ["Feuer aus", "Feuer an"], music: ["Musik aus", "Musik an"], piano: ["Klavier spielen", "Klavier spielen"], punch: ["Boxen", "Boxen"], cat: ["Katze streicheln", "Katze streicheln"], dog: ["Hund streicheln", "Hund streicheln"] };
 const SWITCHES = new Set(["light", "screen", "fire"]);
 const HOOP_REACH = 11;
 const FLOOR_LOOK = ["#d2a05c", "#6d4534", "#c4644a", "#dcc6a6"];
@@ -68,12 +78,17 @@ export class HomeView {
   private seen: unknown = null;
   private switching = false;
   private offerWait = 0;
-  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; throw?: true } | null = null;
+  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; throw?: true; mate?: Housemate; dog?: HomeDog } | null = null;
   private wet = false;
   /** What plays and which lamps are off: the same for everybody in here. */
   private room = { at: 0, song: -1, start: 0, party: false };
   private greetAt = 0;
   readonly games: HomeGames;
+  private folks: HomeFolks | null = null;
+  private readonly ways = new HomeWays();
+  private dogs: HomeDog[] = [];
+  private matesKey = "";
+  private matesWait = 0;
   private readonly known = new Set<string>();
   private levelWait = 0;
   /** Throwing at a basket: the bar runs, then the ball flies. */
@@ -158,6 +173,10 @@ export class HomeView {
     this.scene.decorate(cups, this.home.boards);
     this.peers = new PeerFigures((name) => this.host.sign(name), () => null);
     this.scene.people.add(this.peers.group);
+    this.folks = new HomeFolks((name) => this.host.sign(name));
+    this.scene.people.add(this.folks.group);
+    this.matesKey = "";
+    this.settle();
     this.hud.hidden = false;
     this.el(".hm-edit").hidden = !may;
     this.el("[data-tab=freunde]").hidden = !mine;
@@ -185,6 +204,46 @@ export class HomeView {
     this.home = structuredClone(home);
     this.scene.sync(this.home);
     this.applyRoom(this.home.pieces.flatMap((piece, i) => (off.has(name(piece)) ? [i] : [])));
+  }
+
+  /** Housemates and dogs, after moving in and after every change of the furniture. */
+  private settle(): void {
+    const { scene, folks } = this;
+    if (!scene || !folks) return;
+    const mates = this.host.mates(this.home);
+    const key = `${mates.map((mate) => mate.id)}|${this.home.pieces.map((piece) => `${piece.k}${piece.x},${piece.z},${piece.r},${piece.c}`)}`;
+    if (key === this.matesKey) return;
+    this.matesKey = key;
+    folks.set(mates, this.home.pieces);
+    const baskets = this.home.pieces.filter((piece) => piece.k === "hund");
+    if (baskets.length) this.ways.learn(this.home.pieces);
+    for (const dog of this.dogs.splice(0)) dog.dispose();
+    for (const basket of baskets) {
+      scene.rest(basket, false);
+      const dog = new HomeDog(basket, basket.c ? PIECE_PAINTS[basket.c]! : 0xc98a4e, scene.paint, this.ways);
+      scene.people.add(dog.root);
+      this.dogs.push(dog);
+    }
+  }
+
+  private frameFolks(dt: number): void {
+    this.matesWait -= dt;
+    if (this.matesWait <= 0 && !this.editing) {
+      this.matesWait = 1;
+      this.settle();
+    }
+    const { folks } = this;
+    if (!folks || this.editing) return;
+    const me = this.games.active ? this.back : this.walk;
+    const with_ = this.host.talking();
+    if (with_) {
+      folks.talkTo(with_, 0.6);
+      const mate = folks.list.find((one) => one.mate.id === with_);
+      if (!mate || Math.hypot(mate.x - me.x, mate.z - me.z) > 4) this.host.hush();
+    }
+    const night = this.host.night() > 0.5;
+    folks.update(dt, this.room.party && this.room.song >= 0, night, me);
+    for (const dog of this.dogs) dog.update(dt, me, night);
   }
 
   cups(cups: readonly Cup[]): void { this.scene?.decorate(cups, this.home.boards); }
@@ -251,6 +310,20 @@ export class HomeView {
         text = kind.use === "music" ? "Musik" : isGame(kind.id) ? GAME_TEXT[kind.id] : words ? words[this.scene!.isOn(piece) ? 0 : 1] : seat ?? "Körbe werfen";
       }
     }
+    for (const { mate, x: mx, z: mz, doing } of this.folks?.list ?? []) {
+      const d = near({ x0: mx - 0.2, x1: mx + 0.2, z0: mz - 0.2, z1: mz + 0.2 }) - 0.35;
+      if (d < best && this.host.talking() !== mate.id) {
+        best = d;
+        this.offered = { mate };
+        text = `${doing?.what === "cook" ? "Beim Kochen: " : ""}Mit ${mate.name.split(" ")[0]} reden`;
+      }
+    }
+    for (const dog of this.dogs) {
+      const { x: px, z: pz } = dog.root.position;
+      const d = near({ x0: px - 0.1, x1: px + 0.1, z0: pz - 0.1, z1: pz + 0.1 });
+      // It is always close: everything else goes first
+      if (!text && d < 1.1) { this.offered = { dog }; text = "Hund streicheln"; }
+    }
     if (z > 8.7 && x > -0.4 && x < 1.7 && Math.cos(yaw) < 0) { this.offered = { out: true }; text = "Rausgehen"; }
     if (this.guest) { this.offered = { let: true }; text = `${this.guest.name} hereinlassen`; }
     this.walk.offer(text);
@@ -260,6 +333,10 @@ export class HomeView {
     const offer = this.offered;
     if (offer?.rise) this.walk.rise();
     else if (offer?.throw) this.throwBall();
+    else if (offer?.mate) {
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.host.talk(offer.mate);
+    } else if (offer?.dog) this.stroke(offer.dog);
     else if (offer?.piece) this.use(offer.piece);
     else if (offer?.ride) this.leaveFor(offer.ride);
     else if (offer?.out) this.exit();
@@ -319,13 +396,19 @@ export class HomeView {
     if (use === "piano") playSound("piano");
     else if (use === "punch") playSfx("punch");
     else if (use === "cat") playSound("meow");
+    else if (use === "dog") this.dogs.filter((dog) => dog.basket === piece).forEach((dog) => this.stroke(dog));
     else playSound("tap");
+  }
+
+  private stroke(dog: HomeDog): void {
+    dog.pet();
+    playSound("dog");
   }
 
   /** The nearest place on it where nobody sits. */
   private freeSeat(piece: HomePiece): ReturnType<typeof seatsOf>[number] | null {
     const { x, z } = this.walk;
-    return seatsOf(piece).filter((seat) => !this.peers?.near(seat.x, seat.z, 0.4).length).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] ?? null;
+    return seatsOf(piece).filter((seat) => !this.peers?.near(seat.x, seat.z, 0.4).length && !this.folks?.list.some((one) => Math.hypot(one.x - seat.x, one.z - seat.z) < 0.4)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] ?? null;
   }
 
   // ------------------------------------------------------------ music and party
@@ -864,6 +947,7 @@ export class HomeView {
       if (this.home.pieces.includes(this.games.piece)) this.games.frame(dt);
       else this.games.close();
     }
+    this.frameFolks(dt);
     this.frameMusic(dt);
     this.frameHoop(dt);
     if (this.peers) {
@@ -904,6 +988,10 @@ export class HomeView {
     this.hud.hidden = true;
     this.peers?.keep(new Set());
     this.peers = null;
+    this.host.hush();
+    this.folks?.dispose();
+    this.folks = null;
+    for (const dog of this.dogs.splice(0)) dog.dispose();
     this.scene?.dispose();
     this.scene = null;
   }

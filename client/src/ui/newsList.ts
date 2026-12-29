@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.289.0", shot: "mitbewohner", title: "Freunde ziehen ein", text: "Sprich Leute auf der Straße an. Wer dich mag, wohnt bald bei dir, kocht und tanzt." },
+  { version: "0.289.0", shot: "hund", title: "Ein Hund für dich", text: "Er läuft dir durchs Haus nach, freut sich übers Streicheln und schläft nachts im Körbchen." },
   { version: "0.288.0", shot: "billard", title: "Billard und Kicker", text: "Spiel zuhause gegen die Nachbarn oder mit einem Freund am selben Tisch." },
   { version: "0.288.0", shot: "automat", title: "Möwenalarm", text: "Der Spielautomat läuft: Rette die Pommes und knack den Rekord." },
   { version: "0.287.0", shot: "party", title: "Party zuhause", text: "Platte auflegen, Discokugel an, Freunde einladen: Die Nachbarn tanzen schon." },
