@@ -1,5 +1,7 @@
 /** 0.197 / 0.202: Expressive modular stylized player avatar configuration & deterministic legacy fallback. */
 
+import { SHOP } from "../../../shared/src/wallet.ts";
+
 export type AvatarHairStyle =
   | "short"
   | "quiff"
@@ -19,7 +21,9 @@ export type AvatarHairStyle =
 export type AvatarExpression = "friendly" | "grin" | "cool";
 export type AvatarFacialDetail = "none" | "freckles" | "mustache" | "beard";
 export type AvatarShirtStyle = "tee" | "striped" | "polo" | "hoodie" | "jacket" | "overalls" | "sweater" | "suit" | "hivis" | "dress";
-export type AvatarAccessory = "none" | "glasses" | "sunglasses" | "cap" | "beanie" | "sunhat" | "scarf" | "headphones" | "backpack" | "tophat" | "crown" | "flower";
+export type AvatarAccessory = "none" | "glasses" | "sunglasses" | "cap" | "beanie" | "sunhat" | "scarf" | "headphones" | "backpack" | "tophat" | "crown" | "flower" | ShopWear;
+/** Bought with the player's own money, never put on by chance. */
+export type ShopWear = "cowboy" | "goggles" | "helm" | "wreath" | "guitar" | "cape" | "viking" | "wings";
 export type AvatarBottomStyle = "jeans" | "shorts" | "skirt" | "cargo";
 export type AvatarShoeStyle = "sneaker" | "boots" | "sandals";
 export type AvatarBuild = "slim" | "normal" | "sturdy";
@@ -151,6 +155,9 @@ export const AVATAR_ACCESSORIES: readonly { id: AvatarAccessory; label: string }
   { id: "crown", label: "Krone" },
   { id: "flower", label: "Blume" },
 ] as const;
+
+/** Same ids as in the shop (`w_…`), see shared/src/wallet.ts. */
+export const SHOP_WEAR: readonly { id: ShopWear; label: string }[] = SHOP.flatMap((item) => (item.kind === "wear" ? [{ id: item.id.slice(2) as ShopWear, label: item.name }] : []));
 
 export const AVATAR_BOTTOM_STYLES: readonly { id: AvatarBottomStyle; label: string }[] = [
   { id: "jeans", label: "Lange Hose" },
@@ -297,7 +304,7 @@ export function sanitizeAvatarConfig(raw: unknown, fallbackSeed = "cityline"): A
     ? obj.facialDetail!
     : base.facialDetail;
   const shirtStyle = AVATAR_SHIRT_STYLES.some((s) => s.id === obj.shirtStyle) ? obj.shirtStyle! : base.shirtStyle;
-  const accessory = AVATAR_ACCESSORIES.some((a) => a.id === obj.accessory) ? obj.accessory! : base.accessory;
+  const accessory = [...AVATAR_ACCESSORIES, ...SHOP_WEAR].some((a) => a.id === obj.accessory) ? obj.accessory! : base.accessory;
   return {
     skin: clampIndex(obj.skin, AVATAR_SKINS.length, base.skin),
     hairStyle,

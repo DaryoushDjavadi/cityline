@@ -6,7 +6,7 @@ import { isRoad, isWater } from "./city.ts";
 import { cellIndex, inBounds, worldToCell } from "./grid.ts";
 import { isRail } from "./monorail.ts";
 import { ServiceKind, type CityState } from "./types.ts";
-import { pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
+import { edgeMaterial, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
 
 /** Corners, middles of the sides and the centre of a piece in the world. */
 export function pieceSpots(piece: SkatePiece): { x: number; z: number }[] {
@@ -95,7 +95,7 @@ export function streetLines(city: CityState, ground: (x: number, z: number) => n
     for (const [u1, y1, v1, u2, y2, v2] of SKATE_SHAPES[piece.k].edges) {
       const a = { x: piece.x + u1 * cos + v1 * sin, z: piece.z - u1 * sin + v1 * cos };
       const b = { x: piece.x + u2 * cos + v2 * sin, z: piece.z - u2 * sin + v2 * cos };
-      out.push({ ax: a.x, ay: ground(a.x, a.z) + y1, az: a.z, bx: b.x, by: ground(b.x, b.z) + y2, bz: b.z });
+      out.push({ ax: a.x, ay: ground(a.x, a.z) + y1, az: a.z, bx: b.x, by: ground(b.x, b.z) + y2, bz: b.z, ...edgeMaterial(piece.k) });
     }
   }
   return out;

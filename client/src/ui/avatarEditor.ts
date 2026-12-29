@@ -3,6 +3,7 @@ import { drawAvatarThumb, type AvatarView } from "../render/avatarBuilder.ts";
 import { AvatarPreviewStage, type AvatarMove } from "../render/avatarStage.ts";
 import {
   AVATAR_ACCESSORIES,
+  SHOP_WEAR,
   AVATAR_BACKDROPS,
   AVATAR_BOTTOM_STYLES,
   AVATAR_BUILDS,
@@ -21,6 +22,10 @@ import {
   type AvatarConfig,
   type SwatchOption,
 } from "./avatarConfig.ts";
+import { shopItem } from "../../../shared/src/wallet.ts";
+import { playSfx } from "../audio/sfx.ts";
+import { wallet } from "../game/wallet.ts";
+import { coins, wearView } from "./shop.ts";
 
 export interface AvatarEditorOptions {
   title: string;
@@ -60,7 +65,7 @@ interface Topic {
 
 const HEAD: AvatarView = { y: 1.37, d: 1.16, yaw: 0.3 };
 const HAIR: AvatarView = { y: 1.41, d: 1.5, yaw: 0.5 };
-const BEHIND = new Set(["backpack"]);
+const BEHIND = new Set(["backpack", "guitar", "cape", "wings"]);
 const FULL_BUILD = { build: "normal", height: "medium" } as const;
 const CLOTHES: readonly Field[] = ["shirtColor", "shirtStyle", "pantsColor", "bottomStyle", "shoeStyle", "accessory"];
 const NO_HAT = { accessory: "none" } as const;
@@ -103,6 +108,7 @@ const TOPICS: readonly Topic[] = [
     id: "extras", roll: "Nur Extra", clothes: true, label: "Extras", icon: svg('<path d="M5 15a7 7 0 0 1 14 0M3 15h18c0 2-3 3.5-9 3.5S3 17 3 15zM12 8V6"/>'), view: { y: 1.2, d: 2.5, yaw: 0.35 },
     groups: [
       { kind: "tiles", label: "Dazu trägst du", field: "accessory", options: AVATAR_ACCESSORIES, view: (id) => (BEHIND.has(id) ? { y: 1, d: 1.7, yaw: 2.5 } : id === "scarf" ? { y: 1.14, d: 1.2, yaw: 0.3 } : { y: 1.44, d: 1.6, yaw: 0.4 }) },
+      { kind: "tiles", label: "Aus dem Laden", field: "accessory", options: SHOP_WEAR, view: wearView },
     ],
   },
   {
@@ -233,6 +239,7 @@ export class AvatarEditor {
       if (before) this.show(before, "nod");
     } else if (topic) this.openTopic(TOPICS.find((t) => t.id === topic)!);
     else if (field) {
+      if (field === "accessory" && !this.mayWear(button, value!)) return;
       const group = this.topic.groups.find((g) => g.field === field)!;
       const next = group.kind === "tiles" ? value! : Number(value);
       if (config[field as Field] === next) return;
@@ -297,13 +304,45 @@ export class AvatarEditor {
     const dice = (part: string, label: string): string => `<button type="button" data-act="random" data-part="${part}" aria-label="${label} auswürfeln">${DICE}<b>${label}</b></button>`;
     this.body.innerHTML = `<div class="fe-rolls">${dice("topic", topic.roll)}${topic.clothes ? dice("clothes", "Alle Klamotten") : ""}</div>` + topic.groups.map((group) => `<div class="fe-group" role="group" aria-label="${group.label}"><h3>${group.label}<span></span></h3><div class="fe-${group.kind}">${
       group.kind === "tiles"
-        ? group.options.map((o) => `<button type="button" data-field="${group.field}" data-value="${o.id}"><canvas width="168" height="168" aria-hidden="true"></canvas><b>${o.label}</b></button>`).join("")
+        ? group.options.map((o) => `<button type="button" data-field="${group.field}" data-value="${o.id}"><canvas width="168" height="168" aria-hidden="true"></canvas><b>${o.label}</b>${this.priceOf(group.field, o.id)}</button>`).join("")
         : group.options.map((o, i) => `<button type="button" data-field="${group.field}" data-value="${i}" aria-label="${o.label}" title="${o.label}" style="--sw:${o.hex}"></button>`).join("")
     }</div></div>`).join("");
     this.body.scrollTop = 0;
     this.dressStage();
     this.markChosen();
     this.queueThumbs(0);
+  }
+
+  private sure = "";
+
+  private priceOf(field: string, id: string): string {
+    const item = field === "accessory" ? shopItem(`w_${id}`) : undefined;
+    return item && !wallet.owns(item.id) ? coins(item.price) : "";
+  }
+
+  /** Something from the shop: the first tap asks, the second one buys. True when it may be worn. */
+  private mayWear(button: HTMLElement, id: string): boolean {
+    const item = shopItem(`w_${id}`);
+    if (!item || wallet.owns(item.id)) return true;
+    const label = button.querySelector(".coins")!;
+    if (wallet.coins < item.price) {
+      label.textContent = `Dir fehlen ${item.price - wallet.coins}`;
+      playSfx("reject");
+      return false;
+    }
+    if (this.sure !== id) {
+      this.sure = id;
+      for (const other of this.body.querySelectorAll<HTMLElement>("[data-state]")) delete other.dataset.state;
+      button.dataset.state = "sure";
+      label.textContent = "Kaufen?";
+      return false;
+    }
+    this.sure = "";
+    if (wallet.buy(item.id) !== "ok") return false;
+    playSfx("cash");
+    delete button.dataset.state;
+    label.remove();
+    return true;
   }
 
   private markChosen(): void {

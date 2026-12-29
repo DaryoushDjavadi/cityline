@@ -43,7 +43,10 @@ import {
 import { avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { openGeneratorGame } from "../ui/generatorGame.ts";
 import { createHud, type InspectStat, type InspectTrade, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
-import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
+import { wallet } from "./wallet.ts";
+import { mountCoinNote, Shop } from "../ui/shop.ts";
+import { buildSound } from "../audio/materials.ts";
+import { listenToMenus, playSfx, playSound, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio, type Sound } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { mountEyeSetting } from "../walk/eyeCam.ts";
@@ -1071,6 +1074,7 @@ export class Game {
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
+  private shop!: Shop;
   private readonly sharedCities = new Set<string>();
   /** The profile and its cities on the server, so they are there on every device. */
   private readonly cloud = new CloudProfile(localStorage, {
@@ -1372,6 +1376,7 @@ export class Game {
       canvas: () => this.canvas,
       blocked: (x, z) => cityBlocked(this.city, x, z),
       groundY: (x, z) => streetY(this.city, x, z),
+      footing: (x, z) => this.footing(x, z),
       pose: (x, y, z, yaw, pitch) => {
         this.view.setWalking(true);
         this.camera.setWalkPose(x, y, z, yaw, pitch);
@@ -1611,6 +1616,18 @@ export class Game {
       brawlLeave: () => this.socket?.emit("brawlLeave"),
     });
     bindAudioControls();
+    listenToMenus(document);
+    this.shop = new Shop({
+      avatar: () => this.ownAvatar() ?? defaultAvatarForSeed(this.myName()),
+      wear: (accessory) => {
+        this.updateCurrentProfileAvatar({ ...(this.ownAvatar() ?? defaultAvatarForSeed(this.myName())), accessory });
+      },
+      city: () => (this.playing && this.activeCityId && this.mode === "multi" && this.playKind !== "level" ? { code: this.activeCityId, name: readyTown(this.activeCityId)?.name || loadCitySlot(this.activeCityId, localStorage)?.name || this.activeCityId } : null),
+      say: (text) => this.flash(text),
+    });
+    mountCoinNote(() => this.shop.open());
+    sportGoals.onShop = () => this.shop.open("board");
+    document.querySelector("#lobby-shop")?.addEventListener("click", () => this.shop.open());
     mountEyeSetting();
     this.bindInput();
     this.resize();
@@ -2686,6 +2703,7 @@ export class Game {
     this.tickCoop(time, dt);
     if (time - this.lastAudioScene > 250) {
       this.lastAudioScene = time;
+      if (this.playing) this.hearAnimals(time);
       updateAudioScene(
         sampleAudioScene(this.city, this.camera.target.x, this.camera.target.z, this.camera.distance, this.lastStats?.traffic ?? 0, this.playing),
       );
@@ -5083,6 +5101,7 @@ export class Game {
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
       { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
+      { title: "Laden", also: "Geld Taler kaufen Shop Design Klamotten Spende Konto", note: `Du hast ${wallet.coins.toLocaleString("de-DE")} Taler`, run: () => this.shop.open() },
       { title: "Aufträge", also: "Quest Ziele Aufgaben Mission", note: "Was als Nächstes zählt", run: press("#open-brief") },
       { title: "Einstellungen", also: "Menü Optionen Settings", note: "Ton, Grafik und mehr", run: () => this.hud.setDemandOpen(true) },
       { title: "Lautstärke ändern", also: "Ton Musik Sound leiser lauter Regen Rauschen stumm", note: "Musik, Umgebung, Effekte", run: settings("#snd-master") },
@@ -5435,7 +5454,8 @@ export class Game {
           this.offerUndo({ cells: [...result.applied], layer, label: this.toolLabel(), spent: result.spent ?? running });
         }
       }
-      playSfx(this.tool === "bulldoze" || stripping ? "demolish" : "place");
+      if (this.tool === "bulldoze" || stripping) playSfx("demolish");
+      else playSound(buildSound(this.tool));
     }
     if (this.mode === "single") this.rememberWorker(true);
     // Keep the build tool active (B8); never open inspect/car after a place (B2).
@@ -8190,6 +8210,7 @@ export class Game {
 
   private applyProfile(profile: PlayerProfile): void {
     this.profileId = profile.id;
+    wallet.use(profile.id, { send: (id, body) => this.cloud.wallet(id, body) });
     this.hud.setPlayerName(profile.name);
     this.hud.setLobby(true);
     this.hud.setLobbyStage("cities");
@@ -9944,6 +9965,42 @@ export class Game {
     return { x: seaTarget.x, z: seaTarget.z, depth };
   }
 
+  /** What is under the shoes: snow, wood, water, street, sand or grass. */
+  private footing(x: number, z: number): Sound {
+    const at = worldToCell(this.city, x, z);
+    if (!at) return "stepSand";
+    const cell = cellIndex(this.city, at.x, at.y);
+    if (streetTop(this.city, x, z) > 0.06) return "stepWood";
+    if (isWater(this.city, cell)) return isBridge(this.city, cell) ? "stepStreet" : "stepWater";
+    if (this.city.roads[cell]) return "stepStreet";
+    if (localSnowDepthMeters(this.city, x, z, this.walk.y - WALK_EYE) > 0.04) return "stepSnow";
+    if (this.city.services[cell] !== ServiceKind.None && this.city.services[cell] !== ServiceKind.Park) return "stepStreet";
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = at.x + dx;
+      const ny = at.y + dy;
+      if (nx < 0 || ny < 0 || nx >= this.city.width || ny >= this.city.height || isWater(this.city, cellIndex(this.city, nx, ny))) return "stepSand";
+    }
+    return "stepGrass";
+  }
+
+  private nextSeaVoice = 0;
+
+  /** Dolphins, whales and manatees close by can be heard, on the side they are on. */
+  private hearAnimals(time: number): void {
+    if (time < this.nextSeaVoice || this.waterRide.active) return;
+    const eye = this.camera.camera.position;
+    const animal = this.view.seaAnimals.nearest(eye.x, eye.z, 130);
+    if (!animal) {
+      this.nextSeaVoice = time + 1000;
+      return;
+    }
+    const far = Math.hypot(animal.x - eye.x, animal.y - eye.y, animal.z - eye.z);
+    if (far > 130) return;
+    const e = this.camera.camera.matrixWorld.elements;
+    playSound(animal.kind, (1 - far / 140) * 0.8, (((animal.x - eye.x) * e[0]! + (animal.z - eye.z) * e[2]!) / Math.max(1, far)) * 0.8);
+    this.nextSeaVoice = time + (animal.kind === "dolphin" ? 5000 : 14000) + Math.random() * 8000;
+  }
+
   /** Tap on an animal in the water, seen from above or from the beach. */
   private animalTap(event: PointerEvent): boolean {
     const rect = this.canvas.getBoundingClientRect();
@@ -9968,6 +10025,7 @@ export class Game {
     playSfx("shutter");
     const money = photoValue(this.city.progress?.sea?.photos, animal.kind, this.city.tick);
     const paid = this.playKind !== "level" && this.seaOp({ op: "photo", kind: animal.kind }, true).ok;
+    if (paid && money > 0) wallet.earn("photo", 15);
     this.animalPhoto.show(shot, animal.kind, paid ? money : 0);
   }
 

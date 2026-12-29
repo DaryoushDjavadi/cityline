@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.262.0",
+    at: "29. Dez 2026, 07:46 Uhr",
+    title: "Neue Geräusche und eigenes Geld",
+    items: [
+      "Neue Geräusche überall: Bretter klingen je nach Untergrund anders, dazu Schritte, Bauen, Tiere, Wellen und die Rathausglocke.",
+      "Eigenes Geld: Für Tricks, Ziele und Tierfotos bekommst du Taler. Sie gehören zu deinem Profil und gelten in jeder Stadt.",
+      "Neuer Laden: 8 Designs für Bretter und 8 Sachen zum Anziehen, vom Cowboyhut bis zu Flügeln. Zu finden im Hauptmenü und über die Suche.",
+      "Du kannst Taler auch an die Stadt spenden.",
+    ],
+  },
+  {
     version: "0.261.0",
     at: "29. Dez 2026, 07:17 Uhr",
     title: "Jetski, Delfinritt, Kite und Segelboot",

@@ -8,7 +8,7 @@ import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
 import { EyeCam } from "./eyeCam.ts";
 import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
-import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
+import { loopSound, playSfx } from "../audio/sfx.ts";
 import { makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
 import { SKATE_SCALE } from "../render/skateRider.ts";
 import { SkateFigure } from "./skateFigure.ts";
@@ -83,7 +83,7 @@ export class CitySkateWorld implements SkateWorld {
     this.near = null;
     if (stamp === this.stamp) return;
     this.stamp = stamp;
-    this.parkLines = parks.flatMap((s) => skateLines(s.pieces).map((l) => ({ ax: l.ax + s.x, ay: l.ay + s.y, az: l.az + s.z, bx: l.bx + s.x, by: l.by + s.y, bz: l.bz + s.z })));
+    this.parkLines = parks.flatMap((s) => skateLines(s.pieces).map((l) => ({ ...l, ax: l.ax + s.x, ay: l.ay + s.y, az: l.az + s.z, bx: l.bx + s.x, by: l.by + s.y, bz: l.bz + s.z })));
     this.parkLines.push(...streetLines(city, (x, z) => streetGround(city, x, z)));
     this.lines = [...this.parkLines, ...this.around];
   }
@@ -103,6 +103,14 @@ export class CitySkateWorld implements SkateWorld {
     // A low edge gets a small wedge, so nobody is stuck in front of the slab
     const away = slabGap(site, x, z);
     return ground + (site.y - ground) * Math.max(0, 1 - away / 1.2);
+  }
+
+  /** What the wheels roll on: hollow ramps, smooth ground or grass and earth. */
+  underWheels(x: number, z: number): "rollWood" | "rollStreet" | "rollRough" {
+    const site = this.site(x, z, 1.2);
+    if (site && onSlab(site, x, z)) return siteHeight(site, x, z) - site.y > 0.06 ? "rollWood" : "rollStreet";
+    if (streetTop(this.city, x, z) > 0.06) return "rollWood";
+    return this.paved(x, z) ? "rollStreet" : "rollRough";
   }
 
   private paved(x: number, z: number): boolean {
@@ -232,7 +240,6 @@ export class SkateRide {
     sportGoals.end();
     this.hud = null;
     this.left = this.right = null;
-    updateSnowboardAudio(null);
     this.bank(this.combo.worth);
     this.sendPose(false);
     if (this.figure) {
@@ -293,7 +300,11 @@ export class SkateRide {
     this.draw(dt, input);
     this.moveCamera(dt);
     this.paintHud(dt);
-    updateSnowboardAudio({ speed: Math.min(1, b.speed / 11), carve: b.mode === "ground" ? Math.min(1, b.speed / 14 + Math.abs(input.steer) * 0.2) : 0, airborne: b.mode === "air" || b.mode === "crash", grinding: b.mode === "grind", snowDepth: 0 });
+    const pace = Math.min(1, b.speed / 11);
+    if (b.mode === "grind" && b.grind && !b.grind.stall) {
+      const m = b.grind.line.m;
+      loopSound(m === "wood" ? "grindWood" : m === "stone" ? "grindStone" : "grindMetal", 0.55 + pace * 0.45, pace);
+    } else if (b.mode === "ground" && b.speed > 0.3) loopSound(this.world!.underWheels(b.x, b.z), (0.25 + pace * 0.75) * (b.manual ? 0.7 : 1), pace);
     if ((this.poseWait -= dt) <= 0) {
       this.poseWait = 0.08;
       this.sendPose(true);

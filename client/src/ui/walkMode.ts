@@ -8,7 +8,8 @@
 import { glide } from "../walk/glide.ts";
 import { keepTouch } from "../walk/padStick.ts";
 import { Vector3, type Camera, type Object3D } from "three";
-import { playSfx } from "../audio/sfx.ts";
+import { wallet } from "../game/wallet.ts";
+import { playSfx, playSound, type Sound } from "../audio/sfx.ts";
 import { EyeCam, eyeStrength } from "../walk/eyeCam.ts";
 import { PadStick } from "../walk/padStick.ts";
 import { Parkour, type ParkourInput, type ParkourTrick, type ParkourWorld } from "../walk/parkour.ts";
@@ -24,6 +25,8 @@ export interface WalkHost {
   /** True where a person (circle) cannot stand. */
   blocked(x: number, z: number): boolean;
   groundY(x: number, z: number): number;
+  /** How a step sounds here. */
+  footing?(x: number, z: number): Sound;
   /** Put the camera there (yaw 0 looks along −z; positive pitch looks up). */
   pose(x: number, y: number, z: number, yaw: number, pitch: number): void;
   /** Jumping, climbing and tricks; without it there is only walking. */
@@ -539,6 +542,7 @@ export class WalkMode {
       const parts = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.25));
       for (let k = 0; k < parts; k += 1) this.slide(dx / parts, dz / parts);
       this.bobPhase += dt * (run > 1 ? 11.5 : 8.2) * Math.min(1, len);
+      this.footfall(run > 1);
     }
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const targetBob = moving && !reduced ? (run > 1 ? 0.058 : 0.038) * Math.min(1, len) : 0;
@@ -553,6 +557,18 @@ export class WalkMode {
     }
     const bobY = Math.sin(this.bobPhase) * this.bobAmp;
     this.host.pose(this.x, this.y + bobY, this.z, this.yaw, this.pitch);
+  }
+
+  private steps = 0;
+  private paidPoints = 0;
+
+  /** One sound per foot. */
+  private footfall(run: boolean): void {
+    const count = Math.floor(this.bobPhase / Math.PI);
+    if (count === this.steps) return;
+    this.steps = count;
+    const kind = this.host.footing?.(this.x, this.z);
+    if (kind) playSound(kind, run ? 0.95 : 0.6, (count % 2) * 0.24 - 0.12);
   }
 
   private updateParkour(dt: number, p: Parkour): void {
@@ -586,7 +602,10 @@ export class WalkMode {
     this.y = p.mode === "ground" && Math.abs(goal - this.y) < 1.2 ? this.y + (goal - this.y) * Math.min(1, dt * 14) : goal;
     this.tell(p, dt);
     const moving = p.mode === "ground" && p.speed > 0.4;
-    if (moving) this.bobPhase += dt * (go.run ? 11.5 : 8.2);
+    if (moving) {
+      this.bobPhase += dt * (go.run ? 11.5 : 8.2);
+      this.footfall(go.run);
+    }
     const strength = eyeStrength() === "ruhig" ? 0 : eyeStrength() === "sanft" ? 0.6 : 1;
     this.bobAmp += ((moving ? (go.run ? 0.085 : 0.045) * strength : 0) - this.bobAmp) * Math.min(1, dt * 10);
     const facing = this.wayFacing();
@@ -611,7 +630,13 @@ export class WalkMode {
   private tell(p: Parkour, dt: number): void {
     const box = this.hud.querySelector<HTMLElement>(".pk-combo");
     for (const event of p.events.splice(0)) {
-      if ((event.kind === "land" || event.kind === "roll") && p.points >= 300) this.host.onShow?.(p.x, p.z);
+      if ((event.kind === "land" || event.kind === "roll") && p.points >= 300) {
+        this.host.onShow?.(p.x, p.z);
+        // The same combo goes on over several landings: only what is new
+        if (p.points < this.paidPoints) this.paidPoints = 0;
+        wallet.earn("trick", Math.min(25, Math.floor(p.points / 60)) - Math.min(25, Math.floor(this.paidPoints / 60)));
+        this.paidPoints = p.points;
+      }
       if (event.kind === "jump" || event.kind === "trick") playSfx("whoosh");
       else if (event.kind === "roll" || event.kind === "crash") playSfx("land");
       else if (event.kind === "splash") playSfx("splash");

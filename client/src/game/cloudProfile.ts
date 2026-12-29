@@ -105,6 +105,11 @@ export class CloudProfile {
     return profile;
   }
 
+  /** The player's own money, see wallet.ts. */
+  wallet(profileId: string, body: { device: string; ops: unknown[] }): Promise<unknown> {
+    return this.enqueue(() => this.post("wallet", { code: this.state(profileId).code, ...body }));
+  }
+
   /** Made on this device (then it knows the code), not taken from the open list. */
   isOwn(profileId: string): boolean {
     return cleanCloudCode(this.state(profileId).code) !== null;

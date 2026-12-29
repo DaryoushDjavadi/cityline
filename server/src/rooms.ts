@@ -205,6 +205,7 @@ export function attachCityServer(io: Server): {
   listRooms: () => RoomListing[];
   /** The photo of a city as a data URL. */
   thumbOf: (code: string) => string | null;
+  donate: (code: string, euros: number) => boolean;
   listPlayers: () => OnlinePlayerListing[];
   importCity: (code: string, city: CityState, name?: string, auth?: ImportAuth) => ImportResult;
   removeCity: (code: string, ownerKey?: string) => "ok" | "missing" | "in_use" | "forbidden";
@@ -872,6 +873,16 @@ export function attachCityServer(io: Server): {
       });
       if (!rev) return { ok: false, reason: "bad_city" };
       return issued ? { ok: true, rev, key: issued } : { ok: true, rev };
+    },
+    /** A player's own money for a city that is being played right now. */
+    donate(code, euros) {
+      const room = rooms.get(code);
+      if (!room || room.level || room.players.length === 0 || !(euros > 0)) return false;
+      room.city.funds += euros;
+      room.pristine = false;
+      emitState(room);
+      saveCity(room.code, room.city, room.name, { thumb: room.thumb });
+      return true;
     },
     thumbOf: (code) => rooms.get(code)?.thumb ?? readThumb(peekSave(code)?.thumb) ?? null,
     listRooms() {

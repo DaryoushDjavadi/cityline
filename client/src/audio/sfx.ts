@@ -32,6 +32,17 @@ export type Cue =
   /** Rocket of a signal bursting in the sky. */
   | "firework";
 
+/** Small sounds with a loudness and a side, see foley.ts. */
+export type Sound =
+  | "buildWood" | "buildBrick" | "buildMetal" | "buildRoad" | "buildGreen" | "buildWater" | "buildPipe" | "buildBig"
+  | "stepStreet" | "stepGrass" | "stepSand" | "stepSnow" | "stepWood" | "stepWater" | "landSnow"
+  | "dolphin" | "whale" | "manatee" | "cow" | "rooster" | "dog" | "owl"
+  | "wave" | "townBell" | "liftMast"
+  | "tap" | "tab" | "open" | "close";
+
+/** Sounds that go on as long as they are asked for every frame. */
+export type LoopSound = "rollStreet" | "rollWood" | "rollRough" | "grindMetal" | "grindStone" | "grindWood" | "lift" | "jetski" | "flutter" | "water";
+
 /** 0.188: Active 3D special mode for smooth ambience crossfades and room/underwater acoustics. */
 export type AudioMode = "normal" | "plane" | "balloon" | "dive" | "mine";
 
@@ -107,6 +118,9 @@ export interface AudioScene {
   harbor: number;
   airport: number;
   homes: number;
+  farms: number;
+  /** A town hall is close enough to hear its bell. */
+  bell: number;
   /** Stereo hint −1..1 for the nearest coast. */
   coastPan: number;
   playing: boolean;
@@ -120,6 +134,8 @@ interface EngineApi {
   wakeboard: (sample: WakeboardAudio | null) => void;
   surf: (sample: SurfAudio | null) => void;
   snowboard: (sample: SnowboardAudio | null) => void;
+  sound: (sound: Sound, level: number, pan: number) => void;
+  loop: (sound: LoopSound, level: number, speed: number) => void;
   mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
@@ -166,7 +182,36 @@ export function unlockAudio(): void {
   else ensureEngine();
 }
 
+/** When something with a menu sound of its own was last heard, see `listenToMenus`. */
+let heard = 0;
+
+export function playSound(sound: Sound, level = 1, pan = 0): void {
+  heard = performance.now();
+  if (!settings.muted) engine?.sound(sound, level, pan);
+}
+
+export function loopSound(sound: LoopSound, level: number, speed = 0): void {
+  if (!settings.muted) engine?.loop(sound, level, speed);
+}
+
+const QUIET = ".walk-hud, .skate-hud, .snowboard-hud, .wakeboard-hud, .pb-hud, .plane-hud, .balloon-hud, .brawl-hud, .excavator-hud, [data-quiet]";
+
+/** Every button answers, unless what it does is already heard. The controls of a ride stay silent. */
+export function listenToMenus(root: Document): void {
+  root.addEventListener("click", (event) => {
+    if (!event.isTrusted && !(root.defaultView as { __allClicks?: boolean } | null)?.__allClicks) return;
+    const button = (event.target as Element | null)?.closest?.("button, [role=tab], [role=button], summary");
+    if (!button || (button as HTMLButtonElement).disabled || button.closest(QUIET)) return;
+    const kind: Sound = button.matches("[role=tab], [class*=tab]") ? "tab" : /schlie|close|zurück/i.test(`${button.getAttribute("aria-label") ?? ""} ${button.className}`) ? "close" : "tap";
+    const since = performance.now();
+    window.setTimeout(() => {
+      if (heard < since - 40) playSound(kind);
+    }, 0);
+  }, true);
+}
+
 export function playSfx(cue: Cue): void {
+  heard = performance.now();
   if (settings.muted) return;
   if (!engine) {
     if (loading) pendingCue = cue;

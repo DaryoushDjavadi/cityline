@@ -20,6 +20,8 @@ export function sampleAudioScene(city: CityState, targetX: number, targetZ: numb
   let homes = 0;
   let harbor = 0;
   let airport = 0;
+  let farms = 0;
+  let bell = 0;
   let coastX = 0;
   if (center) {
     const step = radius > 8 ? 2 : 1;
@@ -47,10 +49,14 @@ export function sampleAudioScene(city: CityState, targetX: number, targetZ: numb
         if (service === ServiceKind.Harbor) harbor += 1;
         else if (service === ServiceKind.Airport) airport += 1;
         else if (service === ServiceKind.Park) green += 2;
+        else if (service === ServiceKind.CityHall) bell = 1;
         const zone = city.zones[index];
         if (zone === Zone.Residential && city.levels[index] > 0) homes += 1;
         if (!city.roads[index] && zone === Zone.None && service === ServiceKind.None) green += 1;
-        else if (zone === Zone.Farm) green += 0.6;
+        else if (zone === Zone.Farm) {
+          green += 0.6;
+          if (city.levels[index]! > 0) farms += 1;
+        }
       }
     }
   }
@@ -67,6 +73,8 @@ export function sampleAudioScene(city: CityState, targetX: number, targetZ: numb
     harbor: Math.min(1, harbor / 3),
     airport: Math.min(1, airport / 6),
     homes: Math.min(1, (homes / total) * 4),
+    farms: Math.min(1, farms / 3),
+    bell,
     coastPan: water > 0 ? Math.max(-1, Math.min(1, coastX / water)) : 0,
     playing,
   };
