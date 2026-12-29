@@ -1,3 +1,5 @@
+import { viewClimate } from "../game/devPrefs.ts";
+import { devTap, openDevMenu } from "./devMenu.ts";
 import { closeSurfReport, renderSurfReport } from "./surfReport.ts";
 import { liftStylePanel, type LiftStyleView } from "./liftStylePanel.ts";
 import { liftLightPanel, type LiftLightView } from "./liftLightPanel.ts";
@@ -7,7 +9,6 @@ import { PLANE_SPECS, type PlaneKind } from "../walk/planeFlight.ts";
 import { currentStyle, isGfxStyle, setStyle } from "../render/styleFx.ts";
 import {
   cityTitle,
-  climateAt,
   currentGoal,
   formatClock,
   GOALS,
@@ -744,6 +745,7 @@ export function createHud(events: HudControls): Hud {
   toggleRail.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (devTap()) openDevMenu();
     if (activeTool !== "inspect") {
       events.onTool("inspect");
       return;
@@ -1296,7 +1298,7 @@ export function createHud(events: HudControls): Hud {
       paintMenu();
     },
     setStats(meta, progress, step) {
-      const climate = climateAt(meta.tick);
+      const climate = viewClimate(meta.tick);
       clock.textContent = climate.clock;
       werte.setClock(climate.clock, climate.weatherLabel);
       weather.dataset.weather = climate.weather;
@@ -1463,6 +1465,7 @@ export function createHud(events: HudControls): Hud {
       // 0.138: reopening starts at the top, so the close button is never scrolled out of reach.
       if (open && lobby.hidden) lobby.querySelector(".lobby-sheet")?.scrollTo({ top: 0 });
       lobby.hidden = !open;
+      document.body.dataset.lobby = open ? "open" : "closed";
       if (!open) paintLobbyLoading(false);
     },
     setLobbyLoading(busy, message, key) {

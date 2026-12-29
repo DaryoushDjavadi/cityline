@@ -1,6 +1,7 @@
+import { viewClimate } from "../game/devPrefs.ts";
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
-import { climateAt, houseReport, residentRoutine, type CityState, type ResidentActivityKind } from "../../../shared/src/index.ts";
+import { houseReport, residentRoutine, type CityState, type ResidentActivityKind } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, ballPart as ball } from "./models.ts";
 import { plainFigureGeometry } from "./staffFigure.ts";
 import {
@@ -315,7 +316,7 @@ export class CityBackyardLifeLayer {
   }
 
   sync(city: CityState): void {
-    const climate = climateAt(city.tick);
+    const climate = viewClimate(city.tick);
     const bucket = Math.floor(city.tick / 20);
     const key = `${this.spots.length}:${bucket}:${climate.weather}:${Math.floor(climate.hour * 2)}`;
     if (key === this.stamp) return;

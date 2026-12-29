@@ -1,8 +1,9 @@
 /**
  * 0.137: Dev-Menü settings (stored in localStorage): camera sensitivities, stats overlay,
- * plus a local time-of-day / weather preview for testing light and night.
+ * plus waves, time of day and weather, which everybody in the room shares.
  */
-import { DAY_TICKS, climateAt, type Climate, type WeatherKind } from "../../../shared/src/climate.ts";
+import { DAY_TICKS, climateAt, type Climate } from "../../../shared/src/climate.ts";
+import { plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 
 export interface DevPrefs {
   /** Multipliers, 1 = default. */
@@ -76,16 +77,21 @@ export function lookSens(): number {
   return prefs.look;
 }
 
-// ------------------------------------------------------------------ local light preview
+// ------------------------------------------------------------------ shared with the room
 
-const preview: { hour: number | null; weather: WeatherKind | null } = { hour: null, weather: null };
+let preview: DevTune = plainTune();
 
-export function devPreview(): Readonly<typeof preview> {
+export function devTune(): Readonly<DevTune> {
   return preview;
 }
 
-export function setDevPreview(patch: Partial<typeof preview>): void {
-  Object.assign(preview, patch);
+export function setDevTune(next: DevTune): void {
+  preview = next;
+}
+
+/** Pictures and tests: only time and weather, only here. */
+export function setDevPreview(patch: Partial<Pick<DevTune, "hour" | "weather">>): void {
+  preview = { ...preview, ...patch };
 }
 
 /** climateAt() with the Dev-Menü time/weather preview applied (renderers + audio only; the simulation is untouched). */
@@ -96,8 +102,10 @@ export function viewClimate(tick: number): Climate {
     t = day * DAY_TICKS + Math.round((preview.hour / 24) * DAY_TICKS) % DAY_TICKS;
   }
   const climate = climateAt(t);
-  if (preview.weather && preview.weather !== climate.weather) {
-    const weather = preview.weather;
+  // A stopped clock must not stop the weather
+  const sky = preview.weather ?? (t === tick ? climate.weather : climateAt(tick).weather);
+  if (sky !== climate.weather) {
+    const weather = sky;
     return { ...climate, weather, weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar" };
   }
   return climate;

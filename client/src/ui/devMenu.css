@@ -1,0 +1,45 @@
+/* Dev menu: a small window one can push around, so that the wave stays in view */
+#dev-panel {
+  position: fixed; z-index: 60; display: flex; flex-direction: column;
+  right: calc(env(safe-area-inset-right, 0px) + 10px); top: calc(env(safe-area-inset-top, 0px) + 62px);
+  width: min(300px, calc(100vw - 20px)); max-height: min(430px, calc(100dvh - 74px));
+  font: 500 14px/1.35 var(--cl-text); color: var(--ls-tinte); overflow: hidden; user-select: none; -webkit-user-select: none;
+}
+#dev-panel[hidden], body[data-lobby="open"] #dev-panel, #dev-panel [hidden] { display: none; }
+#dev-panel .dev-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 2px 0 12px; cursor: grab; touch-action: none; }
+#dev-panel .dev-head:active { cursor: grabbing; }
+#dev-panel .dev-head b { font: 400 17px/1 var(--cl-sign); }
+#dev-panel .dev-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ls-tinte-2); }
+#dev-panel .dev-head button { flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: inherit; box-shadow: none; cursor: pointer; }
+#dev-panel .dev-head button + button { margin-left: -10px; }
+#dev-panel .dev-head svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+#dev-panel .dev-plus { display: none; }
+#dev-panel.folded .dev-plus { display: inline; }
+#dev-panel.folded { width: auto; max-width: min(300px, calc(100vw - 20px)); }
+#dev-panel.folded :is(.dev-tabs, .dev-body, .dev-head span) { display: none; }
+#dev-panel .dev-tabs { display: flex; padding: 0 8px; border-bottom: 2px dashed rgba(91, 76, 88, 0.2); }
+#dev-panel .dev-tabs button { flex: 1; min-height: 44px; padding: 0 2px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--ls-tinte-2); font: 700 14px/1 var(--cl-text); cursor: pointer; }
+#dev-panel .dev-tabs button[aria-selected="true"] { color: var(--ls-tinte); border-bottom-color: var(--cl-red); }
+#dev-panel .dev-body { overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 12px; }
+#dev-panel h4 { margin: 10px 0 6px; font: 700 14px/1.2 var(--cl-text); letter-spacing: 0; text-transform: none; color: var(--ls-tinte); }
+#dev-panel section > h4:first-child { margin-top: 2px; }
+#dev-panel .dev-slider { display: grid; grid-template-columns: 74px 1fr 50px; align-items: center; gap: 8px; min-height: 36px; }
+#dev-panel [data-page="sky"] .dev-slider, #dev-panel [data-page="cam"] .dev-slider { grid-template-columns: 94px 1fr 50px; min-height: 44px; }
+#dev-panel .dev-slider input { width: 100%; min-width: 0; height: 36px; margin: 0; accent-color: var(--cl-red); touch-action: pan-y; }
+#dev-panel .dev-slider b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+#dev-panel .dev-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+#dev-panel .dev-check input { width: 22px; height: 22px; accent-color: var(--cl-red); }
+#dev-panel .dev-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#dev-panel :is(.dev-chips button, .dev-btn) {
+  min-height: 44px; padding: 0 12px; border: 2px solid var(--ls-reiter); border-radius: var(--cl-r);
+  background: var(--ls-karte-2); color: var(--ls-tinte); box-shadow: 0 2px 0 var(--ls-kante); font: 600 14px/1.1 var(--cl-text); cursor: pointer;
+}
+#dev-panel .dev-chips button.on { background: var(--cl-gold); border-color: var(--cl-gold); }
+#dev-panel .dev-btn { width: 100%; margin: 2px 0 6px; }
+#dev-panel .dev-main { background: var(--cl-red); border-color: var(--cl-red); color: #fff8ea; font-weight: 700; }
+#dev-panel .dev-note, .dev-hint { margin: 8px 0 0; font-size: 14px; color: var(--ls-tinte-2); }
+#dev-panel .dev-note:empty { display: none; }
+/* Phone held sideways: narrow, at the edge. Upright: only the upper part, the wave and the sticks stay free */
+@media (max-height: 480px) { #dev-panel { top: calc(env(safe-area-inset-top, 0px) + 6px); max-height: calc(100dvh - 12px); width: 270px; } }
+@media (max-width: 560px) and (orientation: portrait) { #dev-panel { max-height: 40dvh; } }
+@media (pointer: fine) { #dev-panel :is(.dev-chips button, .dev-btn) { min-height: 36px; } }

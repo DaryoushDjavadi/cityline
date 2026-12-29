@@ -1,7 +1,7 @@
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
-import { SURF_WATER_Y } from "../render/surfWaves.ts";
+import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
 import { surfReport } from "../ui/surfReport.ts";
 import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
@@ -411,11 +411,12 @@ import {
 } from "../ui/profiles.ts";
 import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
-import { setDevPreview, zoomSens } from "./devPrefs.ts";
+import { devTune, setDevPreview, setDevTune, zoomSens } from "./devPrefs.ts";
+import { cleanDevTune, isPlainTune, plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
 import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
-import { mountDevMenu } from "../ui/devMenu.ts";
+import { mountDevMenu, paintDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
   const raw = Number(new URLSearchParams(location.search).get("autosave"));
@@ -1143,6 +1144,12 @@ export class Game {
       money: () => this.devMoney(),
       cameraInfo: () => this.devCameraInfo(),
       resetCamera: () => this.devResetCamera(),
+      tune: (next) => this.shareTune(next),
+      sendWave: () => this.sendWave(),
+      wave: () => {
+        const sim = this.waveInView();
+        return sim ? { reef: sim.spot.style.name, metres: sim.metres } : null;
+      },
     });
     this.initBuildModeUi();
     this.initTerraformBar();
@@ -5704,6 +5711,8 @@ export class Game {
       this.mode = "multi";
       this.playerId = payload.playerId;
       this.room = payload.room;
+      // What the room has set comes right after this
+      if (!isPlainTune(devTune())) this.useTune(plainTune());
       this.playing = true;
       this.hud.setJoined(true);
       this.endLobbyLoad();
@@ -6509,6 +6518,7 @@ export class Game {
 
   private resetUiForCityChange(): void {
     this.exitSpecialModes({ clearDitching: true, closePark: true });
+    if (!isPlainTune(devTune())) this.useTune(plainTune());
     this.focus = null;
     this.selected = -1;
     this.lastShipments = [];
@@ -6651,11 +6661,55 @@ export class Game {
   }
 
   private devMoney(): string {
-    if (this.mode === "multi") return "Geld-Boost geht nur im Solo-Spiel.";
+    if (this.mode === "multi") {
+      if (!this.socket?.connected) return "Gerade keine Verbindung.";
+      this.socket.emit("peer", { k: "d", tune: devTune(), money: true });
+      return "+50.000 € für eure Stadt.";
+    }
     this.city.funds += 50_000;
     this.rememberWorker(true);
     this.publish();
     return "+50.000 € gutgeschrieben.";
+  }
+
+  /** Break the player rides on, else the one the camera looks at. */
+  private waveInView(): SurfWaveSim | null {
+    if (!this.playing) return null;
+    const wake = this.wakeboardRide.state;
+    const at = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: wake.boatX, z: wake.boatZ } : this.camera.target;
+    return this.view.surfWaves.nearest(at.x, at.z);
+  }
+
+  /** Settings of the dev menu, own or from a friend. */
+  private useTune(next: DevTune): void {
+    const waves = JSON.stringify(next.wave) !== JSON.stringify(devTune().wave);
+    setDevTune(next);
+    if (waves) this.view.surfWaves.setTune(next.wave);
+    paintDevMenu();
+  }
+
+  private tuneAt = 0;
+  private tuneTold = -1e9;
+  private tuneTimer = 0;
+  /** Everybody in the room gets it; a slider under the finger sends at most ten times a second. */
+  private shareTune(next: DevTune): void {
+    this.useTune(cleanDevTune(next));
+    if (this.mode !== "multi" || this.tuneTimer) return;
+    this.tuneTimer = window.setTimeout(() => {
+      this.tuneTimer = 0;
+      this.tuneAt = performance.now();
+      this.socket?.emit("peer", { k: "d", tune: devTune() });
+    }, Math.max(0, this.tuneAt + 110 - performance.now()));
+  }
+
+  private sendWave(): string {
+    const { surfWaves } = this.view;
+    if (surfWaves.sims.every((sim) => sim.calm)) return "Vor dieser Insel bricht keine Welle.";
+    const sim = this.waveInView();
+    if (!sim?.sendWave()) return "Die nächste ist schon da.";
+    // The first player in the room leads the waves: ask for the same one there
+    if (this.mode === "multi") this.socket?.emit("peer", { k: "d", tune: devTune(), go: surfWaves.sims.indexOf(sim) });
+    return "Welle kommt.";
   }
 
   private devCameraInfo(): string {
@@ -7461,6 +7515,16 @@ export class Game {
       if (!news) return;
       this.streetsLed = performance.now();
       this.view.adoptStreets(news);
+    } else if (body.k === "d") {
+      const next = cleanDevTune((body as { tune?: unknown }).tune);
+      if ((body as { money?: unknown }).money === true) this.flash(`${name}: +50.000 € im Dev-Menü.`);
+      else if (JSON.stringify(next) !== JSON.stringify(devTune()) && performance.now() - this.tuneTold > 20_000) {
+        this.tuneTold = performance.now();
+        this.flash(typeof body.name === "string" ? `${name} stellt im Dev-Menü Wellen, Uhrzeit oder Wetter um.` : "In dieser Stadt ist im Dev-Menü etwas umgestellt.");
+      }
+      this.useTune(next);
+      const { go } = body as { go?: unknown };
+      if (Number.isInteger(go)) this.view.surfWaves.sims[go as number]?.sendWave();
     } else if (body.k === "w" && slot < this.playerSlot) {
       const sim = this.view.surfWaves.sims[Number(body.id)];
       const waves = (body as { waves?: unknown }).waves;

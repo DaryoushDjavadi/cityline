@@ -1,5 +1,6 @@
 /** Samples the city around the camera into an AudioScene (cheap: ≤ 21×21 cells, 4×/s). */
-import { ServiceKind, Zone, climateAt, worldToCell, type CityState } from "../../../shared/src/index.ts";
+import { viewClimate } from "../game/devPrefs.ts";
+import { ServiceKind, Zone, worldToCell, type CityState } from "../../../shared/src/index.ts";
 import type { AudioScene } from "./sfx.ts";
 
 const MIN_DIST = 48;
@@ -8,7 +9,7 @@ const MAX_DIST = 560;
 /** `congestion` is the city-wide traffic stat (0–100). */
 export function sampleAudioScene(city: CityState, targetX: number, targetZ: number, distance: number, congestion: number, playing: boolean): AudioScene {
   const zoom = Math.max(0, Math.min(1, (distance - MIN_DIST) / (MAX_DIST - MIN_DIST)));
-  const climate = climateAt(city.tick);
+  const climate = viewClimate(city.tick);
   const center = worldToCell(city, targetX, targetZ);
   // Wider radius when zoomed out: you hear the whole bay, just quieter.
   const radius = Math.round(5 + zoom * 9);
