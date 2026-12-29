@@ -1,3 +1,4 @@
+import { stickSize } from "../ui/stickLook.ts";
 import * as THREE from "three";
 import { CELL_SIZE, cityBlocked, cityGroundY, cityStart, cityStreetStart, WALK_EYE, type CityState } from "../../../shared/src/index.ts";
 import { box, compose, cylPart as cyl, type Part } from "../render/models.ts";
@@ -249,8 +250,8 @@ export class BalloonRide {
 
   private moveStick(e: PointerEvent): void {
     const rect = this.stickEl.getBoundingClientRect();
-    let dx = e.clientX - (rect.left + rect.width / 2);
-    let dy = e.clientY - (rect.top + rect.height / 2);
+    let dx = (e.clientX - (rect.left + rect.width / 2)) / stickSize();
+    let dy = (e.clientY - (rect.top + rect.height / 2)) / stickSize();
     const len = Math.hypot(dx, dy);
     if (len > STICK_R) {
       dx = (dx / len) * STICK_R;

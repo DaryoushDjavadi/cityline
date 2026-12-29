@@ -38,6 +38,10 @@ export interface CityLifeHooks {
   /** Fill all open jobs of the city. */
   staffCity(): void;
   locks(locks: Partial<Record<LandmarkTool, string | null>>): void;
+  /** Keeps it in the list of the bell. */
+  note(note: { icon: "good" | "city" | "warn"; title: string; text: string }): void;
+  /** Somebody rides, walks or dives: no cards over the picture. */
+  busy(): boolean;
   /** Called when the panel opens so other side panels can close. */
   opened(): void;
 }
@@ -301,6 +305,9 @@ export class CityLife {
   }
 
   private queue(toast: Toast, cue: Cue): void {
+    this.hooks.note({ icon: toast.pay < 0 ? "warn" : toast.tone === "event" ? "city" : "good", title: `${toast.kicker}: ${toast.title}`, text: `${toast.text}${toast.pay ? ` (${toast.pay > 0 ? "+" : "−"}${money(Math.abs(toast.pay))})` : ""}` });
+    // Only a new rank and an achievement get a card, and not while somebody is busy; the bell has the rest
+    if (toast.tone === "event" || cue === "goal" || (this.hooks.busy() && cue !== "rank")) return this.hooks.sound(cue);
     this.toastQueue.push(toast);
     if (this.toastQueue.length > 4) this.toastQueue.shift();
     if (this.toastEl.hidden) this.nextToast(cue);

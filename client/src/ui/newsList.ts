@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.281.0", shot: "geschenk", title: "Tagesgeschenk", text: "Jeden Tag eine Überraschung. Dazu siehst du, was sich seit deinem letzten Besuch getan hat." },
+  { version: "0.281.0", shot: "glocke", title: "Die Glocke", text: "Hinweise sammeln sich jetzt oben rechts, statt dir ins Bild zu springen." },
   { version: "0.280.0", shot: "allee", title: "Die Allee", text: "Eine Straße mit Bäumen, Blumen und Laternen. Strom und Wasser liegen gleich mit drin." },
   { version: "0.280.0", shot: "minikarte", title: "Minikarte", text: "Unterwegs siehst du oben links die Karte. Antippen, Ziel setzen, dem Pfeil folgen." },
   { version: "0.279.0", shot: "jahreszeiten", title: "Jahreszeiten", text: "Alle 20 Minuten wechselt die Jahreszeit. Im Winter fährst du auf jeder Wiese Ski!" },

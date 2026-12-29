@@ -96,12 +96,7 @@ export class Shop {
       const item = items[i];
       i += 1;
       if (!canvas?.isConnected || !item) return;
-      if (item.kind === "board") paintBoard(canvas, RANK_STYLES + SHOP_BOARDS.indexOf(item));
-      else {
-        const me = this.hooks.avatar();
-        const id = item.id.slice(2) as AvatarAccessory;
-        if (me) drawAvatarThumb(canvas, { ...me, accessory: id, build: "normal", height: "medium", backdrop: 0 }, wearView(id));
-      }
+      paintShopItem(canvas, item, this.hooks.avatar());
       window.setTimeout(next, 10);
     };
     next();
@@ -172,6 +167,15 @@ export class Shop {
 }
 
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+/** A design on a board, or the figure with the thing on. */
+export function paintShopItem(canvas: HTMLCanvasElement, item: ShopItem, me: AvatarConfig | null): void {
+  if (item.kind === "board") paintBoard(canvas, RANK_STYLES + SHOP_BOARDS.indexOf(item));
+  else if (me) {
+    const id = item.id.slice(2) as AvatarAccessory;
+    drawAvatarThumb(canvas, { ...me, accessory: id, build: "normal", height: "medium", backdrop: 0 }, wearView(id));
+  }
+}
 
 /** The board lies across the tile. */
 function paintBoard(canvas: HTMLCanvasElement, index: number): void {

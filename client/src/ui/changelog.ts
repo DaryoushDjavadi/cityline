@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.281.0",
+    at: "29. Dez 2026, 18:36 Uhr",
+    title: "Tagesgeschenk, Glocke und eigene Sticks",
+    items: [
+      "Jeden Tag wartet ein Geschenk auf dich: Taler, an Glückstagen richtig viele, und jedes fünfte Mal etwas aus dem Laden",
+      "Willkommen zurück: Du siehst, was sich in der Stadt getan hat, wer inzwischen da war und welcher Auftrag dran ist",
+      "Neue Glocke oben rechts: Hinweise sammeln sich dort und stören nicht mehr beim Fahren",
+      "Am Handy unter Einstellungen, Sticks: Größe, Höhe, Sichtbarkeit und die Seite zum Lenken selbst wählen",
+    ],
+  },
+  {
     version: "0.280.0",
     at: "29. Dez 2026, 18:21 Uhr",
     title: "Allee und Minikarte",

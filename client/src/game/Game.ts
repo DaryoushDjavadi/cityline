@@ -74,7 +74,7 @@ import { avatarShirtHex, avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed,
 import { openGeneratorGame } from "../ui/generatorGame.ts";
 import { createHud, type HomeAct, type InspectStat, type InspectTrade, type InspectView, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
 import { wallet } from "./wallet.ts";
-import { mountCoinNote, Shop } from "../ui/shop.ts";
+import { mountCoinNote, paintShopItem, Shop } from "../ui/shop.ts";
 import { buildSound } from "../audio/materials.ts";
 import { listenToMenus, loopSound, playSfx, playSound, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio, type Sound } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
@@ -115,9 +115,11 @@ import { ownedDesigns, sportGoals, wearEverywhere, wornEverywhere } from "../wal
 import { liftStyleView } from "../ui/liftStylePanel.ts";
 import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
-import { awayFriends } from "../ui/lastPlayed.ts";
+import { agoText, awayFriends } from "../ui/lastPlayed.ts";
 import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
+  currentGoal,
+  shopItem,
   withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
@@ -130,7 +132,7 @@ import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
-import type { Cup } from "../render/homeScene.ts";
+import { HomePictures, type Cup } from "../render/homeScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP } from "../ui/mapContextMenu.ts";
 import {
@@ -537,7 +539,12 @@ import { devTune, setDevPreview, setDevTune, viewSeason, zoomSens } from "./devP
 import { cleanDevTune, isPlainTune, plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
-import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
+import { coopLog, coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
+import { Bell } from "../ui/bell.ts";
+import { AWAY_MS, changesSince, leaveBehind, leftBehind, type Left } from "../ui/comeBack.ts";
+import { Welcome } from "../ui/welcome.ts";
+import { loadSticks, stickSize } from "../ui/stickLook.ts";
+import { StickSheet } from "../ui/stickSettings.ts";
 import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -1136,6 +1143,14 @@ export class Game {
     },
     album: () => this.album.show(),
   });
+  private readonly bell = new Bell();
+  private readonly welcome = new Welcome({
+    take: () => this.unpackGift(),
+    closed: (giftLeft) => { if (giftLeft) this.bell.add({ key: "gift", icon: "gift", title: "Dein Tagesgeschenk wartet", text: "Antippen zum Auspacken", open: () => this.greet(true) }); },
+  });
+  /** When this city may greet; 0 = done. */
+  private greetAt = 0;
+  private leftAt = 0;
   private readonly album = new AlbumCard({ city: () => this.albumCity(), name: () => this.cityLabel(), shoot: () => this.openPhoto() });
   private readonly painter = new Painter();
   private readonly atelier = new Atelier(this.painter, {
@@ -1527,6 +1542,8 @@ export class Game {
         this.setTool(tool);
       },
       staffCity: () => this.hireAll(-1),
+      note: (note) => this.bell.add(note),
+      busy: () => !this.cityHudShown(),
       locks: (locks) => this.hud.setLockedTools(locks),
       opened: () => {
         this.cityFb?.toggle(false);
@@ -1960,6 +1977,10 @@ export class Game {
       say: (text) => this.flash(text),
     });
     mountCoinNote(() => this.shop.open());
+    loadSticks();
+    let sticks: StickSheet | null = null;
+    document.querySelector("#open-sticks")?.addEventListener("click", () => (sticks ??= new StickSheet()).show());
+    coopLog.add = (name, text, open) => this.bell.add({ key: `${name}|${text}`, icon: "friend", title: name, text, open });
     sportGoals.onRide = (values) => {
       this.rodeContest(values);
       void this.races.rode(values);
@@ -7879,6 +7900,7 @@ export class Game {
     this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
     this.watchPower();
+    this.stepGreeting(meta);
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
     this.cityFb.update(this.city, this.view.policeStatus());
@@ -8888,6 +8910,9 @@ export class Game {
   private beginSession(level: boolean): void {
     this.hud.resetQuests();
     this.miniMap.reset();
+    this.bell.reset();
+    this.greetAt = level ? 0 : performance.now() + 3500;
+    this.leftAt = 0;
     this.setBriefOpen(level && !isCompactHud());
     if (!level && !this.city.relaxed) this.hud.showQuestIntro();
   }
@@ -10975,12 +11000,79 @@ export class Game {
   private lastMood: PowerMood = "good";
 
   /** Says once what happens with the electricity, not again and again. */
+  // ---------------------------------------------------------------- coming back
+
+  private leftNow(meta: SimMeta): Left {
+    return { at: Date.now(), pop: meta.stats.population, funds: Math.round(meta.stats.funds), rank: meta.progress?.rank ?? 0, ach: meta.progress?.ach ?? 0 };
+  }
+
+  /** Greets once the city stands there, then remembers now and then how it looks. */
+  private stepGreeting(meta: SimMeta): void {
+    if (!this.playing || !this.activeCityId || this.playKind === "level" || (this.mode === "multi" && !this.cityReady)) return;
+    const now = performance.now();
+    if (this.greetAt > 0) {
+      if (now < this.greetAt || !this.cityHudShown() || document.querySelector("#lobby")?.hasAttribute("hidden") === false || document.querySelector("#news, [role='dialog']:not([hidden]):not([hidden] *)")) return;
+      this.greetAt = 0;
+      if (!new URLSearchParams(location.search).has("e2e")) this.greet(false);
+    } else if (now - this.leftAt > 20_000) {
+      this.leftAt = now;
+      leaveBehind(localStorage, this.activeCityId, this.leftNow(meta));
+    }
+  }
+
+  /** `asked`: from the bell, for the present alone. */
+  private greet(asked: boolean): void {
+    const meta = this.currentMeta();
+    const old = this.activeCityId ? leftBehind(localStorage, this.activeCityId) : null;
+    const back = !asked && old !== null && Date.now() - old.at > AWAY_MS;
+    // Nobody gets a card in the very first minutes of an island
+    const gift = wallet.hasGift && (meta.stats.population > 0 || old !== null);
+    if (!back && !gift) return;
+    const goal = back && !this.city.relaxed ? currentGoal(this.city.goals) : null;
+    const me = this.myName().toLocaleLowerCase("de-DE");
+    this.welcome.show({
+      title: back ? "Willkommen zurück" : "Tagesgeschenk",
+      since: back ? `Seit du ${agoText(old.at)} hier warst` : "",
+      changes: back ? changesSince(old, this.leftNow(meta)) : [],
+      friends: back ? this.lastPlayed.filter((friend) => friend.seen && friend.seen.at > old.at && friend.seen.city === this.cityLabel() && friend.name.toLocaleLowerCase("de-DE") !== me).map((friend) => friend.name).slice(0, 3) : [],
+      next: goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
+      gift,
+    });
+  }
+
+  private unpackGift(): ReturnType<ConstructorParameters<typeof Welcome>[0]["take"]> {
+    const gift = wallet.takeGift();
+    this.bell.drop("gift");
+    if (!gift) return null;
+    if ("coins" in gift) return { gift, name: `${gift.coins} Taler`, use: gift.coins >= 300 ? "Glückstag!" : "Für den Laden und dein Zuhause", picture: null };
+    const item = shopItem(gift.item)!;
+    const use = item.kind === "home" ? "Für dein Zuhause, zum Hinstellen" : item.kind === "wear" ? "Zum Anziehen, im Laden unter Klamotten" : "Für deine Bretter, im Laden unter Designs";
+    return {
+      gift, name: item.name, use,
+      picture: (box) => {
+        if (item.kind === "home") {
+          const img = new Image();
+          img.alt = "";
+          img.src = new HomePictures(this.view.renderer).of(item.id.slice(2));
+          box.append(img);
+        } else {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 248;
+          box.append(canvas);
+          paintShopItem(canvas, item, this.ownAvatar() ?? defaultAvatarForSeed(this.myName()));
+        }
+      },
+    };
+  }
+
   private watchPower(): void {
     const { mood } = powerBook(this.city);
     if (mood === this.lastMood) return;
     const was = this.lastMood;
     this.lastMood = mood;
     if (!document.querySelector<HTMLElement>("#lobby")?.hidden || !this.city.progress?.power) return;
+    if (mood === "flicker" || mood === "dark") this.bell.add({ key: "power", icon: "warn", title: mood === "dark" ? "Stromausfall" : "Strom wird knapp", text: "Bau ein Kraftwerk oder einen Speicher, oder tipp ein Kraftwerk an und wirf den Notstrom an." });
+    else this.bell.drop("power");
     if (mood === "flicker") this.flash("Strom wird knapp, die Lichter flackern. Kraftwerk oder Speicher bauen, oder Notstrom anwerfen (Kraftwerk antippen).");
     else if (mood === "dark" && was !== "dark") this.flash("Stromausfall in einigen Vierteln. Kraftwerk antippen: Notstrom hilft sofort.");
     else if ((was === "dark") && (mood === "good" || mood === "low")) this.flash("Der Strom ist überall wieder da.");
@@ -12239,7 +12331,7 @@ export class Game {
       const clamped = Math.min(dist, maxR);
       const nx = dist > 0.001 ? (dx / dist) * (clamped / maxR) : 0;
       const ny = dist > 0.001 ? (dy / dist) * (clamped / maxR) : 0;
-      knob.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+      knob.style.transform = `translate(${(nx * maxR) / stickSize()}px, ${(ny * maxR) / stickSize()}px)`;
       this.mineScene.setMoveStick(nx, ny);
     };
     const resetStick = () => {

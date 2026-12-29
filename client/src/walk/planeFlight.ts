@@ -1,3 +1,4 @@
+import { stickSize } from "../ui/stickLook.ts";
 import * as THREE from "three";
 import {
   CELL_SIZE,
@@ -892,8 +893,8 @@ export class PlaneFlight {
       const rect = this.stickEl.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
-      let dx = e.clientX - cx;
-      let dy = e.clientY - cy;
+      let dx = (e.clientX - cx) / stickSize();
+      let dy = (e.clientY - cy) / stickSize();
       const d = Math.hypot(dx, dy);
       if (d > STICK_R) {
         dx = (dx / d) * STICK_R;

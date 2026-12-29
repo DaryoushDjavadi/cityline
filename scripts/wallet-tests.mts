@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
-import { applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, MemoryStore, newCloudCode, payOut, SHOP, START_COINS, type WalletOp } from "../shared/src/index.ts";
+import { applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, giftToday, MemoryStore, newCloudCode, payOut, SHOP, START_COINS, type WalletOp } from "../shared/src/index.ts";
 import { attachProfiles } from "../server/src/profiles.ts";
 import { PlayerWallet } from "../client/src/game/wallet.ts";
 import { BOARD_STYLES, RANK_STYLES } from "../client/src/walk/boardStyles.ts";
@@ -99,9 +99,37 @@ ok(one!.wallet.coins === START_COINS + 115, "both devices add up");
 ok(!(await one!.wallet.give("teststadt", 50)) && one!.wallet.coins === START_COINS + 115, "nobody in the city: nothing lost");
 city.open = true;
 ok(await one!.wallet.give("teststadt", 50) && city.funds === 50 * CITY_RATE && one!.wallet.coins === START_COINS + 65, "gift");
+// The present of the day
+{
+  const w = freshWallet();
+  const day = Date.UTC(2026, 11, 29, 9);
+  const kinds: string[] = [];
+  for (let i = 0; i < 15; i += 1) {
+    const now = day + i * 86_400_000;
+    const said = giftToday(w, now)!;
+    const coins = w.coins;
+    const had = w.owned.length;
+    const done = applyWallet(w, { n: i + 1, op: "gift" }, "geraet1", now, () => false);
+    ok(done.result === "ok" && ("coins" in said ? w.coins === coins + said.coins && w.owned.length === had : w.owned.includes(said.item) && w.coins === coins), "present is what it said");
+    ok(applyWallet(w, { n: 100 + i, op: "gift" }, `anders${i}`, now + 3600_000, () => false).result === "owned" && giftToday(w, now) === null, "only one a day");
+    kinds.push("item" in said ? "thing" : "coins");
+  }
+  ok(kinds.filter((kind) => kind === "thing").length === 3 && kinds[4] === "thing", `every fifth is a thing: ${kinds}`);
+  ok(new Set(w.owned).size === w.owned.length && w.today === 0, "never the same thing twice, not part of the daily steps");
+  ok(cleanWallet(JSON.parse(JSON.stringify(w))).gifts === 15 && cleanWalletOps([{ n: 3, op: "gift", coins: 999 }])[0]!.op === "gift", "kept and read");
+  ok(cleanWallet({ coins: 7 }).gifts === 0 && giftToday(cleanWallet({ coins: 7 }), day) !== null, "old wallets get one too");
+}
+const had = one!.wallet.coins;
+ok(one!.wallet.hasGift, "there is one today");
+const present = one!.wallet.takeGift();
+ok(present !== null && !one!.wallet.hasGift && one!.wallet.takeGift() === null, "taken once");
+ok(await one!.wallet.flush() && one!.wallet.coins === had + ("coins" in present! ? present!.coins : 0), "the server agrees");
+await two!.wallet.flush();
+ok(!two!.wallet.hasGift && two!.wallet.coins === one!.wallet.coins, "the other device knows");
+const kept = one!.wallet.coins;
 const again = new PlayerWallet(() => one!.store);
 again.use("p", { send: async () => null });
-ok(again.coins === START_COINS + 65, "kept on the device");
+ok(again.coins === kept, "kept on the device");
 again.use(null, hooks);
 one!.wallet.use(null, hooks);
 two!.wallet.use(null, hooks);

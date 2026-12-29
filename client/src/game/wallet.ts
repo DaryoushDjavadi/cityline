@@ -1,5 +1,5 @@
 /** The player's own money on this device: shown at once, checked by the server a moment later. Rules: shared/src/wallet.ts */
-import { applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, shopItem, type EarnKind, type KeyValueStore, type Wallet, type WalletOp, type WalletResult } from "../../../shared/src/index.ts";
+import { giftToday, applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, shopItem, type EarnKind, type Gift, type KeyValueStore, type Wallet, type WalletOp, type WalletResult } from "../../../shared/src/index.ts";
 
 interface Kept { wallet: Wallet; waiting: WalletOp[]; device: string; n: number }
 type Body<T> = T extends unknown ? Omit<T, "n"> : never;
@@ -64,6 +64,16 @@ export class PlayerWallet {
     const { result } = this.run({ op: "buy", item: id });
     if (result === "ok") this.soon(300);
     return result;
+  }
+
+  get hasGift(): boolean { return this.profile !== null && giftToday(this.kept.wallet, Date.now()) !== null; }
+
+  /** The present of the day, once. */
+  takeGift(): Gift | null {
+    const gift = this.profile ? giftToday(this.kept.wallet, Date.now()) : null;
+    if (!gift || this.run({ op: "gift" }).result !== "ok") return null;
+    this.soon(300);
+    return gift;
   }
 
   /** Needs the server right away: the money goes into a city that others may be playing. */

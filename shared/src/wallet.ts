@@ -75,6 +75,9 @@ export interface Wallet {
   day: string;
   /** Before the daily steps are taken off. */
   today: number;
+  /** Day of the last present, and how many there were so far. */
+  giftDay: string;
+  gifts: number;
   /** Last number taken from each device, so nothing counts twice after a lost answer. */
   seen: Record<string, number>;
 }
@@ -82,9 +85,10 @@ export interface Wallet {
 export type WalletOp =
   | { n: number; op: "earn"; kind: EarnKind; amount: number }
   | { n: number; op: "buy"; item: string }
+  | { n: number; op: "gift" }
   | { n: number; op: "give"; city: string; amount: number };
 
-export const freshWallet = (): Wallet => ({ coins: START_COINS, owned: [], day: "", today: 0, seen: {} });
+export const freshWallet = (): Wallet => ({ coins: START_COINS, owned: [], day: "", today: 0, giftDay: "", gifts: 0, seen: {} });
 
 const whole = (value: unknown, most: number): number => (typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(most, Math.floor(value))) : 0);
 
@@ -98,6 +102,8 @@ export function cleanWallet(raw: unknown): Wallet {
     owned: [...new Set(Array.isArray(from.owned) ? from.owned.filter((id) => shopItem(id)) : [])],
     day: typeof from.day === "string" ? from.day.slice(0, 10) : "",
     today: whole(from.today, 1_000_000),
+    giftDay: typeof from.giftDay === "string" ? from.giftDay.slice(0, 10) : "",
+    gifts: whole(from.gifts, 1_000_000),
     seen,
   };
 }
@@ -110,6 +116,7 @@ export function cleanWalletOps(raw: unknown): WalletOp[] {
     if (!op || n < 1) continue;
     if (op.op === "earn" && typeof op.kind === "string" && Object.hasOwn(EARN_CAP, op.kind)) out.push({ n, op: "earn", kind: op.kind as EarnKind, amount: whole(op.amount, EARN_CAP[op.kind as EarnKind]) });
     else if (op.op === "buy" && shopItem(op.item)) out.push({ n, op: "buy", item: op.item as string });
+    else if (op.op === "gift") out.push({ n, op: "gift" });
     else if (op.op === "give" && typeof op.city === "string") out.push({ n, op: "give", city: op.city.slice(0, 40), amount: whole(op.amount, 100_000) });
   }
   return out.sort((a, b) => a.n - b.n);
@@ -129,6 +136,27 @@ export function payOut(today: number, amount: number): number {
   return Math.round(paid);
 }
 
+const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
+
+/** The present of the day: some money, now and then a lot, and every fifth one is a thing from the shop. */
+export type Gift = { coins: number } | { item: string };
+/** Things up to this price can be in it. */
+const GIFT_ITEM_PRICE = 500;
+
+/** Null when today's is already open. The same on the device and on the server: it hangs on the day and the wallet only. */
+export function giftToday(wallet: Wallet, now: number): Gift | null {
+  const day = dayOf(now);
+  if (wallet.giftDay >= day) return null;
+  const n = wallet.gifts + 1;
+  let luck = n * 7919;
+  for (const c of day) luck = (Math.imul(luck, 31) + c.charCodeAt(0)) >>> 0;
+  if (n % 5 === 0) {
+    const things = SHOP.filter((item) => item.kind !== "house" && item.price <= GIFT_ITEM_PRICE && !wallet.owned.includes(item.id));
+    if (things.length > 0) return { item: things[luck % things.length]!.id };
+  }
+  return { coins: luck % 8 === 0 ? 300 : 60 + (luck % 5) * 20 };
+}
+
 export type WalletResult = "ok" | "poor" | "owned" | "no_city" | "old";
 
 /** One change. `give` hands the euros over and says whether the city took them. */
@@ -140,7 +168,7 @@ export function applyWallet(wallet: Wallet, op: WalletOp, device: string, now: n
   const devices = Object.keys(wallet.seen);
   if (devices.length > 24) delete wallet.seen[devices[0]!];
   if (op.op === "earn") {
-    const day = new Date(now).toISOString().slice(0, 10);
+    const day = dayOf(now);
     if (wallet.day !== day) {
       wallet.day = day;
       wallet.today = 0;
@@ -149,6 +177,18 @@ export function applyWallet(wallet: Wallet, op: WalletOp, device: string, now: n
     wallet.today += op.amount;
     wallet.coins += paid;
     return { result: "ok", change: paid };
+  }
+  if (op.op === "gift") {
+    const gift = giftToday(wallet, now);
+    if (!gift) return { result: "owned", change: 0 };
+    wallet.giftDay = dayOf(now);
+    wallet.gifts += 1;
+    if ("item" in gift) {
+      wallet.owned.push(gift.item);
+      return { result: "ok", change: 0 };
+    }
+    wallet.coins += gift.coins;
+    return { result: "ok", change: gift.coins };
   }
   if (op.op === "buy") {
     const item = shopItem(op.item)!;

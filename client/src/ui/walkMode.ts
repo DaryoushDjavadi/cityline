@@ -5,6 +5,7 @@
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
  * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
+import { stickSize } from "./stickLook.ts";
 import { GESTURES, GESTURE_TAG, type GestureId } from "../walk/gestures.ts";
 import { glide } from "../walk/glide.ts";
 import { keepTouch } from "../walk/padStick.ts";
@@ -329,8 +330,8 @@ export class WalkMode {
 
   private moveStick(event: PointerEvent): void {
     const rect = this.stick.getBoundingClientRect();
-    let dx = event.clientX - (rect.left + rect.width / 2);
-    let dy = event.clientY - (rect.top + rect.height / 2);
+    let dx = (event.clientX - (rect.left + rect.width / 2)) / stickSize();
+    let dy = (event.clientY - (rect.top + rect.height / 2)) / stickSize();
     const len = Math.hypot(dx, dy);
     if (len > STICK_R) {
       dx = (dx / len) * STICK_R;
