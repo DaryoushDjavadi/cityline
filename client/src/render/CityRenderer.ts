@@ -38,7 +38,6 @@ import {
   cellToWorld,
   cityBuildingRot,
   cityRotYaw,
-  climateAt,
   inBounds,
   cellIndex,
   cityNoticeSpot,
@@ -3641,7 +3640,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** Residents, park visitors, smoke and birds: replanned on city change or every ~2 in-game hours. */
   private syncAmbient(city: CityState, stamp: string): void {
-    const climate = climateAt(city.tick);
+    const climate = viewClimate(city.tick);
     const bucket = `${Math.floor(city.tick / 50)}:${climate.isNight ? 1 : 0}`;
     const key = `${stamp}:${bucket}`;
     if (key === this.ambientStamp) return;

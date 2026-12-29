@@ -28,6 +28,7 @@ export * from "./orders.ts";
 export * from "./zoo.ts";
 export * from "./surf.ts";
 export * from "./swell.ts";
+export * from "./devTune.ts";
 export * from "./bugReport.ts";
 export * from "./sea.ts";
 export * from "./stars.ts";

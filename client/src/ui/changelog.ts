@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.253.0",
+    at: "29. Dez 2026, 03:40 Uhr",
+    title: "Dev-Menü, tiefe Tubes, klares Wasser",
+    items: [
+      "Neues Dev-Menü: dreimal schnell auf „Bauen“ tippen. Wellen, Uhrzeit und Wetter einstellen, für alle in der Stadt. Das Fenster lässt sich verschieben und klein machen.",
+      "Im Dev-Menü: Höhe, Steilheit, Tube, Tempo, Abstand und Unruhe der Wellen, jedes Riff zum Auswählen und „Nächste Welle jetzt“.",
+      "Tubes sind an allen Stränden größer, tiefer und länger. Zieh kurz zurück, um tief hineinzukommen, und lass dann los. Je tiefer, desto mehr Punkte.",
+      "Das Wasser ist klarer und man sieht Sand und Korallen besser. Riffe und Küsten laufen weich ins Tiefe aus, die Treppenkante ist weg.",
+      "Boot losschicken: Du siehst sofort den Weg und wie viele Meter noch fehlen. Neu im Menü auf dem Wasser: „Boot herschicken“.",
+    ],
+  },
+  {
     version: "0.252.0",
     at: "29. Dez 2026, 02:50 Uhr",
     title: "Zwei Joysticks für alles, längere Wellen",

@@ -1,6 +1,7 @@
+import { viewClimate } from "../game/devPrefs.ts";
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
-import { climateAt, type CityState } from "../../../shared/src/index.ts";
+import { type CityState } from "../../../shared/src/index.ts";
 import { compose, cylPart as cyl } from "./models.ts";
 import { plainFigureGeometry } from "./staffFigure.ts";
 import {
@@ -119,7 +120,7 @@ export class FarmWorkerLayer {
   }
 
   sync(city: CityState): void {
-    const climate = climateAt(city.tick);
+    const climate = viewClimate(city.tick);
     const active = climate.hour >= 5.8 && climate.hour < 20.6;
     const key = `${this.spots.length}:${active ? 1 : 0}`;
     if (key === this.stamp) return;

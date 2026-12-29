@@ -1,7 +1,7 @@
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
-import { SURF_WATER_Y } from "../render/surfWaves.ts";
+import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
 import { surfReport } from "../ui/surfReport.ts";
 import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
@@ -71,6 +71,7 @@ import {
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
+import { metresLeft, routeMetres } from "../render/boatRoute.ts";
 import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
 import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
@@ -387,6 +388,7 @@ import {
   itemPrice,
   seaSpots,
   waterCellAt,
+  waterPath,
   clampSeaTarget,
   depthFor,
   type ResearchBoat,
@@ -411,11 +413,12 @@ import {
 } from "../ui/profiles.ts";
 import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
-import { setDevPreview, zoomSens } from "./devPrefs.ts";
+import { devTune, setDevPreview, setDevTune, zoomSens } from "./devPrefs.ts";
+import { cleanDevTune, isPlainTune, plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
 import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
-import { mountDevMenu } from "../ui/devMenu.ts";
+import { mountDevMenu, paintDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
   const raw = Number(new URLSearchParams(location.search).get("autosave"));
@@ -1143,6 +1146,12 @@ export class Game {
       money: () => this.devMoney(),
       cameraInfo: () => this.devCameraInfo(),
       resetCamera: () => this.devResetCamera(),
+      tune: (next) => this.shareTune(next),
+      sendWave: () => this.sendWave(),
+      wave: () => {
+        const sim = this.waveInView();
+        return sim ? { reef: sim.spot.style.name, metres: sim.metres } : null;
+      },
     });
     this.initBuildModeUi();
     this.initTerraformBar();
@@ -2547,6 +2556,9 @@ export class Game {
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.liftAt ??= this.view.peerFigures.waterAt = (x, z) => this.view.surfWaves.liftAt(x, z);
+    this.seaLayer.sight.zoom = this.camera.distance;
+    this.seaLayer.sight.tall = this.canvas.clientHeight;
+    this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
@@ -5704,6 +5716,8 @@ export class Game {
       this.mode = "multi";
       this.playerId = payload.playerId;
       this.room = payload.room;
+      // What the room has set comes right after this
+      if (!isPlainTune(devTune())) this.useTune(plainTune());
       this.playing = true;
       this.hud.setJoined(true);
       this.endLobbyLoad();
@@ -6509,6 +6523,7 @@ export class Game {
 
   private resetUiForCityChange(): void {
     this.exitSpecialModes({ clearDitching: true, closePark: true });
+    if (!isPlainTune(devTune())) this.useTune(plainTune());
     this.focus = null;
     this.selected = -1;
     this.lastShipments = [];
@@ -6651,11 +6666,56 @@ export class Game {
   }
 
   private devMoney(): string {
-    if (this.mode === "multi") return "Geld-Boost geht nur im Solo-Spiel.";
-    this.city.funds += 50_000;
+    if (this.mode === "multi") {
+      if (!this.socket?.connected) return "Gerade keine Verbindung.";
+      if (this.city.funds >= 50_000_000) return "Die Stadtkasse ist schon voll.";
+      this.socket.emit("peer", { k: "d", tune: devTune(), money: true });
+      return "+50.000 € für eure Stadt.";
+    }
+    this.city.funds = Math.min(50_000_000, this.city.funds + 50_000);
     this.rememberWorker(true);
     this.publish();
     return "+50.000 € gutgeschrieben.";
+  }
+
+  /** Break the player rides on, else the one the camera looks at. */
+  private waveInView(): SurfWaveSim | null {
+    if (!this.playing) return null;
+    const wake = this.wakeboardRide.state;
+    const at = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: wake.boatX, z: wake.boatZ } : this.camera.target;
+    return this.view.surfWaves.nearest(at.x, at.z);
+  }
+
+  /** Settings of the dev menu, own or from a friend. */
+  private useTune(next: DevTune): void {
+    const waves = JSON.stringify(next.wave) !== JSON.stringify(devTune().wave);
+    setDevTune(next);
+    if (waves) this.view.surfWaves.setTune(next.wave);
+    paintDevMenu();
+  }
+
+  private tuneAt = 0;
+  private tuneTold = -1e9;
+  private tuneTimer = 0;
+  /** Everybody in the room gets it; a slider under the finger sends at most ten times a second. */
+  private shareTune(next: DevTune): void {
+    this.useTune(cleanDevTune(next));
+    if (this.mode !== "multi" || this.tuneTimer) return;
+    this.tuneTimer = window.setTimeout(() => {
+      this.tuneTimer = 0;
+      this.tuneAt = performance.now();
+      this.socket?.emit("peer", { k: "d", tune: devTune() });
+    }, Math.max(0, this.tuneAt + 110 - performance.now()));
+  }
+
+  private sendWave(): string {
+    const { surfWaves } = this.view;
+    if (surfWaves.sims.every((sim) => sim.calm)) return "Vor dieser Insel bricht keine Welle.";
+    const sim = this.waveInView();
+    if (!sim?.sendWave()) return "Die nächste ist schon da.";
+    // The first player in the room leads the waves: ask for the same one there
+    if (this.mode === "multi") this.socket?.emit("peer", { k: "d", tune: devTune(), go: surfWaves.sims.indexOf(sim) });
+    return "Welle kommt.";
   }
 
   private devCameraInfo(): string {
@@ -7461,6 +7521,16 @@ export class Game {
       if (!news) return;
       this.streetsLed = performance.now();
       this.view.adoptStreets(news);
+    } else if (body.k === "d") {
+      const next = cleanDevTune((body as { tune?: unknown }).tune);
+      if ((body as { money?: unknown }).money === true) this.flash(`${name}: +50.000 € im Dev-Menü.`);
+      else if (JSON.stringify(next) !== JSON.stringify(devTune()) && performance.now() - this.tuneTold > 20_000) {
+        this.tuneTold = performance.now();
+        this.flash(typeof body.name === "string" ? `${name} stellt im Dev-Menü Wellen, Uhrzeit oder Wetter um.` : "In dieser Stadt ist im Dev-Menü etwas umgestellt.");
+      }
+      this.useTune(next);
+      const { go } = body as { go?: unknown };
+      if (Number.isInteger(go)) this.view.surfWaves.sims[go as number]?.sendWave();
     } else if (body.k === "w" && slot < this.playerSlot) {
       const sim = this.view.surfWaves.sims[Number(body.id)];
       const waves = (body as { waves?: unknown }).waves;
@@ -9383,13 +9453,7 @@ export class Game {
       this.flash(REASONS.sea_diving!);
       return true;
     }
-    if (this.seaOp({ op: "move", boat: boat.id, x: seaTarget.x, z: seaTarget.z }).ok) {
-      playSfx("toggle");
-      this.seaLayer.sonar(seaTarget.x, seaTarget.z);
-      if (gameSpeed() === 0) {
-        this.flash("Zeit ist pausiert – starte die Zeit, damit das Boot losfährt.");
-      }
-    }
+    this.sendBoatTo(boat, seaTarget);
     return true;
   }
 
@@ -9415,6 +9479,7 @@ export class Game {
   }
 
   private hideWaterDivePrompt(): void {
+    this.seaLayer.setPlan(-1, null);
     if (this.waterDivePrompt) this.waterDivePrompt.hidden = true;
     if (this.waterDiveCloser) {
       window.removeEventListener("pointerdown", this.waterDiveCloser, true);
@@ -9438,6 +9503,7 @@ export class Game {
     const el = this.waterDivePrompt;
     const harborCell = this.city.services.indexOf(ServiceKind.Harbor);
     this.view.surfWaves.sync(this.city);
+    this.seaLayer.isMine = (owner) => owner === undefined || !this.foreignBoat(owner);
     const wave = this.view.surfWaves.nearest(spot.x, spot.z);
     const away = wave ? Math.round(Math.hypot(wave.spot.originX - spot.x, wave.spot.originZ - spot.z) / 10) * 10 : 0;
     const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
@@ -9453,6 +9519,10 @@ export class Game {
       spot.depth < 2 ? "Zu flach, mindestens 2 m Tiefe nötig"
         : ownBoats.length === 0 ? (harborCell >= 0 ? "Erst ein Forschungsboot am Hafen bauen" : "Braucht einen Hafen mit Forschungsboot")
           : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Forschungsboot wird noch gebaut" : "Alle Boote sind gerade unterwegs";
+    // The way shows at once, before anything is sent
+    const way = boat ? waterPath(this.city, boat.x, boat.z, spot.x, spot.z) : null;
+    if (boat && way) this.seaLayer.setPlan(boat.id, way);
+    const far = boat && way ? metresLeft(routeMetres(boat.x, boat.z, way)) : "";
     const row = (act: string, title: string, note: string, off = false): string =>
       `<button type="button" class="wdp-row" data-act="${act}"${off ? " disabled" : ""}><strong>${title}</strong><span>${note}</span></button>`;
     el.innerHTML = `
@@ -9460,12 +9530,14 @@ export class Game {
       <div class="wdp-rows">
         ${wave ? row("surf", wave.monster ? "Monsterwellen surfen" : "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${Math.round(wave.metres)} m hoch`) : ""}
         ${row("wake", "Hier wakeboarden", "Boot zieht dich hier im Kreis")}
-        ${row("dive", mate ? "Mittauchen" : "Hier tauchen", noDive || (mate ? `Am Boot bei ${mate.divers.join(" und ").replace(/[&<>"]/g, "")}` : "Forschungsboot fährt hin"), !!noDive)}
+        ${row("dive", mate ? "Mittauchen" : "Hier tauchen", noDive || (mate ? `Am Boot bei ${mate.divers.join(" und ").replace(/[&<>"]/g, "")}` : far ? `Forschungsboot fährt hin, ${far}` : "Forschungsboot fährt hin"), !!noDive)}
+        ${boat && way ? row("send", "Boot herschicken", `${far} Fahrt`) : ""}
         ${row("cancel", "Abbrechen", "")}
       </div>`;
     const acts: Record<string, () => void> = {
       surf: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }),
       wake: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }),
+      send: () => { if (boat) this.sendBoatTo(boat, spot); },
       dive: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); },
     };
     for (const button of el.querySelectorAll<HTMLButtonElement>(".wdp-row")) {
@@ -9513,6 +9585,13 @@ export class Game {
     this.autoDiveBar = bar;
     this.autoDiveTextEl = bar.querySelector(".adb-text") as HTMLElement | null;
     return bar;
+  }
+
+  private sendBoatTo(boat: ResearchBoat, spot: { x: number; z: number }): void {
+    if (!this.seaOp({ op: "move", boat: boat.id, x: spot.x, z: spot.z }).ok) return;
+    playSfx("toggle");
+    this.seaLayer.sonar(spot.x, spot.z);
+    if (gameSpeed() === 0) this.flash("Zeit ist pausiert – starte die Zeit, damit das Boot losfährt.");
   }
 
   private startAutoDiveTo(boat: ResearchBoat, spot: { x: number; z: number; depth: number }): void {
@@ -9570,11 +9649,11 @@ export class Game {
       }
       const txt = this.autoDiveTextEl;
       if (txt) {
-        const dist = Math.round(Math.hypot(boat.x - req.x, boat.z - req.z));
+        const dist = metresLeft(routeMetres(boat.x, boat.z, boat.path));
         const nextText =
           gameSpeed() === 0
             ? "Zeit pausiert – starte die Zeit für die Anfahrt."
-            : `Forschungsboot fährt zum Tauchplatz (${dist} m)…`;
+            : `Forschungsboot fährt zum Tauchplatz, noch ${dist}`;
         if (txt.textContent !== nextText) txt.textContent = nextText;
       }
       return;

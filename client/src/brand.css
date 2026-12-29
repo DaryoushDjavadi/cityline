@@ -284,7 +284,7 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
   box-shadow: 0 3px 0 var(--cl-paper-2);
   font: 400 13px/1 var(--cl-sign);
 }
-#park-view .pk-menubtn, .pk-statbtn, .pk-x, #dev-panel .dev-head button {
+#park-view .pk-menubtn, .pk-statbtn, .pk-x {
   border-radius: var(--cl-r);
   border: 2px solid var(--ls-reiter);
   background: var(--ls-karte-2);
@@ -293,8 +293,8 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
 }
 #park-view .pk-menubtn.active { background: var(--cl-gold); color: var(--ls-tinte); border-color: var(--cl-gold); }
 /* Kopfzeilen der Fenster als Etikett */
-:is(#ride-panel, #pitbike-panel) .panel-head p, #park-gate .panel-head p, #dev-panel h4, .pk-stats h4 { color: var(--ls-gelb-text); font-weight: 700; letter-spacing: 0.14em; }
-:is(#ride-panel, #pitbike-panel) h2, :is(#ride-panel, #pitbike-panel) h3, #guest-panel h2, #park-gate h2, #dev-panel .dev-head strong { font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.01em; }
+:is(#ride-panel, #pitbike-panel) .panel-head p, #park-gate .panel-head p, .pk-stats h4 { color: var(--ls-gelb-text); font-weight: 700; letter-spacing: 0.14em; }
+:is(#ride-panel, #pitbike-panel) h2, :is(#ride-panel, #pitbike-panel) h3, #guest-panel h2, #park-gate h2 { font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.01em; }
 /* Werte-Kacheln wie Plan-Legende */
 :is(#ride-panel, #pitbike-panel) :is(.rp-stat, .rp-grid > div, .stat, dl > div) { border-radius: var(--cl-r); }
 
@@ -334,12 +334,8 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
 body[data-speed="0"] #timebar .tb-toggle { border-color: var(--cl-red); color: var(--cl-paper); background: var(--cl-red-deep); }
 
 /* Dev-Menü */
-#dev-panel, #dev-stats { font-family: var(--cl-text); font-size: 14px; }
-#dev-panel section { border-top: 2px dashed rgba(91, 76, 88, 0.14); }
-#dev-panel .dev-chips button, #dev-panel .dev-btn { border-radius: var(--cl-r); border: 2px solid var(--ls-reiter); background: var(--ls-karte-2); color: var(--ls-tinte); box-shadow: 0 2px 0 var(--ls-kante); }
-#dev-panel .dev-chips button.on { background: var(--cl-paper); color: var(--ls-tinte); border-color: var(--cl-paper); }
-#dev-panel .dev-money { background: var(--cl-ok); color: var(--ls-tinte); border-color: var(--cl-ok); }
-#dev-panel .dev-slider input, input[type="range"] { accent-color: var(--cl-red); }
+#dev-stats { font-family: var(--cl-text); font-size: 14px; }
+input[type="range"] { accent-color: var(--cl-red); }
 
 /* Hinweis-Toasts: Emaille-Schild (creme, rote Keyline) */
 #toast {

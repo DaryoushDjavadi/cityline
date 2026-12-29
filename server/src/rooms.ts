@@ -12,6 +12,7 @@ import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, 
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
 import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFighterB, snapshotBrawl, stepBrawlMatch, type BrawlMatchState } from "../../shared/src/brawl.ts";
 import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
+import { cleanDevTune, isPlainTune, type DevTune } from "../../shared/src/devTune.ts";
 import { cleanSkateDraft } from "../../shared/src/skatePieces.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { diffCells } from "../../shared/src/cellDelta.ts";
@@ -65,6 +66,8 @@ interface Room {
   chat: ChatMessage[];
   /** Coop wakeboard: who drives, who rides. Not saved. */
   wake?: WakeSeats;
+  /** Dev menu: waves, time of day and weather as the players set them. Never saved. */
+  dev?: DevTune;
   emptyAt: number | null;
   /**
    * No readable save existed when the room was made, and nobody has built or seeded anything
@@ -264,6 +267,8 @@ export function attachCityServer(io: Server): {
         return;
       }
       rooms.set(code, room);
+      // Settings of the dev menu survive a short gap in the connection, not the next visit
+      if (room.emptyAt !== null && Date.now() - room.emptyAt > 300_000) room.dev = undefined;
       room.emptyAt = null;
       seated.patches = body?.patches === true;
       seated.cellSeq = -1;
@@ -286,6 +291,7 @@ export function attachCityServer(io: Server): {
       emitState(room);
       broadcastPlayers(room);
       if (room.wake) sendWakeSeats(room);
+      if (room.dev) socket.emit("peer", { k: "d", tune: room.dev });
     });
 
     // A client whose local save is bigger than this (empty) room hands it over. Only an empty
@@ -505,6 +511,7 @@ export function attachCityServer(io: Server): {
     let peerWaveAt = 0;
     let peerStreetAt = 0;
     let peerSkateAt = 0;
+    let peerDevAt = 0;
     socket.on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
@@ -538,6 +545,20 @@ export function attachCityServer(io: Server): {
         if (now - peerSkateAt < 90 || !Number.isInteger(cell) || cell < 0) return;
         peerSkateAt = now;
         out = { k: "s", cell, draft: cleanSkateDraft((body as { draft?: unknown }).draft) };
+      } else if (body.k === "d") {
+        // Dev menu: open to everybody for now
+        const { tune, money, go } = body as { tune?: unknown; money?: unknown; go?: unknown };
+        if (now - peerDevAt < 90) return;
+        peerDevAt = now;
+        const next = cleanDevTune(tune);
+        joined.room.dev = isPlainTune(next) ? undefined : next;
+        const gift = money === true && !joined.room.level;
+        if (gift) {
+          joined.room.city.funds = Math.min(50_000_000, joined.room.city.funds + 50_000);
+          joined.room.pristine = false;
+          emitState(joined.room);
+        }
+        out = { k: "d", tune: next, ...(gift ? { money: true } : {}), ...(Number.isInteger(go) && (go as number) >= 0 && (go as number) < 16 ? { go } : {}) };
       } else if (body.k === "p") {
         // Who parks where and where it crashed: one player tells, the others show the same
         if (now - peerStreetAt < 900) return;

@@ -530,7 +530,7 @@ export function stepSurfPhysics(
       if (sample.onFace && !st.weak) {
         st.offWaveTimer = 0;
         finishTurn(st, sim, sample, cdt);
-        const mult = (0.7 + sim.surf.stars * 0.1) * (sample.inBarrel ? 5 : sample.inPocket ? 2.4 : 1.0);
+        const mult = (0.7 + sim.surf.stars * 0.1) * (sample.inBarrel ? 5 + clamp(-3 - sample.distToPeel, 0, 9) * 0.6 : sample.inPocket ? 2.4 : 1.0);
         st.rideScore += (12 + st.speed * 2.2) * mult * cdt;
         if (st.event === "" && !sample.inBarrel && sample.inPocket && st.rideTime > 1.0 && Math.floor(st.rideTime * 0.25) !== Math.floor((st.rideTime - cdt) * 0.25)) {
           st.event = "pocket";
@@ -731,7 +731,8 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const byRail = !aim && Math.abs(steer) > 0.06;
   let want: number;
   if (push > 0.18) want = Math.atan2(aim!.up, aim!.along);
-  else want = clamp((TRIM_LINE - rel) * 0.3, -0.6, 0.5);
+  // Under the lip the line runs closer to the wall, that is where the push is
+  else want = clamp((TRIM_LINE + (sample.inBarrel ? 0.7 : 0) - rel) * 0.3, -0.6, 0.5);
   // Too slow for a jump the surfer turns along under the lip instead of slipping off the back,
   // and out on the flat water comes round to the wave again
   const fast = smooth01((st.trim - 6) / 1.5);
@@ -791,9 +792,11 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const waits = push <= 0.18 && Math.abs(throttle) < 0.2 ? Math.max(0, st.trim - pace * (1 - 0.1 * late)) * 1.6 * late : 0;
   const brake = throttle < -0.2 ? -throttle * 6.5 : 0;
   // In the tube the surfer trims with it, until the stick says something else
-  const tube = sample.inBarrel && push <= 0.18 && Math.abs(throttle) < 0.2 ? (pace * (1 + clamp((-2.6 - sample.distToPeel) * 0.06, -0.2, 0.25)) - st.trim) * 3 :
+  const tube = sample.inBarrel && push <= 0.18 && Math.abs(throttle) < 0.2 ? (pace * (1 + clamp((-5.5 - sample.distToPeel) * 0.05, -0.2, 0.3)) - st.trim) * 3 :
+    // Weight back: stall and let the lip run on, deeper and deeper, in the end the foam ball catches up
+    sample.inBarrel && ahead < -0.2 ? (pace * (1 + clamp((-9 - st.barrelTime * 0.4 - sample.distToPeel) * 0.07, -0.28, 0.35)) - st.trim) * 3 :
     // Full speed ahead gets out of it again
-    ahead > 0.6 && rel < 0 && sample.distToPeel < -1.8 && sample.foam < 0.6 ? Math.max(0, pace * 1.15 - st.trim) * 3 : 0;
+    ahead > 0.6 && rel < 0 && sample.distToPeel < -1.8 && sample.foam < 0.6 ? Math.max(0, pace * (1.15 + clamp((-4 - sample.distToPeel) * 0.03, 0, 0.25)) - st.trim) * 3 : 0;
   // Without the push of a wave the board sinks in
   const sinks = sample.onFace ? 0 : 1.2 + 0.12 * st.trim;
   const floor = sample.onFace && sample.foam < 0.5 ? (brake > 0 ? 2.2 : 3.4) : 1.2;
@@ -1767,7 +1770,7 @@ export class SurfRide {
       const sim = this.host!.sim;
       const here = sim.worldToLocal(p.x, p.z);
       const under = sim.crestDepth(wave, here.along) - here.depth;
-      const back = clamp(sample.distToPeel + 8.2, 2.2, 4.8);
+      const back = clamp(sample.distToPeel + 14, 2.4, 4.8);
       const at = (ahead: number, out: THREE.Vector3, up: number): THREE.Vector3 => {
         const along = here.along + ahead * spot.peelDir;
         const w = sim.localToWorld(along, sim.crestDepth(wave, along) - under);
