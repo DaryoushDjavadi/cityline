@@ -4,7 +4,7 @@ import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost
 import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
 import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { applyPower, isPlant, plantProblem } from "./power.ts";
-import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
+import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { layRuns, runSignature, setRun } from "./piste.ts";
 import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
@@ -910,9 +910,7 @@ export function clearRuns(city: CityState): void {
     else if (kind === ServiceKind.SkiLift) lifts.push(i);
   });
   if (!cannons.length || !lifts.length) return;
-  const routes = lifts.map((cell) => {
-    return computeSkiRunRoute(city, cell, true);
-  });
+  const routes = lifts.flatMap((cell) => liftRuns(city, cell));
   for (const from of cannons) {
     if (!isOnRun(city, routes, from)) continue;
     const { x, y } = cellCoords(city, from);
@@ -1074,7 +1072,7 @@ function moveBuildingRot(city: CityState, from: number, to: number): void {
   else clearBuildingRot(city, to);
   // A lift keeps its summit, model and light; the way down is a new one
   if (span) {
-    const { run: _, ...rest } = span;
+    const { run: _, more: __, ...rest } = span;
     if (validateSkiLiftSpan(city, to, span.summitCell).ok) (ensureProgress(city).skiLifts ??= {})[to] = rest;
   }
   // Paint, length and direction come along, the exact spot and the join to a neighbour do not
@@ -1172,7 +1170,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "piste") {
     const index = command.index;
-    if (!setRun(city, index, command.points)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    if (!setRun(city, index, command.points, command.run)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
     city.revision += 1;
     return { ok: true, spent: 0, applied: [index], rejected };
   }

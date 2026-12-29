@@ -270,7 +270,7 @@ export type Command =
   /** Buy the next stage of floodlight for the run of this lift. */
   | { type: "liftLight"; index: number }
   | { type: "liftStyle"; index: number; name?: string; color?: number }
-  | { type: "piste"; index: number; points: number[] | null }
+  | { type: "piste"; index: number; points: number[] | null; run?: number }
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   /** All pieces of a skate park as they stand after the change. */
   | { type: "skatepark"; index: number; pieces: SkatePiece[]; ext?: SkateExt; /** What the change started from: somebody else may have built meanwhile. */ base?: { pieces: SkatePiece[]; ext: SkateExt } }

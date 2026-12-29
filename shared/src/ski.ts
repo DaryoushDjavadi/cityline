@@ -366,6 +366,8 @@ export interface SkiPistePole {
 
 export interface SkiRunRoute {
   liftCell: number;
+  /** Which run of this lift: missing = the first, 1 and up = the ones the players added. */
+  run?: number;
   valley: { x: number; y: number; z: number };
   summit: { x: number; y: number; z: number };
   /** Yaw facing from valley UP to summit (lift direction). */
@@ -636,7 +638,10 @@ export function skiSpanRoute(city: CityState, liftCell: number, summitCell: numb
 function withPoles(city: CityState, lift: Omit<SkiRunRoute, "path">, throughCannons: boolean): SkiRunRoute {
   const span = city.progress?.skiLifts?.[lift.liftCell];
   const own = city.services[lift.liftCell] === ServiceKind.SkiLift ? span?.run : undefined;
-  const route: SkiRunRoute = { ...lift, path: runPath(own ?? legacyRunPoints(city, lift, throughCannons)) };
+  return polesFor(city, { ...lift, path: runPath(own ?? legacyRunPoints(city, lift, throughCannons)) });
+}
+
+function polesFor(city: CityState, route: SkiRunRoute): SkiRunRoute {
   const steps = Math.max(4, Math.min(34, Math.floor(route.path.length / 18)));
   for (let i = 1; i < steps; i += 1) {
     for (const side of [-1, 1] as const) {
@@ -645,6 +650,13 @@ function withPoles(city: CityState, lift: Omit<SkiRunRoute, "path">, throughCann
     }
   }
   return route;
+}
+
+/** All runs of one lift, the first one in front. */
+export function liftRuns(city: CityState, cell: number): SkiRunRoute[] {
+  const first = computeSkiRunRoute(city, cell, true);
+  const more = city.progress?.skiLifts?.[cell]?.more ?? [];
+  return [first, ...more.map((points, k) => polesFor(city, { ...first, run: k + 1, poles: [], path: runPath(points) }))];
 }
 
 /** Boards along a run: distance from its middle, length of one board, and how high they stand over the snow. */
@@ -658,7 +670,7 @@ export function runBoards(city: CityState, route: SkiRunRoute, others: readonly 
   const { side, step } = RUN_BOARDS;
   const count = Math.max(0, Math.floor(route.path.length / step));
   const boards = new Uint8Array(count * 2);
-  const near = others.filter((other) => other.liftCell !== route.liftCell);
+  const near = others.filter((other) => other.liftCell !== route.liftCell || (other.run ?? 0) !== (route.run ?? 0));
   for (let i = 0; i < count; i += 1) {
     if (i * step < 8 || (i + 1) * step > route.path.length - 1) continue;
     for (const k of [0, 1]) {
@@ -793,7 +805,7 @@ let runsOf: { city: CityState; revision: number; routes: SkiRunRoute[] } | null 
 /** Runs of all lifts, worked out once per change of the city. */
 export function skiRuns(city: CityState): readonly SkiRunRoute[] {
   if (runsOf?.city !== city || runsOf.revision !== city.revision) {
-    runsOf = { city, revision: city.revision, routes: cellsWith(city.services, ServiceKind.SkiLift).map((cell) => computeSkiRunRoute(city, cell, true)) };
+    runsOf = { city, revision: city.revision, routes: cellsWith(city.services, ServiceKind.SkiLift).flatMap((cell) => liftRuns(city, cell)) };
   }
   return runsOf.routes;
 }

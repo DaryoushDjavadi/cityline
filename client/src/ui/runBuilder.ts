@@ -1,5 +1,5 @@
 /** Shaping a ski run: drag its points, put new ones on the line, raise them. Every change is laid out in snow at once. */
-import { cleanRunPoints, RUN_MAX_POINTS, RUN_MAX_UP, RUN_MIN_UP, type RunPoints } from "../../../shared/src/index.ts";
+import { cleanRunPoints, RUN_MAX_POINTS, RUN_MAX_UP, RUN_MIN_UP, runPath, type RunPoints } from "../../../shared/src/index.ts";
 
 export interface RunView { length: number; mean: number; steepest: number }
 
@@ -19,13 +19,21 @@ export interface RunBuilderHost {
   /** May this end of the run lie here? Stations keep it close. */
   hold: (end: "start" | "goal", x: number, z: number) => { x: number; z: number };
   measure: () => RunView;
+  /** The drawn line is done: build it. False when it was refused. */
+  build: (points: RunPoints) => boolean;
   ride: () => void;
   close: () => void;
   /** All runs of the city: which one this is, and going on to another. */
-  lifts: { cell: number; name: string }[];
+  lifts: { name: string }[];
   at: number;
-  go: (cell: number) => void;
-  /** Another run under this place of the ground. */
+  go: (at: number) => void;
+  /** Not built yet: taps on the slope string points together, only then the snow comes. */
+  draft: boolean;
+  /** Is there room for snow here: no water, road or house? */
+  land: (x: number, z: number) => boolean;
+  /** An additional run can go away again, the first one belongs to the lift. */
+  remove: (() => void) | null;
+  /** Another run under this place of the ground (place in the list, -1 = none). */
   other: (x: number, z: number) => number;
 }
 
@@ -60,7 +68,7 @@ export class RunBuilder {
     root.className = "sk-build run-build";
     root.innerHTML = `
       <div class="sk-build-top">
-        <div class="sk-build-title"><b>Piste formen</b><span data-r="hint"></span></div>
+        <div class="sk-build-title"><b>${host.draft ? "Neue Piste" : "Piste formen"}</b><span data-r="hint"></span></div>
         <div class="run-pick" role="group" aria-label="Piste wechseln" data-r="pick" hidden>
           <button type="button" class="sk-btn" data-a="prev" aria-label="Vorige Piste">‹</button>
           <b data-r="lift" aria-live="polite"></b>
@@ -84,15 +92,15 @@ export class RunBuilder {
         </div>
         <div class="sk-build-bar">
           <button type="button" class="sk-tool" data-a="add">Punkt dazu</button>
-          <button type="button" class="sk-tool" data-a="auto">Automatisch</button>
+          ${host.draft ? "" : host.remove ? `<button type="button" class="sk-tool sk-bad" data-a="drop">Piste löschen</button>` : `<button type="button" class="sk-tool" data-a="auto">Automatisch</button>`}
           <p data-r="sum"></p>
-          <button type="button" class="sk-tool" data-a="ride">Probe fahren</button>
-          <button type="button" class="sk-tool sk-ok" data-a="save">Fertig</button>
+          ${host.draft ? "" : `<button type="button" class="sk-tool" data-a="ride">Probe fahren</button>`}
+          <button type="button" class="sk-tool sk-ok" data-a="save">${host.draft ? "Piste bauen" : "Fertig"}</button>
         </div>
       </div>`;
     document.body.append(root);
     this.root = root;
-    this.part("pick").hidden = host.lifts.length < 2;
+    this.part("pick").hidden = host.draft || host.lifts.length < 2;
     this.part("lift").textContent = host.lifts[host.at]?.name ?? "";
     root.addEventListener("click", this.onClick);
     host.canvas.addEventListener("pointerdown", this.onDown, true);
@@ -146,7 +154,7 @@ export class RunBuilder {
 
   /** Lays a new line. A refused one jumps back. */
   private lay(next: RunPoints | null, from = this.points): void {
-    const laid = this.host!.save(next && cleanRunPoints(next));
+    const laid = this.host!.draft ? next && cleanRunPoints(next) : this.host!.save(next && cleanRunPoints(next));
     if (laid) {
       this.history.push([...from]);
       if (this.history.length > 60) this.history.shift();
@@ -177,17 +185,30 @@ export class RunBuilder {
     const i = this.chosen;
     if (name === "prev" || name === "next") {
       const count = host.lifts.length;
-      if (count > 1) host.go(host.lifts[(host.at + (name === "next" ? 1 : count - 1)) % count]!.cell);
+      if (count > 1) host.go((host.at + (name === "next" ? 1 : count - 1)) % count);
     } else if (name === "undo") {
       const last = this.history.pop();
       if (!last) return;
-      this.points = [...(host.save(last) ?? this.points)];
+      this.points = [...(host.draft ? last : host.save(last) ?? this.points)];
       if (this.chosen >= this.count) this.chosen = -1;
       this.paint();
     } else if (name === "cancel") {
-      if (this.history.length > 0) host.save(this.before);
+      if (this.history.length > 0 && !host.draft) host.save(this.before);
       this.close();
-    } else if (name === "save") this.close();
+    } else if (name === "save") {
+      if (!host.draft) this.close();
+      else if (this.count > 2) host.build(this.points);
+    } else if (name === "drop") {
+      // Asks once more on the button itself
+      const button = this.root!.querySelector<HTMLButtonElement>('[data-a="drop"]')!;
+      if (button.dataset.sure) {
+        this.close(false);
+        host.remove?.();
+      } else {
+        button.dataset.sure = "1";
+        button.textContent = "Wirklich löschen?";
+      }
+    }
     else if (name === "ride") {
       this.close(false);
       host.ride();
@@ -300,8 +321,14 @@ export class RunBuilder {
         if (dist < near) [near, best] = [dist, k];
       }
       const spot = this.host.pick(e.clientX, e.clientY);
-      const other = !best && this.chosen < 0 && spot ? this.host.other(spot.x, spot.z) : -1;
-      if (best && spot) this.insert(best.after, spot);
+      const other = !this.host.draft && !best && this.chosen < 0 && spot ? this.host.other(spot.x, spot.z) : -1;
+      // While drawing every tap goes on from the last point, only the goal stays at the end
+      if (this.host.draft && spot && !this.host.land(spot.x, spot.z)) this.part("hint").textContent = "Hier hält kein Schnee. Tippe auf den freien Hang.";
+      else if (this.host.draft && spot && this.count < RUN_MAX_POINTS) {
+        this.insert(this.count === 2 || !best ? this.count - 2 : best.after, spot);
+        this.chosen = -1;
+        this.paint();
+      } else if (best && spot) this.insert(best.after, spot);
       else if (other >= 0) this.host.go(other);
       else if (this.chosen >= 0) {
         this.chosen = -1;
@@ -313,7 +340,7 @@ export class RunBuilder {
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
-    const keys: Record<string, string> = { Escape: this.chosen >= 0 ? "done" : "save", Delete: "remove", Backspace: "remove", ArrowUp: "up", ArrowDown: "down" };
+    const keys: Record<string, string> = { Escape: this.chosen >= 0 ? "done" : this.host?.draft ? "cancel" : "save", Delete: "remove", Backspace: "remove", ArrowUp: "up", ArrowDown: "down" };
     const act = e.code === "KeyZ" && (e.ctrlKey || e.metaKey) ? "undo" : keys[e.code];
     if (!act) return;
     this.act(act);
@@ -333,7 +360,7 @@ export class RunBuilder {
     const i = this.chosen;
     const last = this.count - 1;
     this.part("piece").hidden = i < 0;
-    this.part("hint").textContent = i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
+    this.part("hint").textContent = this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Piste bauen“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
     if (i >= 0) {
       this.part("name").textContent = i === 0 ? "Start" : i === last ? "Ziel" : `Punkt ${i}`;
       this.part("note").textContent = i === 0 || i === last ? "Bleibt in der Nähe der Liftstation." : "Unter und neben dem Punkt wächst der Schnee mit.";
@@ -344,10 +371,15 @@ export class RunBuilder {
     }
     this.root.querySelector<HTMLButtonElement>('[data-a="undo"]')!.disabled = this.history.length === 0;
     this.root.querySelector<HTMLButtonElement>('[data-a="add"]')!.disabled = this.count >= RUN_MAX_POINTS;
+    if (this.host.draft) {
+      this.root.querySelector<HTMLButtonElement>('[data-a="save"]')!.disabled = this.count < 3;
+      this.part("sum").textContent = `${Math.round(runPath(this.points).length)} m lang`;
+      return;
+    }
     const { length, mean, steepest } = this.host.measure();
     const level = steepest <= 0.36 ? ["Leicht", "blau"] : steepest <= 0.55 ? ["Mittel", "rot"] : ["Schwer", "schwarz"];
     const sum = this.part("sum");
     sum.dataset.level = level[1];
-    sum.innerHTML = `<b>${level[0]}</b> ${Math.round(length)} m lang, Gefälle ${Math.round(mean * 100)} %, höchstens ${Math.round(steepest * 100)} %`;
+    sum.innerHTML = `<b>${level[0]}</b> ${Math.round(length)} m lang, Gefälle ${Math.round(mean * 100)} %, höchstens ${Math.round(steepest * 100)} %`;
   }
 }

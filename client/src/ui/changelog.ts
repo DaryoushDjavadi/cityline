@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.255.0",
+    at: "29. Dez 2026, 05:01 Uhr",
+    title: "Neue Pisten am Lift",
+    items: [
+      "Talstation antippen, „Neue Piste“ wählen und den Weg auf den Hang tippen. Alle Punkte lassen sich danach verschieben",
+      "Bis zu vier Pisten je Lift, jede einzeln zu fahren, zu formen und zu löschen",
+      "Pisten dürfen sich kreuzen: Der Schnee liegt an der Kreuzung auf gleicher Höhe",
+      "Wer von einer Piste auf die andere rüberfährt, fährt dort mit ihren Toren weiter",
+    ],
+  },
+  {
     version: "0.254.0",
     at: "29. Dez 2026, 04:35 Uhr",
     title: "Strom, Wind und das Auswahl-Rad",

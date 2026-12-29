@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  applyCommand, cellsWith, cityToSave, computeSkiRunRoute, createShowTown, isOnRun, layRuns, pisteNear, pistePoint, runFacts, runPath, sampleGroundHeight,
+  applyCommand, cleanRunPoints, liftRuns, cellsWith, cityToSave, computeSkiRunRoute, createShowTown, isOnRun, layRuns, pisteNear, pistePoint, runFacts, runPath, sampleGroundHeight,
   sampleLiveTerrainHeight, parseCommand, saveToCity, ServiceKind, skiRuns, RUN_STEP,
 } from "../shared/src/index.ts";
 
@@ -51,6 +51,27 @@ assert.equal(JSON.stringify(Object.entries(town.terrainDeltas!.s!).sort()), JSON
 const again = saveToCity(JSON.parse(JSON.stringify(cityToSave(town, "Test", "test"))))!;
 assert.deepEqual(again.progress!.skiLifts![cell]!.run, before);
 assert.deepEqual(again.terrainDeltas!.s, town.terrainDeltas!.s);
+
+// A second run: own line, own snow, own place in the list; gone again without a trace
+{
+  const first = [...run(cell)];
+  const shift = first.map((v, k) => (k % 3 === 0 && k > 0 && k < first.length - 3 ? v + 34 : v));
+  const count = skiRuns(town).length;
+  assert.equal(applyCommand(town, { type: "piste", index: cell, points: shift, run: 2 }).ok, false, "no gap in the list");
+  assert.ok(applyCommand(town, { type: "piste", index: cell, points: shift, run: 1 }).ok);
+  assert.equal(skiRuns(town).length, count + 1);
+  assert.deepEqual(run(cell), first, "the first run stays");
+  const two = liftRuns(town, cell)[1]!;
+  assert.equal(two.run, 1);
+  assert.ok([...town.services].every((kind, i) => kind !== ServiceKind.SnowCannon || !isOnRun(town, [two], i)), "cannons make room for the new run");
+  const loaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(town, "Test", "test"))))!;
+  assert.deepEqual(loaded.progress!.skiLifts![cell]!.more, town.progress!.skiLifts![cell]!.more);
+  assert.deepEqual(parseCommand({ type: "piste", index: cell, points: shift, run: 1 }), { type: "piste", index: cell, points: cleanRunPoints(shift), run: 1 });
+  assert.equal(parseCommand({ type: "piste", index: cell, points: shift, run: 9 }), null);
+  assert.ok(applyCommand(town, { type: "piste", index: cell, points: null, run: 1 }).ok);
+  assert.equal(skiRuns(town).length, count);
+  assert.equal(town.progress!.skiLifts![cell]!.more, undefined);
+}
 
 // Nonsense from outside
 assert.equal(parseCommand({ type: "piste", index: cell, points: [1, 2, "x", 4, 5, 6] }), null);

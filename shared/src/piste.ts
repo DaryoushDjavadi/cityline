@@ -5,13 +5,13 @@
  */
 import { cellCoords, cellIndex, CELL_SIZE, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { cellsWith } from "./cells.ts";
-import { computeSkiRunRoute, isFunparkService, isOnRun, legacyRunPoints, type SkiRunRoute } from "./ski.ts";
+import { computeSkiRunRoute, liftRuns, isFunparkService, isOnRun, legacyRunPoints, type SkiRunRoute } from "./ski.ts";
 import { withStillTerrain } from "./terrain.ts";
 import {
   ensureTerrainDeltas, groundSubVertexHeight, isTileTerrainProtected, sampleGroundHeight, sampleLiveTerrainHeight, subGridCols, subGridRows,
   TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV,
 } from "./terraforming.ts";
-import { ensureProgress } from "./progressState.ts";
+import { ensureProgress, MORE_RUNS } from "./progressState.ts";
 import { ServiceKind, type CityState } from "./types.ts";
 
 /** Half the width of the groomed snow. */
@@ -248,7 +248,7 @@ function plan(city: CityState, route: SkiRunRoute, strict: number): RunPoints | 
   const total = cols * rows;
   const wx = (i: number): number => (x0 + (i % cols) + 0.5) * CELL_SIZE;
   const wz = (i: number): number => (z0 + Math.floor(i / cols) + 0.5) * CELL_SIZE;
-  const others = cellsWith(city.services, ServiceKind.SkiLift).filter((cell) => cell !== route.liftCell).map((cell) => computeSkiRunRoute(city, cell, true));
+  const others = cellsWith(city.services, ServiceKind.SkiLift).filter((cell) => cell !== route.liftCell).flatMap((cell) => liftRuns(city, cell));
   const height = new Float32Array(total).fill(NaN);
   const heightAt = (i: number): number => (height[i] === height[i] ? height[i]! : (height[i] = sampleGroundHeight(city, wx(i), wz(i))));
   /** Price of a cell: 0 = free, Infinity = closed. */
@@ -387,7 +387,7 @@ function plan(city: CityState, route: SkiRunRoute, strict: number): RunPoints | 
 }
 
 /** Height of the finished snow per sample of the run, summit last. */
-function profile(city: CityState, route: SkiRunRoute, points: RunPoints): { y: Float64Array; tilt: Float64Array; steepest: number } {
+function profile(city: CityState, route: SkiRunRoute, points: RunPoints, lying: ((x: number, z: number) => number) | null = null, crossed: (x: number, z: number) => boolean = () => false): { y: Float64Array; tilt: Float64Array; steepest: number } {
   const { path } = route;
   const n = path.x.length;
   const base = new Float64Array(n);
@@ -400,7 +400,7 @@ function profile(city: CityState, route: SkiRunRoute, points: RunPoints): { y: F
     const along = i * RUN_STEP;
     const at = (side: number): number => {
       const p = pistePoint(route, along, side);
-      return sampleGroundHeight(city, p.x, p.z);
+      return sampleGroundHeight(city, p.x, p.z) + (lying ? lying(p.x, p.z) : 0);
     };
     const low = at(-7);
     const high = at(7);
@@ -414,20 +414,35 @@ function profile(city: CityState, route: SkiRunRoute, points: RunPoints): { y: F
     base[i] = Math.max(at(0), low + lean * 7, high - lean * 7) + a.up + (b.up - a.up) * t * t * (3 - 2 * t);
   }
   // Towards a point the player has raised the hollow before it may fill up as far
-  const fill = 18 + Math.max(0, ...marks.map((m) => m.up));
+  // Where it crosses an earlier run it lies level with that one; the stretches between are laid one by one
+  const fixed = Array.from(path.x, (x, i) => crossed(x, path.z[i]!));
+  const fill = (lying ? 45 : 18) + Math.max(0, ...marks.map((m) => m.up));
   const y = new Float64Array(n);
-  const lay = (steepest: number): number => {
-    y.set(base);
+  const lay = (steepest: number, from: number, to: number): number => {
+    for (let i = from; i <= to; i += 1) y[i] = base[i]!;
     for (let pass = 0; pass < 2; pass += 1) {
-      for (let i = n - 2; i >= 0; i -= 1) y[i] = Math.max(y[i]!, y[i + 1]! - steepest * RUN_STEP);
+      for (let i = to - 1; i >= from; i -= 1) y[i] = Math.max(y[i]!, y[i + 1]! - steepest * RUN_STEP);
       // Hollows are filled so nobody has to push uphill, very deep ones only partly
-      for (let i = 1; i < n; i += 1) y[i] = Math.max(y[i]!, Math.min(base[i]! + fill, y[i - 1]! + 0.03 * RUN_STEP));
+      for (let i = from + 1; i <= to; i += 1) y[i] = Math.max(y[i]!, Math.min(base[i]! + fill, y[i - 1]! + 0.03 * RUN_STEP));
     }
-    return y[0]! - base[0]!;
+    return y[from]! - base[from]!;
   };
   // As gentle as the drop allows: the snow has to meet the ground again at the valley station
   let steepest = GENTLE;
-  while (lay(steepest) > 0.4 && steepest < 1.6) steepest += 0.02;
+  for (let from = 0; from < n; ) {
+    let to = from;
+    while (to < n - 1 && fixed[to + 1] === fixed[from]) to += 1;
+    if (fixed[from]) for (let i = from; i <= to; i += 1) y[i] = base[i]!;
+    else {
+      let own = GENTLE;
+      // The first metre of the crossing belongs to the stretch below and above it
+      const a = Math.max(0, from - 1);
+      const b = Math.min(n - 1, to + 1);
+      while (lay(own, a, b) > 0.4 && own < 1.6) own += 0.02;
+      steepest = Math.max(steepest, own);
+    }
+    from = to + 1;
+  }
   // Round off the kinks
   const soft = new Float64Array(n);
   const wide = 4;
@@ -447,12 +462,20 @@ function pileSnow(city: CityState): void {
   const before = city.terrainDeltas?.s ?? {};
   const snow: Record<string, number> = {};
   const lifts = city.progress?.skiLifts ?? {};
-  for (const key in lifts) {
-    const { run } = lifts[key]!;
-    if (!run) continue;
-    const route = computeSkiRunRoute(city, Number(key), true);
+  // The first run of every lift, then the added ones, which respect what lies there already
+  const routes = Object.keys(lifts).filter((key) => lifts[Number(key)]!.run).flatMap((key) => liftRuns(city, Number(key))).sort((p, q) => (p.run ?? 0) - (q.run ?? 0));
+  /** Distance to the middle of the runs laid so far. */
+  const groomed = new Map<number, number>();
+  const step = CELL_SIZE / TERRAIN_SUB_DIV;
+  const spotAt = (x: number, z: number): number => Math.round(z / step + (city.height * TERRAIN_SUB_DIV) / 2) * cols + Math.round(x / step + (city.width * TERRAIN_SUB_DIV) / 2);
+  for (const route of routes) {
+    const span = lifts[route.liftCell]!;
+    const run = route.run ? span.more![route.run - 1]! : span.run!;
     const { path } = route;
-    const { y, tilt } = profile(city, route, run);
+    // A run that crosses an earlier one leads over its snow instead of ending at its wall
+    const lying = (x: number, z: number): number => Math.max(0, snow[spotAt(x, z)] ?? 0) * TERRAIN_DELTA_STEP;
+    const crossed = (x: number, z: number): boolean => (groomed.get(spotAt(x, z)) ?? 99) < RUN_HALF + 1;
+    const { y, tilt } = route.run ? profile(city, route, run, lying, crossed) : profile(city, route, run);
     const dug = digs(run);
     const near = new Map<number, { d: number; i: number }>();
     const reach = RUN_HALF + 2 + SHOULDER;
@@ -487,8 +510,14 @@ function pileSnow(city: CityState): void {
       const least = Math.round((GROOMED * Math.min(1, Math.max(0, (RUN_HALF + 6 - d) / 6)) * room) / TERRAIN_DELTA_STEP);
       const deep = more < 0 && dug ? Math.max(more, Math.round(RUN_MIN_UP / TERRAIN_DELTA_STEP)) : Math.max(more, least);
       if (Math.abs(deep) < 2) continue;
-      if (!(at in snow) || deep > snow[at]!) snow[at] = deep;
+      if (!(at in snow)) snow[at] = deep;
+      else if (deep > snow[at]!) {
+        // The groomed snow of an earlier run stays as it is, only beside it more may be piled up
+        const free = route.run ? Math.max(0, Math.min(1, ((groomed.get(at) ?? 99) - RUN_HALF) / 6)) : 1;
+        snow[at] = Math.round(snow[at]! + (deep - snow[at]!) * free);
+      }
     }
+    for (const [at, { d }] of near) groomed.set(at, Math.min(d, groomed.get(at) ?? 99));
   }
   const changed = Object.keys(before).length !== Object.keys(snow).length || Object.keys(snow).some((key) => snow[key] !== before[key]);
   if (!changed) return;
@@ -526,7 +555,7 @@ export function runSignature(city: CityState): string {
   let out = "";
   for (const cell of cellsWith(city.services, ServiceKind.SkiLift)) {
     const span = city.progress?.skiLifts?.[cell];
-    out += cell + ":" + (span?.summitCell ?? "") + ":" + (span?.run?.join(",") ?? "-") + ";";
+    out += cell + ":" + (span?.summitCell ?? "") + ":" + (span?.run?.join(",") ?? "-") + (span?.more ?? []).map((run) => "+" + run.join(",")).join("") + ";";
   }
   return out;
 }
@@ -565,8 +594,8 @@ export function runFacts(city: CityState, route: SkiRunRoute): { length: number;
   return { length, mean: Math.max(0, (at(length) - at(0)) / length), steepest };
 }
 
-/** Summit, valley or a new line changed: used by the command and by the editor for its preview. */
-export function setRun(city: CityState, cell: number, points: RunPoints | null): boolean {
+/** A new line for a run of this lift. `run` 0 = the first (null plans it anew), others can be added at the end and taken away with null. */
+export function setRun(city: CityState, cell: number, points: RunPoints | null, run = 0): boolean {
   const lifts = city.progress?.skiLifts;
   const span = lifts?.[cell];
   if (!span || city.services[cell] !== ServiceKind.SkiLift) return false;
@@ -583,7 +612,15 @@ export function setRun(city: CityState, cell: number, points: RunPoints | null):
     const top = cellCoords(city, span.summitCell);
     const summit = cellToWorld(city, top.x, top.y);
     if (Math.hypot(next[0]! - summit.x, next[1]! - summit.z) > RUN_LEASH + 5) return false;
-    span.run = next;
-  } else delete span.run;
+  }
+  if (run > 0) {
+    const more = [...(span.more ?? [])];
+    if (run > more.length + (next ? 1 : 0) || run > MORE_RUNS) return false;
+    if (next) more[run - 1] = next;
+    else more.splice(run - 1, 1);
+    if (more.length > 0) span.more = more;
+    else delete span.more;
+  } else if (next) span.run = next;
+  else delete span.run;
   return true;
 }
