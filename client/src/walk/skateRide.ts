@@ -6,6 +6,7 @@ import { streetGround, streetY } from "../render/roadTiles.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
+import { RideMarker } from "../render/rideMarker.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { loopSound, playSfx } from "../audio/sfx.ts";
@@ -166,6 +167,7 @@ export class SkateRide {
   private readonly shown: Record<string, string> = {};
   private best = 0;
   private start = { x: 0, z: 0, yaw: 0 };
+  private readonly marker = new RideMarker();
 
   // Drawing
   private camYaw = 0;
@@ -237,6 +239,7 @@ export class SkateRide {
     window.removeEventListener("blur", this.onBlur);
     document.body.classList.remove("skate-mode");
     this.hud?.remove();
+    this.marker.clear();
     sportGoals.end();
     this.hud = null;
     this.left = this.right = null;
@@ -349,13 +352,14 @@ export class SkateRide {
     const on = (i: number): boolean => Boolean(p.buttons[i]?.pressed);
     this.padButtons = (on(7) || on(6) || on(2) ? 1 : 0) | (on(5) || on(4) || on(3) ? 2 : 0);
     this.flick(p.axes[2]!, -p.axes[3]!);
-    const now = (on(0) ? 1 : 0) | (on(9) ? 2 : 0) | (on(8) ? 4 : 0) | (on(1) ? 8 : 0);
+    const now = (on(0) ? 1 : 0) | (on(9) ? 2 : 0) | (on(8) ? 4 : 0) | (on(1) ? 8 : 0) | (on(12) ? 16 : 0) | (on(13) ? 2 : 0);
     const fresh = now & ~this.padWas;
     this.padWas = now;
     if (fresh & 1) this.pop(null, 1);
     if (fresh & 2) this.reset();
     if (fresh & 4) this.nextView();
     if (fresh & 8) this.dismount();
+    if (fresh & 16) this.mark();
   }
 
   private flick(x: number, y: number): void {
@@ -375,7 +379,7 @@ export class SkateRide {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
-    if (/^(Arrow|Space|Shift|Key[WASDEJKLIUOCRFN]$|Escape|Digit[1-5]$)/.test(e.code)) {
+    if (/^(Arrow|Space|Shift|Key[WASDEJKLIUOCRFNT]$|Escape|Digit[1-5]$)/.test(e.code)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -387,6 +391,7 @@ export class SkateRide {
     else if (e.code === "KeyN") this.pop(null, 1, true);
     else if (e.code === "KeyC") this.nextView();
     else if (e.code === "KeyR") this.reset();
+    else if (e.code === "KeyT") this.mark();
     else if (e.code === "KeyF") this.dismount();
     else if (e.code === "Escape") this.stop(true);
     else if (/^Digit[1-5]$/.test(e.code)) {
@@ -415,6 +420,18 @@ export class SkateRide {
     this.camInit = false;
     setRideButton(this.el.cam ?? null, `Kamera: ${this.views.name}`);
   }
+
+  /** Session marker: from here every new try starts. */
+  private mark(): void {
+    const { body } = this;
+    if (body.mode !== "ground") return this.say("Erst landen");
+    this.start = { x: body.x, z: body.z, yaw: this.figure!.yaw };
+    this.marker.set(this.scene!, { x: body.x, y: body.y, z: body.z, yaw: this.start.yaw });
+    playSfx("toggle");
+    this.say("Start gesetzt", "good");
+  }
+
+  get models(): THREE.Object3D[] { return this.figure ? [this.figure.root] : []; }
 
   reset(): void {
     this.combo.drop();
@@ -559,13 +576,16 @@ export class SkateRide {
     camera.updateProjectionMatrix();
   }
 
-  private sendPose(active: boolean): void {
+  get pose(): Omit<SnowboardPosePayload, "playerId" | "name" | "active"> {
     const b = this.body;
-    this.opts.onPose?.({
-      playerId: this.opts.playerId ?? "", name: this.opts.playerName ?? "Spieler",
+    return {
       x: b.x, y: b.y, z: b.z, yaw: this.figure!.yaw, pitch: Math.atan(b.mode === "ground" ? b.rise : 0), roll: 0, speed: b.speed,
-      trick: b.flip ? b.flip.trick.name : b.grabbing ? "Grab" : "", grinding: b.mode === "grind", airborne: b.mode === "air", lookSeed: 7, gear: "skate", active,
-    });
+      trick: b.flip ? b.flip.trick.name : b.grabbing ? "Grab" : "", grinding: b.mode === "grind", airborne: b.mode === "air", lookSeed: 7, gear: "skate",
+    };
+  }
+
+  private sendPose(active: boolean): void {
+    this.opts.onPose?.({ playerId: this.opts.playerId ?? "", name: this.opts.playerName ?? "Spieler", ...this.pose, active });
   }
 
   // ---------------------------------------------------------------- display
@@ -578,6 +598,7 @@ export class SkateRide {
         <div class="sk-card"><b data-r="total">0</b><span>Punkte</span><span class="sk-best">Beste Kombo <b data-r="best">0</b></span></div>
         <div class="sk-actions">
           <button type="button" class="sk-btn" data-a="cam">${rideButtonInner("camera", `Kamera: ${this.views.name}`)}</button>
+          <button type="button" class="sk-btn" data-a="mark" title="Startpunkt hierher setzen (T)">${rideButtonInner("flag", "Start hier")}</button>
           <button type="button" class="sk-btn" data-a="reset">${rideButtonInner("spot", "Zum Start")}</button>
           <button type="button" class="sk-btn" data-a="walk">Absteigen</button>
           <button type="button" class="sk-btn sk-exit" data-a="exit" aria-label="Beenden">${rideButtonInner("exit", "Beenden")}</button>
@@ -601,7 +622,7 @@ export class SkateRide {
         </div>
       </div>
       <div class="sk-keys">
-        <span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>J</kbd> Kickflip</span><span><kbd>L</kbd> Heelflip</span><span><kbd>K</kbd> Shove-it</span><span><kbd>I</kbd> 360 Flip</span><span><kbd>J L</kbd> im Grind: Brett drehen</span><span><kbd>E</kbd> Grab</span><span><kbd>Umschalt</kbd> Manual</span>
+        <span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>J</kbd> Kickflip</span><span><kbd>L</kbd> Heelflip</span><span><kbd>K</kbd> Shove-it</span><span><kbd>I</kbd> 360 Flip</span><span><kbd>J L</kbd> im Grind: Brett drehen</span><span><kbd>E</kbd> Grab</span><span><kbd>Umschalt</kbd> Manual</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span>
       </div>`;
     document.body.append(hud);
     sportGoals.begin("skate", (design) => this.figure && wearBoard(this.figure.root, design));
@@ -609,7 +630,7 @@ export class SkateRide {
     for (const node of hud.querySelectorAll<HTMLElement>("[data-r]")) this.el[node.dataset.r!] = node;
     this.el.cam = hud.querySelector<HTMLElement>('[data-a="cam"]')!;
     for (const key of Object.keys(this.shown)) delete this.shown[key];
-    const acts: Record<string, () => void> = { cam: () => this.nextView(), reset: () => this.reset(), walk: () => this.dismount(), exit: () => this.stop(true) };
+    const acts: Record<string, () => void> = { cam: () => this.nextView(), mark: () => this.mark(), reset: () => this.reset(), walk: () => this.dismount(), exit: () => this.stop(true) };
     for (const b of hud.querySelectorAll<HTMLElement>("[data-a]")) b.addEventListener("click", () => acts[b.dataset.a!]!());
     for (const b of hud.querySelectorAll<HTMLElement>("[data-h]")) {
       const set = (on: boolean): void => {

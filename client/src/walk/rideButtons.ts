@@ -4,6 +4,7 @@ const PICTURES = {
   exit: '<path d="M6 6l12 12M18 6 6 18"/>',
   spot: '<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21Z"/><path d="M9.500 9.500h5M12.500 7.200l2.300 2.300-2.300 2.300"/>',
   lineup: '<path d="M7 21V4M7 5l10 3.200L7 11.500"/><path d="M3 21c2 0 2-1.200 4-1.200s2 1.200 4 1.200 2-1.200 4-1.200 2 1.200 4 1.200"/>',
+  flag: '<path d="M6 21V4M6 5h11l-3 4 3 4H6"/><path d="M18 17v5M15.500 19.500h5"/>',
 } as const;
 export type RidePicture = keyof typeof PICTURES;
 

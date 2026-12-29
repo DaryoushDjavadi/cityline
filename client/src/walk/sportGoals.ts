@@ -3,6 +3,7 @@
  * The sports only report what happened (`hit`, `points`), everything else is decided here.
  */
 import { playSfx } from "../audio/sfx.ts";
+import { MARK_KINDS } from "../../../shared/src/marks.ts";
 import { EARN_CAP, SHOP_BOARDS } from "../../../shared/src/wallet.ts";
 import { wallet } from "../game/wallet.ts";
 import { LEVELS, sportLevel } from "./sportLevel.ts";
@@ -225,11 +226,16 @@ export const wearEverywhere = (design: number): void => {
 export const wornEverywhere = (design: number): boolean => SPORTS.every((sport) => Number(read(LOOK + sport)) === design);
 const ownsDesign = (design: number): boolean => wallet.owns(SHOP_BOARDS[design - RANK_STYLES]?.id ?? "");
 
+const MARK_IDS = new Set(MARK_KINDS.map((kind) => kind.id));
+
 class SportGoals {
   /** Set by the game: opens the shop. */
   onShop: (() => void) | null = null;
   /** Clean landing with the names of the trick list, or null for a fall. */
   onTrick: ((names: readonly string[] | null) => void) | null = null;
+  /** Best values of a ride when it is over, by id of MARK_KINDS. */
+  onRide: ((values: Readonly<Record<string, number>>) => void) | null = null;
+  private bests: Record<string, number> = {};
   private book: GoalBook | null = null;
   private box: HTMLElement | null = null;
   private timer = 0;
@@ -277,6 +283,8 @@ class SportGoals {
 
   hit(what: string, amount = 1): void {
     if (!this.book || !this.box) return;
+    const mark = `${this.book.sport}-${what}`;
+    if (MARK_IDS.has(mark) && amount > (this.bests[mark] ?? 0)) this.bests[mark] = amount;
     const before = this.book.done.size;
     const { won, moved } = this.book.hit(what, amount);
     if (won.length === 0 && !moved && what === "points") return;
@@ -348,6 +356,8 @@ class SportGoals {
   }
 
   end(): void {
+    if (this.book && Object.keys(this.bests).length > 0) this.onRide?.(this.bests);
+    this.bests = {};
     if (this.book) wallet.earn("ride", Math.min(EARN_CAP.ride, Math.round(ridePay(this.book.sport, this.lastPoints) * sportLevel.pay)));
     this.lastPoints = 0;
     this.open.clear();

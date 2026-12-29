@@ -1408,6 +1408,7 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .snowboard-hud .sb-stats { flex: 0 1 auto; min-width: 0; margin-right: auto; display: flex; flex-wrap: wrap; gap: 0 8px; padding: 5px 10px 6px; border-radius: 10px; background: color-mix(in srgb, var(--ls-pflaume) 72%, transparent); box-shadow: none; font-size: 14px; line-height: 1.2; }
   .snowboard-hud .sb-actions { display: flex; flex-wrap: nowrap; flex: none; gap: 6px; }
   .snowboard-hud .sb-btn:not([data-sb-skip]):not([hidden]) { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+  .pb-hud .pb-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; }
   .wakeboard-hud .wb-btn-exit { order: 3; margin-left: 0; box-shadow: 0 3px 0 var(--ls-rot-tief) !important; }
   .surf-guide { left: 50%; right: auto; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 66px); transform: translateX(-50%); gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 4px 14px 4px 6px; border-radius: 24px; box-shadow: 0 3px 0 var(--ls-kante); }
   .surf-guide-dial { width: 36px; height: 36px; }
@@ -1733,3 +1734,5 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
 .lift-runs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
 .lift-runs > button { margin: 0; min-height: 44px; }
 .lift-runs > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+@media (max-width: 720px) { body[data-walk="on"] #event-card { top: calc(var(--safe-top, 0px) + 128px); max-height: calc(100dvh - 330px); } }

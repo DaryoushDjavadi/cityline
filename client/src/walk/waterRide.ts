@@ -334,17 +334,18 @@ export class WaterRide {
     this.pad.y = -axis(1) || (p.buttons[7]?.value ?? 0) - (p.buttons[6]?.value ?? 0);
     this.pad.jump = on(0);
     this.pad.grab = on(2) || on(3);
-    const now = (on(8) ? 1 : 0) | (on(9) ? 2 : 0) | (on(1) ? 4 : 0);
+    const now = (on(8) ? 1 : 0) | (on(9) || on(13) ? 2 : 0) | (on(1) ? 4 : 0) | (on(12) ? 8 : 0);
     const fresh = now & ~this.pad.was;
     this.pad.was = now;
     if (fresh & 1) this.nextView();
     if (fresh & 2) this.reset();
     if (fresh & 4) this.stop(true);
+    if (fresh & 8) this.mark();
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
-    if (/^(Arrow|Space|Key[WASDECR]$|Escape|Digit[1-5]$)/.test(e.code)) {
+    if (/^(Arrow|Space|Key[WASDECRT]$|Escape|Digit[1-5]$)/.test(e.code)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -352,6 +353,7 @@ export class WaterRide {
     this.keys.add(e.code);
     if (e.code === "KeyC") this.nextView();
     else if (e.code === "KeyR") this.reset();
+    else if (e.code === "KeyT") this.mark();
     else if (e.code === "Escape") this.stop(true);
     else if (/^Digit[1-5]$/.test(e.code)) {
       this.views.pick(this.views.all[Number(e.code[5]) - 1]!.id);
@@ -377,6 +379,15 @@ export class WaterRide {
     this.camInit = false;
     setRideButton(this.el.cam ?? null, `Kamera: ${this.views.name}`);
   }
+
+  private mark(): void {
+    const { body } = this;
+    this.start = { x: body.x, z: body.z, yaw: body.yaw };
+    playSfx("toggle");
+    this.say("Start gesetzt", "good");
+  }
+
+  get models(): THREE.Object3D[] { return this.craft ? [this.craft.root] : []; }
 
   reset(): void {
     this.combo.drop();
@@ -465,6 +476,7 @@ export class WaterRide {
         </div>
         <div class="sk-actions">
           <button type="button" class="sk-btn" data-a="cam">${rideButtonInner("camera", `Kamera: ${this.views.name}`)}</button>
+          <button type="button" class="sk-btn" data-a="mark" title="Startpunkt hierher setzen (T)">${rideButtonInner("flag", "Start hier")}</button>
           <button type="button" class="sk-btn" data-a="reset">${rideButtonInner("spot", "Zum Start")}</button>
           <button type="button" class="sk-btn sk-exit" data-a="exit" aria-label="Beenden">${rideButtonInner("exit", "Beenden")}</button>
         </div>
@@ -481,14 +493,14 @@ export class WaterRide {
           <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>` : ""}
         </div>
       </div>
-      <div class="sk-keys"><span><kbd>W A S D</kbd> fahren${jumps ? ", in der Luft drehen" : ""}</span>${jumps ? `<span><kbd>Leertaste</kbd> halten, loslassen: ${kind === "dolphin" ? "tauchen, springen" : "Sprung"}</span><span><kbd>E</kbd> Grab</span>` : ""}<span><kbd>C</kbd> Kamera</span><span><kbd>R</kbd> zum Start</span></div>`;
+      <div class="sk-keys"><span><kbd>W A S D</kbd> fahren${jumps ? ", in der Luft drehen" : ""}</span>${jumps ? `<span><kbd>Leertaste</kbd> halten, loslassen: ${kind === "dolphin" ? "tauchen, springen" : "Sprung"}</span><span><kbd>E</kbd> Grab</span>` : ""}<span><kbd>C</kbd> Kamera</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span></div>`;
     document.body.append(hud);
     this.hud = hud;
     for (const key of Object.keys(this.el)) delete this.el[key];
     for (const key of Object.keys(this.shown)) delete this.shown[key];
     for (const node of hud.querySelectorAll<HTMLElement>("[data-r]")) this.el[node.dataset.r!] = node;
     this.el.cam = hud.querySelector<HTMLElement>('[data-a="cam"]')!;
-    const acts: Record<string, () => void> = { cam: () => this.nextView(), reset: () => this.reset(), exit: () => this.stop(true) };
+    const acts: Record<string, () => void> = { cam: () => this.nextView(), mark: () => this.mark(), reset: () => this.reset(), exit: () => this.stop(true) };
     for (const b of hud.querySelectorAll<HTMLElement>("[data-a]")) b.addEventListener("click", () => acts[b.dataset.a!]!());
     for (const b of hud.querySelectorAll<HTMLElement>("[data-h]")) {
       const set = (on: boolean): void => {

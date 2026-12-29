@@ -3,6 +3,8 @@
  * same time, or later against the ghost. Stakes are the players' own Taler. The server keeps all of it per city and
  * decides who won; the rules here are the same on both sides.
  */
+import type { MarkBook } from "./marks.ts";
+
 export const RACE_SPORTS = ["skate", "bike", "snow", "jetski", "foot"] as const;
 export type RaceSport = (typeof RACE_SPORTS)[number];
 /** race: through all gates, fastest wins. points: one minute, most points. tricks: do what the other one did (S.K.A.T.E.). */
@@ -43,7 +45,7 @@ export interface Duel {
   done?: { at: number; /** Empty = drawn. */ winner: string; pot: number };
 }
 export interface Race extends RaceTrack { by: string; best: RaceResult[] }
-export interface RaceBook { races: Race[]; duels: Duel[]; /** Rides by "race/who" and "duel:who". */ ghosts: Record<string, number[]> }
+export interface RaceBook { races: Race[]; duels: Duel[]; /** Rides by "race/who" and "duel:who". */ ghosts: Record<string, number[]>; /** Records of single rides, see marks.ts. */ marks?: MarkBook }
 
 export const freshRaceBook = (): RaceBook => ({ races: [], duels: [], ghosts: {} });
 export const cleanRaceName = (raw: unknown): string => (typeof raw === "string" ? raw.replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 28) : "");

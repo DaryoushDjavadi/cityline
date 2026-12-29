@@ -27,6 +27,8 @@ const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.
 const GONE_MS = 8000;
 /** Figure of a ride that was recorded in a race. */
 export const GHOST_ID = "geist";
+/** The own figure in a slow-motion replay. */
+export const REPLAY_ID = "zeitlupe";
 const PARKOUR: readonly ParkourMode[] = ["air", "climb", "wall", "roll", "crash"];
 /** Same first look as the bike of the player. */
 const BIKE_PAINT = 0xd94b26;
@@ -103,7 +105,7 @@ export class PeerFigures {
     const now = performance.now();
     const out: { id: string; name: string; x: number; y: number; z: number }[] = [];
     for (const [id, { pose, name, gear, seen }] of this.peers) {
-      if (id !== GHOST_ID && gear !== "angel" && now - seen < 4000 && Math.hypot(pose.x - x, pose.z - z) < range) out.push({ id, name, x: pose.x, y: pose.y, z: pose.z });
+      if (id !== GHOST_ID && id !== REPLAY_ID && gear !== "angel" && now - seen < 4000 && Math.hypot(pose.x - x, pose.z - z) < range) out.push({ id, name, x: pose.x, y: pose.y, z: pose.z });
     }
     return out;
   }
@@ -210,7 +212,7 @@ export class PeerFigures {
 
   /** Whoever left the room is gone at once. */
   keep(living: ReadonlySet<string>): void {
-    for (const id of [...this.peers.keys()]) if (id !== GHOST_ID && !living.has(id)) this.remove(id);
+    for (const id of [...this.peers.keys()]) if (id !== GHOST_ID && id !== REPLAY_ID && !living.has(id)) this.remove(id);
   }
 
   /** The ghost of a race can be looked through. */
