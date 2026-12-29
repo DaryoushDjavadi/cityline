@@ -6,7 +6,7 @@ import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { cleanDiveMessage } from "../../shared/src/diveCoop.ts";
 import { cleanMineMessage } from "../../shared/src/mine.ts";
-import { cleanLiftSeat } from "../../shared/src/ski.ts";
+import { cleanLiftSeat, cleanTow } from "../../shared/src/ski.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
@@ -510,6 +510,7 @@ export function attachCityServer(io: Server): {
         ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" || body.gear === "dive" || body.gear === "air" || body.gear === "jetski" || body.gear === "dolphin" || body.gear === "kite" || body.gear === "sail" || body.gear === "car" || body.gear === "bmx" || body.gear === "sled" ? { gear: body.gear } : {}),
         ...(body.gear === "guest" && cleanClientId(body.host) ? { gear: "guest", host: cleanClientId(body.host) } : {}),
         ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
+        ...(!body.gear && cleanTow(body.tow) ? { tow: cleanTow(body.tow) } : {}),
         ...(Number.isInteger(body.board) && (body.board as number) > 0 && (body.board as number) < 16 ? { board: body.board as number } : {}),
         ...(Number.isInteger(body.kit) && (body.kit as number) > 0 && (body.kit as number) < 16 ? { kit: body.kit as number } : {}),
         active: true,

@@ -229,6 +229,11 @@ try {
   ok(loadCitySlot("neuland", a.store), "what the guest builds for Kim is there for A");
   ok((await call("/api/profile/hide", { code: entry.key })).status === 403, "a guest cannot take it out of the list");
   ok((await call("/api/profile/sync", { code: "f".repeat(40), create: true })).status === 404, "no profile without a code");
+  const seen = async () => (await (await fetch(`${base}/api/seen`)).json()) as { name: string; seen: { at: number; city: string } | null }[];
+  ok(((await seen())[0]?.seen?.at ?? 0) > 0, "who never told when they played is dated by their newest city");
+  ok((await call("/api/profile/seen", { code: mine, city: "  Wald   heim " })).status === 200, "played just now");
+  ok(Date.now() - ((await seen())[0]?.seen?.at ?? 0) < 5000 && (await seen())[0]?.seen?.city === "Wald heim", "the friends see when and where");
+  ok((await call("/api/profile/seen", { code: newCloudCode(), city: "x" })).status === 404, "only for profiles that exist");
   await a.on(() => a.cloud.hide(me.id));
   ok((await open()).length === 0 && (await call("/api/profile/city/get", { code: mine, id: "waldheim" })).status === 200, "out of the list, nothing deleted");
 

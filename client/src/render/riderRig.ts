@@ -219,7 +219,7 @@ export class RiderAnimator {
     return Boolean(avatar.userData.hips && avatar.userData.leftKnee && avatar.userData.leftElbow);
   }
 
-  constructor(private readonly avatar: THREE.Object3D, private readonly opt: RiderRigOptions) {
+  constructor(readonly avatar: THREE.Object3D, private readonly opt: RiderRigOptions) {
     const u = avatar.userData as Record<string, THREE.Object3D>;
     this.hips = u.hips!;
     this.spine = u.spine!;
@@ -405,6 +405,11 @@ export class RiderAnimator {
         if (grab) want.set(arm.side * 0.45, 1.2, -0.1);
         if (flip) want.set(arm.side * 0.24, 0.7, 0.28);
         if (crash) want.set(arm.side * (0.3 + 0.16 * Math.sin(T * 13 + arm.side)), 1.1 + 0.3 * Math.sin(T * 11 + arm.side * 2), 0.16 * Math.cos(T * 12));
+        if (s.handle && !crash && !grab) {
+          want.copy(s.handle);
+          want.x += arm.side * 0.075;
+          freq = 18;
+        }
       }
       want.sub(pivot).applyQuaternion(this.q1);
       want.y += J.spineY;

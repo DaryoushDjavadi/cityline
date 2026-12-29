@@ -22,6 +22,8 @@ import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import { LAND_KINDS, type LandKind } from "../walk/landPhysics.ts";
 import type { GuestSeat } from "../walk/landGuestRide.ts";
 import { GUEST_ROOM, LAND_SIZE, LandCraft, LandGuest } from "./landCraft.ts";
+import { makeTowSled, placeSled, sledHook, type TowFriend } from "../walk/snowTow.ts";
+import { TowLine } from "./towLine.ts";
 import { BOARD_STYLES, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
@@ -55,6 +57,8 @@ interface Peer {
   craft: WaterCraft | null;
   land: LandCraft | null;
   guest: LandGuest | null;
+  /** On the rope of a snowmobile: the rope, and the sled if no friend drives it. */
+  tow: { rope: TowLine; sled: LandCraft | null; x: number; z: number; yaw: number; hand: THREE.Vector3 } | null;
   /** Seconds since the fall. */
   fallen: number;
   whip: number;
@@ -136,6 +140,78 @@ export class PeerFigures {
     return best && { id: who, name: best.name, x: best.pos.x, z: best.pos.z, yaw: best.yaw, speed: best.pose.speed };
   }
 
+  /** The snowmobile of a friend close by, to hold on to. */
+  sled(x: number, z: number, reach: number): TowFriend | null {
+    let best: TowFriend | null = null;
+    let dist = reach;
+    const now = performance.now();
+    for (const [id, { pos, name, yaw, land, pose, seen }] of this.peers) {
+      const d = Math.hypot(pos.x - x, pos.z - z);
+      if (land?.kind !== "sled" || id === GHOST_ID || id === REPLAY_ID || d > dist || now - seen > 3000) continue;
+      dist = d;
+      best = { id, name, x: pos.x, y: pos.y, z: pos.z, yaw, speed: pose.speed };
+    }
+    return best;
+  }
+
+  /** How many hang on the snowmobile of this one with a board of their own. */
+  towed(host: string): number {
+    let n = 0;
+    for (const { pose } of this.peers.values()) if (pose.tow?.host === host) n += 1;
+    return n;
+  }
+
+  private readonly hook = new THREE.Vector3();
+
+  private pullPeer(peer: Peer, dt: number): THREE.Vector3 | null {
+    const want = peer.pose.tow;
+    const craft = want?.host ? this.hostOf(want.host)?.craft ?? null : null;
+    if (!want || (want.host && craft?.kind !== "sled")) {
+      if (peer.tow) this.dropTow(peer);
+      return null;
+    }
+    if (peer.tow && (peer.tow.sled === null) !== Boolean(want.host)) this.dropTow(peer);
+    const tow = (peer.tow ??= this.takeTow(want.host ? null : makeTowSled(), want));
+    const { sled } = tow;
+    if (sled) {
+      const k = 1 - Math.exp(-dt * 11);
+      const [x, z] = [tow.x, tow.z];
+      if (Math.hypot(want.x - x, want.z - z) > 30) Object.assign(tow, { x: want.x, z: want.z, yaw: want.yaw });
+      tow.x += (want.x - tow.x) * k;
+      tow.z += (want.z - tow.z) * k;
+      const turned = wrap(want.yaw - tow.yaw) * k;
+      tow.yaw += turned;
+      const speed = Math.min(25, Math.hypot(tow.x - x, tow.z - z) / Math.max(dt, 0.001));
+      placeSled(sled, { x: tow.x, z: tow.z, yaw: tow.yaw, speed }, this.groundAt, dt, Math.max(-1, Math.min(1, (-turned / Math.max(dt, 0.001)) * 0.6)));
+    }
+    sledHook(sled ?? craft!, this.hook);
+    const { hand } = tow;
+    hand.copy(peer.pos).setY(peer.pos.y + 1.02);
+    hand.lerp(this.hook, Math.min(1, 0.62 / (hand.distanceTo(this.hook) || 1)));
+    tow.rope.set(this.hook, hand, Math.max(0, Math.min(0.7, (8 - hand.distanceTo(this.hook)) * 0.25)), this.groundAt);
+    return this.want.copy(hand);
+  }
+
+  private takeTow(sled: LandCraft | null, { x, z, yaw }: { x: number; z: number; yaw: number }): NonNullable<Peer["tow"]> {
+    const rope = new TowLine();
+    this.group.add(rope.line);
+    if (sled) this.group.add(sled.root);
+    return { rope, sled, x, z, yaw, hand: new THREE.Vector3() };
+  }
+
+  private dropTow(peer: Peer): void {
+    if (!peer.tow) return;
+    const { rope, sled } = peer.tow;
+    this.group.remove(rope.line);
+    rope.dispose();
+    if (sled) {
+      this.group.remove(sled.root);
+      sled.dispose();
+      disposeObject3D(sled.root);
+    }
+    peer.tow = null;
+  }
+
   /** Whose head the camera sits in: not drawn. */
   hidden: string | null = null;
 
@@ -211,6 +287,7 @@ export class PeerFigures {
   remove(id: string): void {
     const peer = this.peers.get(id);
     if (!peer) return;
+    this.dropTow(peer);
     this.group.remove(peer.root);
     peer.sign.material.map?.dispose();
     peer.sign.material.dispose();
@@ -304,7 +381,7 @@ export class PeerFigures {
     root.add(sign);
     this.group.add(root);
     return {
-      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, land, guest, fallen: 0, whip: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
+      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, land, guest, tow: null, fallen: 0, whip: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
       airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(), doing: "",
     };
@@ -438,7 +515,13 @@ export class PeerFigures {
           peer.surfer.rotation.set(Math.PI * 0.44 * (1 - s), -Math.PI * 0.5 * s, 0);
           peer.stride += dt * 3.4;
         }
+        const hand = peer.gear === "snow" ? this.pullPeer(peer, dt) : null;
+        if (hand) {
+          peer.animator!.avatar.updateWorldMatrix(true, false);
+          peer.animator!.avatar.worldToLocal(hand);
+        }
         peer.animator!.update(dt, {
+          handle: hand,
           ...(peer.surfer ? { stand: peer.stand, paddle: peer.stride, paddling: lying && speed > 0.4 } : {}),
           mode: pose.lift ? "seated" : pose.trick === "STURZ" ? "crash" : "ride",
           boardY: pos.y,

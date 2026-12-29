@@ -1745,3 +1745,5 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
 .lift-runs > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
 @media (max-width: 720px) { body[data-walk="on"] #event-card { top: calc(var(--safe-top, 0px) + 128px); max-height: calc(100dvh - 330px); } }
+@media (min-width: 641px) { .snowboard-hud .sb-nosnow { bottom: calc(132px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 640px) { .snowboard-hud .sk-pads .sk-stick { flex: none; width: 124px; height: 124px; } .snowboard-hud .sk-pads .sk-stick i { width: 46px; height: 46px; margin: -23px 0 0 -23px; } .snowboard-hud .sk-pads .sk-stick :is(.l, .r) { font-size: 14px; letter-spacing: -0.01em; } }

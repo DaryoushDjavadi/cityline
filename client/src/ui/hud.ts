@@ -58,7 +58,8 @@ import { playAvatarEntrance } from "./avatarEntrance.ts";
 import { cityThumb } from "./cityThumb.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
 import type { CloudStatus } from "../game/cloudProfile.ts";
-import type { OpenProfile } from "../../../shared/src/index.ts";
+import { lastPlayedText } from "./lastPlayed.ts";
+import type { LastPlayed, OpenProfile } from "../../../shared/src/index.ts";
 import { SKI_TREATS, type SkiTreat } from "../walk/snowboardRide.ts";
 import { SNOW_KITS } from "../../../shared/src/snowKits.ts";
 import { buildAsks, setBuildAsks } from "./buildConfirmBar.ts";
@@ -512,6 +513,8 @@ export interface Hud {
   setBriefOpen: (open: boolean) => void;
   setRoster: (players: RosterPlayer[], note: string) => void;
   setRosterOpen: (open: boolean) => void;
+  /** Friends who are not here, and when they played last. */
+  setAway: (friends: readonly LastPlayed[]) => void;
   setChatOpen: (open: boolean) => void;
   setChatMessages: (messages: ChatMessage[], selfId: string) => void;
   setChatUnread: (count: number) => void;
@@ -605,6 +608,7 @@ export function createHud(events: HudControls): Hud {
   const host = document.querySelector<HTMLElement>("#host-note");
   required("#room-list");
   const liveBlock = required("#lobby-live");
+  let awayStamp = "";
   const liveList = required("#live-rooms");
   const liveHeading = required("#live-heading");
   const liveNote = required("#live-note");
@@ -642,6 +646,14 @@ export function createHud(events: HudControls): Hud {
   const roster = required("#roster");
   const rosterList = required("#roster-list");
   const rosterNote = required("#roster-note");
+  // Both in the menu and beside the friends in the city
+  const awayBoxes = [document.createElement("div"), document.createElement("div")];
+  for (const box of awayBoxes) {
+    box.className = "roster-away";
+    box.hidden = true;
+  }
+  rosterList.after(awayBoxes[0]!);
+  required("#lobby-live").after(awayBoxes[1]!);
   const chat = required("#chat");
   const chatLog = required("#chat-log");
   const chatNote = required("#chat-note");
@@ -1784,6 +1796,19 @@ export function createHud(events: HudControls): Hud {
         return row;
       }));
     },
+    setAway(friends) {
+      const stamp = friends.map((friend) => friend.name + lastPlayedText(friend)).join("|");
+      if (stamp === awayStamp) return;
+      awayStamp = stamp;
+      for (const box of awayBoxes) {
+        box.hidden = friends.length === 0;
+        box.replaceChildren(Object.assign(document.createElement("h3"), { textContent: "Zuletzt gespielt" }), ...friends.map((friend) => {
+        const row = document.createElement("p");
+        row.append(Object.assign(document.createElement("b"), { textContent: friend.name }), Object.assign(document.createElement("span"), { textContent: lastPlayedText(friend) }));
+        return row;
+      }));
+      }
+    },
     setRosterOpen(open) {
       roster.hidden = !open;
       document.body.dataset.roster = open ? "on" : "off";
@@ -2026,7 +2051,7 @@ export function createHud(events: HudControls): Hud {
         ? onlineCount === 1
           ? "1 Spieler ist online — oben in Grün."
           : `${onlineCount} Spieler sind online — oben in Grün.`
-        : "Gerade niemand online. Offline-Namen kommen von Profilen und zuletzt gesehenen Mitspielern.";
+        : "Gerade ist niemand online.";
       if (entries.length === 0) {
         playersList.replaceChildren(roomsEmpty(
           "Noch keine Spieler",
