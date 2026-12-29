@@ -4,6 +4,9 @@ import { MateCard } from "../ui/mateCard.ts";
 import { PhotoMode } from "../ui/photoMode.ts";
 import { AlbumCard, albumCall } from "../ui/albumCard.ts";
 import { PlacesCard } from "../ui/placesCard.ts";
+import { LookCard } from "../ui/lookCard.ts";
+import { baseKey, canPaintRoof, variantCount } from "../render/buildingVariants.ts";
+import { modelForZone } from "../render/models.ts";
 import { PlaceSigns } from "../render/placeSigns.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
 import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
@@ -159,7 +162,11 @@ import {
   Zone,
   applyCommand,
   asUint8Array,
+  canLook,
   canRotateCityCell,
+  cityBuildingRot,
+  cityRotYaw,
+  LOOK_CELLS_MAX,
   defaultCityBuildingRot,
   computeSkiRunRoute,
   liftRuns,
@@ -876,6 +883,7 @@ export class Game {
     onBudget: (value) => this.setBudget(value),
     onGift: () => this.giveScholarship(),
     onRotate: () => this.rotateInspectedBuilding(),
+    onLook: () => { if (this.focus === "cell") this.openLook(this.selected); },
     onHire: (home, slot) => this.hire(home, slot),
     onHireAll: () => this.hireAll(this.selected),
     onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
@@ -1093,6 +1101,21 @@ export class Game {
     album: () => this.album.show(),
   });
   private readonly album = new AlbumCard({ city: () => this.albumCity(), name: () => this.cityLabel(), shoot: () => this.openPhoto() });
+  private readonly lookCard = new LookCard({
+    read: (cell) => this.city.progress?.looks?.[cell],
+    stands: (cell) => this.playing && canLook(this.city, cell),
+    save: (cell, look) => {
+      playSfx("place");
+      this.applyLocal({ type: "look", cells: [cell], look }, true);
+    },
+    share: (cell, look) => {
+      const cells = this.lookNeighbours(cell);
+      if (cells.length === 0) return 0;
+      playSfx("place");
+      return this.applyLocal({ type: "look", cells, look }, true).applied.length;
+    },
+    closed: () => { delete document.body.dataset.looks; },
+  });
   private readonly placesCard = new PlacesCard({
     list: () => this.city.progress?.places ?? [],
     here: () => ({ x: this.camera.target.x, z: this.camera.target.z, kind: 0 }),
@@ -6852,6 +6875,52 @@ export class Game {
     });
   }
 
+  /** Paint one building: the card takes the place of the inspector, the camera comes close. */
+  private openLook(cell: number): void {
+    if (!this.playing || !canLook(this.city, cell)) return;
+    const own = this.homeAt(cell);
+    const model = own ? null : modelForZone(this.city.zones[cell], this.city.levels[cell], cell);
+    const base = model ? baseKey(model.key) : "";
+    this.focus = null;
+    this.selected = -1;
+    this.hud.hideInspect();
+    document.body.dataset.looks = "on";
+    if (document.pointerLockElement) document.exitPointerLock();
+    playSfx("click");
+    const zone = this.city.zones[cell];
+    this.lookCard.show({
+      cell,
+      title: own ? homeTitle(own, this.profileId) : zone === Zone.Residential ? "Wohnhaus" : zone === Zone.Commercial ? "Laden" : "Betrieb",
+      forms: model ? variantCount(base) : 0,
+      form: model ? Number(model.key.split("~")[1] ?? 0) : 0,
+      roof: own ? canPaintRoof(["ownBungalow", "ownBeach", "ownChalet", "ownTown"][own.kind]!) : true,
+    });
+    if (this.camera.walking) return;
+    const at = cellCoords(this.city, cell);
+    const { x, z } = cellToWorld(this.city, at.x, at.y);
+    const y = sampleLiveTerrainHeight(this.city, x, z);
+    const card = this.lookCard.bounds();
+    const free = { left: -0.75, right: 0.75, bottom: -0.7, top: 0.7 };
+    if (card.width > window.innerWidth * 0.6) free.bottom = 1.1 - (card.top / window.innerHeight) * 2;
+    else free.right = (card.left / window.innerWidth) * 2 - 1.15;
+    const rot = cityBuildingRot(this.city, cell) ?? defaultCityBuildingRot(this.city, cell);
+    this.camera.azimuth = cityRotYaw(rot) + 0.5;
+    const tall = (model?.height ?? 8) + 1;
+    this.camera.frame([-4.5, 4.5].flatMap((dx) => [-4, 4].flatMap((dz) => [0, tall].map((up) => new THREE.Vector3(x + dx, y + up, z + dz)))), free, 40, 1.02);
+  }
+
+  /** The same kind of building close by, the nearest first. */
+  private lookNeighbours(cell: number): number[] {
+    const { x, y } = cellCoords(this.city, cell);
+    const list: { cell: number; far: number }[] = [];
+    for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) {
+      if ((!dx && !dy) || !inBounds(this.city, x + dx, y + dy)) continue;
+      const other = cellIndex(this.city, x + dx, y + dy);
+      if (this.city.zones[other] === this.city.zones[cell] && this.city.zones[other] !== Zone.None && canLook(this.city, other)) list.push({ cell: other, far: Math.hypot(dx, dy) });
+    }
+    return list.sort((a, b) => a.far - b.far).slice(0, LOOK_CELLS_MAX).map((entry) => entry.cell);
+  }
+
   /** 0.198 / 0.200: Rotate the currently inspected city building 90° clockwise and close the inspector overlay. */
   private rotateInspectedBuilding(): void {
     if (this.focus !== "cell" || this.selected < 0) return;
@@ -7581,6 +7650,7 @@ export class Game {
   }
 
   private publish(meta: SimMeta = buildMeta(this.city)): void {
+    if (this.lookCard.open) this.lookCard.sync();
     this.lastPublish = { meta, city: this.city, tick: this.city.tick, revision: this.city.revision };
     this.noticeArrivals();
     const live = this.liveOverlays();
@@ -9453,6 +9523,7 @@ export class Game {
   }
 
   private openLobby(fromLevelEnd = false): void {
+    this.lookCard.close();
     this.exitSpecialModes({ clearDitching: false, closePark: false });
     if (this.playing && this.persistActiveCity() && this.profileId && this.activeCityId) {
       this.cloud.citySaved(this.profileId, this.activeCityId, true);
@@ -10300,6 +10371,7 @@ export class Game {
       budget: occupied && !isDeco(this.city.services[index]) ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
       canRotate: canRotateCityCell(this.city, index),
+      canLook: canLook(this.city, index) && (!this.homeAt(index) || mayFurnish(this.homeAt(index)!, this.profileId, this.myName())),
     });
   }
 
@@ -12847,7 +12919,7 @@ export class Game {
   private applyLocal(command: Command, quiet = false): ReturnType<typeof applyCommand> {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
-      if (command.type !== "terraform") refreshUtilities(this.city);
+      if (command.type !== "terraform" && command.type !== "look") refreshUtilities(this.city);
       if (command.type === "terraform") {
         this.dirtyGround(result.applied);
       }

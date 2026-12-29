@@ -1,3 +1,4 @@
+import { cleanLook, LOOK_CELLS_MAX } from "./looks.ts";
 import { MINE_PASSAGE_COUNT, isMineMaterial } from "./mine.ts";
 import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
@@ -309,6 +310,12 @@ export function parseCommand(raw: unknown): Command | null {
     const home = cleanHome(raw_);
     if (typeof owner !== "string" || !OWNER.test(owner) || home?.owner !== owner) return null;
     return { type: "home", owner, home, ...(place === true ? { place: true as const } : {}), ...(Number.isInteger(rot) ? { rot: (((rot as number) % 4) + 4) % 4 } : {}) };
+  }
+  if (command.type === "look") {
+    const { cells, look: raw_ } = raw as { cells?: unknown; look?: unknown };
+    const look = cleanLook(raw_);
+    if (!Array.isArray(cells) || cells.length === 0 || cells.length > LOOK_CELLS_MAX || !cells.every((cell) => Number.isInteger(cell) && cell >= 0) || (raw_ !== null && !look)) return null;
+    return { type: "look", cells: cells as number[], look };
   }
   if (command.type === "route") {
     const raw_ = (raw as { route?: unknown }).route;

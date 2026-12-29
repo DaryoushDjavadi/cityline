@@ -210,6 +210,9 @@ import {
   modelForLumber,
   modelForMine,
   modelForService,
+  buildLookedModel,
+  inLook,
+  modelForBuilding,
   modelForZone,
   type PersonPose,
 } from "./models.ts";
@@ -697,6 +700,7 @@ export class CityRenderer {
   private islandStamp = "";
   private readonly models = new Map<string, THREE.InstancedMesh>();
   private readonly modelSlot = new Map<string, number>();
+  private readonly buildingMat: THREE.Material;
   private readonly seaMaterial: THREE.ShaderMaterial;
   private seaTime = 0;
   private readonly idleBadges: THREE.Sprite[] = [];
@@ -1354,6 +1358,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       glowCompile(shader, this.glow.uniforms, 0.22, 0.010);
     };
     litBuildings.customProgramCacheKey = () => "cityline-windows-glow";
+    this.buildingMat = litBuildings;
     for (const model of [...buildModels(), buildTourismModel(), buildParkingModel(), ...buildGreenModels()]) {
       const instances = new THREE.InstancedMesh(model.geometry, litBuildings, 700);
       instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(700 * 3), 3);
@@ -2351,13 +2356,13 @@ gl_Position = projectionMatrix * mvPosition;`,
               ? modelForMine(city.skills[index])
             : city.zones[index] === Zone.Lumber
               ? modelForLumber(city.skills[index])
-            : modelForZone(city.zones[index], city.levels[index], index);
+            : modelForBuilding(city, index);
         if (shape) {
           const powered = (city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT);
           const nightWarm = this.nightLit && (city.utility[index] & POWER_BIT) !== 0;
           // Houses face their street and get a small colour variation (one fixed tint per cell).
           const plain = city.zones[index] === Zone.Farm || city.zones[index] === Zone.Mine || city.zones[index] === Zone.Lumber;
-          const tint = plain ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
+          const tint = plain || city.progress?.looks?.[index]?.wall !== undefined ? 0xffffff : HOUSE_TINTS[scatter(x * 7 + 3, y * 5 + 1) % HOUSE_TINTS.length];
           const base = powered ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd;
           const storedRot = cityBuildingRot(city, index);
           const bRot = storedRot !== null ? cityRotYaw(storedRot) : (plain ? 0 : roadFacing(city, x, y));
@@ -2409,6 +2414,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const key =
           service === ServiceKind.Tierpark && !lot ? "tierparkSmall"
           : service === ServiceKind.Airport && !bigAir ? "airportSmall"
+          : isOwnHome(service) ? inLook(served, city.progress?.looks?.[index]).key
           : served.key;
         // Push the harbor into the sea; center the 3×2 airport on its 6-cell lot (+CELL_SIZE/2 in Z).
         const harborPush = dir ? HARBOR_SEA_PUSH : 0;
@@ -2872,7 +2878,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.wildBushes, wildBushCount);
     this.finish(this.wildFlowers, wildFlowerCount);
     this.finish(this.wildFerns, wildFernCount);
+    for (const key of [...this.lookedKeys]) if (!this.modelSlot.get(key)) this.dropLooked(key, this.models.get(key)!);
     for (const [key, instances] of this.models) this.finish(instances, this.modelSlot.get(key) ?? 0);
+    // Each has a mesh of its own, so what is out of sight is not drawn
+    for (const key of this.lookedKeys) this.models.get(key)!.computeBoundingSphere();
     const badges = this.decorations ? helpBadges(city) : { homes: [], workplaces: [] };
     this.placeBadges(this.idleBadges, this.idleMaterial, overlays.power || overlays.water ? [] : badges.homes, city, 4.8);
     this.placeBadges(this.jobBadges, this.jobMaterial, overlays.power || overlays.water ? [] : badges.workplaces, city, 4.6);
@@ -6547,7 +6556,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             ? modelForMine(city.skills[cell])
           : city.zones[cell] === Zone.Lumber
             ? modelForLumber(city.skills[cell])
-          : modelForZone(city.zones[cell], city.levels[cell], cell))
+          : modelForBuilding(city, cell))
         ?? cityServiceModel(city.services[cell]);
       const top = this.heightOf(cell) + (shape?.height ?? 4) + 3.2;
       const sprite = pool[slot];
@@ -7251,15 +7260,55 @@ gl_Position = projectionMatrix * mvPosition;`,
     return { curbs, roads };
   }
 
+  /** Buildings with a look of their own get a mesh when the first one is seen, and more room when many share it. */
+  private lookedMesh(key: string, slot: number): THREE.InstancedMesh {
+    const old = this.models.get(key);
+    if (old && slot < old.instanceMatrix.count) return old;
+    const room = old ? old.instanceMatrix.count * 4 : 8;
+    const mesh = new THREE.InstancedMesh(old?.geometry ?? buildLookedModel(key).geometry, this.buildingMat, room);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
+    mesh.castShadow = this.models.get("cottage")!.castShadow;
+    mesh.receiveShadow = this.models.get("cottage")!.receiveShadow;
+    mesh.count = 0;
+    if (old) {
+      mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+      mesh.instanceColor.array.set(old.instanceColor!.array);
+      for (const birth of this.birthSlots) if (birth.mesh === old) birth.mesh = mesh;
+      this.dropLooked(key, old, false);
+    }
+    this.models.set(key, mesh);
+    this.lookedKeys.add(key);
+    this.shadowCasters.push(mesh);
+    if (this.solids.length > 0) this.solids.push({ mesh, building: true });
+    this.scene.add(mesh);
+    return mesh;
+  }
+  private readonly lookedKeys = new Set<string>();
+
+  private dropLooked(key: string, mesh: THREE.InstancedMesh, whole = true): void {
+    this.scene.remove(mesh);
+    const shadow = this.shadowCasters.indexOf(mesh);
+    if (shadow >= 0) this.shadowCasters.splice(shadow, 1);
+    const solid = this.solids.findIndex((entry) => entry.mesh === mesh);
+    if (solid >= 0) this.solids.splice(solid, 1);
+    mesh.dispose();
+    if (!whole) return;
+    mesh.geometry.dispose();
+    this.models.delete(key);
+    this.modelSlot.delete(key);
+    this.outlineCache.delete(key);
+    this.lookedKeys.delete(key);
+  }
+
   private placeModel(key: string, x: number, z: number, color: number, cell = -1, y = 0, rotY = 0): void {
-    const instances = this.models.get(key);
-    if (!instances) return;
     const slot = this.modelSlot.get(key) ?? 0;
+    const instances = key.includes("|") ? this.lookedMesh(key, slot) : this.models.get(key);
+    if (!instances) return;
     if (slot >= 700) return;
     const base = key === "tierparkSmall" ? 0.335 : 1;
     const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
     this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
-    if (OUTLINE_KEYS.has(key)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
+    if (OUTLINE_KEYS.has(key.split("|")[0]!)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
     if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
     this.modelSlot.set(key, slot + 1);
   }
@@ -7910,6 +7959,8 @@ uniform float uRoadDeckSplit;`)
         rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
       }
     }
+    const looks = city.progress?.looks;
+    if (looks) rotSig += JSON.stringify(looks);
     return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}:${ramps.join()}`;
   }
 

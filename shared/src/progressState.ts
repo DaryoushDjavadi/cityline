@@ -1,4 +1,5 @@
 /** Serializable progress state (no runtime imports, so types.ts can use it without cycles). */
+import { cleanLooks, type BuildLook } from "./looks.ts";
 import type { CityState } from "./types.ts";
 import { cleanTrainLines, type TrainLine } from "./monorail.ts";
 import { cleanPlaces, type Place } from "./places.ts";
@@ -132,6 +133,8 @@ export interface CityProgress {
   mines?: MineExplorationState;
   /** 0.198: Explizite Ausrichtung von Stadt-Gebäuden (0=+z/Süd, 1=+x/Ost, 2=-z/Nord, 3=-x/West). */
   buildingRot?: Record<number, number>;
+  /** Buildings the players gave a look of their own (looks.ts). */
+  looks?: Record<number, BuildLook>;
   /** Fine-tuned snow park pieces: direction, tilt, height, length, paint (funpark.ts). */
   funpark?: Record<number, FunparkTune>;
   /** What stands in each skate park, keyed by its anchor cell (skatePieces.ts). */
@@ -275,6 +278,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.wildlife ? (() => { const wildlife = cloneWildlife(p.wildlife); return wildlife ? { wildlife } : {}; })() : {}),
     ...(p.mines ? (() => { const mines = cloneMineExploration(p.mines); return mines ? { mines } : {}; })() : {}),
     ...(p.buildingRot ? (() => { const buildingRot = cloneBuildingRot(p.buildingRot); return buildingRot ? { buildingRot } : {}; })() : {}),
+    ...(p.looks ? (() => { const looks = cleanLooks(p.looks); return looks ? { looks } : {}; })() : {}),
     ...(p.funpark ? (() => { const funpark = cloneFunpark(p.funpark); return funpark ? { funpark } : {}; })() : {}),
     ...(p.skateparks ? (() => { const skateparks = cloneSkateparks(p.skateparks); return skateparks ? { skateparks } : {}; })() : {}),
     ...(p.street?.length ? { street: cleanStreetPieces(p.street) } : {}),

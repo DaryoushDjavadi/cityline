@@ -1,3 +1,4 @@
+import type { BuildLook } from "./looks.ts";
 import type { FestKind } from "./festState.ts";
 import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
@@ -252,6 +253,8 @@ export type Command =
   | { type: "build"; cells: number[]; kind: string; rot?: number }
   | { type: "zone"; cells: number[]; zone: ZoneId }
   | { type: "bulldoze"; cells: number[] }
+  /** Paints and roof of these buildings, null = as built. */
+  | { type: "look"; cells: number[]; look: BuildLook | null }
   | { type: "line"; cells: number[] }
   | { type: "pipe"; cells: number[] }
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" }

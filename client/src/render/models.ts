@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { movePoints, turnNormals } from "./fastGeometry.ts";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
-import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, SKATE_PLANS, Zone, isOwnHome } from "../../../shared/src/index.ts";
+import { type BuildLook, type CityState, farmModelKey, lumberModelKey, mineModelKey, ServiceKind, SKATE_PLANS, Zone, isOwnHome } from "../../../shared/src/index.ts";
 import { styleParts } from "./modelStyle.ts";
 import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
-import { buildingVariants, variantKey } from "./buildingVariants.ts";
+import { baseKey, buildingVariants, lookedParts, lookKey, variantKey } from "./buildingVariants.ts";
 import { OWN_HOME_KEYS, ownHomeModels } from "./ownHomeModels.ts";
 
 export interface BuiltModel {
@@ -239,6 +239,39 @@ function conifer(x: number, z: number, s: number, color = 0x4f7e46): Part[] {
 }
 
 const SIGN_FONT: Record<string, string[]> = {
+  C: [".1111", "1....", "1....", "1....", ".1111"],
+  D: ["1111.", "1...1", "1...1", "1...1", "1111."],
+  F: ["11111", "1....", "1111.", "1....", "1...."],
+  G: [".1111", "1....", "1..11", "1...1", ".1111"],
+  H: ["1...1", "1...1", "11111", "1...1", "1...1"],
+  J: ["..111", "...1.", "...1.", "1..1.", ".11.."],
+  M: ["1...1", "11.11", "1.1.1", "1...1", "1...1"],
+  O: [".111.", "1...1", "1...1", "1...1", ".111."],
+  Q: [".111.", "1...1", "1.1.1", "1..1.", ".11.1"],
+  U: ["1...1", "1...1", "1...1", "1...1", ".111."],
+  V: ["1...1", "1...1", "1...1", ".1.1.", "..1.."],
+  W: ["1...1", "1...1", "1.1.1", "11.11", "1...1"],
+  X: ["1...1", ".1.1.", "..1..", ".1.1.", "1...1"],
+  Y: ["1...1", ".1.1.", "..1..", "..1..", "..1.."],
+  "Ä": ["1.1.1", ".111.", "1...1", "11111", "1...1"],
+  "Ö": ["1...1", ".111.", "1...1", "1...1", ".111."],
+  "Ü": ["1...1", ".....", "1...1", "1...1", ".111."],
+  0: [".111.", "1..11", "1.1.1", "11..1", ".111."],
+  1: ["..1..", ".11..", "..1..", "..1..", ".111."],
+  2: ["1111.", "....1", ".111.", "1....", "11111"],
+  3: ["1111.", "....1", ".111.", "....1", "1111."],
+  4: ["1..1.", "1..1.", "11111", "...1.", "...1."],
+  5: ["11111", "1....", "1111.", "....1", "1111."],
+  6: [".111.", "1....", "1111.", "1...1", ".111."],
+  7: ["11111", "...1.", "..1..", "..1..", "..1.."],
+  8: [".111.", "1...1", ".111.", "1...1", ".111."],
+  9: [".111.", "1...1", ".1111", "....1", ".111."],
+  "!": ["..1..", "..1..", "..1..", ".....", "..1.."],
+  "&": [".11..", "1..1.", ".11.1", "1..1.", ".11.1"],
+  ".": [".....", ".....", ".....", ".....", "..1.."],
+  "+": [".....", "..1..", ".111.", "..1..", "....."],
+  "-": [".....", ".....", ".111.", ".....", "....."],
+  "'": ["..1..", "..1..", ".....", ".....", "....."],
   E: ["11111", "1....", "1111.", "1....", "11111"],
   R: ["1111.", "1...1", "1111.", "1..1.", "1...1"],
   L: ["1....", "1....", "1....", "1....", "11111"],
@@ -1808,6 +1841,33 @@ export function buildModels(): BuiltModel[] {
   }));
   // The slab lies half a cell beside its anchor
   return [...built, { key: "skatepark", height: 7.2, geometry: skateparkGeometry(SKATE_PLANS[0]!.pieces, 0.5, 5, 5) }];
+}
+
+const KIT = { box, pitch, win: WIN, letters: signText };
+
+/** A building the players painted or changed, made when it is first seen (key from lookKey). */
+export function buildLookedModel(key: string): BuiltModel {
+  const base = baseKey(key);
+  const { height, parts, exact } = lookedParts(KIT, key, CATALOG[base] ?? ownHomeModels(KIT)[base] ?? CATALOG.cottage);
+  return { key, height, geometry: compose(styleParts(key, parts, WIN, exact)) };
+}
+const lookHeights = new Map<string, number>();
+function lookHeight(key: string): number {
+  let height = lookHeights.get(key);
+  if (height === undefined) lookHeights.set(key, (height = lookedParts(KIT, key, CATALOG[baseKey(key)] ?? ownHomeModels(KIT)[baseKey(key)] ?? CATALOG.cottage).height));
+  return height;
+}
+
+/** What stands on this cell of a home, shop or workshop, in the look the players gave it. */
+export function modelForBuilding(city: CityState, index: number): { key: string; height: number } | null {
+  const plain = modelForZone(city.zones[index], city.levels[index], index);
+  return plain ? inLook(plain, city.progress?.looks?.[index]) : null;
+}
+/** The same model in another look; a design without other changes is one of the shared models. */
+export function inLook(plain: { key: string; height: number }, look: BuildLook | undefined): { key: string; height: number } {
+  if (!look) return plain;
+  const key = lookKey(plain.key, look);
+  return key === plain.key ? plain : { key, height: lookHeight(key) };
 }
 
 /** `seed` (Feldindex) wählt den Entwurf; ohne Angabe kommt das Grundmodell. */

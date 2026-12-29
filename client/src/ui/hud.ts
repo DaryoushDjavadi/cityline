@@ -372,6 +372,7 @@ export interface InspectView {
   gift: string | null;
   /** 0.198: Show 90° clockwise rotate button in the building inspector. */
   canRotate?: boolean;
+  canLook?: boolean;
 }
 
 export interface HudControls {
@@ -406,6 +407,7 @@ export interface HudControls {
   onBudget: (value: number) => void;
   onGift: () => void;
   onRotate?: () => void;
+  onLook?: () => void;
   onHire: (home: number, slot: number) => void;
   /** Fill every free seat of the selected workplace. */
   onHireAll: () => void;
@@ -626,6 +628,7 @@ export function createHud(events: HudControls): Hud {
   const budgetLabel = required("#insp-budget-label");
   const gift = requiredButton("#insp-gift");
   const rotateBtn = requiredButton("#insp-rotate");
+  const lookBtn = requiredButton("#insp-look");
   const stats = required("#insp-stats");
   const families = required("#insp-families");
   const hires = required("#insp-hires");
@@ -1244,6 +1247,7 @@ export function createHud(events: HudControls): Hud {
   requiredButton("#insp-close").addEventListener("click", () => events.onCloseInspect());
   gift.addEventListener("click", () => events.onGift());
   rotateBtn.addEventListener("click", () => events.onRotate?.());
+  lookBtn.addEventListener("click", () => events.onLook?.());
   budget.addEventListener("input", () => {
     budgetLabel.textContent = `${budget.value}%`;
     events.onBudget(Number(budget.value));
@@ -2400,6 +2404,7 @@ export function createHud(events: HudControls): Hud {
       note.textContent = view.note ?? "";
       budgetWrap.hidden = view.budget === null;
       rotateBtn.hidden = !view.canRotate;
+      lookBtn.hidden = !view.canLook;
       gift.hidden = view.gift === null;
       if (view.gift) gift.textContent = view.gift;
       if (view.budget !== null && document.activeElement !== budget) {

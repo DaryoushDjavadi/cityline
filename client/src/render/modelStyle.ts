@@ -70,7 +70,10 @@ const fract = (v: number): number => v - Math.floor(v);
 /** Models whose walls get one of WALL_PAINTS (homes, shops, offices and their variants). */
 const PAINTED = /^(cottage|apartments|tower|shop|office)/;
 
-export function styleParts(key: string, parts: Part[], win: number): Part[] {
+const NONE: ReadonlySet<number> = new Set();
+
+/** `exact`: paints picked by the players, neither mapped to the palette nor varied. */
+export function styleParts(key: string, parts: Part[], win: number, exact: ReadonlySet<number> = NONE): Part[] {
   const out: Part[] = [];
   let wall: Part | null = null;
   for (const p of parts) {
@@ -82,8 +85,10 @@ export function styleParts(key: string, parts: Part[], win: number): Part[] {
     n += 1;
     const pane = p.window === true || p.color === win;
     if (!pane) {
-      out.push({ ...p, color: styleColor(p.color), paint: p.color === paint });
-      if (p.shape === "box" && p.rx && !p.rz && Math.abs(p.rx) > 0.3 && Math.abs(p.rx) < 0.9 && p.sx > 3 && p.sz > 1.6 && p.sy < 0.4) tiles(p, styleColor(p.color), n, out);
+      const picked = exact.has(p.color);
+      const color = picked ? p.color : styleColor(p.color);
+      out.push({ ...p, color, paint: p.color === paint && !picked });
+      if (p.shape === "box" && p.rx && !p.rz && Math.abs(p.rx) > 0.3 && Math.abs(p.rx) < 0.9 && p.sx > 3 && p.sz > 1.6 && p.sy < 0.4) tiles(p, color, n, out);
       continue;
     }
     // A few rooms are lit by day as well
