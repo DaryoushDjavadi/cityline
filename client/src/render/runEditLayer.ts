@@ -64,10 +64,11 @@ export class RunEditLayer {
   private arrow: THREE.Sprite | null = null;
 
   /** Heights are read from the ground as it lies now; a raised point shows its new height already while it is dragged. */
-  show(city: CityState | null, points: RunPoints | null, chosen: number, laid: RunPoints | null, camera: THREE.PerspectiveCamera, high: number, flat = false): void {
+  show(city: CityState | null, points: RunPoints | null, chosen: number, laid: RunPoints | null, camera: THREE.PerspectiveCamera, high: number, flat: boolean | { names: string[]; path: { x: ArrayLike<number>; z: ArrayLike<number>; yaw: ArrayLike<number> } } = false): void {
     this.clear();
     if (!city || !points) return;
-    const path = points.length > 3 ? runPath(points) : { x: [], z: [], yaw: [] };
+    const own = typeof flat === "object" ? flat : null;
+    const path = own ? own.path : points.length > 3 ? runPath(points) : { x: [], z: [], yaw: [] };
     const count = path.x.length;
     // A flat ribbon lies on the snow and stays visible from above
     const pos = new Float32Array(count * 6);
@@ -92,9 +93,9 @@ export class RunEditLayer {
     const last = points.length / 3 - 1;
     const size = (px: number): number => (px * 2 * Math.tan((camera.fov * Math.PI) / 360)) / high;
     for (let i = 0; i <= last; i += 1) {
-      const name = i === 0 ? "S" : i === last ? "Z" : String(i);
+      const name = own ? own.names[i]! : i === 0 ? "S" : i === last ? "Z" : String(i);
       const key = name + (i === chosen ? "!" : "");
-      if (!this.faces.has(key)) this.faces.set(key, knobFace(name, i === chosen, i === 0 || i === last));
+      if (!this.faces.has(key)) this.faces.set(key, knobFace(name, i === chosen, own ? name === "H" : i === 0 || i === last));
       const knob = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.faces.get(key)!, sizeAttenuation: false, depthTest: false, transparent: true }));
       knob.position.copy(knobAt(city, points, i, laid));
       knob.scale.setScalar(size(i === chosen ? KNOB + 8 : KNOB));

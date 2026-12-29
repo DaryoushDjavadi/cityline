@@ -6,6 +6,7 @@ import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkateExt, cleanSkatePieces, cleanStreetPieces } from "./skatePieces.ts";
 import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
+import { cleanTrainLine } from "./monorail.ts";
 import { cleanLiftName, MORE_RUNS } from "./progressState.ts";
 import { FUNPARK_COLORS } from "./funparkTune.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
@@ -274,20 +275,18 @@ export function parseCommand(raw: unknown): Command | null {
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
   }
   if (command.type === "strip") {
-    if (!Array.isArray(command.cells) || (command.layer !== "line" && command.layer !== "pipe" && command.layer !== "rail")) return null;
+    if (!Array.isArray(command.cells) || (command.layer !== "line" && command.layer !== "pipe")) return null;
     return {
       type: "strip",
       layer: command.layer,
       cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[],
     };
   }
-  if (command.type === "rail") {
-    if (!Array.isArray(command.cells)) return null;
-    return { type: "rail", cells: (command.cells.filter((cell) => Number.isInteger(cell)) as number[]).slice(0, 4096) };
-  }
-  if (command.type === "station") {
-    if (!Number.isInteger(command.index)) return null;
-    return { type: "station", index: command.index as number };
+  if (command.type === "train") {
+    const raw_ = (raw as { line?: unknown }).line;
+    const line = raw_ === null ? null : cleanTrainLine(raw_);
+    if (!Number.isInteger(command.id) || (raw_ !== null && (!line || line.id !== command.id))) return null;
+    return { type: "train", id: command.id as number, line };
   }
   if (command.type === "terraform") {
     const rawTf = raw as { tx?: unknown; tz?: unknown; radius?: unknown; mode?: unknown; strength?: unknown; targetY?: unknown; material?: unknown };
@@ -516,9 +515,9 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "street") return [];
+  if (command.type === "terraform" || command.type === "street" || command.type === "train") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];
   if (command.type === "move") return [command.from, command.to];

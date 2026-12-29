@@ -1,5 +1,5 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
 export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate";
@@ -48,9 +48,7 @@ const ICONS: Record<string, string> = {
   logistics: `<rect x="2.5" y="7" width="11.5" height="9" rx="1.4"/><path d="M14 9.5h4.2l2.3 3.2V16H14Z"/><circle cx="7" cy="17.2" r="2"/><circle cx="17.2" cy="17.2" r="2"/>`,
   farm: `<path d="M12 21V9"/><path d="M12 9c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 14c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 19c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/>`,
   road: `<path d="M8 3 5 21M16 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/>`,
-  rail: `<rect x="3" y="5" width="18" height="5" rx="2.5"/><path d="M7 5v5M12 5v5M17 5v5"/><path d="M2.5 12h19"/><path d="M6 12v8M18 12v8M3 20h18"/>`,
-  railstation: `<path d="M4 6h16l-1.5 3h-13Z"/><path d="M3 12h18"/><path d="M6 12v8M18 12v8M3 20h18"/><path d="M10.5 20v-5h3v5"/>`,
-  railerase: `<path d="M2.5 12h19"/><path d="M6 12v8M18 12v8M3 20h18"/><path d="M8 3.5l8 6.5M16 3.5L8 10"/>`,
+  train: `<path d="M4 6h16l-1.5 3h-13Z"/><path d="M3 12h18"/><path d="M6 12v8M18 12v8M3 20h18"/><path d="M10.5 20v-5h3v5"/>`,
   bridge: `<path d="M2 12h20"/><path d="M4 12c2-4 5-6 8-6s6 2 8 6"/><path d="M7 12V8.3M12 12V6M17 12V8.3"/><path d="M2 17c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0"/>`,
   lamp: `<path d="M12 3v2"/><path d="M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.4-.8 2.2-1.5 3.2-.5.7-.8 1.3-.9 2.3h-1.2c-.1-1-.4-1.6-.9-2.3-.7-1-1.5-1.8-1.5-3.2Z"/><path d="M11 14h2v7h-2z"/><path d="M9 21h6"/>`,
   airport: `<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7 4v2l-7-2v4.5l2.5 2V21L12 20l-4 1v-1.5l2.5-2V13l-7 2v-2l7-4Z"/>`,
@@ -204,6 +202,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Straßen, Parkplätze, Spedition, Hafen und Flughafen.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
+      { tool: "train", label: "Einschienenbahn", name: "Einschienenbahn", cost: TRAIN_STOP_COST * 2 + TRAIN_MODELS[0]!.price, per: "mit zwei Halten, dazu das Gleis", group: "Bahn", blurb: "Linie frei auf die Karte setzen: Punkte tippen und ziehen, der Zug fährt über Häuser, Straßen und Wasser. Mitfahren oder selbst steuern.", needs: ["Zwei Haltestellen auf freiem Boden"] },
       service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Autos parken hier statt zu kreisen und zu hupen.", "Straße"),
       service("gasstation", ServiceKind.GasStation, "Tankstelle", CIVIC_NEEDS, "Versorgt Pendler & Straßenverkehr. Spritpreis im Gebäudefenster einstellbar.", "Kraftstoff"),
       service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),

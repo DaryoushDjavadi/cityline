@@ -28,7 +28,7 @@ for (const town of SHOW_TOWNS) {
   check(city.services.filter((kind) => kind === ServiceKind.SkiLift).length === 3, say("nicht drei Lifte"));
   check(new Set(Object.values(city.progress?.skiLifts ?? {}).map((lift) => lift.model ?? 0)).size === 3, say("nicht drei Lift-Modelle"));
   check((city.progress?.sea?.boats.length ?? 0) === 2, say("keine zwei Boote"));
-  check(city.rail.some((v) => (v & 32) !== 0), say("keine Haltestelle"));
+  check((city.progress?.trains?.length ?? 0) === 1, say("keine Bahn"));
   const upgrades = new Set(Object.values(city.progress?.construction?.upgrades ?? {}).flat());
   check(upgrades.size === 6, say(`nur ${upgrades.size} Haus-Extras`));
   // Ein Straßennetz, keine Inseln ohne Anschluss

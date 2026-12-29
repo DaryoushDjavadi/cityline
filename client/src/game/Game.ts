@@ -12,6 +12,9 @@ import { checkForUpdate, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
 import { RaceDirector } from "../race/raceDirector.ts";
 import { RaceBuilder } from "../race/raceBuilder.ts";
+import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
+import { TrainCard } from "../train/trainCard.ts";
+import { TrainRide } from "../train/trainRide.ts";
 import { RaceLayer } from "../render/raceLayer.ts";
 import { GHOST_ID } from "../render/peerFigures.ts";
 import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
@@ -50,7 +53,7 @@ import { createHud, type InspectStat, type InspectTrade, type LobbyPlayerCard, t
 import { wallet } from "./wallet.ts";
 import { mountCoinNote, Shop } from "../ui/shop.ts";
 import { buildSound } from "../audio/materials.ts";
-import { listenToMenus, playSfx, playSound, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio, type Sound } from "../audio/sfx.ts";
+import { listenToMenus, loopSound, playSfx, playSound, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio, type Sound } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { mountEyeSetting } from "../walk/eyeCam.ts";
@@ -348,19 +351,15 @@ import {
   jobOpenings,
   isPipe,
   isRoad,
+  freeTrainId,
   isRail,
-  isRailStation,
-  canPlaceRail,
-  canPlaceStation,
-  railBlockReason,
-  stationBlockReason,
-  railCellCost,
-  railBooks,
-  railLineAt,
-  RAIL_COST,
-  RAIL_COST_WATER,
-  RAIL_STATION_COST,
-  RAIL_TICKET_PRICE,
+  lineBooks,
+  stopProblem,
+  trainChange,
+  trainLines,
+  trainProblem,
+  trainTrack,
+  type TrainLine,
   isWater,
   levelById,
   levelRoomCode,
@@ -497,9 +496,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   farm: `${BUILDINGS.farm.name}. Startet mit Getreide. Im Infofenster Tiere kaufen oder Hof verbessern. ${BUILDINGS.farm.cost} €.`,
   line: `Versorgungsleitung für Strom und Wasser: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
   pipe: `Versorgungsleitung für Strom und Wasser: klicken und L ziehen. Kosten am Zeiger. Bestehende Leitungen und versorgte Gebäude sind Anschluss. Rechtsklick reißt nur die Leitung ab.`,
-  rail: `Einschienenbahn: Gleis auf Stelzen ziehen (gerade oder mit einer Ecke), auch über Straßen, Häuser und Wasser. ${RAIL_COST} € pro Feld, über Wasser ${RAIL_COST_WATER} €. Rechtsklick reißt Gleis ab.`,
-  railstation: `Haltestelle auf ein Gleisfeld setzen. ${RAIL_STATION_COST.toLocaleString("de-DE")} €. Ab zwei Haltestellen an einem Gleis pendelt ein Zug. Bewohner im Umkreis fahren mit und zahlen Fahrkarten.`,
-  railerase: "Gleis abreißen: ziehen. Eine Haltestelle verschwindet zuerst, ein zweiter Zug über dasselbe Feld nimmt das Gleis mit.",
+  train: "Einschienenbahn: Linien ansehen, ändern oder neu bauen.",
   mine: `${BUILDINGS.mine.name}. Arbeiter fördern Erz; mit Schmelzofen wird Stahl für Schienen. ${BUILDINGS.mine.cost} € · ${BUILDINGS.mine.woodCost} Holz.`,
   lumber: `${BUILDINGS.lumber.name}. Arbeiter fällen Bäume und liefern Bauholz. Im Infofenster zum Sägewerk ausbauen. ${BUILDINGS.lumber.cost} € (kein Holz nötig).`,
   power: `Gaskraftwerk auf freies Land. ${COST.power.toLocaleString("de-DE")} €.`,
@@ -942,6 +939,29 @@ export class Game {
   private readonly solids = new CitySolids(() => this.view.solidMeshes());
   private readonly skateRide = new SkateRide();
   private readonly waterRide = new WaterRide();
+  private readonly trainRide = new TrainRide();
+  private readonly trainBuilder = new TrainBuilder();
+  /** Who drives which line by hand. */
+  private readonly trainDrivers = new Map<number, string>();
+  private readonly trainCard = new TrainCard({
+    tracks: () => trainLines(this.city).map(trainTrack),
+    books: (track) => lineBooks(this.city, track),
+    taken: (id) => this.view.trains.driven.has(id),
+    ride: (id, stop, drive) => this.rideTrain(id, stop, drive),
+    edit: (id) => this.editTrain(id),
+    drop: (id) => {
+      if (!this.applyLocal({ type: "train", id, line: null }).ok) return;
+      playSfx("demolish");
+      this.flash("Die Linie ist abgerissen, ein Drittel des Geldes ist zurück.");
+    },
+    fly: (id) => {
+      const line = trainLines(this.city).find((entry) => entry.id === id);
+      if (!line) return;
+      this.exitSpecialModes();
+      const { x, z } = lineMiddle(line);
+      this.camera.focusNear(x, z, 150, 0.8, 0);
+    },
+  });
   private readonly skateBuilder = new SkateBuilder();
   private readonly runBuilder = new RunBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
@@ -1176,7 +1196,7 @@ export class Game {
   private buildModeBar!: HTMLElement;
   private undoPill!: HTMLButtonElement;
   private undoTimer: number | null = null;
-  private lastUndo: { cells: number[]; layer: "bulldoze" | "line" | "pipe" | "rail"; label: string; spent: number } | null = null;
+  private lastUndo: { cells: number[]; layer: "bulldoze" | "line" | "pipe"; label: string; spent: number } | null = null;
   private lastLookTap = 0;
   private lastLookCell = -1;
   /** Compact HUD: long-press opens a Zu Fuß context menu. */
@@ -1512,6 +1532,8 @@ export class Game {
     this.view.attach(this.seaLayer.group);
     this.view.attach(this.signals.group);
     this.view.attach(this.raceLayer.group);
+    this.view.trains.groundAt = (x, z) => cityGroundY(this.city, x, z);
+    this.view.trains.roofAt = (x, z) => this.solids.roofAt(x, z);
     this.races = this.makeRaces();
     sportGoals.onTrick = (names) => this.races.trick(names);
     this.seaPanel = new SeaPanel({
@@ -2631,6 +2653,8 @@ export class Game {
       this.surfRide.step(dt);
     }
     if (this.waterRide.active) this.waterRide.step(ride);
+    this.view.trains.now = Date.now() / 1000;
+    if (this.trainRide.active) this.trainRide.step(dt);
     this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active || this.waterRide.active);
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
@@ -2682,7 +2706,7 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
     this.emitPresence(time, false);
     this.emitRidePresence(time, false);
     this.emitFigure(time);
@@ -2693,14 +2717,15 @@ export class Game {
     const updateStart = performance.now();
     this.view.update(simDt, this.camera.target);
     this.view.lastUpdateMs = performance.now() - updateStart;
-    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
+    if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.liftAt ??= this.view.peerFigures.waterAt = (x, z) => this.view.surfWaves.liftAt(x, z);
     this.seaLayer.sight.zoom = this.camera.distance;
     this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
     this.signals.update(dt);
     this.raceLayer.update(this.camera.camera.position);
+    if (this.view.trains.driven.size > 0) this.checkTrainDrivers();
     this.seaLayer.sight.tall = this.canvas.clientHeight;
-    this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
+    this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
@@ -3764,6 +3789,10 @@ export class Game {
 
   private setTool(tool: ToolId): void {
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
+    if (tool === "train") {
+      this.setTool("inspect");
+      return this.trainCard.show(null);
+    }
     this.tool = tool;
     this.skiLiftFirstCell = null;
     this.liftPair = null;
@@ -3873,7 +3902,7 @@ export class Game {
       if (this.tool === "fill" && fillCount !== undefined && fillCount > 0 && fillTotal !== undefined) {
         labelEl.textContent = `Aufschütten · ${fillCount} ${fillCount === 1 ? "Feld" : "Felder"} · ${fillTotal.toLocaleString("de-DE")} €`;
       } else {
-        const unitCost = this.tool === "bulldoze" || this.tool === "railerase" ? 0 : this.cellCost(-1);
+        const unitCost = this.tool === "bulldoze" ? 0 : this.cellCost(-1);
         labelEl.textContent = unitCost > 0
           ? `${this.toolLabel()} · ${unitCost.toLocaleString("de-DE")} €`
           : this.toolLabel();
@@ -3881,7 +3910,7 @@ export class Game {
     }
   }
 
-  private offerUndo(entry: { cells: number[]; layer: "bulldoze" | "line" | "pipe" | "rail"; label: string; spent: number }): void {
+  private offerUndo(entry: { cells: number[]; layer: "bulldoze" | "line" | "pipe"; label: string; spent: number }): void {
     this.lastUndo = entry;
     if (this.undoTimer !== null) window.clearTimeout(this.undoTimer);
     this.undoPill.innerHTML = `<b>Rückgängig</b><span>${entry.label}</span>`;
@@ -4127,36 +4156,8 @@ export class Game {
     });
   }
 
-  /** One-line state of the monorail for the status bar: lines, stops, riders and cash flow per 2 s. */
-  private railSummary(): string {
-    const books = railBooks(this.city);
-    if (books.cells === 0) return "noch kein Gleis";
-    if (books.trains === 0) {
-      return books.stations === 0 ? "Haltestellen auf das Gleis setzen" : "mindestens zwei Haltestellen an einem Gleis nötig";
-    }
-    const net = books.income - books.upkeep;
-    return `${books.lines} Linie${books.lines === 1 ? "" : "n"} · ${books.workingStations} Halte · ${books.riders} Fahrgäste · ${net >= 0 ? "+" : "−"}${Math.abs(net).toLocaleString("de-DE")} € / 2 s`;
-  }
-
-  private railDescription(index: number): string | null {
-    if (!isRail(this.city, index)) return null;
-    const at = railLineAt(this.city, index);
-    const station = isRailStation(this.city, index);
-    const head = station ? "Haltestelle" : "Einschienenbahn";
-    if (!at) return head;
-    if (at.line.trains === 0) {
-      return `${head} · Linie ${at.number} ruht (zwei Haltestellen nötig)`;
-    }
-    return `${head} · Linie ${at.number} · ${at.line.stops.length} Halte · ${at.line.trains} Zug${at.line.trains === 1 ? "" : "e"} · Fahrkarte ${RAIL_TICKET_PRICE} € · ${this.railSummary()}`;
-  }
-
   private cursorLabel(): string {
-    if (this.erasing) return this.tool === "rail" || this.tool === "railerase" ? "Gleis abreißen" : "Leitung abreißen";
-    if (this.tool === "rail") {
-      const priced = this.strokePrice(this.strokeCells());
-      return priced.n > 0 ? `Gleis · ${priced.cost.toLocaleString("de-DE")} €` : "Gleis";
-    }
-    if (this.tool === "railstation") return `Haltestelle · ${RAIL_STATION_COST.toLocaleString("de-DE")} €`;
+    if (this.erasing) return "Leitung abreißen";
     if (this.tool === "line" || this.tool === "pipe") {
       const cell = this.hoverCell;
       const index = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
@@ -4180,16 +4181,9 @@ export class Game {
   }
 
   private cursorHint(): string {
-    if (this.erasing) return this.tool === "rail" || this.tool === "railerase" ? "Gleis abreißen" : "Leitung abreißen";
+    if (this.erasing) return "Leitung abreißen";
     const cell = this.hoverCell;
     const index = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
-    if (this.tool === "rail") {
-      const priced = this.strokePrice(this.strokeCells());
-      return `${priced.n} Feld${priced.n === 1 ? "" : "er"} · ${priced.cost.toLocaleString("de-DE")} € · ${this.railSummary()}`;
-    }
-    if (this.tool === "railstation") {
-      return (index >= 0 ? stationBlockReason(this.city, index) : null) ?? `${RAIL_STATION_COST.toLocaleString("de-DE")} € · ${this.railSummary()}`;
-    }
     if (this.tool === "line" || this.tool === "pipe") {
       const cells = this.stroke.length > 0 ? this.stroke : index >= 0 ? [index] : [];
       let n = 0;
@@ -4324,7 +4318,7 @@ export class Game {
         return;
       }
       if (event.key === "g" || event.key === "G") {
-        if (this.walk.active || this.snowboardRide.active || this.surfRide.active || this.waterRide.active || this.skateRide.active) return;
+        if (this.walk.active || this.snowboardRide.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.skateRide.active) return;
         event.preventDefault();
         this.selectOverlay(this.overlays.contour ? "off" : "contour");
         return;
@@ -4411,7 +4405,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -4433,7 +4427,7 @@ export class Game {
       return;
     }
     this.rightDownAt = event.button === 2 ? { x: event.clientX, y: event.clientY } : null;
-    if (event.button === 2 && (this.tool === "line" || this.tool === "pipe" || this.tool === "rail" || this.tool === "railerase") && !this.panMode && !this.orbitMode) {
+    if (event.button === 2 && (this.tool === "line" || this.tool === "pipe") && !this.panMode && !this.orbitMode) {
       const cell = this.pick(event);
       if (!cell) return;
       this.erasing = true;
@@ -4497,7 +4491,7 @@ export class Game {
       }
       return;
     }
-    this.erasing = this.tool === "railerase";
+    this.erasing = false;
     this.building = true;
     this.painted.clear();
     this.denied.clear();
@@ -4506,7 +4500,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -4586,7 +4580,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -4662,7 +4656,7 @@ export class Game {
       return;
     }
     if (cameraDrag && event.button === 0) {
-      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.seaTap(event))) {
+      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.trainTap(event) || this.seaTap(event))) {
         this.anchor = null;
         return;
       }
@@ -4699,7 +4693,7 @@ export class Game {
       }
     }
     // Taps in the skate park and run builders only mean their pieces and points
-    if (this.skateBuilder.active || this.runBuilder.active) {
+    if (this.laying) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -4710,7 +4704,7 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
+    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event) || this.trainTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -4762,7 +4756,7 @@ export class Game {
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
     if (this.tool !== "inspect") return false;
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -4935,7 +4929,7 @@ export class Game {
   private armWalkHold(event: PointerEvent, cell: { x: number; y: number } | null): void {
     this.clearWalkHold();
     if (event.button !== 0) return;
-    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active || this.runBuilder.active) return;
+    if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.laying) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
     this.walkHoldId = event.pointerId;
     this.walkHoldX = event.clientX;
@@ -5035,7 +5029,11 @@ export class Game {
   }
 
   /** What can be done at this place: on the water, on snow, on land. */
+  /** An editor is open in which taps on the map set points or pieces. */
+  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active; }
+
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
+    if (this.laying) return;
     const water = this.pickWaterSpot(x, y);
     const at = water ?? (cell ? cellToWorld(this.city, cell.x, cell.y) : null);
     if (!at) return;
@@ -5201,9 +5199,146 @@ export class Game {
     });
   }
 
+  private editTrain(id: number | null): void {
+    const old = trainLines(this.city).find((line) => line.id === id) ?? null;
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    if (old) {
+      const { x, z } = lineMiddle(old);
+      this.camera.focusNear(x, z, 190, 1, 0);
+    }
+    const spot = new THREE.Vector3();
+    const high = (x: number, z: number): number => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
+    const fresh = freeTrainId(trainLines(this.city));
+    const before = (): TrainLine | undefined => trainLines(this.city).find((line) => line.id === old?.id);
+    this.trainBuilder.open(old, old?.id ?? fresh, {
+      canvas: this.canvas,
+      pick: (x, y) => this.pickWorldPoint(x, y),
+      screen: (points) => {
+        const rect = this.canvas.getBoundingClientRect();
+        this.camera.camera.updateMatrixWorld();
+        return Array.from({ length: points.length / 3 }, (_, i) => {
+          spot.set(points[i * 3]!, high(points[i * 3]!, points[i * 3 + 1]!) + 1, points[i * 3 + 1]!).project(this.camera.camera);
+          return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+        });
+      },
+      problem: (line) => trainProblem(this.city, line),
+      cost: (line) => trainChange(this.city, before(), line),
+      funds: () => this.city.funds,
+      stopFits: (x, z) => stopProblem(this.city, x, z) === null,
+      preview: (line) => { this.view.trains.draft = line && trainProblem(this.city, line)?.text !== "Hier hört die Insel auf." ? line : null; },
+      show: (points, chosen) => {
+        const { runEdit } = this.view;
+        if (!points?.length) return runEdit.show(this.city, null, chosen, null, this.camera.camera, this.canvas.clientHeight, true);
+        const names = Array.from({ length: points.length / 3 }, (_, i) => (points[i * 3 + 2] ? "H" : String(i + 1)));
+        const line = this.view.trains.draft;
+        const path = line && line.points.length === points.length ? trainTrack(line).path : { x: [points[0]!], z: [points[1]!], yaw: [0] };
+        runEdit.show(this.city, [...points], chosen, null, this.camera.camera, this.canvas.clientHeight, { names, path });
+      },
+      save: (line) => {
+        // Meanwhile a friend may have built one with the same number
+        const id = old?.id ?? freeTrainId(trainLines(this.city));
+        if (!this.applyLocal({ type: "train", id, line: { ...line, id } }).ok) return false;
+        this.view.trains.draft = null;
+        playSound("buildMetal");
+        this.trainCard.show(id);
+        return true;
+      },
+      close: () => { this.view.trains.draft = null; },
+    });
+  }
+
+  private rideTrain(id: number, stop: number, drive: boolean): void {
+    if (!this.playing) return;
+    const onFoot = this.walk.active;
+    if (stop < 0 && onFoot) {
+      // From where they stand, the next stop
+      let near = Infinity;
+      trainTrack(trainLines(this.city).find((line) => line.id === id)!).stops.forEach((_, i) => {
+        const at = this.view.trains.exitOf(id, i);
+        const d = at ? Math.hypot(at.x - this.walk.x, at.z - this.walk.z) : Infinity;
+        if (d < near) [near, stop] = [d, i];
+      });
+    }
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const sounds = { bell: "bell", good: "cash", bad: "horn" } as const;
+    const on = this.trainRide.begin(id, stop, drive, {
+      camera: this.camera.camera,
+      canvas: this.canvas,
+      layer: this.view.trains,
+      track: () => {
+        const line = trainLines(this.city).find((entry) => entry.id === id);
+        return line ? trainTrack(line) : null;
+      },
+      taken: () => this.trainDrivers.has(id),
+      tell: (train) => {
+        if (this.mode === "multi") this.socket?.emit("peer", train ? { k: "t", line: id, s: train.s, dir: train.dir, speed: train.speed, stop: train.stop } : { k: "t", line: id, off: true });
+      },
+      earn: (amount) => void wallet.earn("train", amount),
+      sound: (name) => playSfx(sounds[name]),
+      hum: (speed) => loopSound("lift", Math.min(0.5, speed / 26), speed / 14),
+      onStop: (at, x, z, aside) => {
+        document.body.classList.remove("skate-mode", "train-mode");
+        this.view.setWalking(false);
+        this.camera.lookAt(x, z);
+        this.camera.update(0);
+        const exit = onFoot && !aside ? this.view.trains.exitOf(id, at) : null;
+        if (exit) this.commitWalkStart(exit.x, exit.z, 0);
+      },
+    });
+    if (!on) return this.flash("Auf dieser Linie fährt noch kein Zug.");
+    document.body.classList.add("skate-mode", "train-mode");
+    this.view.setWalking(true);
+  }
+
+  /** Drivers who left or lost their connection hand the train back to the timetable. */
+  private checkTrainDrivers(): void {
+    const { driven } = this.view.trains;
+    for (const [id, train] of driven) {
+      if (this.trainRide.driving && this.trainRide.id === id) continue;
+      if (Date.now() / 1000 - train.at < 5) continue;
+      driven.delete(id);
+      this.trainDrivers.delete(id);
+    }
+  }
+
+  /** A train or a stop was tapped. */
+  private trainTap(event: PointerEvent): boolean {
+    if (this.laying || trainLines(this.city).length === 0) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    const spot = new THREE.Vector3();
+    const { camera } = this.camera;
+    camera.updateMatrixWorld();
+    let best: { id: number; stop: number } | null = null;
+    let near = 1;
+    for (const target of this.view.trains.targets()) {
+      const far = camera.position.distanceTo(spot.set(target.x, target.y, target.z));
+      if (this.walk.active && far > 60) continue;
+      spot.project(camera);
+      if (spot.z > 1) continue;
+      // As large as it looks, but never smaller than a finger
+      const size = Math.max(event.pointerType === "mouse" ? 12 : 22, (3.4 / far) * rect.height);
+      const d = Math.hypot(rect.left + (spot.x * 0.5 + 0.5) * rect.width - event.clientX, rect.top + (0.5 - spot.y * 0.5) * rect.height - event.clientY) / size;
+      if (d < near) [near, best] = [d, target];
+    }
+    if (!best) return false;
+    playSfx("click");
+    this.hud.hideInspect();
+    this.focus = null;
+    this.trainCard.show(best.id, best.stop);
+    return true;
+  }
+
   /** The start arch of a race was tapped. */
   private raceTap(event: PointerEvent): boolean {
-    if (this.races.riding || this.raceBuilder.active) return false;
+    if (this.races.riding || this.laying) return false;
     const race = this.raceLayer.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect(), event.pointerType === "mouse" ? 26 : 36);
     if (!race) return false;
     playSfx("click");
@@ -5261,6 +5396,7 @@ export class Game {
       { title: "Segeln", also: "Segelboot Wind Wasser Boot", note: "Mit dem Wind ums Eiland", run: () => this.startWaterRide("sail") },
       { title: "Auf einem Delfin reiten", also: "Delfin Tier Meer tauchen", note: "Tauchen und springen", run: () => this.startWaterRide("dolphin") },
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
+      { title: "Einschienenbahn", also: "Bahn Zug Monorail Linie Haltestelle Schwebebahn mitfahren fahren", note: "Linien bauen, mitfahren, selbst steuern", run: () => this.trainCard.show(null) },
       { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
@@ -5348,11 +5484,11 @@ export class Game {
       } else {
         this.stroke = this.rectStroke(this.anchor.x, this.anchor.y, cell.x, cell.y);
       }
-    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing) {
+    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
       this.strokeComplete = stroke.complete;
-    } else if (SERVICES[this.tool] || this.tool === "railstation") {
+    } else if (SERVICES[this.tool]) {
       this.stroke = [cellIndex(this.city, this.anchor.x, this.anchor.y)];
     } else if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
       this.stroke = [cellIndex(this.city, cell.x, cell.y)];
@@ -5443,7 +5579,7 @@ export class Game {
     // Moving the mouse onto the card empties the stroke; the building in hand still stands where it was put
     const pending = this.cityPlacement.anchor;
     if (this.stroke.length === 0 && pending && isCityConfirmTool(this.tool)) this.stroke = [cellIndex(this.city, pending.x, pending.y)];
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || this.erasing;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
     const supplied: boolean[] = [];
@@ -5521,7 +5657,6 @@ export class Game {
     if (this.tool === "line") return isLine(this.city, index);
     if (this.tool === "pipe") return isPipe(this.city, index);
     if (this.tool === "road") return isRoad(this.city, index);
-    if (this.tool === "rail") return isRail(this.city, index);
     return false;
   }
 
@@ -5541,10 +5676,6 @@ export class Game {
       const placeable = this.stroke.filter((index) => this.canUse(index) || isPipe(this.city, index));
       return !strokeConnected(this.city, placeable);
     }
-    if (this.tool === "rail") {
-      const placeable = this.stroke.filter((index) => this.canUse(index) || isRail(this.city, index));
-      return !strokeConnected(this.city, placeable);
-    }
     if (this.tool !== "road") return !strokeConnected(this.city, this.stroke);
     const placeable = this.stroke.filter((index) => this.canUse(index) || isRoad(this.city, index));
     return !strokeConnected(this.city, placeable);
@@ -5553,7 +5684,7 @@ export class Game {
   private commit(rot?: number): void {
     const preview = this.stroke;
     const stripping = this.erasing;
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.tool === "rail" || this.tool === "railerase" || stripping;
+    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || stripping;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: number[] = [];
     let running = 0;
@@ -5563,7 +5694,6 @@ export class Game {
         if (stripping) {
           if (this.tool === "line" && isLine(this.city, index)) legal.push(index);
           else if (this.tool === "pipe" && isPipe(this.city, index)) legal.push(index);
-          else if ((this.tool === "rail" || this.tool === "railerase") && isRail(this.city, index)) legal.push(index);
           continue;
         }
         if (this.isExistingLink(index)) continue;
@@ -5605,7 +5735,7 @@ export class Game {
       }
     }
     const command = stripping
-      ? { type: "strip" as const, cells: legal, layer: this.tool === "rail" || this.tool === "railerase" ? "rail" as const : this.tool === "pipe" ? "pipe" as const : "line" as const }
+      ? { type: "strip" as const, cells: legal, layer: this.tool === "pipe" ? "pipe" as const : "line" as const }
       : this.command(legal, rot);
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
@@ -5614,7 +5744,7 @@ export class Game {
       else {
         this.view.noteBuilt(result.applied);
         if (this.tool !== "flatten" && this.tool !== "raise" && command.type !== "fill") {
-          const layer = command.type === "line" ? "line" : command.type === "pipe" ? "pipe" : command.type === "rail" ? "rail" : "bulldoze";
+          const layer = command.type === "line" ? "line" : command.type === "pipe" ? "pipe" : "bulldoze";
           this.offerUndo({ cells: [...result.applied], layer, label: this.toolLabel(), spent: result.spent ?? running });
         }
       }
@@ -5690,9 +5820,6 @@ export class Game {
       const tip = this.city.funds < 1000 ? " Tipp: Wohn- und Gewerbegebiete bringen Steuern, erledigte Aufträge Geld; Abriss teurer Dienste senkt den Unterhalt." : "";
       return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.${tip}`;
     }
-    if (this.tool === "rail") return railBlockReason(this.city, index) ?? "Keine gültige Fläche unter dem Zeiger.";
-    if (this.tool === "railstation") return stationBlockReason(this.city, index) ?? "Keine gültige Fläche unter dem Zeiger.";
-    if (this.tool === "railerase") return "Hier gibt es kein Gleis zum Abreißen.";
     if (this.tool === "road") return placeBlockReason(this.city, index, "road") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "line") return placeBlockReason(this.city, index, "line") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "pipe") return placeBlockReason(this.city, index, "pipe") ?? "Keine gültige Fläche unter dem Zeiger.";
@@ -5717,9 +5844,6 @@ export class Game {
     if (this.tool === "flatten") return "Einebenen";
     if (this.tool === "raise") return "Anheben";
     if (this.tool === "line" || this.tool === "pipe") return "Leitung";
-    if (this.tool === "rail") return "Gleis";
-    if (this.tool === "railstation") return "Haltestelle";
-    if (this.tool === "railerase") return "Gleis abreißen";
     return "Das";
   }
 
@@ -5732,9 +5856,6 @@ export class Game {
     if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) return canPlace(this.city, index, "build");
     if (this.tool === "line") return canPlace(this.city, index, "line");
     if (this.tool === "pipe") return canPlace(this.city, index, "pipe");
-    if (this.tool === "rail") return this.erasing ? isRail(this.city, index) : canPlaceRail(this.city, index);
-    if (this.tool === "railerase") return isRail(this.city, index);
-    if (this.tool === "railstation") return canPlaceStation(this.city, index);
     if (this.tool === "bulldoze") return canPlace(this.city, index, "bulldoze");
     const kind = SERVICES[this.tool];
     if (kind) return canPlace(this.city, index, "service", { kind });
@@ -5743,7 +5864,6 @@ export class Game {
 
   private cellCost(index: number): number {
     if (this.tool === "road") return isWater(this.city, index) ? COST.bridge : COST.road;
-    if (this.tool === "rail") return railCellCost(this.city, index);
     return this.cost();
   }
 
@@ -5788,9 +5908,6 @@ export class Game {
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.cost;
     if (this.tool === "line" || this.tool === "pipe") return COST.line;
-    if (this.tool === "rail") return RAIL_COST;
-    if (this.tool === "railstation") return RAIL_STATION_COST;
-    if (this.tool === "railerase") return 0;
     if (this.tool === "bulldoze" || this.tool === "inspect") return 0;
     return serviceInfo(SERVICES[this.tool] ?? 0)?.cost ?? COST.zone;
   }
@@ -5804,8 +5921,6 @@ export class Game {
     if (building) return { type: "build", cells, kind: building.id, ...(typeof rot === "number" ? { rot } : {}) };
     if (this.tool === "line") return { type: "line", cells };
     if (this.tool === "pipe") return { type: "pipe", cells };
-    if (this.tool === "rail") return { type: "rail", cells };
-    if (this.tool === "railstation") return { type: "station", index: cells[0] ?? 0 };
     if (this.tool === "bulldoze") return { type: "bulldoze", cells };
     const index = cells[0] ?? 0;
     const kind = SERVICES[this.tool];
@@ -6606,7 +6721,7 @@ export class Game {
       } });
       return;
     }
-    const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.waterRide.active || this.wakeboardRide.active || this.pitbikeRide.active
+    const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.wakeboardRide.active || this.pitbikeRide.active
       || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
     const call = this.called;
     if (call && performance.now() - call.at > 14_000) this.called = null;
@@ -6700,7 +6815,7 @@ export class Game {
 
   /** The free view over the map, not in a vehicle, on foot, under water or underground. */
   private get looksFromAbove(): boolean {
-    return this.playing && !this.camera.walking && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.snowboardRide.active
+    return this.playing && !this.camera.walking && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.snowboardRide.active && !this.trainRide.active
       && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active;
   }
 
@@ -6760,6 +6875,7 @@ export class Game {
     if (this.seaworld?.active) return { doing: "In der Meereswelt", focus: "city" };
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.surfRide.active) return { doing: "Surft", focus: "city" };
+    if (this.trainRide.active) return { doing: this.trainRide.driving ? "Fährt die Einschienenbahn" : "Sitzt in der Einschienenbahn", focus: "city" };
     if (this.waterRide.active) return { doing: { jetski: "Auf dem Jetski", dolphin: "Reitet auf einem Delfin", kite: "Beim Kitesurfen", sail: "Im Segelboot" }[this.waterRide.body.kind], focus: "city" };
     if (this.wakeboardRide.active) return { doing: this.wakeboardRide.state.role === "driver" ? "Fährt das Wakeboard-Boot" : "Wakeboardet", focus: "city" };
     if (this.snowboardRide.active) return { doing: this.snowboardRide.state.ridingLift ? "Im Sessellift" : "Auf dem Snowboard", focus: "city" };
@@ -7068,11 +7184,14 @@ export class Game {
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
     if (this.surfRide?.active) this.surfRide.stop(false);
     if (this.waterRide?.active) this.waterRide.stop(false);
+    if (this.trainRide?.active) this.trainRide.end(true);
     if (this.snowboardRide?.active) this.snowboardRide.stop(false);
     if (this.skateRide?.active) this.skateRide.stop(false);
     this.skateBuilder?.close(false, false);
     this.runBuilder?.close(false);
     this.raceBuilder?.close(false);
+    this.trainBuilder?.close(false);
+    this.trainCard?.close();
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -7126,12 +7245,8 @@ export class Game {
       return;
     }
     const index = cellIndex(this.city, cell.x, cell.y);
-    if ((this.building || this.tool === "line" || this.tool === "pipe" || this.tool === "rail") && (this.tool === "line" || this.tool === "pipe" || this.tool === "rail" || this.erasing)) {
+    if ((this.building || this.tool === "line" || this.tool === "pipe") && (this.tool === "line" || this.tool === "pipe" || this.erasing)) {
       this.hud.setStatus(this.cursorHint());
-      return;
-    }
-    if (this.tool === "railstation" || this.tool === "railerase") {
-      this.hud.setStatus(this.tool === "railerase" ? (this.railDescription(index) ?? "Gleis abreißen: ziehen.") : this.cursorHint());
       return;
     }
     if (this.tool !== "inspect" && !this.panMode && !this.orbitMode) {
@@ -7174,8 +7289,7 @@ export class Game {
     }
     const parts = [`Feld ${cell.x}, ${cell.y}`];
     if (isRoad(this.city, index)) parts.push("Straße");
-    const railText = this.railDescription(index);
-    if (railText) parts.push(railText);
+    if (isRail(this.city, index)) parts.push("Haltestelle der Einschienenbahn");
     if (isLine(this.city, index) || isPipe(this.city, index)) {
       const power = (this.city.utility[index] & POWER_BIT) !== 0;
       const water = (this.city.utility[index] & WATER_BIT) !== 0;
@@ -8094,6 +8208,19 @@ export class Game {
     } else if (body.k === "s") {
       const { cell, draft } = body as { cell?: unknown; draft?: unknown };
       if (Number.isInteger(cell)) this.receiveSkateDraft(playerId, name, cell as number, cleanSkateDraft(draft));
+    } else if (body.k === "t") {
+      const { line, s, dir, speed, stop, off } = body as { line: number; s: number; dir: 1 | -1; speed: number; stop: number; off?: boolean };
+      if (this.trainRide.driving && this.trainRide.id === line) return;
+      const layer = this.view.trains;
+      const now = Date.now() / 1000;
+      const last = layer.driven.get(line);
+      if (off) {
+        layer.driven.delete(line);
+        this.trainDrivers.delete(line);
+      } else {
+        layer.driven.set(line, { s, dir, speed, stop, since: last && last.stop === stop ? last.since : now, at: now });
+        this.trainDrivers.set(line, playerId);
+      }
     } else if (body.k === "x") {
       this.receiveRace(playerId, name, body as { act?: unknown });
     } else if (body.k === "p" && slot < this.playerSlot) {
@@ -8206,7 +8333,7 @@ export class Game {
 
   /** Card of the friend and the camera behind or in them. */
   private stepMate(dt: number): void {
-    const riding = this.walk.active || this.surfRide.active || this.waterRide.active || this.snowboardRide.active || this.skateRide.active || this.wakeboardRide.active || this.pitbikeRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active;
+    const riding = this.walk.active || this.surfRide.active || this.waterRide.active || this.trainRide.active || this.snowboardRide.active || this.skateRide.active || this.wakeboardRide.active || this.pitbikeRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active;
     if (this.followId && riding) this.stopFollow();
     const id = this.followId ?? this.mateShown;
     const peer = id ? this.peers.find((entry) => entry.id === id) : undefined;
@@ -9954,6 +10081,7 @@ export class Game {
     const classes = document.body.className;
     const activity =
       /snowboard/.test(classes) ? "Snowboard"
+      : /train-mode/.test(classes) ? "Einschienenbahn"
       : /water-mode/.test(classes) ? WATER_KINDS[this.waterRide.body.kind].name
       : /skate/.test(classes) ? "Skateboard"
       : /wakeboard/.test(classes) ? "Wakeboard"
@@ -11840,7 +11968,7 @@ export class Game {
       }
       if (command.type === "fill") this.wheel.hide();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
-      else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || command.type === "rail") {
+      else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe") {
         this.view.noteBuilt(result.applied);
       }
     }

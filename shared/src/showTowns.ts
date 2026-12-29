@@ -18,7 +18,7 @@ import { refreshUtilities, stepSimulation } from "./sim.ts";
 import { funparkYaw } from "./funpark.ts";
 import { layRuns } from "./piste.ts";
 import { isFunparkService, isSkiLiftStationFree, validateSkiLiftSpan } from "./ski.ts";
-import { canPlaceStation, isRail } from "./monorail.ts";
+import { cellMiddle, stopProblem, trainProblem, type TrainLine } from "./monorail.ts";
 import { isBeach, isCoastalLand, oceanMask } from "./terrain.ts";
 import { HOUSE_UPGRADE_LIST } from "./construction.ts";
 import { isWorkplace, jobOpenings, listAdults } from "./people.ts";
@@ -964,33 +964,30 @@ class Builder {
     }
   }
 
-  /** The monorail runs above the streets: harbour – centre – Erlebnispark, with stops on straight pieces. */
+  /** The monorail: harbour, centre, Erlebnispark, on free cells beside the streets. */
   train(): void {
-    const { city } = this;
+    const { city, w } = this;
     const harbour = city.services.indexOf(ServiceKind.Harbor);
-    const from = this.around(harbour).find((i) => isRoad(city, i));
-    const goal = [this.parkAt + 2 * this.w, this.parkAt - 2 * this.w, this.parkAt + 2, this.parkAt - 2].filter((i) => isRoad(city, i));
-    if (from === undefined || goal.length === 0) {
-      this.missing.push("Einschienenbahn");
-      return;
-    }
-    const roads = (i: number) => (isRoad(city, i) ? 1 : 40);
-    const first = this.route([this.cy * this.w + this.cx], roads, from) ?? [];
-    const second = this.route(goal, (i) => (first.includes(i) ? 900 : roads(i)), this.cy * this.w + this.cx) ?? [];
-    const line: number[] = [];
-    for (const i of [...first, ...second]) {
-      const seen = line.indexOf(i);
-      if (seen >= 0) line.length = seen;
-      line.push(i);
-    }
-    this.run({ type: "rail", cells: line });
-    const rails = line.filter((i) => isRail(city, i));
-    let last = -99;
-    rails.forEach((i, k) => {
-      const end = k >= rails.length - 2;
-      if ((k - last < 7 && !end) || k - last < 3 || !canPlaceStation(city, i)) return;
-      if (this.run({ type: "station", index: i })) last = k;
-    });
+    const near = (at: number, from: number, to: number): { x: number; z: number }[] => {
+      if (at < 0) return [];
+      const spots: { cell: number; d: number }[] = [];
+      for (let dy = -to; dy <= to; dy += 1) for (let dx = -to; dx <= to; dx += 1) {
+        const d = Math.hypot(dx, dy);
+        if (d < from || d > to || !inBounds(city, (at % w) + dx, Math.floor(at / w) + dy)) continue;
+        const cell = at + dx + dy * w;
+        const p = cellMiddle(city, cell);
+        if (!this.keep[cell] && stopProblem(city, p.x, p.z) === null && this.around(cell).some((i) => isRoad(city, i))) spots.push({ cell, d });
+      }
+      return spots.sort((a, b) => a.d - b.d).slice(0, 9).map(({ cell }) => cellMiddle(city, cell));
+    };
+    const ways = [near(harbour, 1, 9), near(this.cy * w + this.cx, 0, 9), near(this.parkAt, 2, 9)].filter((list) => list.length > 0);
+    const lay = (stops: { x: number; z: number }[]): boolean => {
+      const line: TrainLine = { id: 1, name: "Küstenbahn", points: stops.flatMap((p) => [p.x, p.z, 1]), loop: false, model: this.town.biome === "alpine" ? 3 : this.town.biome === "tropical" ? 1 : 0, color: 0 };
+      return trainProblem(city, line) === null && this.run({ type: "train", id: 1, line });
+    };
+    if (ways.length === 3) for (const a of ways[0]!) for (const b of ways[1]!) for (const c of ways[2]!) if (lay([a, b, c])) return;
+    for (let i = 0; i < ways.length; i += 1) for (let k = ways.length - 1; k > i; k -= 1) for (const a of ways[i]!) for (const b of ways[k]!) if (lay([a, b])) return;
+    this.missing.push("Einschienenbahn");
   }
 
   /** Everybody works as close to home as possible. */

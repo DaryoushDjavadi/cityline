@@ -166,6 +166,13 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   const { buildBinding } = await load("/src/render/riderGear.ts");
   /** Upright with the top sheet to the viewer. */
   const stand = (g: any, thing: any, lean: number) => { const hold = new T.Group(); thing.rotation.x = Math.PI / 2; hold.add(thing); hold.rotation.set(-0.2, 0.35, lean); g.add(hold); };
+  const { buildCar } = await load("/src/render/trainModel.ts");
+  SCENES.train = (g) => {
+    box(g, 0, -0.75, -2.7, 0.8, 1.5, 12, CREAM);
+    box(g, 0, -3, -2.7, 1.1, 3.2, 1.1, 0xe4d8c4);
+    for (const [z, turn] of [[0, 0], [-5.5, Math.PI]]) { const { body, glass, door, doorX } = buildCar(0, RED, true); const car = new T.Group(); car.add(new T.Mesh(body, vertex), new T.Mesh(glass, vertex)); for (const side of [-1, 1]) for (const half of [-1, 1]) { const d = new T.Mesh(door, vertex); d.position.set(side * doorX, 0, half * 0.42); car.add(d); } car.position.z = z; car.rotation.y = turn; g.add(car); }
+    g.rotation.y = 0.5;
+  };
   SCENES.rad_walk = (g) => {
     const rig = buildAvatarRig(defaultAvatarForSeed("Cityline"), { articulated: true });
     const u = rig.userData as any;

@@ -131,7 +131,7 @@ export class RaceCards {
       ${race.mode === "tricks" ? "" : `<button type="button" class="rc-main" data-act="ride">Allein fahren</button>`}
       <div class="rc-bet"><h3>Freunde herausfordern</h3>${mine ? `<p>Deine Herausforderung läuft${mine.stake ? ` um ${mine.stake} Taler` : ""}. Es fehlt nur noch jemand, der sie annimmt.</p>` : `<div class="rc-stakes" role="group" aria-label="Einsatz">${stakes}</div><button type="button" class="${race.mode === "tricks" ? "rc-main" : "rc-second"}" data-act="bet">${this.stake ? "Einsatz zahlen und starten" : "Herausfordern"}</button>`}</div>
       ${board(race.best.map((entry) => ({ name: entry.name, text: formatScore(race.mode, entry.score), me: entry.who === this.data.you })))}
-      <footer><span>Von ${escape(race.by)}</span><button type="button" data-act="fly">Zeigen</button><button type="button" data-act="edit">Ändern</button><button type="button" class="bad" data-act="drop">${this.sure === race.id ? "Wirklich löschen?" : "Löschen"}</button></footer>`;
+      <div class="rc-foot"><span>Von ${escape(race.by)}</span><button type="button" data-act="fly">Zeigen</button><button type="button" data-act="edit">Ändern</button><button type="button" class="bad" data-act="drop">${this.sure === race.id ? "Wirklich löschen?" : "Löschen"}</button></div>`;
   }
 
   private click(button: HTMLButtonElement | null): void {

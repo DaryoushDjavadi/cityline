@@ -47,6 +47,7 @@ export * from "./cityFeedback.ts";
 export * from "./walk.ts";
 export * from "./harborLayout.ts";
 export * from "./saveGuard.ts";
+export * from "./smoothPath.ts";
 export * from "./monorail.ts";
 export * from "./police.ts";
 export * from "./wildlife.ts";
