@@ -209,7 +209,9 @@ export const crestScale = (height: number): number => clamp(height / 6, 1, 2.2);
 export function shapeWaveColumn(out: WaveColumn, ahead: number, height: number, hollow: number, zoneLength: number, time: number, along: number): void {
   const steep = smoothstep((19 - ahead) / 15);
   const shoulder = ahead > 5 ? lerp(1, 0.34, smoothstep((ahead - 5) / (zoneLength * 0.46))) : 1;
-  const thrown = clamp01((2 - ahead) / 5.4) * hollow;
+  // The lip leaves the crest in a soft bow, not with a corner
+  const throwing = clamp01((2.4 - ahead) / 6.2);
+  const thrown = lerp(throwing, smoothstep(throwing), 0.7) * hollow;
   // Soft sections crumble at once, hollow ones stay open for a while
   const broken = smoothstep((-ahead - (0.6 + hollow * 7)) / (3 + hollow * 2.5));
   const tired = lerp(1, 0.5, smoothstep((-ahead - 12) / 45));
@@ -944,9 +946,27 @@ function makeReefMaterial(wu: WaveUniforms, part: "FLOOR" | "FOAM"): THREE.Shade
         vec2 q = p + wob + run * top;
         float down = top;
         vec4 floorTex = vec4(0.0);
+        float above = 0.0;
         for (int i = 0; i < 6; i++) {
           floorTex = texture2D(uReefFloor, q * TILE);
-          if (grow < 0.06 || ground - floorTex.a * grow <= down) break;
+          float gap = ground - floorTex.a * grow - down;
+          if (grow < 0.06) break;
+          if (gap <= 0.0) {
+            // Between the last two steps lies the real place, otherwise the heads look like stacked plates
+            if (i > 0) {
+              float low = down;
+              float up = down - grow / 5.0;
+              for (int k = 0; k < 2; k++) {
+                down = mix(up, low, clamp(above / max(0.001, above - gap), 0.05, 0.95));
+                q = p + wob + run * down;
+                floorTex = texture2D(uReefFloor, q * TILE);
+                float now = ground - floorTex.a * grow - down;
+                if (now <= 0.0) { low = down; gap = now; } else { up = down; above = now; }
+              }
+            }
+            break;
+          }
+          above = gap;
           down += grow / 5.0;
           q = p + wob + run * down;
         }
@@ -1240,11 +1260,18 @@ export class SurfSpotView {
     for (let ia = 0; ia <= SEG_ALONG; ia += 1) {
       const t = (ia / SEG_ALONG) * 2 - 1;
       const u = t < 0
-        ? focus - (focus + 1) * Math.pow(-t, 1.55)
-        : focus + (1 - focus) * Math.pow(t, 1.55);
+        ? focus - (focus + 1) * Math.pow(-t, 1.9)
+        : focus + (1 - focus) * Math.pow(t, 1.9);
       const along = u * half;
       const alive = sim.shapeColumn(wave, along, col);
       const crest = sim.crestDepth(wave, along);
+      if (alive && col.lip > 0.02) {
+        // The edge of the falling lip is torn: fingers of water, some already further down than others
+        const torn = col.lip * col.thrown * col.height * (0.05 * Math.sin(along * 1.9 + sim.time * 2.3) + 0.045 * Math.sin(along * 4.3 - sim.time * 3.1 + wave.mood.phase) + 0.03 * Math.sin(along * 7.7 + sim.time * 1.3));
+        col.y[9] = Math.max(0.05, col.y[9]! + torn);
+        col.y[10] = col.y[10]! + torn * 0.35;
+        col.z[9] = col.z[9]! - torn * 0.5;
+      }
       const alongEdge = smoothstep((1 - Math.abs(u)) / 0.35);
       // Fresh foam is closed, the longer it rolls the more it tears open
       const old = smoothstep(((wave.peelAlong - along) * spot.peelDir - 16) / 80);

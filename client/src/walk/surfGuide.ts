@@ -42,7 +42,7 @@ const PADDLE_SPEED = 5;
 /** The face starts to lift this far in front of the crest. */
 const FACE = 3;
 /** And here the surfer begins to feel it. */
-const LIFT = 4.3;
+export const LIFT = 4.3;
 /** White water reaches further ahead. */
 const FOAM = 5.6;
 /** Share of a wave's way where the take-off spot lies: just when it starts to break. */
