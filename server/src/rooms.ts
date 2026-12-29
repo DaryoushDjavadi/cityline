@@ -14,6 +14,7 @@ import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFight
 import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { cleanDevTune, isPlainTune, type DevTune } from "../../shared/src/devTune.ts";
 import { STREET_CELL, cleanSkateDraft } from "../../shared/src/skatePieces.ts";
+import { cleanWoo } from "../../shared/src/couples.ts";
 import { HOME_ACTS, cleanHomeBall, cleanHomeGame, cleanHomeRoom } from "../../shared/src/homeRoom.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { diffCells } from "../../shared/src/cellDelta.ts";
@@ -580,7 +581,7 @@ export function attachCityServer(io: Server): {
           gameCredit -= 1;
         }
         peerBellAt[act] = now;
-        const more = act === "room" ? cleanHomeRoom(body) : act === "ball" ? cleanHomeBall(body) : act === "game" ? cleanHomeGame(body) : {};
+        const more = act === "room" ? cleanHomeRoom(body) : act === "ball" ? cleanHomeBall(body) : act === "game" ? cleanHomeGame(body) : act === "woo" || act === "yes" ? cleanWoo(body) : {};
         if (!more) return;
         out = { k: "h", act, cell, ...more };
       } else if (body.k === "m") {
@@ -1207,7 +1208,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {

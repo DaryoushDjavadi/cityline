@@ -73,6 +73,16 @@ export const SONGS: readonly Score[] = [
     form: ["d", "dbc", "dbcl", "dbcl", "bc", "dbcl", "dbcl", "dbc"],
   },
   {
+    // The bridal chorus of 1850, first on the organ alone and then with the whole band
+    id: "hochzeit", name: "Hochzeitsmarsch", bpm: 100, swing: 0.1,
+    chords: [at(53, MAJ), at(53, MAJ), at(58, MAJ), at(48, DOM)],
+    kick: "x.......x.x.....", snare: "....x.......x..o", hat: "x.o.x.o.x.o.x.o.", open: "..............x.",
+    bass: [[0, 0, 3], [4, 7, 2], [8, 0, 3], [12, 7, 2], [14, 12, 1.4]],
+    comp: { voice: "organ", at: [[0, 7], [8, 7]] },
+    lead: { voice: "organ", notes: [[0, 72, 3.6], [4, 77, 2.8], [7, 77, 1], [8, 77, 7], [16, 72, 3.6], [20, 79, 2.8], [23, 76, 1], [24, 77, 7], [32, 72, 3.6], [36, 77, 2.8], [39, 82, 1], [40, 82, 5], [46, 81, 1.8], [48, 79, 3], [52, 77, 2], [54, 76, 1.8], [56, 77, 1.8], [58, 79, 5]] },
+    form: ["cl", "bcl", "dbcl", "dbcl", "dbcl", "bc", "dbcl", "dbcl"],
+  },
+  {
     id: "kamin", name: "Kaminabend", bpm: 74, swing: 0.24,
     chords: [at(53, MAJ7), at(52, MIN7), at(50, MIN7), at(48, MAJ7)],
     kick: "x......ox.......", snare: "....o.......o...", hat: "o.o.o.o.o.o.o.o.", open: "................",

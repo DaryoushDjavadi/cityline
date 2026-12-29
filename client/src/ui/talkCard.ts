@@ -1,6 +1,6 @@
 /** Talking to somebody of the city: a face, a few words, three answers, presents and an invitation to move in. */
 import {
-  answerTo, bondWord, HEARTS, hello, MEAL, natureOf, PRESENTS, talkGain, TALK_ROUNDS, TOPICS, topicsFor, type Bond, type Topic,
+  answerTo, bondWord, HEARTS, HEARTS_WED, hello, MEAL, MEAL_WED, natureOf, PRESENTS, talkGain, TALK_ROUNDS, TOPICS, topicsFor, type Bond, type Topic,
 } from "../../../shared/src/index.ts";
 import { playSfx, playSound } from "../audio/sfx.ts";
 import { wallet } from "../game/wallet.ts";
@@ -20,6 +20,11 @@ export interface TalkHost {
   houses(): { kind: number; name: string }[];
   /** True in the home of the player, where there is something to eat. */
   home(): boolean;
+  /** Married to this one; to somebody else = "other". */
+  wed(id: string): "me" | "other" | null;
+  /** They said yes: choose a place. */
+  marry(partner: TalkPartner): void;
+  part(partner: TalkPartner): void;
   closed(): void;
 }
 
@@ -28,7 +33,7 @@ export class TalkCard {
   private partner: TalkPartner | null = null;
   private round = 0;
   private line = "";
-  private view: "talk" | "gift" | "move" = "talk";
+  private view: "talk" | "gift" | "move" | "part" = "talk";
   private busy = false;
   /** As it stands after the last answer: a state of the city from before may still come in. */
   private now: Bond | null = null;
@@ -107,6 +112,17 @@ export class TalkCard {
       }
     };
     if (act === "close") return this.close();
+    if (act === "marry") {
+      this.close(true);
+      playSfx("win");
+      return this.host.marry(partner);
+    }
+    if (act === "parted") {
+      this.host.part(partner);
+      this.view = "talk";
+      this.line = "Schade. Aber Freunde bleiben wir, versprochen?";
+      return this.paint();
+    }
     if (act) {
       this.view = act as typeof this.view;
       playSound("tab");
@@ -142,8 +158,9 @@ export class TalkCard {
       } else this.line = "Das klappt leider nicht. Vielleicht ist kein Platz mehr frei.";
     }
     if (data.eat !== undefined) {
-      wallet.treat(MEAL.minutes, MEAL.more);
-      this.line = `Lass es dir schmecken! ${MEAL.minutes} Minuten lang bekommst du ${Math.round(MEAL.more * 100)} % mehr Taler.`;
+      const meal = this.host.wed(partner.id) === "me" ? MEAL_WED : MEAL;
+      wallet.treat(meal.minutes, meal.more);
+      this.line = `${meal === MEAL_WED ? "Mit ganz viel Liebe gekocht!" : "Lass es dir schmecken!"} ${meal.minutes} Minuten lang bekommst du ${Math.round(meal.more * 100)} % mehr Taler.`;
       playSfx("upgrade");
       change(2, { ate: today });
     }
@@ -173,6 +190,7 @@ export class TalkCard {
     const today = this.host.day();
     const bond = this.bond(partner.id);
     const hearts = bond?.hearts ?? 0;
+    const wed = this.host.wed(partner.id);
     const told = bond?.talked === today || this.round >= TALK_ROUNDS;
     const list: string[] = [];
     if (this.view === "gift") {
@@ -180,20 +198,24 @@ export class TalkCard {
     } else if (this.view === "move") {
       for (const one of this.host.houses()) list.push(`<button type="button" data-house="${one.kind}">${one.name}</button>`);
       if (!list.length) list.push("<p>Dafür brauchst du ein eigenes Haus mit einem freien Platz. Du baust es im Baumenü unter „Mein Haus“.</p>");
-    } else if (this.canEat(bond)) list.push(`<button type="button" data-eat>${natureOf(partner.id).dish} essen</button>`);
+    } else if (this.view === "part") list.push('<p>Wollt ihr euch wirklich trennen?</p><button type="button" data-act="parted">Ja, trennen</button>');
+    else if (this.canEat(bond)) list.push(`<button type="button" data-eat>${natureOf(partner.id).dish} essen</button>`);
     else if (!told) for (const topic of topicsFor(partner.id, today, this.round)) list.push(`<button type="button" data-topic="${topic}">${TOPICS[topic]}</button>`);
     const more: string[] = [];
     if (this.view !== "talk") more.push('<button type="button" data-act="talk">Zurück</button>');
     else {
       if (bond?.gave !== today) more.push('<button type="button" data-act="gift">Schenken</button>');
-      if (bond && bond.lives >= 0) more.push('<button type="button" data-house="-1">Ausziehen bitten</button>');
+      if (wed === "me") more.push('<button type="button" data-act="part">Trennen</button>');
+      else if (hearts >= HEARTS_WED && !wed) more.push('<button type="button" class="big" data-act="marry">Willst du mich heiraten?</button>');
+      if (wed === "me") { /* lives here for good */ }
+      else if (bond && bond.lives >= 0) more.push('<button type="button" data-house="-1">Ausziehen bitten</button>');
       else if (hearts >= HEARTS.move) more.push('<button type="button" class="big" data-act="move">Zieh bei mir ein!</button>');
       more.push('<button type="button" data-act="close">Tschüss</button>');
     }
     box.setAttribute("aria-label", `Gespräch mit ${partner.name}`);
-    box.innerHTML = `<div class="tk-face"><img src="${renderAvatarPortrait(partner.look)}" alt=""></div>
+    box.innerHTML = `<div class="tk-face${wed === "me" ? " wed" : ""}"><img src="${renderAvatarPortrait(partner.look)}" alt=""></div>
       <header><b>${partner.name}</b><span>${partner.note} · ${natureOf(partner.id).name}</span>
-      <div class="tk-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${hearts}" aria-label="Freundschaft"><i style="width:${hearts}%"></i><u style="left:${HEARTS.friend}%"></u><u style="left:${HEARTS.move}%"></u></div><em>${bondWord(hearts)}${bond && bond.lives >= 0 ? " · wohnt bei dir" : ""}</em></header>
+      <div class="tk-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${hearts}" aria-label="Freundschaft"><i style="width:${hearts}%"></i><u style="left:${HEARTS.friend}%"></u><u style="left:${HEARTS.move}%"></u></div><em>${wed === "me" ? "Mit dir verheiratet" : bondWord(hearts)}${bond && bond.lives >= 0 ? " · wohnt bei dir" : ""}</em></header>
       <p class="tk-line" aria-live="polite">${this.line}</p>
       <div class="tk-list">${list.join("")}</div><div class="tk-more">${more.join("")}</div>`;
   }

@@ -8,13 +8,15 @@ export interface MateCardState {
   view: MateView;
   /** Under water, in the park or the mine there is nobody to see: only the map. */
   seen: boolean;
+  /** Can be asked to marry, or is the partner already. */
+  heart: "ask" | "wait" | "mine" | null;
 }
 
 export class MateCard {
   private el: HTMLElement | null = null;
   private shown = "";
 
-  constructor(private readonly on: { follow(): void; jump(): void; stop(): void; view(view: MateView): void }) {}
+  constructor(private readonly on: { follow(): void; jump(): void; stop(): void; woo(): void; view(view: MateView): void }) {}
 
   get open(): boolean {
     return this.el !== null;
@@ -32,7 +34,7 @@ export class MateCard {
       document.body.append(this.el);
     }
     const name = document.createElement("strong");
-    name.textContent = state.name;
+    name.textContent = state.heart === "mine" ? `${state.name} ♥` : state.name;
     const doing = document.createElement("span");
     doing.textContent = state.following && !state.seen ? `${state.doing || "Ist gerade woanders"}, nur von oben` : state.doing || "Schaut sich um";
     const who = document.createElement("div");
@@ -58,6 +60,8 @@ export class MateCard {
     } else {
       button("jump", "Hinspringen", "go");
       button("follow", "Folgen");
+      if (state.heart === "ask") button("woo", "Heiraten?");
+      if (state.heart === "wait") button("wait", "Gefragt …");
       button("stop", "Schließen");
     }
     this.el.replaceChildren(who, rows);
@@ -76,6 +80,8 @@ export class MateCard {
     if (act === "follow") this.on.follow();
     else if (act === "jump") this.on.jump();
     else if (act === "stop") this.on.stop();
+    else if (act === "woo") this.on.woo();
+    else if (act === "wait") return;
     else this.on.view(act as MateView);
   };
 }

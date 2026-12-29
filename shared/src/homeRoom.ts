@@ -12,7 +12,7 @@ export interface HomeRoom {
   off: number[];
 }
 /** What a message about a home can say, and the shortest time between two of them (ms). */
-export const HOME_ACTS: ReadonlyMap<string, number> = new Map([["ring", 800], ["open", 800], ["room", 120], ["ball", 350], ["party", 15_000], ["game", 0]]);
+export const HOME_ACTS: ReadonlyMap<string, number> = new Map([["ring", 800], ["open", 800], ["room", 120], ["ball", 350], ["party", 15_000], ["game", 0], ["woo", 4_000], ["yes", 1_000]]);
 
 export function cleanHomeRoom(raw: unknown): HomeRoom | null {
   const { at, song, pos, party, off } = (raw ?? {}) as Record<string, unknown>;

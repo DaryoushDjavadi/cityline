@@ -75,7 +75,7 @@ export class FestCard extends Sheet {
     const hours = big ? Math.max(1, Math.round(((big.until - city.tick) / DAY_TICKS) * 24)) : 0;
     const contest = big ? this.contest(big) : "";
     const now = big ? `<div class="fe-now"><b>${FEST_INFO[big.kind].name}</b><small>Noch ${hours} Stunden</small>${contest}<div><button type="button" class="tc-small" data-act="fly">Hinfliegen</button><button type="button" class="tc-small" data-act="stop">Beenden</button></div></div>` : "";
-    const rows = FEST_KINDS.filter((kind) => !big || kind === "fire").map((kind) => {
+    const rows = FEST_KINDS.filter((kind) => kind !== "wedding" && (!big || kind === "fire")).map((kind) => {
       const info = FEST_INFO[kind];
       const problem = festProblem(city, kind, this.at.x, this.at.z);
       return `<button type="button" class="fe-row" data-act="start" data-kind="${kind}"${problem ? " disabled" : ""}><b>${info.name}</b><strong>${info.cost ? `${info.cost.toLocaleString("de-DE")} €` : "Kostenlos"}</strong><small>${problem ?? info.text}</small></button>`;

@@ -211,7 +211,7 @@ export class HomeView {
     const { scene, folks } = this;
     if (!scene || !folks) return;
     const mates = this.host.mates(this.home);
-    const key = `${mates.map((mate) => mate.id)}|${this.home.pieces.map((piece) => `${piece.k}${piece.x},${piece.z},${piece.r},${piece.c}`)}`;
+    const key = `${mates.map((mate) => `${mate.id}${mate.dear ? "+" : ""}`)}|${this.home.pieces.map((piece) => `${piece.k}${piece.x},${piece.z},${piece.r},${piece.c}`)}`;
     if (key === this.matesKey) return;
     this.matesKey = key;
     folks.set(mates, this.home.pieces);
@@ -272,6 +272,10 @@ export class HomeView {
     this.offerWait -= dt;
     if (this.offerWait > 0) return;
     this.offerWait = 0.2;
+    if (this.host.talking()) {
+      this.offered = null;
+      return this.walk.offer(null);
+    }
     const { x, z, yaw } = this.walk;
     let best = 1.5;
     this.offered = null;

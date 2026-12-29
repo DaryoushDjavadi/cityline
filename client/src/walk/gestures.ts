@@ -10,7 +10,7 @@ export const GESTURES = [
   { id: "sit", name: "Hinsetzen", time: Infinity },
 ] as const;
 /** Without a button: graffiti, a seat, a bed, a lounger, a throw at the basket. */
-const QUIET = ["spray", "chair", "lie", "lounge", "throw", "stir", "warm", "talk"] as const;
+const QUIET = ["spray", "chair", "lie", "lounge", "throw", "stir", "warm", "talk", "hands"] as const;
 export type GestureId = (typeof GESTURES)[number]["id"] | (typeof QUIET)[number];
 
 /** In the pose that travels to the friends, `trick` starts with this. */
@@ -115,6 +115,11 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     set("spine", 0.1);
     both("Arm", -1.15 + Math.sin(time * 1.5) * 0.04, 0.06);
     both("Elbow", -0.3);
+  } else if (id === "hands") {
+    // Holds both hands of whoever stands in front
+    set("spine", 0.03 + Math.sin(time * 1.4) * 0.015);
+    both("Arm", -0.62 + Math.sin(time * 1.4) * 0.03, -0.12);
+    both("Elbow", -0.62);
   } else if (id === "talk") {
     const say = Math.max(0, Math.sin(time * 1.9));
     set("spine", 0.02 + Math.sin(time * 2.6) * 0.02);
