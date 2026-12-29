@@ -97,6 +97,28 @@ for (const dt of [1 / 60, 1 / 22]) for (const start of [15, 180]) {
 }
 
 // No snow at the foot of the run: the sled turns before it
+// Told where to go
+for (const goal of ["up", "down", "top"] as const) {
+  const at = pistePoint(route, 120);
+  const me = { x: at.x, z: at.z };
+  const driver = new TowDriver(route, () => true, me, goal);
+  const follow = (): void => { me.x = driver.x - Math.sin(driver.yaw) * 8; me.z = driver.z - Math.cos(driver.yaw) * 8; };
+  for (let t = 0; t < 6; t += 1 / 30) driver.step(1 / 30, me, null);
+  const before = pisteNear(route, driver.x, driver.z).along;
+  for (let t = 0; t < 4; t += 1 / 30) { driver.step(1 / 30, me, 8); follow(); }
+  const after = pisteNear(route, driver.x, driver.z).along;
+  check(goal === "down" ? after < before - 15 : after > before + 15, `${goal}: fährt in die gewünschte Richtung`);
+  if (goal === "top") {
+    for (let t = 0; t < 60 && !driver.arrived; t += 1 / 30) { driver.step(1 / 30, me, 8); follow(); }
+    check(driver.arrived && pisteNear(route, driver.x, driver.z).along > path.length - 20, "am Gipfel lässt es los");
+  } else {
+    driver.steer(goal === "up" ? "down" : "up");
+    for (let t = 0; t < 7; t += 1 / 30) { driver.step(1 / 30, me, 8); follow(); }
+    const now = pisteNear(route, driver.x, driver.z).along;
+    check(goal === "up" ? now < after : now > after, `${goal}: dreht unterwegs um`);
+  }
+}
+
 {
   const me = { ...pistePoint(route, 100), vx: 0, vz: 0, yaw: 0 };
   const driver = new TowDriver(route, (_x, z) => z < -40, me);

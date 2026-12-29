@@ -63,10 +63,11 @@ import type { LastPlayed, OpenProfile } from "../../../shared/src/index.ts";
 import { SKI_TREATS, type SkiTreat } from "../walk/snowboardRide.ts";
 import { SNOW_KITS } from "../../../shared/src/snowKits.ts";
 import { buildAsks, setBuildAsks } from "./buildConfirmBar.ts";
-import { kitIndex, pickKit, rideText } from "../walk/snowKit.ts";
+import { kitIndex, myKit, pickKit, pickSort, rideText } from "../walk/snowKit.ts";
 import { cleanProfileName, isProfile, openProfileStats, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
 
+export type HomeAct = "enter" | "move" | "remove";
 export type ToolId =
   | "inspect"
   | "road"
@@ -110,6 +111,10 @@ export type ToolId =
   | "airport"
   | "harbor"
   | "lamp"
+  | "own_bungalow"
+  | "own_strand"
+  | "own_berg"
+  | "own_stadt"
   | "wheel"
   | "cityhall"
   | "tvtower"
@@ -360,6 +365,8 @@ export interface InspectView {
   funpark?: FunparkView | null;
   skatepark?: { cell: number } | null;
   seaworld?: { fish: number; max: number } | null;
+  /** Homes of the players: what can be done here. */
+  dwelling?: { cell: number; acts: { act: HomeAct; text: string }[] } | null;
   note: string | null;
   budget: number | null;
   gift: string | null;
@@ -422,6 +429,7 @@ export interface HudControls {
   onSkate?: (cell: number) => void;
   onSkateBuild?: (cell: number) => void;
   onSeaworld?: () => void;
+  onDwelling?: (cell: number, act: HomeAct) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean, run?: number) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
@@ -2203,6 +2211,7 @@ export function createHud(events: HudControls): Hud {
         funpark: view.funpark ?? null,
         skatepark: view.skatepark ?? null,
         seaworld: view.seaworld ?? null,
+        dwelling: view.dwelling ?? null,
       });
       if (sigCache.logi !== logiSig) {
         sigCache.logi = logiSig;
@@ -2321,6 +2330,23 @@ export function createHud(events: HudControls): Hud {
           world.className = "sk-park";
           world.append(go);
           logiNodes.push(world);
+        }
+        if (!view.dwelling) inspector.querySelector("#insp-dwelling")?.remove();
+        else {
+          const { cell, acts } = view.dwelling;
+          const home = document.createElement("div");
+          home.className = "sk-park insp-own";
+          for (const { act, text } of acts) {
+            const go = document.createElement("button");
+            go.type = "button";
+            go.className = act === "enter" ? "go" : "edit";
+            go.textContent = text;
+            go.addEventListener("click", () => events.onDwelling?.(cell, act));
+            home.append(go);
+          }
+          home.id = "insp-dwelling";
+          inspector.querySelector("#insp-dwelling")?.remove();
+          stats.before(home);
         }
         if (view.skatepark) {
           const { cell } = view.skatepark;
@@ -3586,6 +3612,9 @@ function cityPoliticsPanel(
 /** All snow cannons together; `mode` only when they all have the same one. */
 export interface SnowSystemView { total: number; running: number; mode: SnowCannonMode | null }
 
+/** Skis as worn, so snowblades from the rental keep their name. */
+const kitText = (ski: boolean): string => (ski ? (myKit().kind === "board" ? "Ski fahren" : rideText()) : "Snowboard fahren");
+
 function skiResortPanel(
   snowDepthCm: number,
   onStartDropIn: () => void,
@@ -3606,20 +3635,26 @@ function skiResortPanel(
   const actions = document.createElement("div");
   actions.className = "insp-harbor-actions";
 
-  const dropBtn = document.createElement("button");
-  dropBtn.type = "button";
-  dropBtn.className = "insp-harbor-launch insp-ski-ride";
-  dropBtn.textContent = rideText();
-  dropBtn.dataset.kit = "";
-  dropBtn.addEventListener("click", () => onStartDropIn());
+  const rides = [false, true].map((ski) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insp-harbor-launch insp-ski-ride";
+    btn.dataset.ski = ski ? "1" : "";
+    btn.textContent = kitText(ski);
+    btn.addEventListener("click", () => {
+      pickSort(ski);
+      onStartDropIn();
+    });
+    return btn;
+  });
 
   const liftBtn = document.createElement("button");
   liftBtn.type = "button";
   liftBtn.className = "insp-harbor-launch";
-  liftBtn.textContent = "Sessellift hoch";
+  liftBtn.textContent = "Erst mit dem Sessellift hoch";
   liftBtn.addEventListener("click", () => onStartLift());
 
-  actions.append(dropBtn, liftBtn);
+  actions.append(...rides, liftBtn);
   wrap.append(head, actions);
   return wrap;
 }
@@ -3647,8 +3682,7 @@ function rentalPanel(): HTMLElement {
     btn.addEventListener("click", () => {
       for (const other of list.querySelectorAll(".insp-treat")) other.setAttribute("aria-pressed", String(other === btn));
       pickKit(index);
-      const ride = document.querySelector<HTMLElement>(".insp-ski-ride[data-kit]");
-      if (ride) ride.textContent = rideText();
+      for (const ride of document.querySelectorAll<HTMLElement>(".insp-ski-ride")) ride.textContent = kitText(ride.dataset.ski !== "");
     });
     list.append(btn);
   });

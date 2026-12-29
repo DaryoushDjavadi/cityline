@@ -71,6 +71,8 @@ export class FestLayer {
   private time = 0;
   private readonly sky: { points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; way: Float32Array; age: number; life: number; from: THREE.Vector3; tall: number; burst: boolean }[] = [];
   private nextShell = 0;
+  private readonly ray = new THREE.Raycaster();
+  private readonly at = new THREE.Vector2();
 
   constructor() { this.group.name = "fests"; }
 
@@ -92,6 +94,19 @@ export class FestLayer {
     }
     for (const id of gone) this.drop(id);
     this.city = city;
+  }
+
+  /** The feast under the pointer, and how far away. */
+  pick(camera: THREE.Camera, x: number, y: number): { fest: Fest; distance: number } | null {
+    if (this.scenes.size === 0) return null;
+    this.ray.setFromCamera(this.at.set(x, y), camera);
+    let best: { fest: Fest; distance: number } | null = null;
+    for (const { group, fest } of this.scenes.values()) for (const hit of this.ray.intersectObject(group, true)) {
+      if (!hit.object.visible || (hit.object as THREE.Mesh).material === undefined || ((hit.object as THREE.Mesh).material as THREE.Material).blending === THREE.AdditiveBlending) continue;
+      if (!best || hit.distance < best.distance) best = { fest, distance: hit.distance };
+      break;
+    }
+    return best;
   }
 
   private drop(id: number): void {

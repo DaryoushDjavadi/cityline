@@ -64,6 +64,9 @@ body[data-photo="on"] canvas { filter: var(--photo-look, none); }
 .fe-now small { font-size: 14px; }
 .fe-now p { color: var(--ls-tinte); }
 .fe-now > div { display: flex; gap: 8px; }
+.fe-now > .fe-bar { display: block; height: 10px; border-radius: 5px; background: rgba(48, 35, 45, 0.16); overflow: hidden; }
+.fe-bar i { display: block; height: 100%; background: var(--ls-rot); }
+.fe-acts { display: flex; gap: 8px; }
 .fe-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .fe-list li { display: flex; justify-content: space-between; font-size: 15px; font-variant-numeric: tabular-nums; }
 

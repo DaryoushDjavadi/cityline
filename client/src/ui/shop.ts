@@ -198,6 +198,14 @@ function paintBoard(canvas: HTMLCanvasElement, index: number): void {
 
 /** Small note after a ride: what came in and what is there now. Several amounts become one. */
 export function mountCoinNote(open: () => void): void {
+  const chip = document.querySelector<HTMLElement>("#mark-coins")!;
+  const show = (): void => {
+    chip.innerHTML = coins(wallet.coins);
+    chip.setAttribute("aria-label", `Deine Taler: ${number(wallet.coins)}. Laden öffnen`);
+  };
+  chip.addEventListener("click", open);
+  wallet.watch(show);
+  show();
   const note = document.createElement("button");
   note.id = "coin-note";
   note.type = "button";

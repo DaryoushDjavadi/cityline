@@ -220,6 +220,22 @@ function makeSnowPoleTexture(): THREE.CanvasTexture | null {
 }
 
 /** Small high-contrast meter plate ("1m" / "2m") mounted on Schwarzwald snow-depth poles. */
+/** Readable from the front and from behind. */
+function bothSides(front: THREE.BufferGeometry): THREE.BufferGeometry {
+  const back = front.clone().rotateY(Math.PI);
+  const count = front.getAttribute("position").count;
+  const geo = new THREE.BufferGeometry();
+  for (const name of ["position", "normal", "uv"]) {
+    const [a, b] = [front.getAttribute(name), back.getAttribute(name)];
+    geo.setAttribute(name, new THREE.Float32BufferAttribute([...a.array, ...b.array], a.itemSize));
+  }
+  const index = [...front.getIndex()!.array];
+  geo.setIndex([...index, ...index.map((i) => i + count)]);
+  front.dispose();
+  back.dispose();
+  return geo;
+}
+
 function makeMeterPlateTexture(label: string): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
   const c = document.createElement("canvas");
@@ -330,7 +346,7 @@ export class SkiResortLayer {
   private readonly cableUnitGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 5);
   private readonly pistePoleGeo = new THREE.CylinderGeometry(0.08, 0.085, 2.55, 8);
   private readonly poleCapGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.14, 8);
-  private readonly meterPlateGeo = new THREE.PlaneGeometry(0.56, 0.32);
+  private readonly meterPlateGeo = bothSides(new THREE.PlaneGeometry(0.56, 0.32));
   private readonly snowMoundGeo = new THREE.SphereGeometry(1, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2);
   private readonly snowPoleMat: THREE.MeshStandardMaterial;
   private readonly reflectorMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x8a5200, emissiveIntensity: 0.45, roughness: 0.3 });
@@ -354,8 +370,8 @@ export class SkiResortLayer {
       emissive: 0x220806,
       emissiveIntensity: 0.14,
     });
-    this.plate1mMat = new THREE.MeshBasicMaterial({ map: p1Tex ?? undefined, color: 0xffffff, side: THREE.DoubleSide });
-    this.plate2mMat = new THREE.MeshBasicMaterial({ map: p2Tex ?? undefined, color: 0xffffff, side: THREE.DoubleSide });
+    this.plate1mMat = new THREE.MeshBasicMaterial({ map: p1Tex ?? undefined, color: 0xffffff });
+    this.plate2mMat = new THREE.MeshBasicMaterial({ map: p2Tex ?? undefined, color: 0xffffff });
     this.sharedGeos = new Set<THREE.BufferGeometry>([
       this.poleCapGeo,
       this.meterPlateGeo,

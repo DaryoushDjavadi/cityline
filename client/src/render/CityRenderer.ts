@@ -54,6 +54,7 @@ import {
   waterOutageBadges,
   festCells,
   isDeco,
+  isOwnHome,
   isBeach,
   isBridge,
   isLine,
@@ -8745,7 +8746,7 @@ function isHubService(kind: number): boolean {
 
 /** Any standing service building that takes power/water (civic, landmark, hub), not plants, lamps or zoo parts. */
 function isCivicSupply(kind: number): boolean {
-  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && !isPlant(kind) && kind !== ServiceKind.Battery && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && kind !== ServiceKind.Seaworld && kind !== ServiceKind.SeaworldPart && !isDeco(kind);
+  return kind !== ServiceKind.None && kind !== ServiceKind.Lamp && !isPlant(kind) && kind !== ServiceKind.Battery && kind !== ServiceKind.Water && kind !== ServiceKind.TierparkPart && kind !== ServiceKind.AirportPart && kind !== ServiceKind.Skatepark && kind !== ServiceKind.SkateparkPart && kind !== ServiceKind.Seaworld && kind !== ServiceKind.SeaworldPart && !isDeco(kind) && !isOwnHome(kind);
 }
 
 /** Sprung zur Seite, Meter pro Sekunde. */

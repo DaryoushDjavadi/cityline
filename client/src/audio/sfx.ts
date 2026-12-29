@@ -40,6 +40,7 @@ export type Sound =
   | "stepStreet" | "stepGrass" | "stepSand" | "stepSnow" | "stepWood" | "stepWater" | "landSnow"
   | "dolphin" | "whale" | "manatee" | "cow" | "rooster" | "dog" | "owl"
   | "wave" | "townBell" | "liftMast" | "horn" | "bikeBell"
+  | "meow" | "piano" | "record" | "bell"
   | "tap" | "tab" | "open" | "close";
 
 /** Sounds that go on as long as they are asked for every frame. */

@@ -384,7 +384,7 @@ export class WaterRide {
     const { body } = this;
     this.start = { x: body.x, z: body.z, yaw: body.yaw };
     playSfx("toggle");
-    this.say("Start gesetzt", "good");
+    this.say("Marker gesetzt", "good");
   }
 
   get models(): THREE.Object3D[] { return this.craft ? [this.craft.root] : []; }
@@ -476,8 +476,8 @@ export class WaterRide {
         </div>
         <div class="sk-actions">
           <button type="button" class="sk-btn" data-a="cam">${rideButtonInner("camera", `Kamera: ${this.views.name}`)}</button>
-          <button type="button" class="sk-btn" data-a="mark" title="Startpunkt hierher setzen (T)">${rideButtonInner("flag", "Start hier")}</button>
-          <button type="button" class="sk-btn" data-a="reset">${rideButtonInner("spot", "Zum Start")}</button>
+          <button type="button" class="sk-btn" data-a="mark" title="Marker hierher setzen (T)">${rideButtonInner("flag", "Marker setzen")}</button>
+          <button type="button" class="sk-btn" data-a="reset">${rideButtonInner("spot", "Zum Marker")}</button>
           <button type="button" class="sk-btn sk-exit" data-a="exit" aria-label="Beenden">${rideButtonInner("exit", "Beenden")}</button>
         </div>
       </div>

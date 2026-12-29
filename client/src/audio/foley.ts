@@ -242,6 +242,48 @@ export class Foley {
         }
         break;
       }
+      case "meow": {
+        const o = this.place(near, level, pan);
+        const mouth = this.ctx.createBiquadFilter();
+        mouth.type = "bandpass";
+        mouth.Q.value = 2.2;
+        mouth.frequency.setValueAtTime(900, t);
+        mouth.frequency.linearRampToValueAtTime(1900, t + 0.18);
+        mouth.frequency.linearRampToValueAtTime(800, t + 0.55);
+        mouth.connect(o);
+        this.tone(mouth, t, [[0, 520 * bend], [0.16, 760 * bend], [0.34, 700 * bend], [0.58, 430 * bend]], 0.13, 0.62, "sawtooth", 0.07);
+        break;
+      }
+      // ------------------------------------------------ at home
+      case "bell": {
+        const o = this.place(near, level, pan);
+        for (const [at, f] of [[0, 659.3], [0.42, 523.3]] as const) for (const [k, v] of [[1, 0.16], [2, 0.05], [3, 0.03]] as const) this.tone(o, t + at, [[0, f * k], [1.1, f * k]], v, 1.2 / k, "sine", 0.004);
+        break;
+      }
+      case "piano": {
+        const o = this.place(near, level, pan);
+        const start = [0, 3, 5, 7][Math.floor(r() * 4)]!;
+        for (const [i, step] of [0, 4, 7, 12, 11, 7, 9, 12].entries()) {
+          const f = 261.6 * 2 ** ((step + start) / 12);
+          this.tone(o, t + i * 0.17, [[0, f], [0.9, f]], 0.09, 0.95, "triangle", 0.004);
+          this.tone(o, t + i * 0.17, [[0, f * 2], [0.5, f * 2]], 0.025, 0.5, "sine", 0.003);
+        }
+        break;
+      }
+      case "record": {
+        // Two slow bars: bass, soft chords and the needle in the groove
+        const o = this.place(near, level, pan);
+        for (const [bar, [root, third]] of ([[174.6, 4], [146.8, 3], [196, 4], [130.8, 4]] as const).entries()) {
+          const at = t + bar * 1.2;
+          this.tone(o, at, [[0, root / 2], [0.5, root / 2]], 0.1, 0.6, "sine", 0.01);
+          this.tone(o, at + 0.75, [[0, (root / 2) * 1.5], [0.3, (root / 2) * 1.5]], 0.07, 0.35, "sine", 0.01);
+          for (const beat of [0.3, 0.9]) for (const step of [0, third, 7, 10 + (third - 3)]) { const f = root * 2 ** (step / 12) * 2; this.tone(o, at + beat, [[0, f], [0.25, f]], 0.018, 0.3, "triangle", 0.012); }
+          this.hit(o, at + 0.3, 6000, 1, 0.02, 0.05);
+          this.hit(o, at + 0.9, 6000, 1, 0.02, 0.05);
+        }
+        for (let i = 0; i < 9; i += 1) this.hit(o, t + r() * 4.7, 3000 + r() * 2500, 5, 0.012, 0.008);
+        break;
+      }
       case "owl": {
         const o = this.place(far, level, pan);
         for (const [at, len] of [[0, 0.24], [0.42, 0.12], [0.6, 0.55]] as const) this.tone(o, t + at, [[0, 330 * bend], [len, 306 * bend]], 0.045, len, "sine", 0.05);

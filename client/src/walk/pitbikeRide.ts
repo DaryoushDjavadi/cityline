@@ -333,7 +333,7 @@ export class PitbikeRide {
 
   /** Session marker: from here every new try starts. */
   private mark(): void {
-    if (!this.host || this.airborne || this.crashTimer > 0) return;
+    if (!this.host || this.crashTimer > 0) return;
     this.origin = { x: this.x, z: this.z, yaw: this.yaw };
     this.marker.set(this.host.scene, { x: this.x, y: this.y, z: this.z, yaw: this.yaw });
     playSfx("toggle");
@@ -875,8 +875,8 @@ export class PitbikeRide {
         '</div>' +
         '<div class="pb-top-btns">' +
           '<button type="button" class="pb-btn pb-cam" title="Ansicht wechseln (C)">' + rideButtonInner("camera", this.camMode === "1p" ? "3. Person" : "1. Person") + '</button>' +
-          '<button type="button" class="pb-btn" data-pb-act="mark" title="Startpunkt hierher setzen (T)">' + rideButtonInner("flag", "Start hier") + '</button>' +
-          '<button type="button" class="pb-btn" data-pb-act="spot" title="Zurück zum Start (R)">' + rideButtonInner("spot", "Zum Start") + '</button>' +
+          '<button type="button" class="pb-btn" data-pb-act="mark" title="Marker hierher setzen (T)">' + rideButtonInner("flag", "Marker setzen") + '</button>' +
+          '<button type="button" class="pb-btn" data-pb-act="spot" title="Zurück zum Start (R)">' + rideButtonInner("spot", "Zum Marker") + '</button>' +
           '<button type="button" class="pb-btn pb-exit" title="Absteigen">' + rideButtonInner("exit", "Absteigen") + '</button>' +
         '</div>' +
       '</div>' +

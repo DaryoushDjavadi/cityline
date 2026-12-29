@@ -130,6 +130,8 @@ export interface BuildConfirmView {
   name: string;
   /** Primary confirm button label, e.g. "Bauen · 120 €" or "Hier hin". */
   confirmLabel: string;
+  /** Paid with own money: always asks. */
+  asks?: boolean;
   /** Status text under the name (green when valid, amber hint, red reason). */
   line: string;
   tone: "good" | "warn" | "bad";
@@ -226,7 +228,7 @@ export function mountBuildConfirmBar(
       + '<button type="button" class="bcb-btn bcb-cancel" data-bcb="cancel" aria-label="Abbrechen" title="Abbrechen (Esc)">' + ICON_CANCEL + '</button>'
       + rotBtn
       + '<button type="button" class="bcb-btn bcb-ok" data-bcb="confirm"' + (view.ok ? "" : " disabled") + '>' + ICON_CHECK + '<span>' + escapeHtml(view.confirmLabel) + '</span></button>'
-      + (options.onAlways && !view.parts && view.ok ? '<button type="button" class="bcb-always" data-bcb="always" title="Ab jetzt ohne Nachfrage bauen">Immer sofort</button>' : "")
+      + (options.onAlways && !view.parts && !view.asks && view.ok ? '<button type="button" class="bcb-always" data-bcb="always" title="Ab jetzt ohne Nachfrage bauen">Immer sofort</button>' : "")
       + '</div>';
     setHtml(bar, html);
     bar.dataset.state = view.ok ? "ok" : "bad";

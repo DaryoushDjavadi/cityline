@@ -34,6 +34,7 @@ import { applySea } from "./sea.ts";
 import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyTrain, isRail } from "./monorail.ts";
 import { changePlaces } from "./places.ts";
+import { changeHomes } from "./home.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
@@ -69,6 +70,7 @@ import {
   type ServiceId,
   type ZoneId,
   isDeco,
+  isOwnHome,
   isSpread,
 } from "./types.ts";
 
@@ -596,7 +598,7 @@ export function placeBlockReason(
     if ((action === "line" || action === "pipe") && (isLine(city, index) || isPipe(city, index))) return "Hier liegt schon eine Leitung.";
     return "Leitung geht hier nicht.";
   }
-  if (action === "bulldoze") return "Hier gibt es nichts abzureißen.";
+  if (action === "bulldoze") return isOwnHome(city.services[index]) ? "Hier wohnt jemand. Tippe das Haus an, um es abzubauen." : "Hier gibt es nichts abzureißen.";
   if (extra?.kind === ServiceKind.Lamp) {
     if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
     if (city.levels[index] > 0 || city.zones[index] !== Zone.None) return "Auf Gebäuden keine Laterne.";
@@ -636,7 +638,7 @@ export function placeBlockReason(
   if (isBeach(city, index) && skiKind(extra?.kind)) return "Skigebiet und Funpark gehören auf den Berg, nicht an den Strand.";
   if (isRoad(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
-  if (isDeco(extra?.kind)) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
+  if (isDeco(extra?.kind) || isOwnHome(extra?.kind)) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
   if (landmark) return landmark;
   const park = extra?.kind !== undefined ? tierparkBlock(city, extra.kind) : null;
@@ -763,6 +765,8 @@ export function canPlace(
     return nearRoad(city, index);
   }
   if (action === "bulldoze") {
+    // Somebody lives there: only they and their friends take it down
+    if (isOwnHome(city.services[index])) return false;
     return (
       isRoad(city, index) ||
       isLine(city, index) ||
@@ -789,7 +793,7 @@ export function canPlace(
   if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
-  if (isDeco(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;
+  if (isDeco(extra?.kind) || isOwnHome(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;
   // Clean power needs no street
   if (extra?.kind === ServiceKind.WindTurbine || extra?.kind === ServiceKind.SolarPark || extra?.kind === ServiceKind.Battery) {
     return city.levels[index] === 0 && city.zones[index] === Zone.None && plantProblem(city, index, extra.kind) === null;
@@ -884,7 +888,7 @@ const FIXED_SERVICES: readonly number[] = [
 export function movableCell(city: CityState, index: number): boolean {
   if (index < 0 || index >= city.services.length) return false;
   const kind = city.services[index];
-  if (kind !== ServiceKind.None) return !FIXED_SERVICES.includes(kind);
+  if (kind !== ServiceKind.None) return !FIXED_SERVICES.includes(kind) && !isOwnHome(kind);
   return city.levels[index] > 0 && city.zones[index] !== Zone.None;
 }
 
@@ -1105,7 +1109,7 @@ function setFunparkTune(city: CityState, index: number, raw: unknown): void {
 export function applyCommand(city: CityState, command: Command): ApplyResult {
   const runs = runSignature(city);
   const result = carryOut(city, command);
-  if (result.ok && (command.type === "build" || command.type === "zone" || command.type === "service" || command.type === "bulldoze" || command.type === "move")) settleShore(city, result.applied);
+  if (result.ok && (command.type === "build" || command.type === "zone" || command.type === "service" || command.type === "home" || command.type === "bulldoze" || command.type === "move")) settleShore(city, result.applied);
   // A lift came, went or moved, or somebody drew its run anew: the snow follows
   if (result.ok && runSignature(city) !== runs) {
     layRuns(city);
@@ -1484,6 +1488,37 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }
 
+  if (command.type === "home") {
+    const { home, place } = command;
+    const homes = city.progress?.homes ?? [];
+    const old = homes.find((entry) => entry.owner === command.owner && entry.kind === home.kind);
+    const no: ApplyResult = { ok: false, reason: "rejected", spent: 0, applied: [], rejected: home.cell >= 0 ? [home.cell] : [] };
+    if (home.owner !== command.owner || (!place && !old)) return no;
+    const stood = old && homeStands(city, old) ? old.cell : -1;
+    const cell = place ? home.cell : old!.cell;
+    if (place && cell >= 0 && cell !== stood && !canPlace(city, cell, "service", { kind: ownService(home.kind) })) return no;
+    const list = changeHomes(homes, { ...home, cell });
+    if (!list) return no;
+    if (place && cell !== stood) {
+      if (stood >= 0) {
+        city.services[stood] = ServiceKind.None;
+        city.budget[stood] = 100;
+        clearBuildingRot(city, stood);
+        applied.push(stood);
+      }
+      if (cell >= 0) {
+        city.services[cell] = ownService(home.kind);
+        city.budget[cell] = 100;
+        city.skills[cell] = 0;
+        applied.push(cell);
+      }
+    }
+    if (place && cell >= 0 && command.rot !== undefined) setBuildingRot(city, cell, command.rot);
+    ensureProgress(city).homes = list;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied, rejected: [] };
+  }
+
   if (command.type === "route") {
     const list = changeRoutes(city.progress?.routes ?? [], command.id, command.route, (x, z, room) => waterAround(city, x, z, room));
     if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
@@ -1529,6 +1564,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "service") {
     const index = command.kind === ServiceKind.Harbor ? resolveHarborCell(city, command.index) : command.index;
+    if (isOwnHome(command.kind)) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
     if (!canPlace(city, index, "service", { kind: command.kind, summitCell: command.summitCell })) {
       const liftBlocked =
         command.kind === ServiceKind.SkiLift &&
@@ -1857,3 +1893,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
   city.revision += 1;
   return { ok: true, reason: rejected.length > 0 ? reason : undefined, spent, applied, rejected, bonus };
 }
+
+/** The building of a player's home, and whether it is there. */
+export const ownService = (kind: number): ServiceId => (ServiceKind.OwnBungalow + kind) as ServiceId;
+export const homeStands = (city: CityState, home: { cell: number; kind: number }): boolean => home.cell >= 0 && city.services[home.cell] === ownService(home.kind);
