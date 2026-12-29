@@ -4,6 +4,7 @@ import "../train/train.css";
 export abstract class Sheet {
   protected readonly root = document.createElement("div");
   private from: Element | null = null;
+  private shownAt = 0;
 
   constructor(label: string) {
     this.root.className = "tc-back";
@@ -11,7 +12,8 @@ export abstract class Sheet {
     this.root.innerHTML = `<section class="rc" role="dialog" aria-modal="true" aria-label="${label}" tabindex="-1"><header><button type="button" class="rc-back" data-act="back" aria-label="Zurück">‹</button><h2></h2><button type="button" class="rc-x" data-act="close" aria-label="Schließen">×</button></header><div class="rc-body"></div></section>`;
     document.body.append(this.root);
     this.root.addEventListener("click", (event) => {
-      if (event.target === this.root) return this.close();
+      // The second half of a double tap that opened the card must not close it again
+      if (event.target === this.root) return performance.now() - this.shownAt > 600 ? this.close() : undefined;
       const button = (event.target as HTMLElement).closest("button");
       const act = button?.dataset.act;
       if (act === "close") this.close();
@@ -31,6 +33,7 @@ export abstract class Sheet {
     if (this.root.hidden) {
       if (document.pointerLockElement) document.exitPointerLock();
       this.from = document.activeElement;
+      this.shownAt = performance.now();
     }
     this.root.hidden = false;
     this.root.querySelector<HTMLElement>(".rc")!.focus({ preventScroll: true });

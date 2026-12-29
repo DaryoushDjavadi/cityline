@@ -14,6 +14,8 @@ export function bindAudioControls(): void {
   const speaker = document.getElementById("toggle-sound") as HTMLButtonElement | null;
   const master = document.getElementById("snd-master") as HTMLInputElement | null;
   const on = document.getElementById("snd-on") as HTMLInputElement | null;
+  const songs = document.getElementById("snd-songs-on") as HTMLInputElement | null;
+  songs?.addEventListener("change", () => setAudioSettings({ songsOn: songs.checked }));
   const paint = (s: AudioSettings) => {
     if (speaker) {
       speaker.dataset.muted = s.muted ? "1" : "0";
@@ -26,6 +28,10 @@ export function bindAudioControls(): void {
     if (master) {
       master.value = String(Math.round(s.master * 100));
       master.disabled = s.muted;
+    }
+    if (songs) {
+      songs.checked = s.songsOn;
+      songs.disabled = s.muted || !s.musicOn;
     }
     for (const pair of PAIRS) {
       const toggle = document.getElementById(pair.toggle) as HTMLInputElement | null;

@@ -442,6 +442,14 @@ body[data-menu="closed"] #rail { display: none; }
   scrollbar-width: thin;
   scrollbar-color: #f3b9a6 transparent;
 }
+/* Sportarten: ein Reiter, darin noch einmal wählen */
+.build-subs { position: sticky; top: -10px; z-index: 2; display: flex; justify-content: center; gap: 4px; margin: -10px -10px 8px; padding: 6px 8px; background: var(--ls-rot-tief); }
+.build-subs[hidden], .build-sub[hidden] { display: none; }
+.build-sub { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: none; color: #fff; font: 700 15px/1 var(--cl-text); cursor: pointer; touch-action: manipulation; }
+.build-sub .tab-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.build-sub.active { background: var(--ls-karte); color: var(--ls-tinte); }
+@media (hover: hover) { .build-sub:not(.active):hover { background: rgb(255 255 255 / 0.16); } }
+@media (max-width: 760px) { .build-subs { gap: 2px; padding: 5px 4px; } .build-sub { flex: 1 1 auto; padding: 0 4px; font-size: 14px; } .build-sub .tab-glyph { display: none; } }
 .build-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .build-grid[hidden] { display: none; }
 .build-item {
@@ -587,6 +595,9 @@ body[data-demand="closed"] #demand { display: none; }
   #topbar { top: max(8px, env(safe-area-inset-top)); flex-wrap: nowrap; }
   #quest, #flaggen { order: 0; }
   .build-grids { max-height: 152px; }
+  .build-grids:has(.build-subs:not([hidden])) { max-height: 176px; }
+  .build-subs:not([hidden]) ~ .build-grid .build-item { height: 116px; }
+  .build-subs:not([hidden]) ~ .build-grid .build-item-bild { width: 56px; height: 56px; }
   .build-tab { height: 38px; }
   .build-tab.active { height: 42px; }
   @media (min-width: 1000px) { .build-tab:not(.active) .tab-label { display: inline; font-size: 13px; } }
@@ -1890,6 +1901,23 @@ body[data-home="on"] #mini-map { display: none; }
 }
 
 @media (max-width: 480px) { .marken { flex-wrap: wrap; gap: 8px; } }
+/* Strom: oben, was erzeugt wird, darunter, was die Stadt braucht */
+#mark-power { flex: none; gap: 5px; padding: 0 14px 0 9px; }
+#mark-power svg { width: 24px; height: 24px; fill: var(--ls-gelb); stroke: var(--ls-gelb-tief); stroke-width: 1.6; stroke-linejoin: round; }
+#mark-power span { display: grid; gap: 2px; text-align: right; }
+#mark-power b { font-size: 16px; }
+#power-made { color: #2b7a4b; }
+#mark-power[data-tone="near"] #power-need { color: #9a5b00; }
+#mark-power[data-tone="bad"] #power-need { color: var(--ls-rot-text); }
+#mark-power[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--ls-petrol); }
+@media (max-height: 520px) { #mark-power { position: absolute; left: 0; top: 52px; height: 44px; } }
+@media (max-width: 760px) and (min-height: 521px) { #mark-power { order: 1; height: 44px; margin-top: 1px; padding: 0 10px 0 7px; } }
+/* Strom, Glocke, Uhr, Menü und Auftrag passen auch auf schmale Handys in eine Zeile */
+@media (max-width: 480px) { #topbar { column-gap: 6px; } .top-right { gap: 5px; } #dial { width: 50px; height: 50px; } #quest[data-collapsed="on"] .quest-main { padding-right: 9px; } }
+/* Das Wetter sieht man draußen */
+#weather { display: none !important; }
+/* Hochkant hat jede Zeile ihren festen Platz: Neue Hinweise und Warnungen verschieben nichts */
+@media (max-width: 760px) and (min-height: 521px) { .marken, #flaggen { flex: 1 0 100%; } #flaggen:empty { display: none; } }
 .insp-own { grid-template-columns: 1fr 1fr; padding: 0; }
 .insp-own .go { grid-column: 1 / -1; }
 #insp-dwelling { padding: 12px 16px 2px; }

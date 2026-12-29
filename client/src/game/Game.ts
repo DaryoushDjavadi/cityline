@@ -24,7 +24,8 @@ import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
-import { playRecord, recordLevel } from "../audio/sfx.ts";
+import { Soundtrack, type TunePlace } from "../audio/soundtrack.ts";
+import { hideSong, showSong } from "../ui/songChip.ts";
 import { WeddingShow } from "./weddingShow.ts";
 import { WedSheet, type WedPlace } from "../ui/wedSheet.ts";
 import { SONGS } from "../audio/songs.ts";
@@ -82,7 +83,7 @@ import { createHud, type HomeAct, type InspectStat, type InspectTrade, type Insp
 import { wallet } from "./wallet.ts";
 import { mountCoinNote, paintShopItem, Shop } from "../ui/shop.ts";
 import { buildSound } from "../audio/materials.ts";
-import { listenToMenus, loopSound, playSfx, playSound, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio, type Sound } from "../audio/sfx.ts";
+import { getAudioSettings, listenToMenus, loopSound, playRecord, playSfx, playSound, recordLevel, setAudioMode, setAudioSettings, unlockAudio, updateAudioScene, updateRideAudio, type Sound } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
 import { mountEyeSetting } from "../walk/eyeCam.ts";
@@ -3014,6 +3015,7 @@ export class Game {
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
     const simDt = dt * gameSpeed();
     this.wedding.call();
+    this.stepTunes(time);
     if (this.parkView.isOpen) {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
       this.plane.update(dt, this.city);
@@ -11320,7 +11322,7 @@ export class Game {
     if (!this.playing || !this.activeCityId || this.playKind === "level" || (this.mode === "multi" && !this.cityReady)) return;
     const now = performance.now();
     if (this.greetAt > 0) {
-      if (now < this.greetAt || !this.cityHudShown() || document.querySelector("#lobby")?.hasAttribute("hidden") === false || document.querySelector("#news, [role='dialog']:not([hidden]):not([hidden] *)")) return;
+      if (now < this.greetAt || !wallet.settled || !this.cityHudShown() || document.querySelector("#lobby")?.hasAttribute("hidden") === false || document.querySelector("#news, [role='dialog']:not([hidden]):not([hidden] *)")) return;
       this.greetAt = 0;
       if (!new URLSearchParams(location.search).has("e2e")) this.greet(false);
     } else if (now - this.leftAt > 20_000) {
@@ -11335,8 +11337,9 @@ export class Game {
     const old = this.activeCityId ? leftBehind(localStorage, this.activeCityId) : null;
     const back = !asked && old !== null && Date.now() - old.at > AWAY_MS;
     // Nobody gets a card in the very first minutes of an island
-    const gift = wallet.hasGift && (meta.stats.population > 0 || old !== null);
-    if (!back && !gift) return;
+    const gift = wallet.hasGift && (asked || meta.stats.population > 0 || old !== null);
+    if (asked) this.bell.drop("gift");
+    if (!back && !gift && !asked) return;
     const goal = back && !this.city.relaxed ? currentGoal(this.city.goals) : null;
     const me = this.myName().toLocaleLowerCase("de-DE");
     this.welcome.show({
@@ -11345,7 +11348,8 @@ export class Game {
       changes: back ? changesSince(old, this.leftNow(meta)) : [],
       friends: back ? this.lastPlayed.filter((friend) => friend.seen && friend.seen.at > old.at && friend.seen.city === this.cityLabel() && friend.name.toLocaleLowerCase("de-DE") !== me).map((friend) => friend.name).slice(0, 3) : [],
       next: !goal && back && this.pass.next ? { title: `Schon probiert? ${this.pass.next.title}`, text: `${this.pass.next.text} Noch ${STAMPS.length - this.pass.count} Stempel fehlen dir.`, open: () => this.passCard.show() } : goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
-      gift,
+      gift: gift || (asked ? "gone" : false),
+      unpack: asked,
     });
   }
 
@@ -11353,6 +11357,7 @@ export class Game {
     const gift = wallet.takeGift();
     this.bell.drop("gift");
     if (!gift) return null;
+    this.bell.add({ icon: "gift", title: `Im Tagesgeschenk: ${"coins" in gift ? `${gift.coins} Taler` : shopItem(gift.item)!.name}`, text: "coins" in gift ? "Liegt auf deinem Konto" : "Gehört jetzt dir" });
     if ("coins" in gift) return { gift, name: `${gift.coins} Taler`, use: gift.coins >= 300 ? "Glückstag!" : "Für den Laden und dein Zuhause", picture: null };
     const item = shopItem(gift.item)!;
     const use = item.kind === "home" ? "Für dein Zuhause, zum Hinstellen" : item.kind === "wear" ? "Zum Anziehen, im Laden unter Klamotten" : "Für deine Bretter, im Laden unter Designs";
@@ -12127,6 +12132,52 @@ export class Game {
   private pairOf(who: string | null): string | null {
     const pair = coupleOf(this.city.progress?.couples, who);
     return pair && who ? partnerOf(pair, who).id : null;
+  }
+  private tunesAt = 0;
+  readonly tunes = new Soundtrack(
+    (song) => {
+      playRecord(song);
+      recordLevel(0.62, 1);
+    },
+    (name) => showSong(name, {
+      next: () => this.tunes.skip(performance.now() / 1000),
+      off: () => {
+        setAudioSettings({ songsOn: false });
+        this.tunes.stop();
+        hideSong();
+        this.flash("Lieder aus. Wieder an: Einstellungen, Klang.");
+      },
+    }),
+  );
+  private stepTunes(time: number): void {
+    if (time - this.tunesAt < 400) return;
+    this.tunesAt = time;
+    const { musicOn, songsOn, muted } = getAudioSettings();
+    const place = musicOn && songsOn && !muted && !this.wedding.active && !this.homeView?.active ? this.tunePlace() : null;
+    // At home and at a wedding somebody else puts the record on
+    if (!place && this.tunes.song >= 0 && (this.wedding.active || this.homeView?.active)) {
+      this.tunes.song = -1;
+      this.tunes.stop();
+      return hideSong();
+    }
+    this.tunes.step(place, time / 1000);
+    if (this.tunes.song < 0) hideSong();
+  }
+  private tunePlace(): TunePlace | null {
+    if (!this.playing) return null;
+    if (this.parkView.isOpen) return "park";
+    if (this.dive?.active || this.seaworld?.active) return "sea";
+    if (this.mineScene?.active) return null;
+    if (this.balloon.active || this.plane.active) return "air";
+    if (this.surfRide.active) return "surf";
+    if (this.trainRide.active) return "train";
+    if (this.waterRide.active) return this.waterRide.body.kind === "sail" || this.waterRide.body.kind === "dolphin" ? "sail" : "water";
+    if (this.wakeboardRide.active) return "wake";
+    if (this.snowboardRide.active) return "snow";
+    if (this.skateRide.active) return "skate";
+    if (this.pitbikeRide.active) return "moto";
+    if (this.landRide.active) return this.landRide.body.kind === "sled" ? "snow" : this.landRide.body.kind;
+    return this.landGuest.active ? "car" : null;
   }
   readonly wedding: WeddingShow = new WeddingShow({
     fests: () => this.view.fests,

@@ -7,6 +7,25 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.291.0",
+    at: "29. Dez 2026, 23:05 Uhr",
+    title: "Mehr Musik",
+    items: [
+      "Acht neue Lieder. Surfen, Skaten, Schnee, Pitbike, Auto, Einschienenbahn, Fliegen, Tauchen und der Park haben jetzt eigene Musik.",
+      "Beim Start siehst du kurz, was läuft. Dort springst du zum nächsten Lied oder schaltest die Lieder aus.",
+      "Wieder an oder leiser geht es in den Einstellungen unter Klang.",
+      "Alle neuen Lieder gibt es auch auf dem Plattenspieler zuhause.",
+      "Baumenü aufgeräumt: Skaten, Pitbike, Wakeboard, Surfen und Skigebiet stecken jetzt zusammen im Reiter „Sport“. Darin wählst du die Sportart.",
+      "Tagesgeschenk: Tippst du in der Glocke darauf, geht es jetzt sofort auf. Was drin war, steht danach in den Hinweisen.",
+      "Baufirma: Du kannst mehrere Bauarbeiter hintereinander einstellen, ohne die Karte neu zu öffnen. Das galt auch für andere Einstell- und Handelsknöpfe.",
+      "Räder von Geländewagen, Pickup, Kombi, Polizeiwagen, Bagger und Walze laufen wieder rund.",
+      "Strom steht jetzt immer oben: erzeugt (+) und gebraucht (−). Fehlt etwas, wird die Zahl rot. Antippen zeigt das Stromnetz auf der Karte.",
+      "Das Wettersymbol an der Uhr ist weg.",
+      "Ein Doppeltipp schließt eine eben geöffnete Karte nicht mehr aus Versehen.",
+      "Handy hochkant: Uhr, Glocke und Menü bleiben oben an ihrem Platz, auch wenn Wasser oder Nahrung fehlt. Gefundene Taler verdecken die Meldung darunter nicht mehr.",
+    ],
+  },
+  {
     version: "0.290.0",
     at: "29. Dez 2026, 22:47 Uhr",
     title: "Willst du mich heiraten?",

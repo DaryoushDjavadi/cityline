@@ -17,6 +17,8 @@ export class PlayerWallet {
   private hooks: WalletHooks | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private busy = false;
+  /** The server has answered once (or cannot be reached): only now is it certain what is still to come. */
+  settled = false;
   private readonly listeners = new Set<() => void>();
   /** Earned just now, for the small coin note. */
   onEarn: ((amount: number) => void) | null = null;
@@ -30,6 +32,7 @@ export class PlayerWallet {
     this.hooks = hooks;
     if (this.profile === profileId) return;
     this.profile = profileId;
+    this.settled = false;
     let old: Partial<Kept> | null = null;
     try {
       old = profileId ? JSON.parse(this.storage().getItem(this.key) ?? "null") as Partial<Kept> | null : null;
@@ -109,6 +112,7 @@ export class PlayerWallet {
     }
     this.busy = false;
     if (profile !== this.profile) return false;
+    this.settled = true;
     if (!reply?.ok) {
       if (this.kept.waiting.length > 0) this.soon(30_000);
       return false;
