@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.292.0",
+    at: "29. Dez 2026, 23:44 Uhr",
+    title: "Aufgeräumt am Handy",
+    items: [
+      "Hochkant stehen oben zwei feste Zeilen: Geld, Einwohner und Taler. Darunter Strom, Warnungen, Auftrag, Glocke, Uhr und Menü.",
+      "Fehlt Nahrung oder Wasser, siehst du am Handy ein kleines rotes Zeichen. Antippen zeigt mehr. Fehlt Strom, wird die Strom-Anzeige rot.",
+      "Ereignisse kommen am Handy als kleiner gelber Knopf am Rand. Sie verdecken Baumenü, Chat und Fenster nicht mehr.",
+      "Fenster beginnen unter den zwei Zeilen, und jedes × ist gleich groß.",
+      "Größere Knöpfe und Schrift bei den Haus-Upgrades und in den Patchnotes.",
+      "Zu Fuß: Die Auswahl des Startpunkts sieht jetzt aus wie der Rest.",
+      "PC: In den Einstellungen ist das × nicht mehr abgeschnitten.",
+    ],
+  },
+  {
     version: "0.291.0",
     at: "29. Dez 2026, 23:05 Uhr",
     title: "Mehr Musik",

@@ -212,7 +212,7 @@ body #family-dir.family-dir > .fd-head { position: sticky; top: 0; z-index: 2; p
 #chat #chat-log { min-height: 0; }
 
 @media (max-width: 760px) {
-  body #family-dir.family-dir { top: calc(env(safe-area-inset-top) + 74px); }
+  body #family-dir.family-dir { top: calc(var(--hud-bottom, 120px) + 8px); }
   body :is(#demand, #roster, #chat) { left: 8px; right: 8px; width: auto; max-width: none; }
 }
 .roster-away { margin-top: 14px; }

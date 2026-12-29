@@ -341,7 +341,7 @@ button { padding: 8px 12px; cursor: pointer; touch-action: manipulation; }
 @media (min-width: 961px) {
   #zoom-rail { right: max(278px, calc(env(safe-area-inset-right) + 268px)); }
 }
-body[data-demand="open"] #zoom-rail { right: max(278px, calc(env(safe-area-inset-right) + 268px)); }
+body[data-demand="open"] #zoom-rail { visibility: hidden; }
 body[data-inspect="on"] #zoom-rail,
 body[data-roster="on"] #zoom-rail,
 body[data-chat="on"] #zoom-rail,
@@ -3166,25 +3166,23 @@ body[data-ride="on"] .pk-toast { top: auto; bottom: 92px; }
 /* ------------------------------------------------------------ Zu Fuß: Startpunkt wählen */
 .walk-pick {
   position: fixed; z-index: 28; left: 50%; top: max(12px, env(safe-area-inset-top));
-  transform: translateX(-50%); width: min(460px, calc(100% - 24px));
-  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px;
-  border-radius: 16px; color: #f6ecd8; pointer-events: auto;
-  background: linear-gradient(180deg, rgba(58, 40, 24, 0.96), rgba(42, 30, 18, 0.96));
-  border: 1px solid rgba(232, 190, 120, 0.5);
-  box-shadow: 0 14px 32px rgba(12, 8, 4, 0.4);
+  transform: translateX(-50%); width: min(460px, calc(100% - 24px)); box-sizing: border-box;
+  display: grid; gap: 10px; padding: 14px 14px 16px; pointer-events: auto;
 }
 .walk-pick[hidden] { display: none; }
-.walk-pick-msg { margin: 0; font-size: 14px; font-weight: 650; line-height: 1.35; }
-.walk-pick-deny { margin: 0; padding: 5px 8px; border-radius: 10px; font-size: 12.5px; line-height: 1.35; background: rgba(230, 90, 70, 0.22); color: #ffd2c8; }
-.walk-pick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.walk-pick-msg { margin: 0; font: 700 17px/1.3 var(--cl-text); }
+.walk-pick-deny { margin: 0; padding: 8px 10px; border-radius: 10px; font-size: 15px; line-height: 1.35; background: #f6d3c8; color: var(--ls-rot-text); }
+.walk-pick-actions { display: grid; grid-template-columns: 1.4fr 1fr; gap: 9px; }
 .walk-pick-actions button {
-  min-height: 44px; padding: 6px 14px; border-radius: 12px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
-  color: #f6ecd8; background: rgba(255, 240, 210, 0.1); border: 1px solid rgba(232, 205, 150, 0.3);
+  min-height: 48px; padding: 6px 12px; border: 0; border-radius: 11px; font: 700 16px/1.1 var(--cl-text); cursor: pointer;
+  color: var(--ls-tinte); background: var(--ls-karte-3); box-shadow: 0 3px 0 var(--ls-kante);
 }
-.walk-pick-default { background: linear-gradient(180deg, #e8b44a, #c58a22); color: #2a1c0a; border-color: #f0cd7d; }
+.walk-pick-actions .walk-pick-default { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
 body[data-walk="on"] .walk-pick { display: none !important; }
 @media (max-width: 700px) {
-  .walk-pick { top: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
+  .walk-pick { top: auto; left: 0; right: 0; bottom: 0; width: auto; transform: none; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  body .walk-pick { border-radius: 18px 18px 0 0; }
+  body:has(.walk-pick:not([hidden])) #dock { visibility: hidden; }
 }
 
 /* ------------------------------------------------------------ Zu Fuß (Ego-Ansicht) */
