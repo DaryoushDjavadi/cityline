@@ -40,7 +40,6 @@ interface TileGroup {
   view: AvatarView | ((id: string) => AvatarView);
   /** What the tile pictures leave out, so that the choice itself can be seen. */
   hide?: Partial<AvatarConfig>;
-  move: AvatarMove;
 }
 interface SwatchGroup {
   kind: "swatches";
@@ -74,47 +73,69 @@ const TOPICS: readonly Topic[] = [
     id: "face", roll: "Nur Gesicht", label: "Gesicht", icon: svg('<circle cx="12" cy="12" r="9"/><path d="M8.5 9.5v1M15.5 9.5v1M8 14.5c2 2.6 6 2.6 8 0"/>'), view: { y: 1.36, d: 1.7, yaw: 0.22 },
     groups: [
       { kind: "swatches", label: "Hautton", field: "skin", options: AVATAR_SKINS },
-      { kind: "tiles", label: "Ausdruck", field: "expression", options: AVATAR_EXPRESSIONS, view: HEAD, move: "nod" },
-      { kind: "tiles", label: "Bart und Sommersprossen", field: "facialDetail", options: AVATAR_FACIAL_DETAILS, view: HEAD, move: "nod" },
+      { kind: "tiles", label: "Ausdruck", field: "expression", options: AVATAR_EXPRESSIONS, view: HEAD },
+      { kind: "tiles", label: "Bart und Sommersprossen", field: "facialDetail", options: AVATAR_FACIAL_DETAILS, view: HEAD },
     ],
   },
   {
     id: "hair", roll: "Nur Haare", label: "Haare", icon: svg('<path d="M3 6h18v4H3zM5 10v8M8.5 10v8M12 10v8M15.5 10v8M19 10v8"/>'), view: { y: 1.38, d: 2, yaw: 0.45 },
     groups: [
       { kind: "swatches", label: "Haarfarbe", field: "hairColor", options: AVATAR_HAIR_COLORS },
-      { kind: "tiles", label: "Frisur", field: "hairStyle", options: AVATAR_HAIR_STYLES, view: HAIR, hide: NO_HAT, move: "nod" },
+      { kind: "tiles", label: "Frisur", field: "hairStyle", options: AVATAR_HAIR_STYLES, view: HAIR, hide: NO_HAT },
     ],
   },
   {
     id: "top", roll: "Nur Oberteil", clothes: true, label: "Oberteil", icon: svg('<path d="M8 4 3 7l2 4.5 2.5-1V20h9v-9.5l2.5 1L21 7l-5-3c-1 2.6-7 2.6-8 0z"/>'), view: { y: 0.98, d: 2.5, yaw: 0.28 },
     groups: [
       { kind: "swatches", label: "Farbe", field: "shirtColor", options: AVATAR_SHIRT_COLORS },
-      { kind: "tiles", label: "Oberteil", field: "shirtStyle", options: AVATAR_SHIRT_STYLES, view: (id) => (id === "dress" ? { y: 0.76, d: 1.95, yaw: 0.3 } : { y: 0.9, d: 1.45, yaw: 0.3 }), hide: { ...NO_HAT }, move: "look" },
+      { kind: "tiles", label: "Oberteil", field: "shirtStyle", options: AVATAR_SHIRT_STYLES, view: (id) => (id === "dress" ? { y: 0.76, d: 1.95, yaw: 0.3 } : { y: 0.9, d: 1.45, yaw: 0.3 }), hide: { ...NO_HAT } },
     ],
   },
   {
     id: "bottom", roll: "Hose & Schuhe", clothes: true, label: "Hose", icon: svg('<path d="M7 3h10l1.5 18h-4.5L12 10l-2 11H5.5z"/>'), view: { y: 0.46, d: 2.4, yaw: 0.4 },
     groups: [
       { kind: "swatches", label: "Farbe", field: "pantsColor", options: AVATAR_PANTS_COLORS },
-      { kind: "tiles", label: "Hose oder Rock", field: "bottomStyle", options: AVATAR_BOTTOM_STYLES, view: { y: 0.39, d: 1.75, yaw: 0.4 }, move: "look" },
-      { kind: "tiles", label: "Schuhe", field: "shoeStyle", options: AVATAR_SHOE_STYLES, view: { y: 0.13, d: 0.85, yaw: 0.6 }, move: "hop" },
+      { kind: "tiles", label: "Hose oder Rock", field: "bottomStyle", options: AVATAR_BOTTOM_STYLES, view: { y: 0.39, d: 1.75, yaw: 0.4 } },
+      { kind: "tiles", label: "Schuhe", field: "shoeStyle", options: AVATAR_SHOE_STYLES, view: { y: 0.13, d: 0.85, yaw: 0.6 } },
     ],
   },
   {
     id: "extras", roll: "Nur Extra", clothes: true, label: "Extras", icon: svg('<path d="M5 15a7 7 0 0 1 14 0M3 15h18c0 2-3 3.5-9 3.5S3 17 3 15zM12 8V6"/>'), view: { y: 1.2, d: 2.5, yaw: 0.35 },
     groups: [
-      { kind: "tiles", label: "Dazu trägst du", field: "accessory", options: AVATAR_ACCESSORIES, view: (id) => (BEHIND.has(id) ? { y: 1, d: 1.7, yaw: 2.5 } : id === "scarf" ? { y: 1.14, d: 1.2, yaw: 0.3 } : { y: 1.44, d: 1.6, yaw: 0.4 }), move: "wave" },
+      { kind: "tiles", label: "Dazu trägst du", field: "accessory", options: AVATAR_ACCESSORIES, view: (id) => (BEHIND.has(id) ? { y: 1, d: 1.7, yaw: 2.5 } : id === "scarf" ? { y: 1.14, d: 1.2, yaw: 0.3 } : { y: 1.44, d: 1.6, yaw: 0.4 }) },
     ],
   },
   {
     id: "figure", roll: "Nur Figur", label: "Figur", icon: svg('<circle cx="12" cy="5" r="2.5"/><path d="M12 8.5V15M6.5 11h11M12 15l-3.5 6M12 15l3.5 6"/>'), view: { y: 0.86, d: 3.9, yaw: 0.3 },
     groups: [
-      { kind: "tiles", label: "Größe", field: "height", options: AVATAR_HEIGHTS, view: { y: 0.84, d: 3.45, yaw: 0.3 }, move: "hop" },
-      { kind: "tiles", label: "Statur", field: "build", options: AVATAR_BUILDS, view: { y: 0.84, d: 3.45, yaw: 0.3 }, move: "hop" },
+      { kind: "tiles", label: "Größe", field: "height", options: AVATAR_HEIGHTS, view: { y: 0.84, d: 3.45, yaw: 0.3 } },
+      { kind: "tiles", label: "Statur", field: "build", options: AVATAR_BUILDS, view: { y: 0.84, d: 3.45, yaw: 0.3 } },
       { kind: "swatches", label: "Farbe hinter deinem Bild", field: "backdrop", options: AVATAR_BACKDROPS },
     ],
   },
 ];
+
+const REACTIONS: Partial<Record<Field, readonly AvatarMove[]>> = {
+  skin: ["wink", "look", "wave", "cheeks"],
+  expression: ["wink", "tongue", "pout", "cheeks", "nod"],
+  facialDetail: ["chin", "wink", "pout", "nod"],
+  hairColor: ["shake", "comb", "wink", "tongue"],
+  hairStyle: ["shake", "comb", "nod", "pout"],
+  shirtColor: ["tug", "look", "flex", "shrug"],
+  shirtStyle: ["tug", "flex", "dance", "shrug", "spin"],
+  pantsColor: ["hitch", "dance", "look", "tongue"],
+  bottomStyle: ["hitch", "dance", "spin", "hop"],
+  shoeStyle: ["shoes", "tap", "hop"],
+  accessory: ["nod", "wink", "shrug"],
+  height: ["stretch", "hop", "shrug"],
+  build: ["flex", "dance", "hop"],
+  backdrop: ["wave", "wink", "tongue", "cheer"],
+};
+const HATS: readonly AvatarMove[] = ["hat", "wink", "nod"];
+const WORN: Record<string, readonly AvatarMove[]> = {
+  glasses: ["glasses", "wink", "nod"], sunglasses: ["glasses", "pout", "nod"], scarf: ["scarf", "wink"], backpack: ["behind", "hop"], headphones: ["dance", "nod"],
+  cap: HATS, beanie: HATS, sunhat: HATS, tophat: HATS, crown: ["hat", "pout", "wink"], flower: ["comb", "wink", "cheeks"],
+};
 
 export class AvatarEditor {
   private readonly root = document.createElement("div");
@@ -123,6 +144,7 @@ export class AvatarEditor {
   private readonly undoButton: HTMLButtonElement;
   private stage: AvatarPreviewStage | null = null;
   private config: AvatarConfig | null = null;
+  private lately: AvatarMove[] = [];
   private opts: AvatarEditorOptions | null = null;
   private topic: Topic = TOPICS[0]!;
   private past: AvatarConfig[] = [];
@@ -214,7 +236,7 @@ export class AvatarEditor {
       const group = this.topic.groups.find((g) => g.field === field)!;
       const next = group.kind === "tiles" ? value! : Number(value);
       if (config[field as Field] === next) return;
-      this.change({ ...config, [field]: next }, group.kind === "tiles" ? group.move : null);
+      this.change({ ...config, [field]: next }, this.reaction(field as Field, String(next)));
     }
   }
 
@@ -226,9 +248,21 @@ export class AvatarEditor {
       const dice = randomizeAvatar();
       const next = part ? { ...config, ...Object.fromEntries(fields.map((f) => [f, dice[f]])) } : dice;
       if (avatarKey(next) === avatarKey(config)) continue;
-      this.change(next, part === "topic" ? "look" : "spin");
+      this.change(next, part === "topic" ? this.reaction(this.topic.groups[this.topic.groups.length - 1]!.field, "") : this.pick(["spin", "dance", "cheer"]));
       return;
     }
+  }
+
+  /** What the figure does about a new choice: it fits the choice and is never the same twice in a row. */
+  private reaction(field: Field, value: string): AvatarMove {
+    return this.pick((field === "accessory" && WORN[value]) || REACTIONS[field] || ["nod", "look"]);
+  }
+
+  private pick(list: readonly AvatarMove[]): AvatarMove {
+    const rest = list.filter((move) => !this.lately.includes(move));
+    const move = rest.length > 0 ? rest[Math.floor(Math.random() * rest.length)]! : list.find((m) => m !== this.lately[0]) ?? list[0]!;
+    this.lately = [move, ...this.lately].slice(0, 3);
+    return move;
   }
 
   private change(next: AvatarConfig, move: AvatarMove | null): void {

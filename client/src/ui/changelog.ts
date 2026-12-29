@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.260.0",
+    at: "29. Dez 2026, 06:58 Uhr",
+    title: "Delfine, Wale und Seekühe",
+    items: [
+      "Delfine ziehen im Rudel um die Insel und springen, auch mitten durch die Surfwellen. Wer surft oder Wakeboard fährt, wird ein Stück begleitet.",
+      "Wale weit draußen: Sie blasen, springen manchmal und zeigen beim Abtauchen die Schwanzflosse. In den Flüssen schwimmen Seekühe mit Kalb.",
+      "Tiere fotografieren: antippen, beim Surfen über den Kamera-Knopf (Taste P). Die Zeitung zahlt dafür, am meisten für das erste Bild.",
+      "Charakter-Editor: Die Figur reagiert auf jede Auswahl. Brille zurechtrücken, Hose hochziehen, Schuhe zeigen, tanzen, Grimassen schneiden.",
+      "Hauptmenü: Die Städte sind sofort da, mit echtem Foto auf jedem Gerät. Das Foto entsteht, sobald jemand die Stadt wieder spielt.",
+    ],
+  },
+  {
     version: "0.259.0",
     at: "29. Dez 2026, 06:37 Uhr",
     title: "Raue Küste, weicher Strand",

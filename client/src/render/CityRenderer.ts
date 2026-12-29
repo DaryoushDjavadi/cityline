@@ -14,6 +14,7 @@ import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { PeerFigures } from "./peerFigures.ts";
+import { SeaAnimals } from "./seaAnimals.ts";
 import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
@@ -106,6 +107,7 @@ import {
   genKey,
   snowLineOf,
   type CityState,
+  type SeaAnimalKind,
   type Climate,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
@@ -560,6 +562,10 @@ export class CityRenderer {
   /** 0.210: Coastal breaking & peeling surf waves visible in City, Walk & Surf modes. */
   readonly surfWaves = new SurfWavesLayer();
   readonly jetskis = new JetskiLayer();
+  readonly seaAnimals = new SeaAnimals(this.surfWaves);
+  private readonly riders: { x: number; z: number }[] = [];
+  /** Boarder of a friend that is being watched. */
+  friendBoat: { x: number; z: number } | null = null;
   readonly waterPeople = new WaterPeopleLayer();
   private readonly boatSpots: JetskiSpot[] = [];
   private readonly rainRipples: THREE.InstancedMesh;
@@ -955,7 +961,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.waterPeople.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -3270,6 +3276,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (this.skateparks.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
       this.surfWaves.sync(this.shown);
       this.jetskis.sync(this.shown, this.surfWaves, this.population);
+      this.seaAnimals.sync(this.shown);
       this.waterPeople.sync(this.shown, this.surfWaves, this.population);
     }
     this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65, nightAmt);
@@ -3294,6 +3301,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.shown) this.skateparks.update(dt, this.shown, this.viewCamera ?? null);
     this.jetskis.others = this.waterPeople.places;
     this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);
+    this.riders.length = 0;
+    if (this.jetskis.avoid) this.riders.push(this.jetskis.avoid);
+    if (this.friendBoat) this.riders.push(this.friendBoat);
+    this.peerFigures.onWater(this.riders);
+    this.seaAnimals.update(dt, this.camPos, this.riders, nightAmt, this.quality.level === "low");
     this.updateRain(dt, target, climate);
     if (this.shown) this.terrainChunks.paintSnow(this.shown);
     this.doLater();
@@ -3522,6 +3534,35 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.lastFrameMs = performance.now() - started;
     this.drawCalls = this.renderer.info.render.calls;
     this.triangles = this.renderer.info.render.triangles;
+  }
+
+  /** A photo of an animal at its best moment in the next seconds, with a camera of its own. */
+  photographAnimal(kind: SeaAnimalKind, group: number): HTMLCanvasElement | null {
+    const view = this.viewCamera;
+    const best = this.seaAnimals.moment(kind, group, this.camPos);
+    if (!best || !view) return null;
+    const { place, at } = best;
+    const [far, up, aim] = kind === "whale" ? [27, 5, 0.6] : kind === "manatee" ? [6.5, 3.4, -0.2] : [9.5, 1.7, 0.7];
+    const cam = new THREE.PerspectiveCamera(42, 3 / 2, 0.3, 4000);
+    // From the side, with the sun behind the photographer
+    const side = place.yaw + Math.PI / 2 + (Math.sin(place.yaw + Math.PI / 2) * this.sun.position.x + Math.cos(place.yaw + Math.PI / 2) * this.sun.position.z < 0 ? Math.PI : 0) + 0.3;
+    const water = place.y - place.up;
+    cam.position.set(place.x + Math.sin(side) * far, water + up, place.z + Math.cos(side) * far);
+    cam.lookAt(place.x, water + (kind === "manatee" ? aim : Math.max(aim, place.up * 0.7)), place.z);
+    cam.updateMatrixWorld();
+    this.seaAnimals.update(0, cam.position, this.riders, this.lastNightAmt, false, at);
+    this.render(cam, true);
+    const src = this.renderer.domElement;
+    const shot = document.createElement("canvas");
+    shot.width = 720;
+    shot.height = 480;
+    // The picture on screen has another shape: the middle of it, not squeezed
+    const w = Math.min(src.width, src.height * (cam.aspect));
+    const ctx = shot.getContext("2d");
+    ctx?.drawImage(src, (src.width - w) / 2, (src.height - w / cam.aspect) / 2, w, w / cam.aspect, 0, 0, 720, 480);
+    this.seaAnimals.update(0, this.camPos, this.riders, this.lastNightAmt, this.quality.level === "low");
+    this.render(view, true);
+    return ctx ? shot : null;
   }
 
   /** Small JPEG of the current view for lobby city cards. Keep under ~48 kB. */

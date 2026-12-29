@@ -11,6 +11,7 @@ import { FUNPARK_COLORS } from "./funparkTune.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
+import { SEA_ANIMALS, type SeaAnimalKind } from "./seaAnimals.ts";
 import { Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
 
 export interface JoinPayload {
@@ -259,6 +260,7 @@ function parseSeaOp(raw: unknown): SeaOp | null {
     case "sell": return int(r.boat) ? { op: "sell", boat: r.boat as number } : null;
     case "keep": return int(r.boat) && Array.isArray(r.species) && r.species.length <= 12 && r.species.every((id) => typeof id === "string") ? { op: "keep", boat: r.boat as number, species: r.species.map((id: string) => id.slice(0, 16)), who } : null;
     case "untank": return int(r.fish) ? { op: "untank", fish: r.fish as number } : null;
+    case "photo": return SEA_ANIMALS.includes(r.kind as SeaAnimalKind) ? { op: "photo", kind: r.kind as SeaAnimalKind } : null;
     case "scrap": return int(r.boat) ? { op: "scrap", boat: r.boat as number } : null;
     default: return null;
   }

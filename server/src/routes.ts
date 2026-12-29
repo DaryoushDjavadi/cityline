@@ -32,6 +32,20 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
     response.json(city.listRooms());
   });
 
+  app.get("/api/thumb/:code", (request, response) => {
+    const code = cleanRoom(request.params.code);
+    const shot = code && !isLevelRoom(code) ? /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(city.thumbOf(code) ?? "") : null;
+    if (!shot) {
+      response.status(404).json({ ok: false, reason: "missing" });
+      return;
+    }
+    response.setHeader("Content-Type", `image/${shot[1]}`);
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    // The address changes with the photo
+    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    response.send(Buffer.from(shot[2]!, "base64"));
+  });
+
   app.get("/api/players", (_request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.json(city.listPlayers());

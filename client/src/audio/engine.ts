@@ -361,6 +361,7 @@ class Engine {
     this.resume();
     switch (cue) {
       case "click": this.click(now); break;
+      case "shutter": this.click(now); this.click(now + 0.09); break;
       case "toggle": this.blip(now, [660, 880], 0.05, 0.03, this.uiBus); break;
       case "place": this.thunk(now); break;
       case "demolish": this.crumble(now); break;

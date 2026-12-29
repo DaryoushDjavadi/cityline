@@ -99,6 +99,11 @@ export class PeerFigures {
     return out;
   }
 
+  /** Friends on a surfboard or behind the boat right now. */
+  onWater(out: { x: number; z: number }[]): void {
+    for (const peer of this.peers.values()) if (peer.gear === "surf" && peer.root.visible) out.push({ x: peer.root.position.x, z: peer.root.position.z });
+  }
+
   /** Whose head the camera sits in: not drawn. */
   hidden: string | null = null;
 

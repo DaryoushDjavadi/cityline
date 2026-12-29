@@ -29,6 +29,7 @@ export { genKey, hasRelief, reliefPlan, townSpot } from "./relief.ts";
 export * from "./orders.ts";
 export * from "./zoo.ts";
 export * from "./surf.ts";
+export * from "./seaAnimals.ts";
 export * from "./swell.ts";
 export * from "./devTune.ts";
 export * from "./bugReport.ts";
