@@ -5,6 +5,7 @@ import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import { RideMarker } from "../render/rideMarker.ts";
 import { EyeCam, eyeRoll } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import {
@@ -348,6 +349,9 @@ export class SnowboardRide {
   // DOM HUD
   private hudEl: HTMLDivElement | null = null;
   private resetBtnEl: HTMLElement | null = null;
+  private readonly marker = new RideMarker();
+  /** For friends and the replay; null in the lift. */
+  pose: Omit<SnowboardPosePayload, "playerId" | "name" | "active"> | null = null;
   private speedValEl: HTMLElement | null = null;
   private noSnowEl: HTMLElement | null = null;
   private noSnowTextEl: HTMLElement | null = null;
@@ -396,9 +400,14 @@ export class SnowboardRide {
       this.toggleCamera();
       return;
     }
+    if (k === "KeyT") {
+      e.preventDefault();
+      this.mark();
+      return;
+    }
     if (k === "KeyR") {
       e.preventDefault();
-      this.resetToSummit();
+      this.toStart();
       return;
     }
     if (k === "Space") {
@@ -674,6 +683,7 @@ export class SnowboardRide {
   }
 
   private emitLift(): void {
+    this.pose = null;
     const now = performance.now();
     if (!this.opts.onPose || now - this.lastPoseEmitMs < 120) return;
     this.lastPoseEmitMs = now;
@@ -696,6 +706,32 @@ export class SnowboardRide {
     if (!r || !this.active || this.ridingLift || this.airborne || this.crashTimer > 0 || this.sinkTimer > 0) return false;
     return this.runDone || (this.speed < 12 && Math.hypot(this.x - r.valley.x, this.z - r.valley.z) < 34);
   }
+
+  /** Session marker: R brings one back here instead of to the summit. */
+  private mark(): void {
+    if (this.ridingLift || this.airborne || this.crashTimer > 0 || this.sinkTimer > 0) return;
+    this.marker.set(this.root.parent!, { x: this.x, y: this.y, z: this.z, yaw: this.yaw });
+    const button = this.hudEl?.querySelector<HTMLElement>("[data-sb-spot]");
+    if (button) button.hidden = false;
+    playSfx("toggle");
+    this.showCallout("START GESETZT");
+  }
+
+  /** To the own flag, or to the summit without one. */
+  toStart(): void {
+    const { spot } = this.marker;
+    if (spot) this.opts.startAt = { x: spot.x, z: spot.z };
+    const aside = this.opts.aside;
+    if (spot) this.opts.aside = 0;
+    this.resetToSummit();
+    this.opts.aside = aside;
+    if (!spot) return;
+    this.yaw = spot.yaw;
+    this.vx = Math.sin(this.yaw) * this.speed;
+    this.vz = Math.cos(this.yaw) * this.speed;
+  }
+
+  get models(): THREE.Object3D[] { return [this.root]; }
 
   resetToSummit(): void {
     if (!this.route || !this.city) return;
@@ -1971,26 +2007,24 @@ export class SnowboardRide {
     }
     this.updateHud();
 
+    this.pose = {
+      x: this.x,
+      y: this.y,
+      z: this.z,
+      yaw: this.yaw + turned + tumble * 0.35,
+      pitch: Math.atan2(Math.sin(pitch * facing), Math.cos(pitch * facing)),
+      roll: Math.atan2(Math.sin(roll + tumble), Math.cos(roll + tumble)),
+      speed: this.speed,
+      trick: this.trickLabel,
+      grinding: this.grinding,
+      airborne: this.airborne,
+      lookSeed: this.lookSeed,
+    };
     // 10. Broadcast live pose for Multiplayer Runs (~15 Hz)
     const now = performance.now();
     if (this.opts.onPose && now - this.lastPoseEmitMs >= 65) {
       this.lastPoseEmitMs = now;
-      this.opts.onPose({
-        playerId: this.opts.playerId ?? "",
-        name: this.opts.playerName ?? "Spieler",
-        x: this.x,
-        y: this.y,
-        z: this.z,
-        yaw: this.yaw + turned + tumble * 0.35,
-        pitch: Math.atan2(Math.sin(pitch * facing), Math.cos(pitch * facing)),
-        roll: Math.atan2(Math.sin(roll + tumble), Math.cos(roll + tumble)),
-        speed: this.speed,
-        trick: this.trickLabel,
-        grinding: this.grinding,
-        airborne: this.airborne,
-        lookSeed: this.lookSeed,
-        active: true,
-      });
+      this.opts.onPose({ playerId: this.opts.playerId ?? "", name: this.opts.playerName ?? "Spieler", ...this.pose, active: true });
     }
   }
 
@@ -2315,6 +2349,8 @@ export class SnowboardRide {
       '  <div class="sb-actions">',
       '    <button type="button" class="sb-btn" data-sb-skip hidden>Gipfel direkt</button>',
       '    <button type="button" class="sb-btn" data-sb-cam title="Nächste Kamera (C)">' + rideButtonInner("camera", "Kamera") + "</button>",
+      '    <button type="button" class="sb-btn" data-sb-mark title="Startpunkt hierher setzen (T)">' + rideButtonInner("flag", "Start hier") + "</button>",
+      '    <button type="button" class="sb-btn" data-sb-spot title="Zurück zum eigenen Start (R)" hidden>' + rideButtonInner("spot", "Zum Start") + "</button>",
       '    <button type="button" class="sb-btn" data-sb-reset aria-label="Zurück zum Gipfel">' + rideButtonInner("lineup", "Gipfel") + "</button>",
       '    <button type="button" class="sb-btn sb-exit" data-sb-exit aria-label="Beenden">' + rideButtonInner("exit", "Beenden") + "</button>",
       '  </div>',
@@ -2359,6 +2395,8 @@ export class SnowboardRide {
     this.offBtnEl?.addEventListener("click", () => this.dismount());
     this.camBtnEl?.addEventListener("click", () => this.toggleCamera());
     this.resetBtnEl = el.querySelector("[data-sb-reset]");
+    el.querySelector("[data-sb-mark]")?.addEventListener("click", () => this.mark());
+    el.querySelector("[data-sb-spot]")?.addEventListener("click", () => this.toStart());
     this.resetBtnEl?.addEventListener("click", () => this.resetToSummit());
     el.querySelector("[data-sb-exit]")?.addEventListener("click", () => this.stop(true));
     const hold = (selector: string, press: (held: boolean) => void): void => {
@@ -2462,13 +2500,14 @@ export class SnowboardRide {
     this.stickThrottle = -dead(p.axes[1]!);
     this.trickStick(dead(p.axes[2]!), -dead(p.axes[3]!));
     const on = (i: number): boolean => Boolean(p.buttons[i]?.pressed);
-    const now = (on(0) ? 1 : 0) | (on(9) ? 2 : 0) | (on(8) ? 4 : 0) | (on(1) ? 8 : 0) | (on(7) || on(6) || on(2) ? 16 : 0) | (on(3) ? 32 : 0);
+    const now = (on(0) ? 1 : 0) | (on(9) ? 2 : 0) | (on(8) ? 4 : 0) | (on(1) ? 8 : 0) | (on(7) || on(6) || on(2) ? 16 : 0) | (on(3) ? 32 : 0) | (on(12) ? 64 : 0) | (on(13) ? 2 : 0);
     const changed = now ^ this.padWas;
     const fresh = now & changed;
     this.padWas = now;
     if (changed & 1) this.setJumpHeld((now & 1) !== 0);
     if (changed & 16) this.setGrabHeld((now & 16) !== 0);
-    if (fresh & 2) this.resetToSummit();
+    if (fresh & 2) this.toStart();
+    if (fresh & 64) this.mark();
     if (fresh & 4) this.toggleCamera();
     if (fresh & 8) this.dismount();
     if (fresh & 32 && this.canTakeLift) this.takeLift();
@@ -2502,6 +2541,8 @@ export class SnowboardRide {
   }
 
   private unmountHud(): void {
+    this.marker.clear();
+    this.pose = null;
     sportGoals.end();
     if (this.hudEl) {
       this.hudEl.remove();

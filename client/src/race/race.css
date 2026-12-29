@@ -4,7 +4,7 @@
 #races, #race-hud, #race-result { font-family: var(--cl-text); color: var(--ls-tinte); }
 #races button, #race-hud button, #race-result button { margin: 0; border: 0; color: inherit; font-family: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; touch-action: manipulation; }
 #races button:focus-visible { outline: 3px solid var(--ls-petrol); outline-offset: 2px; }
-.rc { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(480px, 100%); max-height: min(680px, 100%); overflow: hidden; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 6px 0 var(--ls-pflaume-tief), 0 22px 50px rgba(30, 20, 26, 0.4); }
+.rc { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: min(480px, 100%); max-height: min(680px, 100%); overflow: hidden; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 6px 0 var(--ls-pflaume-tief), 0 22px 50px rgba(30, 20, 26, 0.4); }
 .rc:focus { outline: none; }
 .rc header { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 20px; border-bottom: 4px solid var(--ls-rot); }
 .rc h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font: 400 22px/1.15 var(--cl-sign); text-overflow: ellipsis; white-space: nowrap; }
@@ -31,6 +31,9 @@
 .rc-stakes .coins, .rc-duel .coins { gap: 5px; font-size: 15px; }
 #races .rc-stakes button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 2px 0 var(--ls-gelb-tief); }
 #races .rc-stakes button:disabled { opacity: 0.4; cursor: default; }
+.rc-marks { display: grid; gap: 6px; padding: 12px; border-radius: 12px; background: var(--ls-karte-2); }
+.rc-marks h3 { margin: 0; font: 400 18px/1.2 var(--cl-sign); }
+.rc-marks h4 { margin: 4px 0 0; font: 700 15px/1.2 var(--cl-text); }
 .rc-best { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; counter-reset: place; }
 .rc-best li { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 8px; counter-increment: place; }
 .rc-best li::before { content: counter(place); width: 18px; font-weight: 700; color: var(--ls-tinte-2); }

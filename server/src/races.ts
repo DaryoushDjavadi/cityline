@@ -1,5 +1,6 @@
 /** Races and duels of a city, one file per city. The rules are in shared/src/race.ts; money moves through the wallets of the profiles. */
 import { createHash, randomUUID } from "node:crypto";
+import { enterMarks } from "../../shared/src/marks.ts";
 import {
   cleanGhost, cleanScore, cleanTrack, dropRace, enterBest, enterDuel, freshRaceBook, joinDuel, leaveDuel, openDuel, saveTrack, settle, type RaceBook,
 } from "../../shared/src/race.ts";
@@ -50,6 +51,11 @@ export function raceRequest(desk: RaceDesk, city: string, key: string, name: str
       if (typeof body.duel === "string") answer.counted = enterDuel(book, body.duel, key, score, ghost, tricks);
       changed = true;
     }
+  } else if (body.op === "marks") {
+    const marks = (book.marks ??= {});
+    const places = enterMarks(marks, rider, body.values, now);
+    answer.places = places;
+    changed = Object.keys(places).length > 0 || changed;
   } else if (body.op === "ghost") {
     const wanted = typeof body.who === "string" ? body.who : "";
     // Asked for with the short id
@@ -58,6 +64,6 @@ export function raceRequest(desk: RaceDesk, city: string, key: string, name: str
   }
   changed = settle(book, now, desk.pay) || changed;
   if (changed) desk.write(city, JSON.stringify(book));
-  const seen = JSON.stringify({ races: book.races, duels: book.duels }).replace(/"who":"([0-9a-f]{40})"|"winner":"([0-9a-f]{40})"/g, (_all, who: string | undefined, winner: string) => (who ? `"who":"${riderId(who)}"` : `"winner":"${riderId(winner)}"`));
+  const seen = JSON.stringify({ races: book.races, duels: book.duels, marks: book.marks ?? {} }).replace(/"who":"([0-9a-f]{40})"|"winner":"([0-9a-f]{40})"/g, (_all, who: string | undefined, winner: string) => (who ? `"who":"${riderId(who)}"` : `"winner":"${riderId(winner)}"`));
   return { ...answer, ...(JSON.parse(seen) as object), you: riderId(key) };
 }

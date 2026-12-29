@@ -225,7 +225,7 @@ export function attachProfiles(app: Express, dataDir: string, giveToCity: (code:
     try {
       if (!existsSync(file)) return;
       const book = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-      writeFileSync(file, JSON.stringify({ ...book, races: [], ghosts: {} }), "utf8");
+      writeFileSync(file, JSON.stringify({ ...book, races: [], ghosts: {}, marks: {} }), "utf8");
     } catch (error) {
       console.error("[races]", city, error);
     }

@@ -1,5 +1,5 @@
 /** Everything around races: what the city has, who challenges whom, the ride itself and its result. The map and the sports come in through the host. */
-import { EARN_CAP, formatScore, lettersFor, type Duel, type EarnKind, type Race, type RaceMode, type RaceSport, type RaceTrack } from "../../../shared/src/index.ts";
+import { EARN_CAP, MARK_KINDS, MARK_PLACES, markText, type MarkBook, formatScore, lettersFor, type Duel, type EarnKind, type Race, type RaceMode, type RaceSport, type RaceTrack } from "../../../shared/src/index.ts";
 import { RaceCards, type RaceView } from "./raceCards.ts";
 import { GhostRide, RaceRun, gateYaw, type RacePose } from "./raceRun.ts";
 
@@ -34,7 +34,7 @@ export interface RaceHost {
   sound: (name: "count" | "go" | "gate" | "win" | "lose" | "miss") => void;
 }
 
-interface Answer { ok?: boolean; reason?: string; id?: string; you?: string; races?: Race[]; duels?: Duel[]; place?: number; record?: boolean; ghost?: number[] }
+interface Answer { ok?: boolean; reason?: string; id?: string; you?: string; races?: Race[]; duels?: Duel[]; marks?: MarkBook; places?: Record<string, number>; place?: number; record?: boolean; ghost?: number[] }
 
 const PROBLEMS: Record<string, string> = {
   poor: "Dafür fehlen dir Taler.", busy: "Hier läuft schon eine Herausforderung.", missing: "Das gibt es nicht mehr.", full: "Mehr geht hier nicht.", own: "Das ist deine eigene Herausforderung.", bad: "Das hat nicht geklappt.",
@@ -47,6 +47,7 @@ const LIVE_WAIT = 12;
 export class RaceDirector {
   races: Race[] = [];
   duels: Duel[] = [];
+  marks: MarkBook = {};
   you = "";
   private code: string | null = null;
   private race: Race | null = null;
@@ -85,11 +86,31 @@ export class RaceDirector {
   get frozen(): boolean { return this.run !== null && this.wait > 0 && this.settle <= 0; }
   get open(): boolean { return this.cards.open; }
 
-  view(): RaceView { return { races: this.races, duels: this.duels, you: this.you }; }
+  view(): RaceView { return { races: this.races, duels: this.duels, you: this.you, marks: this.marks }; }
 
   show(race?: RaceTrack | null): void {
     this.cards.show(this.view(), race?.id ?? null);
     void this.refresh();
+  }
+
+  showMarks(): void {
+    this.cards.showMarks(this.view());
+    void this.refresh();
+  }
+
+  /** Values of a ride that is over: only what gets onto the board goes to the server. */
+  async rode(values: Readonly<Record<string, number>>): Promise<void> {
+    const good = Object.entries(values).filter(([id, value]) => {
+      const list = this.marks[id] ?? [];
+      const own = list.find((entry) => entry.who === this.you);
+      return value > (own?.score ?? 0) && (list.length < MARK_PLACES || value > list[list.length - 1]!.score);
+    });
+    if (good.length === 0) return;
+    const answer = await this.call({ op: "marks", values: Object.fromEntries(good) });
+    const first = MARK_KINDS.find((kind) => answer?.places?.[kind.id] === 1);
+    if (!first) return;
+    this.host.sound("win");
+    this.host.say(`Stadtrekord! ${first.name}: ${markText(first.id, this.marks[first.id]![0]!.score)}`);
   }
 
   close(): void { this.cards.close(); }
@@ -102,6 +123,7 @@ export class RaceDirector {
     this.code = code;
     this.races = [];
     this.duels = [];
+    this.marks = {};
     this.waiting = null;
     this.cards.close();
     this.host.starts([]);
@@ -120,6 +142,7 @@ export class RaceDirector {
       const before = JSON.stringify(this.races.map((race) => [race.id, race.name, race.points]));
       this.races = answer.races;
       this.duels = answer.duels;
+      this.marks = answer.marks ?? {};
       this.you = answer.you ?? "";
       if (JSON.stringify(this.races.map((race) => [race.id, race.name, race.points])) !== before) this.host.starts(this.races);
       this.cards.update(this.view());

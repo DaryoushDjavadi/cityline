@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.267.0",
+    at: "29. Dez 2026, 09:38 Uhr",
+    title: "Rekorde, Startmarker und Zeitlupe",
+    items: [
+      "Stadtrekorde: Die drei besten Fahrten jeder Sportart stehen jetzt bei den Rennen. Such in der Lupe nach „Rekorde der Stadt“.",
+      "Skateboard, Snowboard, Pitbike und Wassersport: Mit T setzt du eine Startfahne, mit R bist du sofort wieder dort. Am Handy gibt es dafür Knöpfe, am Controller das Steuerkreuz.",
+      "Nach einem weiten Sprung kannst du ihn dir in Zeitlupe ansehen (B oder antippen).",
+      "Unterwegs zeigen Pfeile am Bildrand, wo deine Freunde sind und wie weit weg.",
+      "Behoben: Das Pitbike blieb an, wenn du direkt in eine andere Sportart gewechselt bist. Seine Knöpfe passen jetzt aufs Handy.",
+    ],
+  },
+  {
     version: "0.266.0",
     at: "29. Dez 2026, 09:18 Uhr",
     title: "Fotoalbum und Orte",

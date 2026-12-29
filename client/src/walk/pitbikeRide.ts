@@ -13,13 +13,15 @@ import { sportGoals } from "./sportGoals.ts";
 import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import { rideButtonInner, setRideButton } from "./rideButtons.ts";
+import { RideMarker } from "../render/rideMarker.ts";
 import { eyeFlip, eyeRoll } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildPitbikeCockpit, buildPitbikeGroup, type PitbikeCockpitRig, type PitbikeRig } from "../render/pitbikeModel.ts";
 import { PitbikeAir, Wheelie } from "./pitbikeAir.ts";
 import { LapRecorder, ghostAt, loadBestLap, saveBestLap, trackKey, type BestLap, type LapPose } from "./pitbikeGhost.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
-import { updatePitbikeAudio } from "../audio/sfx.ts";
+import { playSfx, updatePitbikeAudio } from "../audio/sfx.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import type { PitbikeLayout } from "../../../shared/src/index.ts";
 
@@ -126,6 +128,8 @@ export class PitbikeRide {
   private lapHalfPassed = false;
   private lapCount = 0;
   private popupTimer = 0;
+  private origin = { x: 0, z: 0, yaw: 0 };
+  private readonly marker = new RideMarker();
 
   // Input state
   private readonly keys = new Set<string>();
@@ -165,6 +169,13 @@ export class PitbikeRide {
     if (e.code === "KeyC" || e.code === "KeyV") {
       e.preventDefault();
       this.toggleCamera();
+      return;
+    }
+    if (e.code === "KeyT" || e.code === "KeyR") {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === "KeyT") this.mark();
+      else this.toStart();
       return;
     }
     if (e.code === "Space") {
@@ -208,6 +219,7 @@ export class PitbikeRide {
     this.z = startZ;
     this.vy = 0;
     this.yaw = startYaw;
+    this.origin = { x: startX, z: startZ, yaw: startYaw };
     this.speed = 0;
     this.steer = 0;
     this.lean = 0;
@@ -280,6 +292,7 @@ export class PitbikeRide {
     if (!prevHost) return;
     this.host = null;
     updatePitbikeAudio(null);
+    this.marker.clear();
     document.body.classList.remove("pitbike-mode");
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -318,11 +331,33 @@ export class PitbikeRide {
     }
   }
 
+  /** Session marker: from here every new try starts. */
+  private mark(): void {
+    if (!this.host || this.airborne || this.crashTimer > 0) return;
+    this.origin = { x: this.x, z: this.z, yaw: this.yaw };
+    this.marker.set(this.host.scene, { x: this.x, y: this.y, z: this.z, yaw: this.yaw });
+    playSfx("toggle");
+  }
+
+  private toStart(): void {
+    if (!this.host) return;
+    const { x, z, yaw } = this.origin;
+    Object.assign(this, { x, z, yaw, y: this.host.groundAt(x, z, yaw).y, vy: 0, speed: 0, steer: 0, lean: 0, comp: 0, compVel: 0, airborne: false, airTime: 0, crashTimer: 0, flipsShown: 0, bodySide: 0, rolling: false, lapHalfPassed: false });
+    this.air.takeOff(0);
+    this.wheelie.reset();
+    this.chain.reset();
+    this.recorder.reset();
+    this.camPos.set(x - Math.sin(yaw) * 4.4, this.y + 2.2, z - Math.cos(yaw) * 4.4);
+    this.camLook.set(x + Math.sin(yaw) * 3, this.y + 1, z + Math.cos(yaw) * 3);
+  }
+
+  get models(): THREE.Object3D[] { return [this.bikeRig?.root, this.cockpitRig?.root].filter((root): root is THREE.Group => Boolean(root)); }
+
   toggleCamera(): void {
     this.camMode = this.camMode === "3p" ? "1p" : "3p";
     if (this.cockpitRig) this.cockpitRig.root.visible = this.camMode === "1p";
     if (this.bikeRig) this.bikeRig.root.visible = this.camMode === "3p";
-    if (this.camBtn) this.camBtn.textContent = this.camMode === "1p" ? "3. Person" : "1. Person";
+    setRideButton(this.camBtn, this.camMode === "1p" ? "3. Person" : "1. Person");
   }
 
   private triggerPreloadHop(): void {
@@ -839,12 +874,14 @@ export class PitbikeRide {
           '<span class="pb-air">AIR 0.0s</span>' +
         '</div>' +
         '<div class="pb-top-btns">' +
-          '<button type="button" class="pb-btn pb-cam">' + (this.camMode === "1p" ? "3. Person" : "1. Person") + '</button>' +
-          '<button type="button" class="pb-btn pb-exit">Absteigen</button>' +
+          '<button type="button" class="pb-btn pb-cam" title="Ansicht wechseln (C)">' + rideButtonInner("camera", this.camMode === "1p" ? "3. Person" : "1. Person") + '</button>' +
+          '<button type="button" class="pb-btn" data-pb-act="mark" title="Startpunkt hierher setzen (T)">' + rideButtonInner("flag", "Start hier") + '</button>' +
+          '<button type="button" class="pb-btn" data-pb-act="spot" title="Zurück zum Start (R)">' + rideButtonInner("spot", "Zum Start") + '</button>' +
+          '<button type="button" class="pb-btn pb-exit" title="Absteigen">' + rideButtonInner("exit", "Absteigen") + '</button>' +
         '</div>' +
       '</div>' +
       '<div class="pb-popup" aria-live="polite"></div>' +
-      '<div class="sk-keys pb-tasten"><span><kbd>W A S D</kbd> fahren</span><span><kbd>I J K L</kbd> lehnen, zurück: Wheelie</span><span><kbd>Leertaste</kbd> Sprung</span><span><kbd>Umschalt</kbd> Turbo</span><span>in der Luft:</span><span><kbd>J L</kbd> Whip</span><span><kbd>I K</kbd> Flip</span></div>' +
+      '<div class="sk-keys pb-tasten"><span><kbd>W A S D</kbd> fahren</span><span><kbd>I J K L</kbd> lehnen, zurück: Wheelie</span><span><kbd>Leertaste</kbd> Sprung</span><span><kbd>Umschalt</kbd> Turbo</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span><span>in der Luft:</span><span><kbd>J L</kbd> Whip</span><span><kbd>I K</kbd> Flip</span></div>' +
       '<div class="sk-pads">' +
         '<div class="sk-stick" data-pb-stick="bars" aria-label="Lenken, Gas und Bremse"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>' +
         '<div class="sk-stick sk-tricks" data-pb-stick="body" aria-label="Gewicht verlagern: zurück Wheelie, in der Luft zur Seite Whip, vor und zurück Flip"><i></i><span class="t">Vor</span><span class="l">Whip</span><span class="r">Whip</span><span class="b">Zurück</span></div>' +
@@ -869,6 +906,8 @@ export class PitbikeRide {
     this.camBtn = el.querySelector(".pb-cam") as HTMLButtonElement | null;
 
     this.camBtn?.addEventListener("click", () => this.toggleCamera());
+    el.querySelector('[data-pb-act="mark"]')?.addEventListener("click", () => this.mark());
+    el.querySelector('[data-pb-act="spot"]')?.addEventListener("click", () => this.toStart());
     el.querySelector(".pb-exit")?.addEventListener("click", () => this.stop());
 
     const turbo = this.turboEl;
@@ -915,11 +954,13 @@ export class PitbikeRide {
     pad.brake = on(6);
     pad.turbo = on(5) || on(2);
     this.weightFlick(pad.rx, pad.ry);
-    const now = (on(0) ? 1 : 0) | (on(8) || on(3) ? 2 : 0) | (on(1) ? 4 : 0);
+    const now = (on(0) ? 1 : 0) | (on(8) || on(3) ? 2 : 0) | (on(1) ? 4 : 0) | (on(12) ? 8 : 0) | (on(13) ? 16 : 0);
     const fresh = now & ~this.padWas;
     this.padWas = now;
     if (fresh & 1 && !this.airborne) this.triggerPreloadHop();
     if (fresh & 2) this.toggleCamera();
-    if (fresh & 4) this.stop();
+    if (fresh & 4) return this.stop();
+    if (fresh & 8) this.mark();
+    if (fresh & 16) this.toStart();
   }
 }

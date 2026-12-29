@@ -20,7 +20,9 @@ import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
 import { TrainCard } from "../train/trainCard.ts";
 import { TrainRide } from "../train/trainRide.ts";
 import { RaceLayer } from "../render/raceLayer.ts";
-import { GHOST_ID } from "../render/peerFigures.ts";
+import { MateArrows, type ArrowMate } from "../ui/mateArrows.ts";
+import { RideReplay, type RidePose } from "../walk/rideReplay.ts";
+import { GHOST_ID, REPLAY_ID } from "../render/peerFigures.ts";
 import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
 import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
 import { setNetLost } from "../ui/netBanner.ts";
@@ -971,6 +973,22 @@ export class Game {
       this.camera.focusNear(x, z, 150, 0.8, 0);
     },
   });
+  private readonly mateArrows = new MateArrows();
+  /** Models of the ride that hide during a replay, and what they were before. */
+  private readonly curtained = new Map<THREE.Object3D, boolean>();
+  private readonly replay = new RideReplay({
+    figure: (pose) => {
+      if (!pose) return this.view.removePeerFigure(REPLAY_ID);
+      this.view.setPeerFigure({ ...pose, playerId: REPLAY_ID, name: "", board: sportGoals.worn, active: true }, this.ownAvatar() ?? null);
+    },
+    floor: (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y),
+    curtain: (closed) => {
+      this.view.peerFigures.nameless = closed;
+      if (closed) return;
+      for (const [model, seen] of this.curtained) model.visible = seen;
+      this.curtained.clear();
+    },
+  });
   private readonly placeSigns = new PlaceSigns();
   private readonly photo = new PhotoMode({
     title: () => this.cityLabel(),
@@ -1709,6 +1727,7 @@ export class Game {
       say: (text) => this.flash(text),
     });
     mountCoinNote(() => this.shop.open());
+    sportGoals.onRide = (values) => void this.races.rode(values);
     sportGoals.onShop = () => this.shop.open("board");
     document.querySelector("#lobby-shop")?.addEventListener("click", () => this.shop.open());
     mountEyeSetting();
@@ -2691,7 +2710,7 @@ export class Game {
     this.plane.update(dt, this.city);
     this.races.step(dt);
     // Before the start of a race everything stands still
-    const ride = this.races.frozen ? 0.0004 : dt;
+    const ride = this.races.frozen || this.replay.active ? 0.0004 : dt;
     if (this.wakeWatch.active) this.wakeWatch.step(dt);
     if (this.wakeboardRide.active) {
       this.wakeboardRide.step(dt);
@@ -2724,6 +2743,7 @@ export class Game {
         if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
       }
     }
+    this.stepReplay(dt);
     const e = this.camera.camera.matrixWorld.elements;
     if (Math.abs(e[8]!) + Math.abs(e[10]!) > 0.01) this.hud.setCompass(Math.atan2(e[8]!, e[10]!));
     // Leute und Autos sollen merken, wer da unterwegs ist
@@ -2770,7 +2790,8 @@ export class Game {
     this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
     this.signals.update(dt);
     this.raceLayer.update(this.camera.camera.position);
-    this.placeSigns.labels = !this.photo.active && !this.camera.walking;
+    this.placeSigns.labels = !this.photo.active && this.looksFromAbove && !this.camera.walking;
+    this.stepArrows();
     this.placeSigns.show(this.city.progress?.places);
     this.placeSigns.update(this.camera.camera, this.canvas.clientHeight);
     if (this.view.trains.driven.size > 0) this.checkTrainDrivers();
@@ -5129,6 +5150,43 @@ export class Game {
     return items;
   }
 
+  /** What the own figure does on a board, bike or the water, as friends see it. Surf and wakeboard need their wave and boat. */
+  private ridePose(): RidePose | null {
+    if (this.races.riding) return null;
+    if (this.skateRide.active) return this.skateRide.pose;
+    if (this.snowboardRide.active) return this.snowboardRide.pose;
+    if (this.pitbikeRide.active) return this.pitbikeRide.pose;
+    if (this.waterRide.active) return this.waterRide.pose;
+    return null;
+  }
+
+  private stepReplay(dt: number): void {
+    const pose = this.ridePose();
+    if (!pose && this.replay.active) this.replay.end();
+    this.replay.record(pose, dt);
+    if (!this.replay.active) return;
+    this.replay.step(dt, this.camera.camera);
+    if (!this.replay.active) return;
+    const ride = this.skateRide.active ? this.skateRide : this.snowboardRide.active ? this.snowboardRide : this.pitbikeRide.active ? this.pitbikeRide : this.waterRide;
+    for (const model of ride.models) {
+      if (!this.curtained.has(model)) this.curtained.set(model, model.visible);
+      model.visible = false;
+    }
+  }
+
+  /** While riding or walking: where the friends are that cannot be seen. */
+  private stepArrows(): void {
+    const mates: ArrowMate[] = [];
+    if (this.mode === "multi" && this.playing && !this.looksFromAbove && !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active) {
+      for (const peer of this.peers) {
+        if (peer.id === this.playerId) continue;
+        const pos = this.view.peerFigures.watch(peer.id)?.pos;
+        if (pos) mates.push({ id: peer.id, name: peer.name, color: `#${slotColor(peer.slot).toString(16).padStart(6, "0")}`, x: pos.x, y: pos.y, z: pos.z });
+      }
+    }
+    this.mateArrows.update(mates, this.camera.camera, this.canvas.clientWidth, this.canvas.clientHeight);
+  }
+
   /** Beside the friend on foot, or above them with the map. */
   private jumpToMate(id: string): void {
     const peer = this.peers.find((entry) => entry.id === id);
@@ -5238,7 +5296,6 @@ export class Game {
   private mountRace(sport: RaceSport, x: number, z: number, yaw: number): boolean {
     this.parkView.isOpen && this.parkView.close();
     this.exitSpecialModes({ closePark: true });
-    if (this.pitbikeRide.active) this.pitbikeRide.stop(true);
     this.closeAllPanels();
     // Friends start side by side
     const beside = this.besideFriends();
@@ -5514,6 +5571,7 @@ export class Game {
       { title: "Fotoalbum", also: "Bilder Fotos Erinnerung Album", note: "Fotos aus dieser Stadt", run: () => this.album.show() },
       { title: "Orte", also: "Lieblingsort Viertel Straße Name benennen merken Schild", note: "Hinspringen und Namen geben", run: () => this.placesCard.show() },
       { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
+      { title: "Rekorde der Stadt", also: "Rekord Bestenliste Highscore beste Punkte Rangliste", note: "Wer am besten fährt", run: () => this.races.showMarks() },
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
       { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
@@ -7316,6 +7374,10 @@ export class Game {
     this.photo?.close();
     this.album?.close();
     this.placesCard?.close();
+    if (this.pitbikeRide?.active) {
+      this.pitbikeRide.stop(true);
+      this.view.setWalking(false);
+    }
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();

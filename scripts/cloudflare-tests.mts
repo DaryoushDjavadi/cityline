@@ -95,6 +95,7 @@ const push = async (extra: object): Promise<{ ok: boolean; reason?: string }> =>
   return await reply.json() as { ok: boolean; reason?: string };
 };
 assert.ok((await push({ shared: true })).ok, "a city from one device is shared");
+assert.deepEqual(await (await fetch(`${origin}/api/album/${code}weg`)).json(), { ok: true, photos: [] }, "the album answers");
 const gone = await (await fetch(`${origin}/api/cities/${code}weg`, { method: "DELETE" })).json() as { ok: boolean };
 assert.ok(gone.ok, "another device without the key deletes it");
 assert.equal((await push({ shared: true })).reason, "deleted", "it does not come back by itself");

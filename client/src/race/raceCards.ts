@@ -1,17 +1,20 @@
 /** Cards of the races: list and one race, clock while riding, result. */
 import "./race.css";
-import { beats, formatScore, RACE_STAKES, trackLength, type Duel, type Race, type RaceMode, type RaceResult, type RaceSport } from "../../../shared/src/index.ts";
+import { MARK_KINDS, beats, formatScore, markText, type MarkBook, type MarkSport, RACE_STAKES, trackLength, type Duel, type Race, type RaceMode, type RaceResult, type RaceSport } from "../../../shared/src/index.ts";
 import { coins } from "../ui/shop.ts";
 
 export const SPORT_NAMES: Record<RaceSport, string> = { skate: "Skateboard", bike: "Pitbike", snow: "Snowboard", jetski: "Jetski", foot: "Zu Fuß" };
 export const MODE_NAMES: Record<RaceMode, string> = { race: "Rennen", points: "Punkte", tricks: "S.K.A.T.E." };
+/** Shown instead of a race. */
+const MARKS = "*";
+const MARK_SPORTS: Record<MarkSport, string> = { skate: "Skateboard", snow: "Snowboard", surf: "Surfen", wake: "Wakeboard", bike: "Pitbike", water: "Jetski, Kite, Segeln, Delfin" };
 const MODE_HELP: Record<RaceMode, string> = {
   race: "Durch alle Tore, der Weg dazwischen ist frei. Die schnellste Zeit gewinnt.",
   points: "60 Sekunden, die meisten Punkte gewinnen.",
   tricks: "Zeig fünf Tricks. Wer sie nachmacht, braucht mehr als die Hälfte. Für jeden Fehler gibt es einen Buchstaben.",
 };
 
-export interface RaceView { races: Race[]; duels: Duel[]; you: string }
+export interface RaceView { races: Race[]; duels: Duel[]; you: string; marks: MarkBook }
 export interface RaceHud { count: string; big: string; small: string; letters: string; gap: string; good: boolean; turn: number | null; riders: string }
 export interface RaceResultCard { title: string; lines: string[]; again: boolean; won?: boolean; best: { name: string; text: string; me: boolean }[] }
 
@@ -35,7 +38,7 @@ export class RaceCards {
   private readonly root = document.createElement("div");
   private readonly clock = document.createElement("div");
   private readonly end = document.createElement("section");
-  private data: RaceView = { races: [], duels: [], you: "" };
+  private data: RaceView = { races: [], duels: [], you: "", marks: {} };
   private shown: string | null = null;
   private stake = 0;
   private sure = "";
@@ -105,9 +108,9 @@ export class RaceCards {
     const body = this.root.querySelector<HTMLElement>(".rc-body")!;
     const race = this.data.races.find((entry) => entry.id === this.shown);
     const at = top ? 0 : body.scrollTop;
-    this.root.querySelector("h2")!.textContent = race ? race.name : "Rennen";
-    this.root.querySelector<HTMLElement>(".rc-back")!.hidden = !race;
-    body.innerHTML = race ? this.detail(race) : this.list();
+    this.root.querySelector("h2")!.textContent = race ? race.name : this.shown === MARKS ? "Stadtrekorde" : "Rennen";
+    this.root.querySelector<HTMLElement>(".rc-back")!.hidden = !race && this.shown !== MARKS;
+    body.innerHTML = race ? this.detail(race) : this.shown === MARKS ? this.marks() : this.list();
     body.scrollTop = at;
   }
 
@@ -119,7 +122,24 @@ export class RaceCards {
       const note = open.length > 0 ? `<em>${escape(open[0]!.entries[0]!.name)} fordert heraus${open[0]!.stake ? `, ${open[0]!.stake} Taler` : ""}</em>` : best ? `<span>Rekord: ${escape(best.name)}, ${formatScore(race.mode, best.score)}</span>` : `<span>${race.mode === "tricks" ? "Wer kann mehr Tricks?" : "Noch keine Fahrt"}</span>`;
       return `<button type="button" class="rc-row" data-race="${race.id}"><b>${escape(race.name)}</b><small>${SPORT_NAMES[race.sport]}, ${race.mode === "race" ? `${Math.round(trackLength(race.points))} m` : MODE_NAMES[race.mode]}</small>${note}</button>`;
     });
-    return `${rows.length ? `<div class="rc-rows">${rows.join("")}</div>` : "<p>Hier gibt es noch keine Strecke. Setz ein paar Tore auf die Karte und fahr gegen deine Freunde. Wer gerade nicht da ist, fährt später gegen deinen Geist.</p>"}<button type="button" class="rc-main" data-act="new">Neue Strecke</button>`;
+    return `${rows.length ? `<div class="rc-rows">${rows.join("")}</div>` : "<p>Hier gibt es noch keine Strecke. Setz ein paar Tore auf die Karte und fahr gegen deine Freunde. Wer gerade nicht da ist, fährt später gegen deinen Geist.</p>"}<button type="button" class="rc-main" data-act="new">Neue Strecke</button><button type="button" class="rc-second" data-act="marks">Rekorde der Stadt</button>`;
+  }
+
+  private marks(): string {
+    const { marks, you } = this.data;
+    return (Object.keys(MARK_SPORTS) as MarkSport[]).map((sport) => {
+      const kinds = MARK_KINDS.filter((kind) => kind.sport === sport).map((kind) => {
+        const list = marks[kind.id] ?? [];
+        return `<h4>${kind.name}</h4>${list.length ? board(list.map((entry) => ({ name: entry.name, text: markText(kind.id, entry.score), me: entry.who === you }))) : "<p>Noch frei</p>"}`;
+      });
+      return `<div class="rc-marks"><h3>${MARK_SPORTS[sport]}</h3>${kinds.join("")}</div>`;
+    }).join("");
+  }
+
+  showMarks(view: RaceView): void {
+    this.show(view, null);
+    this.shown = MARKS;
+    this.fill(true);
   }
 
   private detail(race: Race): string {
@@ -151,6 +171,9 @@ export class RaceCards {
     } else if (act === "close") this.close();
     else if (act === "back") {
       this.shown = null;
+      this.fill(true);
+    } else if (act === "marks") {
+      this.shown = MARKS;
       this.fill(true);
     } else if (act === "new") this.hooks.edit(null);
     else if (!race) return;
