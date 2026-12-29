@@ -1,6 +1,7 @@
 /** "Bug melden" in the settings (or F8 anywhere): short form plus the list of everything reported so far. */
 import { BUG_CATEGORIES, BUG_SEVERITIES, type BugReport } from "../../../shared/src/bugReport.ts";
 import { apiUrl } from "../game/serverUrl.ts";
+import { captureCanvas } from "./capture.ts";
 import { recentErrors } from "./errorLog.ts";
 
 export interface BugScene {
@@ -20,31 +21,6 @@ interface Hooks {
 const WAITING_KEY = "cityline-bugs-waiting-v1";
 /** The server accepts 2 MB per request. */
 const MAX_BODY = 1_900_000;
-
-/** Picture of what is on screen right now. Runs right behind the game's own frame, while its canvas is still filled. */
-function capturePicture(): Promise<string | null> {
-  return new Promise((resolve) => {
-    const giveUp = window.setTimeout(() => resolve(null), 1200);
-    requestAnimationFrame(() => {
-      window.clearTimeout(giveUp);
-      try {
-        const source = [...document.querySelectorAll("canvas")]
-          .map((canvas) => ({ canvas, box: canvas.getBoundingClientRect() }))
-          .filter(({ canvas, box }) => canvas.width > 200 && box.width * box.height > 0 && getComputedStyle(canvas).visibility !== "hidden")
-          .sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height)[0]?.canvas;
-        if (!source) return resolve(null);
-        const scale = Math.min(1, 960 / source.width);
-        const picture = document.createElement("canvas");
-        picture.width = Math.round(source.width * scale);
-        picture.height = Math.round(source.height * scale);
-        picture.getContext("2d")!.drawImage(source, 0, 0, picture.width, picture.height);
-        resolve(picture.toDataURL("image/jpeg", 0.7));
-      } catch {
-        resolve(null);
-      }
-    });
-  });
-}
 
 function when(iso: string): string {
   const date = new Date(iso);
@@ -136,7 +112,7 @@ export class BugReporter {
     if (!this.root.hidden || this.opening) return;
     this.opening = true;
     // Picture and state first: the moment the player saw the bug, not the moment they finished typing
-    this.picture = await capturePicture();
+    this.picture = (await captureCanvas(960))?.toDataURL("image/jpeg", 0.7) ?? null;
     try {
       this.scene = this.hooks.scene();
     } catch (error) {

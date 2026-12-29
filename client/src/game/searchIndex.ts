@@ -29,6 +29,8 @@ export interface SearchHit {
   cell?: number;
   /** Tool for "Bauen". */
   tool?: string;
+  /** Named place. */
+  spot?: number;
   /** Friend in the same room. */
   mate?: string;
   /** Something is wrong there, or it is still locked. */
