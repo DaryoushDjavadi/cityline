@@ -6,6 +6,7 @@ import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
 import type { Home } from "./home.ts";
 import type { Bond } from "./bonds.ts";
+import type { Couple } from "./couples.ts";
 import type { BoatRoute } from "./boatRoutes.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
@@ -274,6 +275,9 @@ export type Command =
   | { type: "home"; owner: string; home: Home; place?: true; rot?: number }
   /** Friendship with a resident after a talk, a present or moving in (bonds.ts). */
   | { type: "bond"; bond: Bond }
+  /** Two get married at a place (wedding.ts), or whoever it is goes their own way again. */
+  | { type: "wed"; pair: Couple; x: number; z: number }
+  | { type: "part"; who: string }
   | { type: "route"; id: number; route: BoatRoute | null }
   | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune; /** Lamps, parks and decoration: all of these squares at once, see isSpread. */ cells?: number[] }
   | { type: "budget"; index: number; value: number }

@@ -41,6 +41,7 @@ import type { BuildLook } from "./looks.ts";
 import { addTag, type WallTag } from "./tags.ts";
 import { changeHomes } from "./home.ts";
 import { changeBonds } from "./bonds.ts";
+import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
@@ -1588,6 +1589,8 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent: 0, applied, rejected: [] };
   }
 
+  if (command.type === "wed") return marry(city, command.pair, command.x, command.z);
+  if (command.type === "part") return part(city, command.who);
   if (command.type === "bond") {
     const { bond } = command;
     const roomy = bond.lives < 0 || (city.progress?.homes ?? []).some((home) => home.owner === bond.owner && home.kind === bond.lives);

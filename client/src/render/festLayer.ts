@@ -4,6 +4,7 @@ import { festFireworks, skateSite, ServiceKind, type CityState, type Fest, type 
 import { Soup } from "./boxSoup.ts";
 import { CIVILIANS, crowdGeometry, palette } from "./characterModels.ts";
 import { softDotTexture } from "./softDot.ts";
+import { WeddingScene } from "./weddingScene.ts";
 
 let pool: THREE.CanvasTexture | null = null;
 /** Light on the ground that has no edge. */
@@ -47,6 +48,7 @@ interface Scene {
   pool: THREE.MeshBasicMaterial;
   flames: THREE.Mesh[];
   beat: number;
+  wedding: WeddingScene | null;
 }
 
 const between = (seed: number): number => {
@@ -113,6 +115,7 @@ export class FestLayer {
     const scene = this.scenes.get(id);
     if (!scene) return;
     this.scenes.delete(id);
+    scene.wedding?.dispose();
     this.group.remove(scene.group);
     scene.group.traverse((part) => {
       if (!(part instanceof THREE.Mesh)) return;
@@ -132,11 +135,11 @@ export class FestLayer {
     const glow = new Soup();
     // Sea feasts look at the sea, those on a square to the south where the camera usually is
     let yaw = 0;
-    if (kind === "party" || kind === "surf") {
+    if (kind === "party" || kind === "surf" || kind === "wedding") {
       let best = Infinity;
       for (let k = 0; k < 16; k += 1) {
         const a = (k / 16) * Math.PI * 2;
-        for (let d = 6; d < 90 && d < best; d += 4) if (this.waterAt(fest.x + Math.sin(a) * d, fest.z + Math.cos(a) * d)) [best, yaw] = [d, a];
+        for (let d = 6; d < 90 && d < best; d += 4) if (this.waterAt(fest.x + Math.sin(a) * d, fest.z + Math.cos(a) * d)) [best, yaw] = [d, kind === "wedding" ? a + Math.PI : a];
       }
     }
     group.rotation.y = yaw;
@@ -183,7 +186,11 @@ export class FestLayer {
       return instanced;
     });
     this.group.add(group);
-    return { fest, y, group, crowd, guests, lively: kind !== "market", bulbs, pool, flames, beat: -1 };
+    const pair = kind === "wedding" ? city.progress?.couples?.find((one) => one.fest === fest.id) : undefined;
+    // Whoever comes later finds them where they are by now
+    const wedding = pair ? new WeddingScene(pair, ground, Math.max(0, (city.tick - fest.from) / 2)) : null;
+    if (wedding) group.add(wedding.group);
+    return { fest, y, group, crowd, guests, lively: kind !== "market" && !wedding, bulbs, pool, flames, beat: -1, wedding };
   }
 
   private parkAt(city: CityState, fest: Fest) {
@@ -193,6 +200,15 @@ export class FestLayer {
       return Math.hypot(site.x - fest.x, site.z - fest.z) < 2;
     });
     return cell < 0 ? null : skateSite(city, cell);
+  }
+
+  /** The camera of a ceremony in the world, null = none is on. */
+  ceremony(id: number): { age: number; eye: THREE.Vector3; to: THREE.Vector3; fov: number } | null {
+    const scene = this.scenes.get(id);
+    if (!scene?.wedding?.running) return null;
+    const { eye, to, fov } = scene.wedding.view();
+    scene.group.updateMatrixWorld();
+    return { age: scene.wedding.age, eye: scene.group.localToWorld(new THREE.Vector3(...eye)), to: scene.group.localToWorld(new THREE.Vector3(...to)), fov };
   }
 
   /** night 0..1 */
@@ -212,8 +228,13 @@ export class FestLayer {
       });
       const seen = far < NEAR;
       for (const mesh of scene.crowd) mesh.visible = seen;
+      const { wedding } = scene;
+      if (wedding) {
+        wedding.update(dt);
+        scene.lively = wedding.cheering;
+      }
       if (seen) this.dance(scene, time);
-      if (festFireworks(scene.fest, tick) && (this.nextShell -= dt) < 0) {
+      if ((wedding ? wedding.age > 21 && wedding.age < 60 : festFireworks(scene.fest, tick)) && (this.nextShell -= dt) < 0) {
         this.nextShell = 0.5 + Math.random() * 1.5;
         this.launch(scene.fest.x + (Math.random() - 0.5) * 16, scene.y + 1.5, scene.fest.z - 7);
       }
@@ -432,6 +453,26 @@ const LAYOUTS: Record<Exclude<FestKind, "skate">, (soup: Soup, glow: Soup, groun
     }
     stall(soup, glow, 8, 7, ground(8, 7), -2.2, GAY[2], false, false);
     return audience(36, 15, -3.8, 11.5, 0, -7);
+  },
+  wedding(soup, glow, ground) {
+    // Arch, flowers and cake: weddingScene.ts
+    // Lamps over everybody
+    const tops = [[-6.8, -5.4], [6.8, -6.2], [6.8, 8], [-6.8, 8]].map(([x, z]): [number, number, number] => {
+      pole(soup, x!, z!, ground(x!, z!), 4.8, WOOD);
+      return [x!, ground(x!, z!) + 4.7, z!];
+    });
+    tops.forEach((top, i) => garland(soup, glow, top, tops[(i + 1) % 4]!, [0xffe2a0, 0xfff0cc, 0xffc98a]));
+    garland(soup, glow, tops[0]!, tops[2]!, [0xffe2a0, 0xfff0cc]);
+    garland(soup, glow, tops[1]!, tops[3]!, [0xffe2a0, 0xfff0cc]);
+    return Array.from({ length: 24 }, (_, i): Spot => {
+      const row = Math.floor(i / 6);
+      // Everybody beside somebody else
+      const k = (i + row * 2 + (row % 2)) % 6;
+      const s = k % 2 ? 1 : -1;
+      const x = s * (1.95 + Math.floor(k / 2) * 1.15 + between(i) * 0.25);
+      const z = -2.2 + row * 1.9 + between(i + 7) * 0.4;
+      return [x, z, toward(x, z, 0, -4.6)];
+    });
   },
   market(soup, glow, ground) {
     const y = ground(0, 0);

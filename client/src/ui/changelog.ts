@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.290.0",
+    at: "29. Dez 2026, 22:47 Uhr",
+    title: "Willst du mich heiraten?",
+    items: [
+      "Sind die Herzen fast voll, kannst du Freunde aus der Stadt fragen, ob sie dich heiraten. Den Ort suchst du aus: Strand, Park, Rathaus, dein Zuhause oder hoch oben am Berg.",
+      "Auch zwei Spieler können heiraten, einfach zum Spaß: den Freund antippen und „Heiraten?“ drücken.",
+      "Trauung mit Blumenbogen, Gästen, Torte, Hochzeitsmarsch und eigener Kamera. Alle anderen in der Stadt können zuschauen.",
+      "Verheiratet: Das Essen vom Partner bringt mehr Taler, und zu zweit online gibt es für beide 10 % extra. Trennen geht auch.",
+      "Der Platz über der unteren Leiste stimmt jetzt auch direkt nach dem Laden. Vorher lagen Karten manchmal darauf.",
+    ],
+  },
+  {
     version: "0.289.0",
     at: "29. Dez 2026, 22:03 Uhr",
     title: "Freunde ziehen ein",

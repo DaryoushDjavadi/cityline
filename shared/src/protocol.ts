@@ -13,6 +13,7 @@ import { cleanTrainLine } from "./monorail.ts";
 import { cleanPlace } from "./places.ts";
 import { OWNER, cleanHome } from "./home.ts";
 import { cleanBond } from "./bonds.ts";
+import { cleanCouple } from "./couples.ts";
 import { cleanRoute } from "./boatRoutes.ts";
 import { isFestKind } from "./festState.ts";
 import { parseCallOp } from "./callState.ts";
@@ -316,6 +317,15 @@ export function parseCommand(raw: unknown): Command | null {
     if (typeof owner !== "string" || !OWNER.test(owner) || home?.owner !== owner) return null;
     return { type: "home", owner, home, ...(place === true ? { place: true as const } : {}), ...(Number.isInteger(rot) ? { rot: (((rot as number) % 4) + 4) % 4 } : {}) };
   }
+  if (command.type === "wed") {
+    const { pair, x, z } = raw as { pair?: unknown; x?: unknown; z?: unknown };
+    const couple = cleanCouple(pair);
+    return couple && typeof x === "number" && typeof z === "number" && Math.abs(x) <= 1500 && Math.abs(z) <= 1500 ? { type: "wed", pair: couple, x, z } : null;
+  }
+  if (command.type === "part") {
+    const { who } = raw as { who?: unknown };
+    return typeof who === "string" && OWNER.test(who) ? { type: "part", who } : null;
+  }
   if (command.type === "bond") {
     const bond = cleanBond((raw as { bond?: unknown }).bond);
     return bond ? { type: "bond", bond } : null;
@@ -584,7 +594,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return [];
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" && command.cells?.length) return command.cells;
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];

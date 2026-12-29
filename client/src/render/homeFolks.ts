@@ -9,7 +9,7 @@ import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { SKATE_SCALE } from "./skateRider.ts";
 
-export interface Housemate { id: string; name: string; look: AvatarConfig }
+export interface Housemate { id: string; name: string; look: AvatarConfig; /** Married to whoever lives here. */ dear?: boolean }
 interface Folk {
   mate: Housemate;
   root: THREE.Group;
@@ -45,7 +45,7 @@ export class HomeFolks {
   set(mates: readonly Housemate[], pieces: readonly HomePiece[]): void {
     this.pieces = pieces;
     this.ways.learn(pieces);
-    for (const folk of this.folks.filter((one) => !mates.some((mate) => mate.id === one.mate.id))) {
+    for (const folk of this.folks.filter((one) => !mates.some((mate) => mate.id === one.mate.id && !mate.dear === !one.mate.dear))) {
       this.folks.splice(this.folks.indexOf(folk), 1);
       this.drop(folk);
     }
@@ -54,7 +54,7 @@ export class HomeFolks {
       const root = new THREE.Group();
       const rig = buildAvatarRig(mate.look, { articulated: true });
       rig.scale.setScalar(SKATE_SCALE);
-      const sign = this.sign(mate.name.split(" ")[0]!);
+      const sign = this.sign(`${mate.name.split(" ")[0]!}${mate.dear ? " ♥" : ""}`);
       sign.position.y = 1.98;
       root.add(rig, sign);
       this.group.add(root);

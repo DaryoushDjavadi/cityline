@@ -24,6 +24,10 @@ import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
+import { playRecord, recordLevel } from "../audio/sfx.ts";
+import { WeddingShow } from "./weddingShow.ts";
+import { WedSheet, type WedPlace } from "../ui/wedSheet.ts";
+import { SONGS } from "../audio/songs.ts";
 import { TalkCard, type TalkPartner } from "../ui/talkCard.ts";
 import { avatarOfLook } from "../render/personLook.ts";
 import { allNews, showNews } from "../ui/news.ts";
@@ -124,7 +128,7 @@ import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/s
 import {
   currentGoal,
   shopItem,
-  withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId, HOUSEMATES, cleanBond, type Bond,
+  withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId, HOUSEMATES, cleanBond, coupleOf, partnerOf, PAIR_BONUS, wedPlaces, wedProblem, type Couple, type Bond,
 } from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
@@ -3009,6 +3013,7 @@ export class Game {
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
     const simDt = dt * gameSpeed();
+    this.wedding.call();
     if (this.parkView.isOpen) {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
       this.plane.update(dt, this.city);
@@ -3119,6 +3124,7 @@ export class Game {
       );
     }
     this.stepMate(dt);
+    this.wedding.step();
     this.stepCamIntro();
     if (this.followTruckId !== null) {
       const pos = this.view.truckWorldPos(this.followTruckId);
@@ -7799,6 +7805,9 @@ export class Game {
   private offerCompany(time: number): void {
     if (time - this.liftInviteAt < 400) return;
     this.liftInviteAt = time;
+    const pair = this.mode === "multi" ? coupleOf(this.city.progress?.couples, this.profileId) : null;
+    const dear = pair && partnerOf(pair, this.profileId!).name;
+    wallet.pair = dear && this.netPeers.some((player) => player.name === dear && !this.isSelfPlayer(player.id)) ? PAIR_BONUS : 0;
     const race = this.raceCall;
     if (race && (performance.now() > race.until || this.races.riding)) this.raceCall = null;
     else if (race) {
@@ -7817,6 +7826,22 @@ export class Game {
         this.called = null;
         this.camera.focusNear(call.x, call.z);
       } });
+      return;
+    }
+    if (this.wooCall && coupleOf(this.city.progress?.couples, this.profileId)) this.wooCall = null;
+    const asked = this.wooCall;
+    if (asked && performance.now() - asked.at > 60_000) this.wooCall = null;
+    else if (asked) {
+      showCoopInvite({ key: `woo:${Math.round(asked.at)}`, text: `${asked.name} fragt: Willst du mich heiraten?`, button: "Ja!", stay: true, join: () => {
+        this.wooCall = null;
+        this.woo("yes", asked.id);
+        this.flash(`Ihr habt Ja gesagt! ${asked.name} sucht jetzt den Ort aus.`);
+      } });
+      return;
+    }
+    const feast = busy ? null : this.wedding.invite();
+    if (feast) {
+      showCoopInvite({ key: `wed:${feast.id}`, text: feast.text, button: "Zuschauen", stay: true, join: () => this.wedding.watch(feast.id) });
       return;
     }
     const party = this.partyCall;
@@ -9362,7 +9387,8 @@ export class Game {
         this.partyCall = { name, cell: cell as number, at: performance.now() };
         this.liftInviteAt = 0;
         playSfx("achievement");
-      } else this.receiveBell(name, act, cell as number);
+      } else if (act === "woo" || act === "yes") this.receiveWoo(act, playerId, name, payload as { to?: unknown; who?: unknown });
+      else this.receiveBell(name, act, cell as number);
     } else if (body.k === "m" && typeof body.text === "string") {
       showCoopChip(name, body.text.slice(0, 60), slot, "mile");
     } else if (body.k === "i") {
@@ -9498,6 +9524,14 @@ export class Game {
       this.mateShown = null;
     },
     view: (view) => this.mateCam.pick(view),
+    woo: () => {
+      const id = this.mateShown;
+      if (!id || !this.profileId) return;
+      this.wooed = { id, at: performance.now() };
+      this.woo("woo", id);
+      playSfx("click");
+      this.flash("Du hast gefragt. Jetzt heißt es warten …");
+    },
   });
 
   /** A friend in the city was tapped: card with "Folgen". */
@@ -9529,7 +9563,7 @@ export class Game {
       return;
     }
     const mate = this.view.peerFigures.watch(peer.id);
-    this.mateCard.show({ name: peer.name, doing: peer.doing ?? "", following: this.followId !== null, view: this.mateCam.views.id, seen: mate !== null });
+    this.mateCard.show({ name: peer.name, doing: peer.doing ?? "", following: this.followId !== null, view: this.mateCam.views.id, seen: mate !== null, heart: this.heartOf(peer) });
     if (!this.followId || !mate || this.mateCam.views.id === "top") {
       this.endMateCam();
       return;
@@ -12049,7 +12083,7 @@ export class Game {
         else if (kind === "sled" && from && snowUnder(this.city, from.x, from.z) < 0.12) this.flash("Vor dem Haus liegt kein Schnee.");
         else this.startLandRide(kind, from);
       },
-      mates: (home) => this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).map((bond) => ({ id: bond.id, name: bond.name, look: this.personLook(bond.id) })),
+      mates: (home) => this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).map((bond) => ({ id: bond.id, name: bond.name, look: this.personLook(bond.id), dear: this.pairOf(home.owner) === bond.id })),
       talk: (mate) => this.talkCard.show({ ...mate, note: "Wohnt hier" }),
       talking: () => this.talkCard.open,
       hush: () => this.talkCard.close(),
@@ -12081,8 +12115,123 @@ export class Game {
     pay: (amount) => (this.activeCityId && !this.activeCityId.startsWith("schau-") ? wallet.give(this.activeCityId, amount) : Promise.resolve(false)),
     houses: () => this.ownHomes.filter((home) => homeStands(this.city, home) && this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).length < HOUSEMATES).map((home) => ({ kind: home.kind, name: HOME_KINDS[home.kind]!.name })),
     home: () => !!this.homeView?.active && this.homeView.mine,
+    wed: (id) => {
+      const pair = coupleOf(this.city.progress?.couples, id);
+      return pair ? (pair.a === this.profileId ? "me" : "other") : coupleOf(this.city.progress?.couples, this.profileId) ? "other" : null;
+    },
+    marry: (partner) => this.chooseWedding({ id: partner.id, name: partner.name, look: partner.look }),
+    part: () => { if (this.profileId) this.applyLocal({ type: "part", who: this.profileId }); },
     closed: () => { this.offerWait = 0; },
   });
+  /** Who somebody is married to. */
+  private pairOf(who: string | null): string | null {
+    const pair = coupleOf(this.city.progress?.couples, who);
+    return pair && who ? partnerOf(pair, who).id : null;
+  }
+  readonly wedding: WeddingShow = new WeddingShow({
+    fests: () => this.view.fests,
+    city: () => this.city,
+    me: () => this.profileId,
+    playing: () => this.playing,
+    away: () => !!(this.homeView?.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || this.parkView.isOpen),
+    clear: () => {
+      this.mateShown = null;
+      if (this.followId) this.stopFollow();
+      this.homeView?.exit();
+      this.exitSpecialModes({ closePark: true });
+      if (this.tool !== "inspect") this.setTool("inspect");
+      this.hud.hideInspect();
+      this.focus = null;
+    },
+    pose: (x, y, z, yaw, pitch, fov) => this.camera.setWalkPose(x, y, z, yaw, pitch, fov),
+    ground: (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y),
+    end: (x, z) => {
+      this.camera.endWalk();
+      this.camera.focusNear(x, z, 62, 1);
+    },
+    song: (on) => {
+      playRecord(on ? SONGS.findIndex((song) => song.id === "hochzeit") : -1);
+      recordLevel(on ? 0.8 : 0, 1);
+    },
+    light: (on) => {
+      if (on) {
+        const { hour, weather } = devTune();
+        if (hour === 17.2 && weather === "clear") return;
+        this.dayBefore = { hour, weather };
+        setDevPreview({ hour: 17.2, weather: "clear" });
+      } else if (this.dayBefore) {
+        setDevPreview(this.dayBefore);
+        this.dayBefore = null;
+      }
+    },
+  });
+  private dayBefore: Pick<DevTune, "hour" | "weather"> | null = null;
+  private readonly wedSheet = new WedSheet();
+  /** Chooses the place and says yes for both. */
+  private chooseWedding(b: { id: string; name: string; look: AvatarConfig | null }): void {
+    const { profileId } = this;
+    if (!profileId) return;
+    const pair: Couple = { a: profileId, an: this.myName(), al: { ...this.ownAvatar() } as unknown as Couple["al"], b: b.id, bn: b.name, bl: b.look ? { ...b.look } as unknown as Couple["bl"] : null, day: 0, fest: 0 };
+    const problem = wedProblem(this.city, pair);
+    if (problem) return this.flash(problem);
+    this.wedSheet.show(b.name.split(" ")[0]!, this.weddingSpots(), (place) => {
+      const { ok } = this.applyLocal({ type: "wed", pair, x: place.x, z: place.z }, true);
+      return ok ? null : wedProblem(this.city, pair) ?? "Dort ist kein Platz mehr. Nehmt einen anderen.";
+    });
+  }
+  private weddingSpots(): WedPlace[] {
+    const { city } = this;
+    const at = (cell: number): { x: number; z: number } => { const c = cellCoords(city, cell); return cellToWorld(city, c.x, c.y); };
+    const here = this.walk.active ? { x: this.walk.x, z: this.walk.z } : { x: this.camera.target.x, z: this.camera.target.z };
+    const near: WedPlace[] = [];
+    let beach = -1;
+    let peak = -1;
+    let close = Infinity;
+    for (let i = 0; i < city.terrain.length; i += 1) {
+      if (isWater(city, i)) continue;
+      const c = cellCoords(city, i);
+      if (isBeach(city, i)) {
+        const w = cellToWorld(city, c.x, c.y);
+        const d = Math.hypot(w.x - here.x, w.z - here.z);
+        if (d < close) { close = d; beach = i; }
+      } else if (peak < 0 || cellHeight(city, c.x, c.y) > cellHeight(city, cellCoords(city, peak).x, cellCoords(city, peak).y)) peak = i;
+    }
+    if (beach >= 0) near.push({ name: "Am Strand", ...at(beach) });
+    const own = this.ownHomes.find((home) => homeStands(city, home));
+    if (own) near.push({ name: "Bei uns zu Hause", ...at(own.cell) });
+    const hall = city.services.indexOf(ServiceKind.CityHall);
+    if (hall >= 0) near.push({ name: "Am Rathaus", ...at(hall) });
+    const park = city.services.indexOf(ServiceKind.Park);
+    if (park >= 0) near.push({ name: "Im Park", ...at(park) });
+    if (peak >= 0 && cellHeight(city, cellCoords(city, peak).x, cellCoords(city, peak).y) > 25) near.push({ name: "Hoch oben am Berg", ...at(peak) });
+    near.push({ name: "Hier in der Nähe", ...here });
+    return wedPlaces(city, near);
+  }
+  /** Question to a friend: who, and when. */
+  private wooed: { id: string; at: number } | null = null;
+  private wooCall: { id: string; name: string; at: number } | null = null;
+  private woo(act: "woo" | "yes", to: string): void { this.socket?.emit("peer", { k: "h", act, cell: 0, to, who: this.profileId }); }
+  private receiveWoo(act: "woo" | "yes", playerId: string, name: string, body: { to?: unknown; who?: unknown }): void {
+    if (body.to !== this.playerId || typeof body.who !== "string") return;
+    if (act === "woo") {
+      this.wooCall = { id: playerId, name, at: performance.now() };
+      this.liftInviteAt = 0;
+      playSfx("achievement");
+    } else if (this.wooed?.id === playerId && performance.now() - this.wooed.at < 90_000) {
+      this.wooed = null;
+      playSfx("win");
+      this.flash(`${name} hat Ja gesagt!`);
+      this.chooseWedding({ id: body.who, name, look: this.lookOf(playerId) });
+    }
+  }
+  private heartOf(peer: PublicPlayer): "ask" | "wait" | "mine" | null {
+    const couples = this.city.progress?.couples;
+    const pair = coupleOf(couples, this.profileId);
+    if (pair) return partnerOf(pair, this.profileId!).name === peer.name ? "mine" : null;
+    if (couples?.some((one) => one.an === peer.name || one.bn === peer.name)) return null;
+    return this.wooed?.id === peer.id && performance.now() - this.wooed.at < 60_000 ? "wait" : "ask";
+  }
+
   private person: TalkPartner | null = null;
   /** Whoever is talked to stands still; walking away ends it. */
   private frameTalk(): void {

@@ -126,9 +126,9 @@ export function mountHudLayout(handles: HudLayoutHandles): () => void {
   }
   const onCompact = onCompactHudChange(run);
   window.addEventListener("resize", run);
-  // Right-slot / brief visibility flips via body data-* or [hidden].
+  // Right-slot / brief visibility flips via body data-* or [hidden]; the dock keeps its size while it is only invisible.
   const mo = new MutationObserver(run);
-  mo.observe(document.body, { attributes: true, attributeFilter: ["data-brief", "data-inspect", "data-roster", "data-chat", "data-demand", "data-life", "data-orders", "data-zoo", "data-menu"] });
+  mo.observe(document.body, { attributes: true, attributeFilter: ["data-brief", "data-inspect", "data-roster", "data-chat", "data-demand", "data-life", "data-orders", "data-zoo", "data-menu", "data-lobby", "data-dive", "data-sonar", "data-walk", "class"] });
   if (handles.toast) mo.observe(handles.toast, { attributes: true, attributeFilter: ["hidden"] });
   if (handles.brief) mo.observe(handles.brief, { attributes: true, attributeFilter: ["hidden", "style"] });
   syncHudLayout(handles);

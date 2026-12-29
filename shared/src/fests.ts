@@ -26,14 +26,15 @@ export function festCells(city: CityState, fest: { kind: FestKind; x: number; z:
 }
 
 function stands(city: CityState, kind: FestKind, x: number, y: number): boolean {
-  const beach = FEST_INFO[kind].where === "beach";
+  const { where } = FEST_INFO[kind];
+  const beach = where === "beach";
   let lo = Infinity;
   let hi = -Infinity;
   for (const [dx, dy] of kind === "fire" ? [[0, 0]] : [[0, 0], [1, 0], [0, 1], [1, 1]]) {
     if (!inBounds(city, x + dx!, y + dy!)) return false;
     const index = cellIndex(city, x + dx!, y + dy!);
     // Half a sandy square is enough for a party, the rest may be grass
-    if (!bare(city, index) || (!beach && isBeach(city, index))) return false;
+    if (!bare(city, index) || (where === "square" && isBeach(city, index))) return false;
     const h = cellHeight(city, x + dx!, y + dy!);
     lo = Math.min(lo, h);
     hi = Math.max(hi, h);
@@ -83,10 +84,12 @@ export function festSpot(city: CityState, kind: FestKind, x: number, z: number):
   return kind === "fire" ? world : { x: world.x + 5, z: world.z + 5 };
 }
 
-export const bigFest = (city: CityState): Fest | null => city.progress?.fests?.find((fest) => fest.kind !== "fire") ?? null;
+export const bigFest = (city: CityState): Fest | null => city.progress?.fests?.find((fest) => fest.kind !== "fire" && fest.kind !== "wedding") ?? null;
 
 /** Why it cannot start here and now, null = it can. */
 export function festProblem(city: CityState, kind: FestKind, x: number, z: number): string | null {
+  // Needs two, see wedding.ts
+  if (kind === "wedding") return "Dafür braucht es zwei.";
   const running = city.progress?.fests ?? [];
   if (kind === "fire") {
     if (running.filter((fest) => fest.kind === "fire").length >= FIRES_MAX) return "Es brennen schon vier Lagerfeuer.";
@@ -96,7 +99,7 @@ export function festProblem(city: CityState, kind: FestKind, x: number, z: numbe
     if (city.funds < FEST_INFO[kind].cost) return "Dafür reicht die Stadtkasse nicht.";
   }
   if (festSpot(city, kind, x, z)) return null;
-  return { beach: "In der Nähe ist kein freier Strand.", square: "In der Nähe sind keine zwei mal zwei freien Felder.", skatepark: "Dafür braucht ihr einen Skatepark." }[FEST_INFO[kind].where];
+  return { beach: "In der Nähe ist kein freier Strand.", square: "In der Nähe sind keine zwei mal zwei freien Felder.", skatepark: "Dafür braucht ihr einen Skatepark.", any: "Hier ist kein Platz." }[FEST_INFO[kind].where];
 }
 
 /** Puts up tents and lights. The effect on the mood is the caller's. */

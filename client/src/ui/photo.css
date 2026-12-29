@@ -53,7 +53,7 @@ body[data-photo="on"] canvas { filter: var(--photo-look, none); }
 .tc-back .pl-row .tc-small { min-width: 54px; }
 
 /* Feste */
-.fe-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; min-height: 56px; margin: 0; padding: 10px 14px; border: 0; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); color: var(--ls-tinte); font: 400 15px/1.3 var(--cl-text); text-align: left; text-transform: none; letter-spacing: 0; cursor: pointer; }
+.fe-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 56px; margin: 0; padding: 10px 14px; border: 0; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); color: var(--ls-tinte); font: 400 15px/1.3 var(--cl-text); text-align: left; text-transform: none; letter-spacing: 0; cursor: pointer; }
 .fe-row b { font-size: 17px; }
 .fe-row strong { font-size: 15px; color: var(--ls-rot-text); }
 .fe-row small { grid-column: 1 / -1; font-size: 14px; color: var(--ls-tinte-2); }
