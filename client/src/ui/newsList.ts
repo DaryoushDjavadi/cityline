@@ -11,6 +11,9 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.283.0", shot: "nordlichter", title: "Der neue Himmel", text: "Glühende Sonnenuntergänge, Milchstraße, Sternschnuppen. Und mit etwas Glück ein Nordlicht." },
+  { version: "0.283.0", shot: "lichterketten", title: "Bunte Nächte", text: "Neonschilder an den Läden, Lichterketten über den Straßen und jedes Viertel in seinem Licht." },
+  { version: "0.283.0", shot: "rundfahrt", title: "Stadtrundfahrt", text: "Zurücklehnen und zuschauen: Die Kamera fährt von allein durch deine Stadt. Im Rad unter „Mehr“." },
   { version: "0.282.0", shot: "einsaetze", title: "Einsätze", text: "Lösch Brände, rette Verletzte, jag Diebe oder häng selbst die Polizei ab. Im Rad unter „Mehr“." },
   { version: "0.282.0", shot: "entdeckerpass", title: "Entdeckerpass", text: "Zwölf Stempel für alles, was es zu entdecken gibt. Jeder bringt Taler. Du findest ihn im Menü." },
   { version: "0.281.0", shot: "geschenk", title: "Tagesgeschenk", text: "Jeden Tag eine Überraschung. Dazu siehst du, was sich seit deinem letzten Besuch getan hat." },

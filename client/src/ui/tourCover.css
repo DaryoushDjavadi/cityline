@@ -1,0 +1,5 @@
+#tour-cover { position: fixed; inset: 0; z-index: 200; display: flex; align-items: flex-end; justify-content: center; padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 22px); border: 0; background: none; font-family: var(--cl-text); color: var(--ls-tinte); cursor: pointer; }
+#tour-cover span { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); font-size: 15px; animation: tour-note 6s forwards; }
+#tour-cover b { font: 400 18px/1 var(--cl-sign); }
+@keyframes tour-note { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+body.on-tour > *:not(#tour-cover):not(#game):not(canvas) { opacity: 0 !important; pointer-events: none !important; }

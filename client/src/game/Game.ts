@@ -547,6 +547,8 @@ import { AWAY_MS, changesSince, leaveBehind, leftBehind, type Left } from "../ui
 import { Welcome } from "../ui/welcome.ts";
 import { FULL_COINS, Passport, STAMP_COINS, STAMPS } from "../ui/passport.ts";
 import { PassportCard, showStamp } from "../ui/passportCard.ts";
+import { CityTour } from "./cityTour.ts";
+import { showTourCover } from "../ui/tourCover.ts";
 import { CallCard } from "../ui/callCard.ts";
 import { goToJail, leaveJail } from "../ui/jail.ts";
 import { Duty, type DutyKind } from "../walk/duty.ts";
@@ -1195,6 +1197,8 @@ export class Game {
     },
   });
   private callsSeen = new Set<number>();
+  private readonly tour = new CityTour();
+  private tourCover: (() => void) | null = null;
   private callEnd = 0;
   private fledAt = -1e9;
   private readonly passCard = new PassportCard(this.pass, (id) => this.tryOut(id));
@@ -3109,7 +3113,14 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active) this.camera.update(dt);
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active) {
+      if (this.tour.active) {
+        this.tour.step(Math.min(dt, 0.1), this.city);
+        if (this.tour.view) this.camera.steer(this.tour.view);
+        else this.endTour();
+      }
+      this.camera.update(dt);
+    }
     else {
       // Rides move the camera themselves: light, shadows, weather, sounds and people have to come along
       const m = this.camera.camera.matrixWorld.elements;
@@ -5661,6 +5672,7 @@ export class Game {
       } },
       { id: "calls", label: "Einsätze", image: "calls", note: "Löschen, retten, jagen", onPick: () => this.callCard.show() },
       ...(water ? [] : [{ id: "fest", label: "Feste", image: "fest", note: "Party, Konzert, Lagerfeuer", onPick: () => this.festCard.show(at.x, at.z) }]),
+      { id: "tour", label: "Stadtrundfahrt", image: "tour", note: "Zurücklehnen und zuschauen", onPick: () => this.startTour() },
       { id: "photo", label: "Foto", image: "photo", note: "Mit Album", onPick: () => this.openPhoto() },
       { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
     );
@@ -5803,6 +5815,23 @@ export class Game {
   }
 
   private albumCity(): string | null { return this.playing && this.mode === "multi" && this.playKind !== "level" ? this.activeCityId : null; }
+
+  /** The camera drives by itself; the next touch or key gives it back. */
+  private startTour(): void {
+    if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
+    if (this.tool !== "inspect") this.setTool("inspect");
+    this.hud.hideInspect();
+    this.focus = null;
+    const { target, azimuth, distance, polar } = this.camera;
+    if (!this.tour.start(this.city, { x: target.x, z: target.z, azimuth, distance, polar })) return void this.flash("Dafür braucht die Stadt erst eine Straße.");
+    this.tourCover = showTourCover(() => this.endTour());
+  }
+
+  private endTour(): void {
+    this.tour.stop();
+    this.tourCover?.();
+    this.tourCover = null;
+  }
 
   private openPhoto(): void {
     if (this.tool !== "inspect" && !this.walk.active) this.setTool("inspect");
@@ -6256,6 +6285,7 @@ export class Game {
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
       { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
+      { title: "Stadtrundfahrt", also: "Autofahrt Kamera Rundfahrt Tour zuschauen Film automatisch", note: "Die Kamera fährt von allein durch die Stadt", run: () => this.startTour() },
       { title: "Einsätze", also: "Feuerwehr Brand löschen Polizei Dieb Verfolgung jagen Flucht Krankenwagen Rettung Notruf Gefängnis", note: "Löschen, retten, jagen, fliehen", run: () => this.callCard.show() },
       { title: "Entdeckerpass", also: "Stempel Aufgaben Quest Einstieg anfangen Hilfe lernen ausprobieren", note: `${this.pass.count} von ${STAMPS.length} Stempeln`, run: () => this.passCard.show() },
       { title: "Laden", also: "Geld Taler kaufen Shop Design Klamotten Spende Konto", note: `Du hast ${wallet.coins.toLocaleString("de-DE")} Taler`, run: () => this.shop.open() },
@@ -8155,6 +8185,7 @@ export class Game {
 
   /** 0.187: Guarantee clean mutual exclusion across all special 3D modes (balloon, plane, dive, mine, walk, park). */
   private exitSpecialModes(opts: { clearDitching?: boolean; closePark?: boolean } = {}): void {
+    if (this.tour.active) this.endTour();
     if (this.balloon?.active) this.balloon.exit("orbit");
     if (this.plane?.active) {
       const wasPark = this.plane.currentRealm === "park";

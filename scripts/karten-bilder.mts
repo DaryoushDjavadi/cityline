@@ -28,7 +28,7 @@ tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "friend", "fest", "calls"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "tour", "friend", "fest", "calls"].map((kind) => `rad_${kind}`));
 /** Karte der Einsätze. */
 tools.push(...["feuer", "rtw", "streife", "flucht"].map((id) => `einsatz_${id}`));
 tools.push(...["board", "powder", "twintip", "racer", "blades"].map((id) => `kit_${id}`));
@@ -246,6 +246,13 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     box(g, 0.25, 0.7, 0.16, 2.3, 0.8, 0.16, WHITE); box(g, 0.25, 0.7, 0.2, 2.05, 0.58, 0.16, 0x2f9c9c);
     box(g, -0.2, -0.3, 0.16, 1.9, 0.66, 0.16, WHITE); box(g, -0.2, -0.3, 0.2, 1.68, 0.44, 0.16, RED);
     g.rotation.y = -0.45;
+  };
+  SCENES.rad_tour = (g) => {
+    // Open double-decker
+    box(g, 0, 0.1, 0, 1.5, 1.1, 3.6, RED); box(g, 0, 0.86, 0, 1.56, 0.1, 3.7, WHITE); box(g, 0, 1.12, 0, 1.5, 0.44, 3.6, RED);
+    box(g, 0.76, 0.32, -0.1, 0.04, 0.5, 2.9, "#9fd4d6"); box(g, -0.76, 0.32, -0.1, 0.04, 0.5, 2.9, "#9fd4d6"); box(g, 0, 0.32, 1.81, 1.2, 0.52, 0.04, "#9fd4d6");
+    for (const z of [-1.2, -0.4, 0.4]) box(g, 0, 1.5, z, 1.2, 0.36, 0.16, YELLOW);
+    for (const x of [-0.72, 0.72]) for (const z of [-1.15, 1.15]) box(g, x, -0.5, z, 0.2, 0.52, 0.52, "#4a3b48");
   };
   SCENES.rad_photo = (g) => {
     box(g, 0, 0, 0, 2.7, 1.7, 0.95, RED); box(g, 0, 0.62, 0, 2.74, 0.5, 0.99, WHITE); box(g, -0.7, 1.02, 0, 0.8, 0.4, 0.7, PLUM); round(g, 0.85, 0.98, 0, 0.2, 0.2, 0.25, YELLOW, 16);

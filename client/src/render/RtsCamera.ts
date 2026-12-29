@@ -5,7 +5,9 @@ import { orbitSens, panSens, zoomSens } from "../game/devPrefs.ts";
 const HALF = (GRID_SIZE * CELL_SIZE) / 2;
 const ROTATE_TAP = 0.18;
 /** Closest zoom: street level, houses and residents fill the screen. */
-export const MIN_DISTANCE = 10;
+export const MIN_DISTANCE = 6;
+/** What the city shows while one walks: as detailed as from this far. */
+const WALK_DISTANCE = 10;
 export const MAX_DISTANCE = 1350;
 /** Below this distance the view flattens towards a side view (Cities: Skylines style). */
 const CLOSE_START = 105;
@@ -48,6 +50,10 @@ export class RtsCamera {
   private focusEase: { x: number; z: number; distance: number; polar: number; rate: number; azimuth?: number } | null = null;
   /** Smooth wheel/trackpad zoom: eased towards the goal, keeping the point under the cursor fixed. */
   private zoomGoal: number | null = null;
+  /** After letting go the map glides on for a moment: speed of the target and of the angles, per second. */
+  private readonly glide = { x: 0, z: 0, azimuth: 0, polar: 0 };
+  private movedAt = 0;
+  private readonly walkKeys = { x: 0, z: 0, turn: 0 };
   private zoomAnchor: { x: number; y: number; rect: DOMRect } | null = null;
   private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly hit = new THREE.Vector3();
@@ -86,6 +92,7 @@ export class RtsCamera {
     this.lastX = x;
     this.lastY = y;
     this.focusEase = null;
+    this.rest();
     return true;
   }
 
@@ -115,6 +122,12 @@ export class RtsCamera {
       return;
     }
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) this.dragMoved = true;
+    const before = { x: this.target.x, z: this.target.z, azimuth: this.azimuth, polar: this.polar };
+    this.drag(dx, dy);
+    this.track(before);
+  }
+
+  private drag(dx: number, dy: number): void {
     if (this.dragging === "orbit") {
       if (this.touchDrag) {
         // Screen-relative on phones so large/small screens feel the same; a touch softer than mouse.
@@ -133,7 +146,27 @@ export class RtsCamera {
     this.pan(dx, dy);
   }
 
+  /** How fast the drag is right now, evened out over the last few moves. */
+  private track(before: { x: number; z: number; azimuth: number; polar: number }): void {
+    const now = performance.now();
+    const dt = Math.max(0.004, (now - this.movedAt) / 1000);
+    this.movedAt = now;
+    if (dt > 0.12) return this.rest();
+    const k = Math.min(1, dt * 22);
+    const { glide } = this;
+    glide.x += ((this.target.x - before.x) / dt - glide.x) * k;
+    glide.z += ((this.target.z - before.z) / dt - glide.z) * k;
+    glide.azimuth += ((this.azimuth - before.azimuth) / dt - glide.azimuth) * k;
+    glide.polar += ((this.polar - before.polar) / dt - glide.polar) * k;
+  }
+
+  private rest(): void {
+    this.glide.x = this.glide.z = this.glide.azimuth = this.glide.polar = 0;
+  }
+
   end(): void {
+    // Held still before letting go: it stays where it is
+    if (!this.dragging || performance.now() - this.movedAt > 70) this.rest();
     this.dragging = null;
     this.touchDrag = false;
     this.armed = false;
@@ -143,6 +176,7 @@ export class RtsCamera {
 
   wheel(deltaY: number, clientX?: number, clientY?: number, rect?: DOMRect): void {
     this.focusEase = null;
+    this.rest();
     // Mouse notches (~100) and trackpad/pinch deltas (1–10) both scale smoothly; huge deltas are capped.
     const step = clamp(deltaY, -240, 240) * 0.0013 * zoomSens();
     this.zoomGoal = clamp((this.zoomGoal ?? this.distance) * Math.exp(step), MIN_DISTANCE, MAX_DISTANCE);
@@ -185,7 +219,20 @@ export class RtsCamera {
     this.lookAt(x, z);
   }
 
+  /** Somebody else steers (Stadtrundfahrt). */
+  steer(view: { x: number; z: number; azimuth: number; distance: number; polar: number }): void {
+    this.focusEase = null;
+    this.zoomGoal = null;
+    this.rest();
+    this.target.x = view.x;
+    this.target.z = view.z;
+    this.azimuth = view.azimuth;
+    this.distance = view.distance;
+    this.polar = view.polar;
+  }
+
   lookAt(x: number, z: number): void {
+    this.rest();
     const limit = HALF - 40;
     this.target.x = clamp(x, -limit, limit);
     this.target.z = clamp(z, -limit, limit);
@@ -198,6 +245,7 @@ export class RtsCamera {
   }
 
   focusNear(x: number, z: number, distance = 138, polar = 0.72, rate = 7.5, azimuth?: number): void {
+    this.rest();
     const limit = HALF - 40;
     this.focusEase = {
       x: clamp(x, -limit, limit),
@@ -278,7 +326,7 @@ export class RtsCamera {
       this.camera.updateProjectionMatrix();
     }
     this.target.set(x, 0, z);
-    this.distance = MIN_DISTANCE;
+    this.distance = WALK_DISTANCE;
     this.camera.position.set(x, y, z);
     this.camera.up.set(0, 1, 0);
     const cp = Math.cos(pitch);
@@ -347,8 +395,24 @@ export class RtsCamera {
       }
     }
 
-    if (this.keys.has("KeyQ")) this.azimuth += dt * 0.85;
-    if (this.keys.has("KeyE")) this.azimuth -= dt * 0.85;
+    const { glide, walkKeys } = this;
+    if (!this.dragging && (glide.x || glide.z || glide.azimuth || glide.polar)) {
+      const most = this.distance * 2.4;
+      const fast = Math.hypot(glide.x, glide.z);
+      const cut = fast > most ? most / fast : 1;
+      this.target.x += glide.x * cut * dt;
+      this.target.z += glide.z * cut * dt;
+      this.azimuth += clamp(glide.azimuth, -3, 3) * dt;
+      this.polar += clamp(glide.polar, -2, 2) * dt;
+      const slow = Math.exp(-dt * 6.5);
+      glide.x *= slow; glide.z *= slow; glide.azimuth *= slow; glide.polar *= slow;
+      if (fast < this.distance * 0.004 && Math.abs(glide.azimuth) + Math.abs(glide.polar) < 0.01) this.rest();
+    }
+    const soft = 1 - Math.exp(-dt * 11);
+    const turn = (this.keys.has("KeyQ") ? 1 : 0) - (this.keys.has("KeyE") ? 1 : 0);
+    walkKeys.turn += (turn * 0.95 - walkKeys.turn) * soft;
+    if (turn === 0 && Math.abs(walkKeys.turn) < 0.004) walkKeys.turn = 0;
+    this.azimuth += walkKeys.turn * dt;
 
     const forwardX = -Math.sin(this.azimuth);
     const forwardZ = -Math.cos(this.azimuth);
@@ -372,12 +436,13 @@ export class RtsCamera {
       x -= rightX;
       z -= rightZ;
     }
-    if (x !== 0 || z !== 0) {
-      const length = Math.hypot(x, z);
-      const speed = this.distance * 0.62 * dt;
-      this.target.x += (x / length) * speed;
-      this.target.z += (z / length) * speed;
-    }
+    // Keys start and stop softly
+    const length = Math.hypot(x, z) || 1;
+    walkKeys.x += (x / length - walkKeys.x) * soft;
+    walkKeys.z += (z / length - walkKeys.z) * soft;
+    if (x === 0 && z === 0 && Math.hypot(walkKeys.x, walkKeys.z) < 0.004) walkKeys.x = walkKeys.z = 0;
+    this.target.x += walkKeys.x * this.distance * 0.62 * dt;
+    this.target.z += walkKeys.z * this.distance * 0.62 * dt;
 
     this.pose(dt);
   }

@@ -2,6 +2,9 @@ import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
+import { FairyLights } from "./fairyLights.ts";
+import { NeonSigns } from "./neonSigns.ts";
+import { auroraOn } from "./northernLights.ts";
 import { snowyBiome } from "../../../shared/src/season.ts";
 import type { SolidMesh } from "../walk/citySolids.ts";
 import { WallTags } from "./wallTags.ts";
@@ -135,7 +138,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { GlowMap, glowCompile } from "./nightGlow.ts";
+import { GlowMap, glowCompile, neonAt, QUARTER_TINTS } from "./nightGlow.ts";
 import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { guardBloom } from "./pixelGuard.ts";
@@ -712,6 +715,11 @@ export class CityRenderer {
   private readonly buildingMat: THREE.Material;
   private readonly seaMaterial: THREE.ShaderMaterial;
   private seaTime = 0;
+  private cloudDark = 0;
+  private readonly fairyLights = new FairyLights();
+  private readonly neonSigns = new NeonSigns();
+  /** Northern lights tonight, whatever the calendar says (dev menu). */
+  northern = false;
   private readonly idleBadges: THREE.Sprite[] = [];
   private readonly jobBadges: THREE.Sprite[] = [];
   private readonly utilityBadges: THREE.Sprite[] = [];
@@ -850,7 +858,7 @@ export class CityRenderer {
     ocean.position.y = -0.32;
     ocean.frustumCulled = false;
     ocean.receiveShadow = this.quality.shadows;
-    this.scene.add(ocean);
+    this.scene.add(ocean, this.fairyLights.group, this.neonSigns.group);
     this.ground = new THREE.Mesh(
       new THREE.BufferGeometry(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, side: THREE.DoubleSide }),
@@ -3244,6 +3252,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.frameDt = dt;
     this.seaTime += dt;
     this.cityWind.value = this.seaTime;
+    this.atmosphere.skyMaterial.uniforms.uTime.value = this.seaTime % 9000;
+    this.glow.uniforms.uCloudShade.value.set(this.seaTime * 2.8, this.seaTime * 1.5, this.cloudDark);
     if (this.shown) {
       this.wind.update(dt, this.shown, this.showWind);
       const blow = this.wind.uniforms;
@@ -5647,6 +5657,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     const duskGlow = Math.min(1, Math.max(nightAmt * 1.58, goldAmt * 0.56, rainyAmt * 0.54));
     this.windowNight.value = this.windowLight = Math.min(1, Math.max(nightAmt * 1.68, goldAmt * 0.46, rainyAmt * 0.6));
     this.glow.uniforms.uGlowNight.value = duskGlow;
+    this.fairyLights.setNight(duskGlow);
+    this.neonSigns.setNight(duskGlow);
+    this.cloudDark = this.quality.clouds && lookClimate.weather === "clear" ? 0.34 * (1 - nightAmt) * (1 - goldAmt * 0.5) : 0;
+    this.atmosphere.skyMaterial.uniforms.uAurora.value = lookClimate.weather === "clear" && (this.northern || auroraOn(lookClimate.tick, biome, this.shown)) ? 1 : 0;
     // 0.181: warmer, slightly stronger lamp pools at dusk & night.
     (this.lampPools.material as THREE.MeshBasicMaterial).opacity = 0.84 * duskGlow;
     (this.carCones.material as THREE.MeshBasicMaterial).opacity = 0.66 * duskGlow;
@@ -5843,7 +5857,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       if (service === ServiceKind.Seaworld) {
         const at = cellToWorld(city, index % city.width, Math.floor(index / city.width));
-        this.glow.splat(at.x, at.z, 40, 1.5);
+        this.glow.splat(at.x, at.z, 40, 1.5, QUARTER_TINTS.water, 2);
         continue;
       }
       if ((city.utility[index] & POWER_BIT) === 0 && !(service === ServiceKind.Lamp && lampHasPower(city, index))) continue;
@@ -5860,10 +5874,11 @@ gl_Position = projectionMatrix * mvPosition;`,
         for (let dx = x0 + 20; dx < x1 - 10; dx += 20) for (let dz = z0 + 20; dz < z1 - 10; dz += 20) this.glow.splat(cx + dx, cz + dz, 24, 1.15);
       }
       else if (service === ServiceKind.SkateparkPart || service === ServiceKind.SeaworldPart || isDeco(service)) continue;
-      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 29, 1.3);
+      else if (service === ServiceKind.Airport || service === ServiceKind.Harbor) this.glow.splat(world.x, world.z, 29, 1.3, QUARTER_TINTS.cool);
       else if (service === ServiceKind.Wheel || service === ServiceKind.CityHall || service === ServiceKind.Tower) this.glow.splat(world.x, world.z, 24, 1.05);
       else if (service !== ServiceKind.None) this.glow.splat(world.x, world.z, 14.5, 0.64);
-      else if (city.zones[index] === Zone.Commercial) this.glow.splat(world.x, world.z, 12.2 + Math.min(level, 6) * 1.35, 0.34 + Math.min(level, 6) * 0.11);
+      else if (city.zones[index] === Zone.Commercial) this.glow.splat(world.x, world.z, 13 + Math.min(level, 6) * 1.5, 0.4 + Math.min(level, 6) * 0.13, neonAt(x, y), 3.2);
+      else if (city.zones[index] === Zone.Industrial) this.glow.splat(world.x, world.z, 10.8 + Math.min(level, 6) * 1.18, 0.25 + Math.min(level, 6) * 0.09, QUARTER_TINTS.cool, 1.6);
       else this.glow.splat(world.x, world.z, 10.8 + Math.min(level, 6) * 1.18, 0.25 + Math.min(level, 6) * 0.09);
     }
     this.glow.end();
@@ -5890,6 +5905,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (glowSig !== this.glowSig) {
       this.glowSig = glowSig;
       this.paintGlowMap(city);
+      this.fairyLights.build(city, (x, z) => cityGroundY(city, x, z));
+      this.neonSigns.build(city);
     }
     let poles = 0;
     let bulbs = 0;

@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.283.0",
+    at: "29. Dez 2026, 19:37 Uhr",
+    title: "Bunte Nächte und ein neuer Himmel",
+    items: [
+      "Neuer Himmel: glühende Sonnenuntergänge, plastische Wolken mit Schatten, Milchstraße, Sternschnuppen und selten ein Nordlicht",
+      "Nachts leuchten Neonschilder an den Läden, Lichterketten hängen über den Straßen, und jedes Viertel hat sein eigenes Licht",
+      "Stadtrundfahrt: Die Kamera fährt von allein durch die Stadt und umrundet Sehenswürdigkeiten. Im Rad unter „Mehr“, jede Berührung beendet sie",
+      "Kamera: viel näher heranzoomen, weiches Ausgleiten beim Verschieben",
+    ],
+  },
+  {
     version: "0.282.0",
     at: "29. Dez 2026, 19:10 Uhr",
     title: "Einsätze und Entdeckerpass",
