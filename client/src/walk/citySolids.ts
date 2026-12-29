@@ -365,7 +365,7 @@ export class CitySolids {
         for (const [ax, az, bx, bz, y] of edges) {
           const a = out(ax, az);
           const b = out(bx, bz);
-          lines.push({ ax: a[0], ay: at.y + y, az: a[1], bx: b[0], by: at.y + y, bz: b[1] });
+          lines.push({ ax: a[0], ay: at.y + y, az: a[1], bx: b[0], by: at.y + y, bz: b[1], m: "stone" });
         }
       }
     }

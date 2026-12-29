@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { cellIndex, inBounds, isWater, worldToCell, type CityState } from "../../../shared/src/index.ts";
-import { playSfx, updateSurfAudio, updateWakeboardAudio } from "../audio/sfx.ts";
+import { loopSound, playSfx, playSound, updateSurfAudio } from "../audio/sfx.ts";
 import { rockAt } from "../render/coastPlan.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { PointPool, SURF_WATER_Y, type SurfWavesLayer } from "../render/surfWaves.ts";
@@ -80,6 +80,7 @@ export class WaterRide {
   private readonly foam = foamStrip();
   private readonly trail = new Float32Array(TRAIL * 2);
   private trailCount = 0;
+  private toCall = 2;
   private readonly keys = new Set<string>();
   private readonly held = new Set<string>();
   private stick: PadStick | null = null;
@@ -147,7 +148,6 @@ export class WaterRide {
     this.hud = null;
     this.stick = null;
     sportGoals.end();
-    updateWakeboardAudio(null);
     updateSurfAudio(null);
     const scene = this.opts!.scene;
     scene.remove(this.craft!.root, this.spray.points, this.foam);
@@ -210,8 +210,19 @@ export class WaterRide {
     this.moveCamera(dt);
     this.paintHud(dt);
     const speed = Math.min(1, b.speed / 20);
-    if (b.kind === "jetski") updateWakeboardAudio({ speed, carve: Math.abs(input.steer) * speed, airborne: b.mode === "air" });
-    else updateSurfAudio({ speed, carve: b.mode === "water" ? Math.abs(input.steer) * speed : 0, waveEnergy: 0.25, paddling: false });
+    const wet = b.mode === "water";
+    if (b.kind === "jetski") {
+      // Out of the water the motor revs up
+      loopSound("jetski", 0.55 + speed * 0.45, wet ? speed : Math.min(1, speed + 0.3));
+      if (wet) loopSound("water", speed * (0.5 + Math.abs(input.steer) * 0.5), speed);
+    } else {
+      if (b.kind === "kite" || b.kind === "sail") loopSound("flutter", 0.35 + b.load * 0.4, speed);
+      if (b.kind === "dolphin" && (this.toCall -= dt) < 0) {
+        this.toCall = 4 + Math.random() * 6;
+        playSound("dolphin", 0.9);
+      }
+    }
+    if (b.kind !== "jetski") updateSurfAudio({ speed, carve: b.mode === "water" ? Math.abs(input.steer) * speed : 0, waveEnergy: 0.25, paddling: false });
   }
 
   private onEvent(e: WaterEvent): void {

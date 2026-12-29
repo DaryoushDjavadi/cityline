@@ -57,7 +57,7 @@ import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { PadStick } from "./padStick.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
-import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
+import { loopSound, playSfx, playSound, updateSnowboardAudio } from "../audio/sfx.ts";
 
 
 /** Views while riding down. */
@@ -222,6 +222,7 @@ export class SnowboardRide {
   // Chairlift ride-up state
   private ridingLift = false;
   private liftProgress = 0;
+  private lastMast = 0;
   /** Place on the bench, and how far from its middle: alone everyone sits in the middle. */
   private liftSeat = 0;
   private liftSide = 0;
@@ -1124,6 +1125,7 @@ export class SnowboardRide {
     const flip = judgeFlipLanding(this.flip.angle);
     const back = this.flip.angle > 0;
     const air = this.airTime;
+    if (air > 0.25) playSound("landSnow", Math.min(1, 0.35 + air * 0.45));
     // Still holding the board: that costs balance
     const late = this.trickKind === "grab" && this.grabHeld && this.trickTimer > 0.25;
     this.trickKind = null;
@@ -1559,6 +1561,12 @@ export class SnowboardRide {
       const rope = this.rope!;
       this.liftProgress += (safeDt * this.liftPace) / rope.length;
       this.shareChair(safeDt);
+      loopSound("lift", 0.8, 0.5);
+      const mast = Math.floor((this.liftProgress * rope.length) / 38);
+      if (mast !== this.lastMast) {
+        if (mast > 0 && this.liftProgress < 1) playSound("liftMast", 0.8);
+        this.lastMast = mast;
+      }
       rope.place(Math.min(1, this.liftProgress) * rope.length * 0.9999, this.ropeSpot);
       playerSeat.cell = this.route.liftCell;
       playerSeat.along = Math.min(1, this.liftProgress) * rope.length;
@@ -2063,7 +2071,7 @@ export class SnowboardRide {
     if (left > 0.8) this.yaw = Math.atan2(this.vx, this.vz);
     this.speed = Math.min(this.speed, left);
     if (into > 7 && this.crashTimer <= 0) this.crash();
-    else if (into > 2) playSfx("click");
+    else if (into > 2) playSound("stepWood", 1.6);
   }
 
   private checkFunparkInteractions(): void {

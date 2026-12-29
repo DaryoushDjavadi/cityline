@@ -204,7 +204,10 @@ export function skateHeight(pieces: readonly SkatePiece[], x: number, z: number)
   return top;
 }
 
-export interface SkateLine { ax: number; ay: number; az: number; bx: number; by: number; bz: number }
+export interface SkateLine { ax: number; ay: number; az: number; bx: number; by: number; bz: number; /** Not steel. */ m?: "stone" | "wood" }
+
+/** What the edges of a piece are made of; undefined = steel. */
+export const edgeMaterial = (kind: SkateKind): { m?: "stone" | "wood" } => (kind === "bench" ? { m: "wood" } : kind === "ledge" || kind === "pad" || kind === "stairs" || kind === "pyramid" ? { m: "stone" } : {});
 
 /** Everything that can be ground on, in metres from the middle of the park. */
 export function skateLines(pieces: readonly SkatePiece[]): SkateLine[] {
@@ -214,7 +217,7 @@ export function skateLines(pieces: readonly SkatePiece[]): SkateLine[] {
     for (const [u1, y1, v1, u2, y2, v2] of SKATE_SHAPES[piece.k].edges) {
       out.push({
         ax: piece.x + u1 * cos + v1 * sin, ay: y1, az: piece.z - u1 * sin + v1 * cos,
-        bx: piece.x + u2 * cos + v2 * sin, by: y2, bz: piece.z - u2 * sin + v2 * cos,
+        bx: piece.x + u2 * cos + v2 * sin, by: y2, bz: piece.z - u2 * sin + v2 * cos, ...edgeMaterial(piece.k),
       });
     }
   }

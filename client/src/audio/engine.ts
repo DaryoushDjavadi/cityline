@@ -11,7 +11,8 @@
  *    jingles for events / achievements / rank-ups, UI clicks.
  */
 import type { AudioSettings } from "./settings.ts";
-import type { AudioMode, AudioScene, Cue, ExcavatorAudio, PitbikeAudio, PlaneAudio, RideAudio, SnowboardAudio, SurfAudio, WakeboardAudio } from "./sfx.ts";
+import { Foley } from "./foley.ts";
+import type { AudioMode, AudioScene, Cue, ExcavatorAudio, LoopSound, PitbikeAudio, PlaneAudio, RideAudio, SnowboardAudio, Sound, SurfAudio, WakeboardAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
 
@@ -112,10 +113,11 @@ class Engine {
   private readonly reverbSend: GainNode;
   private readonly musicTone: BiquadFilterNode;
   private readonly noise: AudioBuffer;
+  private readonly foley: Foley;
   private readonly brown: AudioBuffer;
   private settings: AudioSettings;
   private scene: AudioScene = {
-    zoom: 0.5, hour: 7, weather: "clear", traffic: 0, green: 0.5, coast: 0, harbor: 0, airport: 0, homes: 0, coastPan: 0, playing: false,
+    zoom: 0.5, hour: 7, weather: "clear", traffic: 0, green: 0.5, coast: 0, harbor: 0, airport: 0, homes: 0, farms: 0, bell: 0, coastPan: 0, playing: false,
   };
   private beds: Record<"traffic" | "wind" | "surf" | "rain", { gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode }>;
   private timer = 0;
@@ -129,6 +131,11 @@ class Engine {
   private nextGull = 0;
   private nextCricket = 0;
   private nextHonk = 0;
+  private nextWave = 0;
+  private nextFarm = 0;
+  private nextDog = 0;
+  private nextOwl = 0;
+  private lastHour = -1;
   private nextFlyover = 0;
   private nextDiveBubble = 0;
   private nextMineDrip = 0;
@@ -214,6 +221,7 @@ class Engine {
 
     this.noise = noiseBuffer(ctx, 3);
     this.brown = noiseBuffer(ctx, 4, true);
+    this.foley = new Foley(ctx, { near: this.fxBus, far: this.ambBus, ui: this.uiBus }, this.noise, () => this.rand());
     this.beds = {
       traffic: this.bed(this.brown, "lowpass", 380, 0.6),
       wind: this.bed(this.noise, "bandpass", 520, 0.6),
@@ -342,7 +350,7 @@ class Engine {
     this.ramp(this.beds.traffic.gain, trafficMul * play * near * (0.05 + scene.traffic * 0.5) * (day ? 1 : 0.55), tau);
     this.beds.traffic.filter.frequency.setTargetAtTime(260 + scene.traffic * 320 + near * 120, now, 0.8);
     this.ramp(this.beds.wind.gain, outdoor * (0.018 + clamp01(scene.zoom) * 0.055 + scene.green * 0.02), tau);
-    this.ramp(this.beds.surf.gain, outdoor * play * scene.coast * (0.08 + near * 0.24), tau);
+    this.ramp(this.beds.surf.gain, outdoor * play * scene.coast * (0.05 + near * 0.12), tau);
     this.beds.surf.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, scene.coastPan)), now, 1);
     // Soft rain bed — keep it as texture, not roar.
     this.ramp(this.beds.rain.gain, outdoor * (rain ? 0.018 + near * 0.014 : 0), tau);
@@ -360,7 +368,7 @@ class Engine {
     this.lastCue.set(cue, now);
     this.resume();
     switch (cue) {
-      case "click": this.click(now); break;
+      case "click": this.foley.play("tap"); break;
       case "shutter": this.click(now); this.click(now + 0.09); break;
       case "toggle": this.blip(now, [660, 880], 0.05, 0.03, this.uiBus); break;
       case "place": this.thunk(now); break;
@@ -404,6 +412,15 @@ class Engine {
       case "skatePop": this.skateKnock(now, 1500, 0.2, 0.045); break;
       case "skateLand": this.skateKnock(now, 720, 0.26, 0.09); break;
     }
+  }
+
+  sound(sound: Sound, level: number, pan: number): void {
+    this.resume();
+    this.foley.play(sound, level, pan);
+  }
+
+  loop(sound: LoopSound, level: number, speed: number): void {
+    this.foley.loop(sound, level, speed);
   }
 
   // ---------------------------------------------------------------- 0.203 85cc 2-stroke pitbike audio
@@ -670,7 +687,8 @@ class Engine {
     b.carveFilter.frequency.setTargetAtTime(1100 + carve * 1400 + (1 - depth) * 450, now, 0.06);
     b.carveGain.gain.setTargetAtTime(onSnow ? 0.012 + spd * 0.018 + carve * 0.052 : 0.002, now, 0.05);
     b.grindOsc.frequency.setTargetAtTime(185 + spd * 115, now, 0.05);
-    b.grindGain.gain.setTargetAtTime(sample.grinding ? 0.026 + spd * 0.018 : 0, now, 0.04);
+    b.grindGain.gain.setTargetAtTime(0, now, 0.04);
+    if (sample.grinding) this.foley.loop("grindMetal", 0.55 + spd * 0.45, spd);
   }
 
   // ---------------------------------------------------------------- 0.184 airplane engine audio
@@ -913,6 +931,7 @@ class Engine {
       guard += 1;
     }
     this.ambientEvents(now);
+    this.foley.tidy();
   }
 
   private brightness(): number {
@@ -1187,6 +1206,29 @@ class Engine {
     if (!day && !rain && s.green > 0.1 && now > this.nextCricket) {
       this.crickets(now, near * (0.3 + s.green * 0.7));
       this.nextCricket = now + 0.8 + this.rand() * 2.2;
+    }
+    // Single breakers instead of an even hiss, the closer the clearer
+    if (s.coast > 0.12 && s.zoom < 0.7 && now > this.nextWave) {
+      if (this.nextWave > 0) this.foley.play("wave", s.coast * near * (0.45 + this.rand() * 0.4), s.coastPan * 0.8);
+      this.nextWave = now + 4.5 + this.rand() * 5;
+    }
+    if (s.farms > 0 && s.zoom < 0.5 && !rain && now > this.nextFarm) {
+      if (this.nextFarm > 0 && s.hour >= 5 && s.hour < 21) this.foley.play(s.hour < 8 ? "rooster" : "cow", near * (0.35 + s.farms * 0.4), this.rand() * 1.2 - 0.6);
+      this.nextFarm = now + 11 + this.rand() * 18;
+    }
+    if (s.homes > 0.15 && s.zoom < 0.35 && now > this.nextDog) {
+      if (this.nextDog > 0) this.foley.play("dog", near * 0.35, this.rand() * 1.4 - 0.7);
+      this.nextDog = now + 24 + this.rand() * 40;
+    }
+    if (!day && s.green > 0.3 && s.zoom < 0.5 && now > this.nextOwl) {
+      if (this.nextOwl > 0) this.foley.play("owl", near * 0.6, this.rand() * 1.4 - 0.7);
+      this.nextOwl = now + 18 + this.rand() * 26;
+    }
+    // The bell of the town hall: morning, noon and evening
+    const hour = Math.floor(s.hour);
+    if (hour !== this.lastHour) {
+      if (s.bell > 0 && s.zoom < 0.6 && (hour === 8 || hour === 12 || hour === 18) && this.lastHour >= 0) this.foley.play("townBell", near * 0.7);
+      this.lastHour = hour;
     }
     if (s.traffic > 0.3 && now > this.nextHonk) {
       if (this.rand() < 0.5) this.honk(now, near * s.traffic);
@@ -2128,6 +2170,8 @@ export function createAudioEngine(settings: AudioSettings): {
   wakeboard: (sample: WakeboardAudio | null) => void;
   surf: (sample: SurfAudio | null) => void;
   snowboard: (sample: SnowboardAudio | null) => void;
+  sound: (sound: Sound, level: number, pan: number) => void;
+  loop: (sound: LoopSound, level: number, speed: number) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -2145,6 +2189,8 @@ export function createAudioEngine(settings: AudioSettings): {
     wakeboard: (sample) => engine.wakeboard(sample),
     surf: (sample) => engine.surf(sample),
     snowboard: (sample) => engine.snowboard(sample),
+    sound: (sound, level, pan) => engine.sound(sound, level, pan),
+    loop: (sound, level, speed) => engine.loop(sound, level, speed),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };

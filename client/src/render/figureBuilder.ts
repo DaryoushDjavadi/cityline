@@ -65,7 +65,7 @@ const neckRing = (y: number, r: number, thick: number, flat = 1): THREE.BufferGe
 };
 
 const SHORT_SLEEVE = new Set(["tee", "striped", "polo", "overalls", "hivis", "dress"]);
-const HATS = new Set(["cap", "beanie", "sunhat", "tophat", "crown"]);
+const HATS = new Set(["cap", "beanie", "sunhat", "tophat", "crown", "cowboy", "helm", "viking"]);
 
 interface Tones {
   skin: number;
@@ -749,6 +749,103 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
     }
     head.add(pillow(0.036, 0.036, 0.026, 0.95, 10), BRASS, { at: at.clone().add(new THREE.Vector3(0.01, 0, 0.006)) });
     head.add(strand([at.clone().add(new THREE.Vector3(0, -0.03, 0)), at.clone().add(new THREE.Vector3(0.01, -0.07, -0.01))], [0.016, 0.003], { flat: 0.4 }), 0x4f8a4a);
+  } else sculptShopWear(head, body, config, tone, bushy);
+}
+
+/** What can be bought in the shop. */
+function sculptShopWear(head: Sculptor, body: Sculptor, config: AvatarConfig, tone: Tones, bushy: boolean): void {
+  const kind = config.accessory;
+  if (kind === "cowboy") {
+    const felt = 0x9a5f36;
+    const dark = mixed(felt, 0x2a1a10, 0.4);
+    const crown = new Profile([{ y: 0.11, rx: 0.192, rz: 0.2 }, { y: 0.2, rx: 0.172, rz: 0.19 }, { y: 0.29, rx: 0.14, rz: 0.176 }, { y: 0.32, rx: 0.1, rz: 0.15 }]);
+    head.add(crown.skin({ seg: 32, rows: 12, round: 0.05 }), felt);
+    head.add(crown.band(0.125, 0.16, 0.006, 32, 2), dark);
+    head.add(pillow(0.03, 0.03, 0.014, 0.6, 10), BRASS, { at: [0, 0.143, 0.206], finish: "gloss" });
+    // The brim rolls up at both sides
+    const brim = (u: number, v: number, under: boolean): THREE.Vector3 => {
+      const a = u * Math.PI * 2;
+      const r = 0.175 + v * 0.15;
+      return new THREE.Vector3(Math.sin(a) * r * (1 - 0.12 * v * Math.abs(Math.sin(a))), 0.118 + v * v * (0.105 * Math.sin(a) ** 2 - 0.02 * Math.cos(a) ** 2) - (under ? 0.011 : 0), Math.cos(a) * r * 1.08);
+    };
+    head.add(sheet(48, 8, (u, v, lift) => brim(u, 1 - v, !lift)), felt);
+    head.add(sheet(48, 8, (u, v) => brim(u, v, true)), dark);
+  } else if (kind === "goggles") {
+    // Pushed up over the forehead
+    head.add(sheet(64, 4, (u, v, lift) => onHead(u * 360 - 180, 34 + v * 9 - 12 * Math.abs(u - 0.5) * 2, (bushy ? 0.05 : 0.02) + (lift ? 0.012 : 0))), 0x3a3340);
+    const at = onHead(0, 38, 0.036);
+    head.add(pillow(0.25, 0.105, 0.05, 0.6, 22), 0xf6ebd9, { at, turn: [-0.62, 0, 0] });
+    head.add(pillow(0.222, 0.08, 0.05, 0.65, 22), 0xe8652d, { at: at.clone().add(new THREE.Vector3(0, 0.007, 0.01)), turn: [-0.62, 0, 0], finish: "gloss" });
+    head.add(strand([[-0.07, at.y + 0.02, at.z + 0.03], [-0.03, at.y + 0.044, at.z + 0.012]], [0.006, 0.004], { seg: 6, flat: 0.4 }), 0xffe3b8, { finish: "gloss" });
+  } else if (kind === "helm") {
+    const line = (a: number): number => 66 + 34 * ramp(35, 95, Math.abs(a));
+    head.add(headShell(line, (_, t) => 0.042 * ramp(1.03, 0.93, t) + 0.006, { cols: 60, rows: 14 }), tone.shirt, { finish: "gloss" });
+    for (const a of [-34, 0, 34]) head.add(strand([60, 78, 96, 114].map((e) => onHead(a, e, 0.05)), [0.011, 0.014, 0.011], { seg: 8, rows: 18, flat: 0.6 }), 0x3a3340);
+    for (const side of [-1, 1]) head.add(strand([onHead(side * 80, 2, 0.03), onHead(side * 62, -28, 0.02), onHead(side * 20, -46, 0.012)], [0.008, 0.007], { seg: 6, rows: 14, flat: 0.5 }), 0x3a3340);
+  } else if (kind === "wreath") {
+    const lift = bushy ? 0.07 : 0.032;
+    const shades = [0xf6a8be, 0xf5b83a, 0xf6ebd9, 0xe8652d, 0x9fc4e0];
+    for (let k = 0; k < 14; k += 1) {
+      const a = (k / 14) * 360 - 180;
+      const at = onHead(a, 31 - 9 * Math.abs(a) / 180, lift);
+      const yaw = THREE.MathUtils.degToRad(a);
+      const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      for (const w of [-1, 1]) head.add(pillow(0.05, 0.022, 0.014, 0.9, 8), 0x4f8a4a, { at: at.clone().addScaledVector(side, w * 0.028).setY(at.y - 0.012 * w), turn: [0, yaw, w * 0.5] });
+      for (let p = 0; p < 5; p += 1) {
+        const t = (p / 5) * Math.PI * 2 + k;
+        head.add(pillow(0.027, 0.027, 0.014, 0.95, 8), shades[k % 5]!, { at: at.clone().addScaledVector(side, Math.cos(t) * 0.019).setY(at.y + Math.sin(t) * 0.019), turn: [0, yaw, 0] });
+      }
+      head.add(pillow(0.019, 0.019, 0.022, 0.95, 8), k % 5 === 1 ? 0xf6ebd9 : BRASS, { at: at.clone().add(new THREE.Vector3(Math.sin(yaw) * 0.006, 0, Math.cos(yaw) * 0.006)), turn: [0, yaw, 0] });
+    }
+  } else if (kind === "viking") {
+    const iron = 0x9aa3a6;
+    head.add(headShell((a) => 58 + 14 * ramp(60, 150, Math.abs(a)), (_, t) => 0.048 + 0.012 * ramp(0.4, 0, t), { cols: 48, rows: 12 }), iron, { finish: "gloss" });
+    head.add(sheet(64, 4, (u, v, lift) => onHead(u * 360 - 180, 32 - 14 * ramp(60, 150, Math.abs(u * 360 - 180)) + v * 11, lift ? 0.06 : 0.03)), BRASS, { finish: "gloss" });
+    head.add(strand([60, 80, 100, 120].map((e) => onHead(0, e, 0.055)), [0.014, 0.014], { seg: 8, rows: 18, flat: 0.6 }), BRASS, { finish: "gloss" });
+    for (const side of [-1, 1]) {
+      const root = onHead(side * 88, 36, 0.03);
+      head.add(strand([root, [root.x + side * 0.1, root.y + 0.02, 0.01], [root.x + side * 0.16, root.y + 0.11, 0.03], [root.x + side * 0.13, root.y + 0.22, 0.05]], [0.04, 0.036, 0.024, 0.004], { seg: 12, rows: 22 }), CREAM);
+      head.add(strand([[root.x - side * 0.008, root.y - 0.002, root.z], [root.x + side * 0.026, root.y + 0.005, root.z]], [0.05, 0.047], { seg: 14 }), BRASS, { finish: "gloss" });
+    }
+  } else if (kind === "guitar") {
+    const wood = 0xc47a34;
+    const dark = 0x4a2c1c;
+    const turn: [number, number, number] = [0, 0, 0.62];
+    const along = (d: number, z: number): [number, number, number] => [-Math.sin(0.62) * d, 0.86 + Math.cos(0.62) * d, z];
+    body.add(pillow(0.34, 0.27, 0.085, 0.9, 24), wood, { at: along(-0.06, -0.2), turn, finish: "gloss" });
+    body.add(pillow(0.25, 0.2, 0.084, 0.95, 20), wood, { at: along(0.12, -0.2), turn, finish: "gloss" });
+    body.add(pillow(0.1, 0.1, 0.012, 1, 16), dark, { at: along(0.05, -0.242), turn });
+    body.add(pillow(0.13, 0.024, 0.02, 0.5, 8), dark, { at: along(-0.11, -0.244), turn });
+    body.add(strand([along(0.16, -0.235), along(0.62, -0.225)], [0.022, 0.018], { seg: 8, flat: 0.6 }), dark);
+    body.add(pillow(0.07, 0.12, 0.03, 0.4, 10), wood, { at: along(0.66, -0.222), turn });
+    for (const side of [-1, 1]) for (const d of [0.63, 0.69]) body.add(pillow(0.02, 0.016, 0.016, 0.9, 6), BRASS, { at: [along(d, 0)[0] + side * 0.042 * Math.cos(0.62), along(d, 0)[1] + side * 0.042 * Math.sin(0.62), -0.222], finish: "gloss" });
+    body.add(strand([[1.1, 2.7], [1.12, 1.9], [1.08, 1.1], [0.98, 0.4], [0.86, -0.3], [0.78, -1.1], [0.76, -2.2]].map(([y, a]) => TORSO.point(y!, a!, 0.036)), [0.02, 0.02], { flat: 0.55, seg: 8, rows: 44 }), 0xd9482c);
+  } else if (kind === "cape") {
+    const cloth = config.shirtColor === 0 ? 0x5b4c58 : 0xd9482c;
+    const fall = (u: number, v: number, inside: boolean): THREE.Vector3 => {
+      const a = Math.PI + (u - 0.5) * (2.5 + v * 0.25);
+      const r = 0.125 + v * 0.13 + 0.016 * Math.sin(u * 26) * v - (inside ? 0.01 : 0);
+      return new THREE.Vector3(Math.sin(a) * r * 1.35, 1.15 - v * 0.72, Math.cos(a) * r - 0.045 - v * 0.05);
+    };
+    body.add(sheet(52, 14, (u, v, lift) => fall(u, 1 - v, !lift)), cloth);
+    body.add(sheet(52, 14, (u, v) => fall(1 - u, 1 - v, true)), mixed(cloth, 0xf5b83a, 0.6));
+    body.add(strand([-1.5, -0.75, 0, 0.75, 1.5].map((a) => TORSO.point(1.135, a, 0.03)), [0.022, 0.024, 0.022], { seg: 8, rows: 24 }), cloth);
+    body.add(pillow(0.05, 0.05, 0.024, 0.9, 12), BRASS, { at: TORSO.point(1.125, 0, 0.05), finish: "gloss" });
+  } else if (kind === "wings") {
+    for (const side of [-1, 1] as const) {
+      for (let row = 0; row < 3; row += 1) {
+        for (let k = 0; k < 7 - row; k += 1) {
+          const t = k / 6;
+          const reach = (0.4 - row * 0.09) * (1 - t * 0.35);
+          const lean = 0.35 + t * 1.65;
+          const root: [number, number, number] = [side * (0.05 + (1 - t) * 0.17), 1.06 + (1 - t) * 0.12 - t * 0.12, -0.165 - row * 0.014];
+          const tip: [number, number, number] = [root[0] + side * Math.sin(lean) * reach * (lean > 1.57 ? 0.75 : 1), root[1] + Math.cos(lean) * reach - 0.05, root[2] - 0.05];
+          const mid: [number, number, number] = [(root[0] + tip[0]) / 2 + side * 0.02, (root[1] + tip[1]) / 2 + 0.02, (root[2] + tip[2]) / 2 - 0.014];
+          body.add(strand([root, mid, tip], [0.03, 0.058, 0.014], { flat: 0.32, seg: 9, rows: 12 }), row === 0 ? 0xe9dcc6 : row === 1 ? 0xf6ebd9 : 0xfffaf0);
+        }
+      }
+      body.add(strand([[side * 0.04, 1.02, -0.17], [side * 0.14, 1.13, -0.2], [side * 0.23, 1.19, -0.2]], [0.03, 0.034, 0.02], { seg: 10, rows: 14 }), 0xfffaf0);
+    }
   }
 }
 

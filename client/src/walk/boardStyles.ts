@@ -3,6 +3,7 @@
  * The first one is what a board looks like anyway; the others are painted once and put on the same model.
  */
 import * as THREE from "three";
+import { SHOP_BOARDS } from "../../../shared/src/wallet.ts";
 
 export interface BoardStyle {
   name: string;
@@ -110,13 +111,268 @@ function legend(g: CanvasRenderingContext2D): void {
   for (const y of [70, 118, 394, 442]) star(g, 64, y, 15);
 }
 
-/** Index = rank that unlocks it: Neuling, Könner, Profi, Legende. */
+function background(g: CanvasRenderingContext2D, color: string): void {
+  g.fillStyle = color;
+  g.fillRect(0, 0, W, H);
+}
+
+/** One big curling wave with foam fingers. */
+function wave(g: CanvasRenderingContext2D): void {
+  background(g, "#f2dcae");
+  g.fillStyle = RED;
+  g.beginPath();
+  g.arc(84, 96, 30, 0, Math.PI * 2);
+  g.fill();
+  for (const [shift, color] of [[0, "#1f5f78"], [34, TEAL], [66, "#7cc3bd"]] as const) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(-6, H);
+    g.lineTo(-6, 220 + shift);
+    g.bezierCurveTo(10, 130 + shift, 96, 130 + shift, 112, 220 + shift);
+    g.bezierCurveTo(118, 262 + shift, 84, 270 + shift, 74, 244 + shift);
+    g.bezierCurveTo(60, 330 + shift, 90, 400, 134, 420);
+    g.lineTo(134, H);
+    g.fill();
+  }
+  g.fillStyle = CREAM;
+  for (let k = 0; k < 15; k += 1) {
+    const a = Math.PI * (1.02 + (k / 14) * 1.16);
+    g.beginPath();
+    g.arc(58 + Math.cos(a) * 60, 214 + Math.sin(a) * 66, 7 + (k % 3) * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+function checks(g: CanvasRenderingContext2D): void {
+  background(g, CREAM);
+  g.fillStyle = PLUM;
+  for (let y = 0; y < 16; y += 1) for (let x = 0; x < 4; x += 1) if ((x + y) % 2) g.fillRect(x * 32, y * 32, 32, 32);
+  g.fillStyle = RED;
+  g.fillRect(0, 224, W, 64);
+  g.fillStyle = CREAM;
+  for (const x of [32, 64, 96]) star(g, x, 256, 13);
+}
+
+function palms(g: CanvasRenderingContext2D): void {
+  background(g, "#f29a4c");
+  for (const [y, h, color] of [[0, 90, "#5b4c78"], [90, 70, "#b0566c"], [160, 60, "#e8652d"], [330, 60, "#1f7f8c"], [390, 122, "#f2dcae"]] as const) {
+    g.fillStyle = color;
+    g.fillRect(0, y, W, h);
+  }
+  g.fillStyle = YELLOW;
+  g.beginPath();
+  g.arc(70, 330, 44, Math.PI, 0);
+  g.fill();
+  g.strokeStyle = g.fillStyle = PLUM;
+  g.lineCap = "round";
+  for (const [x, foot, top, lean] of [[34, 440, 178, 18], [96, 470, 262, -14]] as const) {
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(x, foot);
+    g.quadraticCurveTo(x - lean * 0.6, (foot + top) / 2, x + lean, top);
+    g.stroke();
+    for (let k = 0; k < 7; k += 1) {
+      const a = Math.PI * (0.94 + (k / 6) * 1.12);
+      const [ex, ey] = [x + lean + Math.cos(a) * 50, top + Math.sin(a) * 34 + 22];
+      g.beginPath();
+      g.moveTo(x + lean, top);
+      g.quadraticCurveTo(x + lean + Math.cos(a) * 34, top + Math.sin(a) * 46 - 6, ex, ey);
+      g.quadraticCurveTo(x + lean + Math.cos(a) * 24, top + Math.sin(a) * 22, x + lean, top);
+      g.fill();
+    }
+  }
+}
+
+function octopus(g: CanvasRenderingContext2D): void {
+  background(g, "#1f6f78");
+  g.fillStyle = "rgba(246,235,217,0.35)";
+  for (const [x, y, r] of [[18, 40, 9], [40, 74, 5], [108, 60, 7], [100, 30, 4], [22, 470, 6], [106, 440, 9]] as const) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.strokeStyle = g.fillStyle = "#e8652d";
+  g.lineCap = "round";
+  for (let k = 0; k < 6; k += 1) {
+    const x = 34 + k * 12;
+    const way = k % 2 ? 1 : -1;
+    for (let part = 0; part < 26; part += 1) {
+      const t = part / 25;
+      g.beginPath();
+      g.arc(x + (x - 64) * t * 0.7 + Math.sin(t * 8 + k) * 16 * t * way, 226 + t * (180 + (k % 3) * 34), 12 - t * 9, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  g.beginPath();
+  g.ellipse(64, 172, 46, 64, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#c9471d";
+  for (const [x, y, r] of [[44, 132, 7], [82, 126, 5], [66, 146, 4]] as const) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (const x of [46, 82]) for (const [r, color] of [[12, CREAM], [6, PLUM]] as const) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, 190, r, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+function bolt(g: CanvasRenderingContext2D): void {
+  background(g, YELLOW);
+  g.fillStyle = RED;
+  for (let k = -3; k < 14; k += 2) {
+    g.beginPath();
+    [[0, k * 46], [W, k * 46 - 70], [W, k * 46 - 34], [0, k * 46 + 36]].forEach(([x, y]) => g.lineTo(x!, y!));
+    g.fill();
+  }
+  const path = [[78, 24], [22, 270], [60, 262], [40, 488], [108, 208], [70, 218], [102, 24]] as const;
+  for (const [grow, color] of [[10, PLUM], [0, CREAM]] as const) {
+    g.fillStyle = g.strokeStyle = color;
+    g.lineWidth = grow * 2;
+    g.lineJoin = "round";
+    g.beginPath();
+    path.forEach(([x, y]) => g.lineTo(x, y));
+    g.closePath();
+    g.fill();
+    if (grow) g.stroke();
+  }
+}
+
+function koi(g: CanvasRenderingContext2D): void {
+  background(g, "#1d4f63");
+  g.strokeStyle = "rgba(124,195,189,0.4)";
+  g.lineWidth = 3;
+  for (const [x, y] of [[20, 90], [112, 250], [26, 420]] as const) for (const r of [16, 28, 40]) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const fish = (x: number, y: number, turn: number, main: string, spot: string): void => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(turn);
+    g.fillStyle = main;
+    g.beginPath();
+    g.moveTo(0, -78);
+    g.bezierCurveTo(34, -62, 28, 20, 6, 62);
+    g.bezierCurveTo(26, 78, 30, 100, 22, 112);
+    g.bezierCurveTo(8, 104, 2, 92, 0, 80);
+    g.bezierCurveTo(-2, 92, -8, 104, -22, 112);
+    g.bezierCurveTo(-30, 100, -26, 78, -6, 62);
+    g.bezierCurveTo(-28, 20, -34, -62, 0, -78);
+    g.fill();
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(side * 22, -34);
+      g.quadraticCurveTo(side * 54, -20, side * 44, 6);
+      g.quadraticCurveTo(side * 30, -4, side * 22, -14);
+      g.fill();
+    }
+    g.fillStyle = spot;
+    for (const [sx, sy, rx, ry] of [[-5, -46, 15, 15], [8, -4, 12, 20], [-3, 42, 6, 13]] as const) {
+      g.beginPath();
+      g.ellipse(sx, sy, rx, ry, 0.3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = PLUM;
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.arc(side * 11, -62, 3.2, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+  };
+  fish(48, 150, 0.35, CREAM, RED);
+  fish(80, 356, Math.PI + 0.3, "#ee7f2d", CREAM);
+}
+
+function bones(g: CanvasRenderingContext2D): void {
+  background(g, PLUM);
+  g.strokeStyle = g.fillStyle = CREAM;
+  g.lineCap = "round";
+  g.lineWidth = 9;
+  g.beginPath();
+  g.moveTo(64, 130);
+  g.lineTo(64, 420);
+  g.stroke();
+  g.lineWidth = 7;
+  for (let k = 0; k < 9; k += 1) {
+    const [y, w] = [160 + k * 27, 44 - Math.abs(k - 2) * 4.2];
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(64, y);
+      g.quadraticCurveTo(64 + side * w * 0.7, y + 2, 64 + side * w, y + 20);
+      g.stroke();
+    }
+  }
+  g.beginPath();
+  g.moveTo(64, 34);
+  g.bezierCurveTo(112, 70, 108, 130, 64, 140);
+  g.bezierCurveTo(20, 130, 16, 70, 64, 34);
+  g.fill();
+  g.beginPath();
+  [[64, 404], [104, 470], [64, 448], [24, 470]].forEach(([x, y]) => g.lineTo(x!, y!));
+  g.fill();
+  g.fillStyle = RED;
+  for (const x of [46, 82]) star(g, x, 92, 11);
+}
+
+function night(g: CanvasRenderingContext2D): void {
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  for (const [at, color] of [[0, "#1c2145"], [0.5, "#4a3a6b"], [0.8, "#b0566c"], [1, "#f29a4c"]] as const) sky.addColorStop(at, color);
+  g.fillStyle = sky;
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = CREAM;
+  for (let k = 0; k < 60; k += 1) {
+    const [x, y] = [(k * 47.3) % W, (k * 91.7) % 330];
+    g.globalAlpha = 0.45 + (k % 4) * 0.18;
+    g.fillRect(x, y, 1.5 + (k % 3), 1.5 + (k % 3));
+  }
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(78, 110, 30, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#282a50";
+  g.beginPath();
+  g.arc(90, 102, 26, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = YELLOW;
+  star(g, 34, 190, 9);
+  star(g, 100, 236, 6);
+  for (const [base, color] of [[372, "#5b3f5e"], [420, "#38293f"]] as const) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(0, H);
+    [[0, 30], [22, -14], [44, 24], [70, -34], [98, 18], [W, -8]].forEach(([x, y]) => g.lineTo(x!, base + y!));
+    g.lineTo(W, H);
+    g.fill();
+  }
+}
+
+const SHOP_PAINT: Record<string, { bike: number; paint: (g: CanvasRenderingContext2D) => void }> = {
+  b_welle: { bike: 0x1f5f78, paint: wave },
+  b_schach: { bike: 0x3d2f3b, paint: checks },
+  b_palme: { bike: 0xb0566c, paint: palms },
+  b_krake: { bike: 0xe8652d, paint: octopus },
+  b_blitz: { bike: 0xf5b83a, paint: bolt },
+  b_koi: { bike: 0x1d4f63, paint: koi },
+  b_skelett: { bike: 0xf6ebd9, paint: bones },
+  b_nacht: { bike: 0x4a3a6b, paint: night },
+};
+
+/** Index = rank that unlocks it: Neuling, Könner, Profi, Legende. Behind them the ones from the shop, in the order of SHOP_BOARDS. */
 export const BOARD_STYLES: readonly BoardStyle[] = [
   { name: "Standard", bike: 0xd94b26, paint: null },
   { name: "Sonnenaufgang", bike: 0x2f9c9c, paint: sunrise },
   { name: "Flammen", bike: 0x6a4a78, paint: flames },
   { name: "Goldstern", bike: 0xe3a62c, paint: legend },
+  ...SHOP_BOARDS.map((item): BoardStyle => ({ name: item.name, ...SHOP_PAINT[item.id]! })),
 ];
+/** So many come with the ranks. */
+export const RANK_STYLES = 4;
 
 const canvases = new Map<number, HTMLCanvasElement>();
 const sheets = new Map<number, THREE.CanvasTexture>();

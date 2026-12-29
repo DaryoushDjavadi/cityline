@@ -1,0 +1,142 @@
+/** The player's own money on this device: shown at once, checked by the server a moment later. Rules: shared/src/wallet.ts */
+import { applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, shopItem, type EarnKind, type KeyValueStore, type Wallet, type WalletOp, type WalletResult } from "../../../shared/src/index.ts";
+
+interface Kept { wallet: Wallet; waiting: WalletOp[]; device: string; n: number }
+type Body<T> = T extends unknown ? Omit<T, "n"> : never;
+
+export interface WalletHooks {
+  /** Asks the server; null without a connection. */
+  send: (profileId: string, body: { device: string; ops: WalletOp[] }) => Promise<unknown>;
+}
+
+const newDevice = (): string => Math.random().toString(36).slice(2, 12).padEnd(6, "0");
+
+export class PlayerWallet {
+  private profile: string | null = null;
+  private kept: Kept = { wallet: freshWallet(), waiting: [], device: newDevice(), n: 0 };
+  private hooks: WalletHooks | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private busy = false;
+  private readonly listeners = new Set<() => void>();
+  /** Earned just now, for the small coin note. */
+  onEarn: ((amount: number) => void) | null = null;
+
+  constructor(private readonly storage: () => KeyValueStore = () => localStorage) {}
+
+  get coins(): number { return this.kept.wallet.coins; }
+  owns(id: string): boolean { return this.kept.wallet.owned.includes(id); }
+
+  use(profileId: string | null, hooks: WalletHooks): void {
+    this.hooks = hooks;
+    if (this.profile === profileId) return;
+    this.profile = profileId;
+    let old: Partial<Kept> | null = null;
+    try {
+      old = profileId ? JSON.parse(this.storage().getItem(this.key) ?? "null") as Partial<Kept> | null : null;
+    } catch {
+      // unreadable: the server still knows
+    }
+    this.kept = {
+      wallet: cleanWallet(old?.wallet), waiting: cleanWalletOps(old?.waiting), n: Math.max(0, Number(old?.n) || 0),
+      device: typeof old?.device === "string" && /^[a-z0-9]{4,16}$/.test(old.device) ? old.device : newDevice(),
+    };
+    this.tell();
+    if (profileId) this.soon(500);
+  }
+
+  watch(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Returns what really came in (less late in the day). */
+  earn(kind: EarnKind, amount: number): number {
+    const got = Math.round(amount);
+    if (!this.profile || got < 1) return 0;
+    const { change } = this.run({ op: "earn", kind, amount: got });
+    if (change > 0) this.onEarn?.(change);
+    this.soon(5000);
+    return change;
+  }
+
+  buy(id: string): WalletResult {
+    if (!this.profile || !shopItem(id)) return "poor";
+    const { result } = this.run({ op: "buy", item: id });
+    if (result === "ok") this.soon(300);
+    return result;
+  }
+
+  /** Needs the server right away: the money goes into a city that others may be playing. */
+  async give(city: string, amount: number): Promise<boolean> {
+    if (!this.profile || amount < 1 || amount > this.coins) return false;
+    while (this.busy) await new Promise((done) => setTimeout(done, 60));
+    const op: WalletOp = { n: ++this.kept.n, op: "give", city, amount };
+    const before = this.coins;
+    const answer = await this.flush(op);
+    return answer && this.coins <= before - amount;
+  }
+
+  static euros(amount: number): number { return amount * CITY_RATE; }
+
+  /** Sends what is waiting. */
+  async flush(extra?: WalletOp): Promise<boolean> {
+    clearTimeout(this.timer);
+    const profile = this.profile;
+    if (!profile || !this.hooks || this.busy) return false;
+    this.busy = true;
+    const ops = [...this.kept.waiting, ...(extra ? [extra] : [])];
+    let reply = null as { ok?: boolean; wallet?: unknown } | null;
+    try {
+      reply = (await this.hooks.send(profile, { device: this.kept.device, ops })) as typeof reply;
+    } catch {
+      // no connection: it stays in the queue
+    }
+    this.busy = false;
+    if (profile !== this.profile) return false;
+    if (!reply?.ok) {
+      if (this.kept.waiting.length > 0) this.soon(30_000);
+      return false;
+    }
+    const last = ops.at(-1)?.n ?? 0;
+    this.kept.wallet = cleanWallet(reply.wallet);
+    this.kept.waiting = this.kept.waiting.filter((op) => op.n > last);
+    for (const op of this.kept.waiting) applyWallet(this.kept.wallet, op, this.kept.device, Date.now(), () => false);
+    this.save();
+    this.tell();
+    return true;
+  }
+
+  private run(body: Body<Exclude<WalletOp, { op: "give" }>>): { result: WalletResult; change: number } {
+    const op = { ...body, n: this.kept.n + 1 } as WalletOp;
+    const done = applyWallet(this.kept.wallet, op, this.kept.device, Date.now(), () => false);
+    this.kept.n += 1;
+    if (done.result === "ok") {
+      this.kept.waiting.push(op);
+      // Weeks without a connection: the oldest rides are forgotten first, never a purchase
+      if (this.kept.waiting.length > 180) this.kept.waiting.splice(this.kept.waiting.findIndex((old) => old.op === "earn"), 1);
+      this.save();
+      this.tell();
+    }
+    return done;
+  }
+
+  private soon(ms: number): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), ms);
+  }
+
+  private get key(): string { return `cityline-geld:${this.profile}`; }
+
+  private save(): void {
+    if (!this.profile) return;
+    try {
+      this.storage().setItem(this.key, JSON.stringify(this.kept));
+    } catch {
+      // storage full: the server has it after the next round
+    }
+  }
+
+  private tell(): void { for (const listener of this.listeners) listener(); }
+}
+
+export const wallet = new PlayerWallet();

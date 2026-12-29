@@ -1,0 +1,51 @@
+/* Laden: eigenes Geld gegen Bretter, Klamotten und Spenden. Aufbau in ui/shop.ts */
+#shop { position: fixed; inset: 0; z-index: 210; display: grid; place-items: center; padding: 16px; background: rgba(40, 28, 36, 0.72); font-family: var(--cl-text); color: var(--ls-tinte); }
+#shop[hidden] { display: none; }
+#shop button { font-family: inherit; color: inherit; margin: 0; border: 0; text-transform: none; letter-spacing: 0; cursor: pointer; touch-action: manipulation; }
+#shop button:focus-visible { outline: 3px solid var(--ls-petrol); outline-offset: 2px; }
+.sh { display: grid; grid-template-rows: auto auto minmax(0, 1fr); width: min(760px, 100%); height: min(640px, 100%); overflow: hidden; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 6px 0 var(--ls-pflaume-tief), 0 22px 50px rgba(30, 20, 26, 0.4); }
+.sh:focus { outline: none; }
+.sh-head { display: flex; align-items: center; gap: 12px; padding: 14px 14px 10px 20px; }
+.sh-head h2 { flex: 1; margin: 0; font: 400 22px/1.1 var(--cl-sign); text-transform: uppercase; }
+#shop .sh-close { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--cl-r); background: var(--ls-karte-2); font: 700 30px/1 system-ui, sans-serif; }
+.coins { display: inline-flex; align-items: center; gap: 7px; font: 700 18px/1 var(--cl-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.coins::before { content: ""; width: 1.1em; height: 1.1em; border-radius: 50%; background: radial-gradient(circle at 50% 50%, var(--ls-gelb-tief, #c98a17) 0 24%, var(--ls-gelb, #f5b83a) 26% 58%, var(--ls-gelb-tief, #c98a17) 60%); }
+.sh-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 14px; border-bottom: 4px solid var(--ls-rot); }
+#shop .sh-tabs button { min-height: 44px; border-radius: 10px 10px 0 0; background: var(--ls-reiter); font-size: 16px; }
+#shop .sh-tabs button[aria-selected="true"] { background: var(--ls-rot); color: #fff; }
+.sh-body { overflow: hidden auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
+.sh-body p { margin: 0 0 14px; font-size: 16px; line-height: 1.35; color: var(--ls-tinte-2); }
+.sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.sh-item { display: flex; flex-direction: column; overflow: hidden; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); }
+.sh-item canvas { display: block; width: 100%; aspect-ratio: 1; background: var(--ls-karte-2); }
+.sh-item b { padding: 9px 10px 7px; font-size: 16px; line-height: 1.15; }
+#shop .sh-item button, #shop .sh-give button { min-height: 44px; margin: auto 8px 9px; padding: 0 8px; border-radius: 9px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); font-weight: 700; font-size: 16px; }
+#shop .sh-item button[data-state="sure"] { background: var(--ls-rot); box-shadow: 0 3px 0 var(--ls-pflaume-tief); color: #fff; }
+#shop .sh-item button[data-state="poor"] { background: var(--ls-karte-2); box-shadow: none; color: var(--ls-tinte-2); font-weight: 600; }
+#shop .sh-item button[data-state="mine"] { background: var(--ls-karte-3); box-shadow: 0 3px 0 var(--ls-kante); }
+#shop .sh-item button[data-state="on"] { background: none; box-shadow: none; color: var(--ls-tinte-2); }
+#shop .sh-item button .coins, #shop .sh-give .coins { font-size: 16px; }
+.sh-give { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+#shop .sh-give button { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 84px; margin: 0; }
+#shop .sh-give button:disabled { opacity: 0.45; cursor: default; }
+.sh-give small { font-size: 15px; font-weight: 600; }
+
+#coin-note { position: fixed; z-index: 190; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 96px); display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); color: var(--ls-tinte); font: 600 15px/1 var(--cl-text); translate: -50% 0; animation: coin-in 0.28s cubic-bezier(0.2, 1.5, 0.4, 1); cursor: pointer; }
+#coin-note[hidden] { display: none; }
+#coin-note span:last-child { color: var(--ls-tinte-2); }
+@keyframes coin-in { from { transform: translateY(14px) scale(0.9); opacity: 0; } }
+@media (max-width: 560px) {
+  #shop { padding: 0; }
+  .sh { height: 100%; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .sh-body { padding: 14px; }
+  .sh-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+@media (max-height: 480px) { #shop { padding: 0; } .sh { height: 100%; border-radius: 0; } .sh-head { padding: 6px 12px 6px 18px; } #coin-note { bottom: auto; top: calc(env(safe-area-inset-top) + 60px); } }
+@media (prefers-reduced-motion: reduce) { #coin-note { animation: none; } }
+
+/* Charakter-Editor: Preis auf den Kacheln aus dem Laden */
+.fe-tiles button .coins { justify-content: center; padding: 0 0 8px; font-size: 15px; }
+.fe-tiles button[data-state="sure"] .coins { color: var(--ls-rot); }
+
+.sg-shop { margin-top: 4px; min-height: 44px; border: 0; border-radius: 9px; background: var(--ls-karte-3); box-shadow: 0 3px 0 var(--ls-kante); color: var(--ls-tinte); font: 600 15px/1 var(--cl-text); cursor: pointer; }
+.sg-shop .coins { margin-left: 6px; font-size: 15px; }

@@ -3,7 +3,9 @@
  * The sports only report what happened (`hit`, `points`), everything else is decided here.
  */
 import { playSfx } from "../audio/sfx.ts";
-import { BOARD_STYLES, styleCanvas } from "./boardStyles.ts";
+import { EARN_CAP, SHOP_BOARDS } from "../../../shared/src/wallet.ts";
+import { wallet } from "../game/wallet.ts";
+import { BOARD_STYLES, RANK_STYLES, styleCanvas } from "./boardStyles.ts";
 
 export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water";
 
@@ -188,7 +190,22 @@ const write = (key: string, value: string): void => {
   }
 };
 
+/** Points that count as a good ride: brings about 40 Taler, a small one still a few. */
+const GOOD_RIDE: Record<Sport, number> = { snow: 6000, wake: 6000, surf: 6000, skate: 10000, bike: 8000, water: 10000 };
+export const ridePay = (sport: Sport, points: number): number => (points < 100 ? 0 : Math.min(EARN_CAP.ride, Math.round(40 * Math.sqrt(points / GOOD_RIDE[sport]))));
+
+const SPORTS = Object.keys(GOALS) as Sport[];
+/** A design from the shop, for every sport at once. */
+export const wearEverywhere = (design: number): void => {
+  for (const sport of SPORTS) write(LOOK + sport, String(design));
+  sportGoals.refresh(design);
+};
+export const wornEverywhere = (design: number): boolean => SPORTS.every((sport) => Number(read(LOOK + sport)) === design);
+const ownsDesign = (design: number): boolean => wallet.owns(SHOP_BOARDS[design - RANK_STYLES]?.id ?? "");
+
 class SportGoals {
+  /** Set by the game: opens the shop. */
+  onShop: (() => void) | null = null;
   private book: GoalBook | null = null;
   private box: HTMLElement | null = null;
   private timer = 0;
@@ -209,7 +226,8 @@ class SportGoals {
     this.end();
     this.book = new GoalBook(sport, read(KEY + sport));
     this.wear = wear;
-    this.design = Math.min(Number(read(LOOK + sport)) || 0, rankIndex(this.book.done.size, GOALS[sport].length));
+    const wish = Number(read(LOOK + sport)) || 0;
+    this.design = wish >= RANK_STYLES ? (ownsDesign(wish) ? wish : 0) : Math.min(wish, rankIndex(this.book.done.size, GOALS[sport].length));
     if (this.design > 0) wear(this.design);
     this.lastPoints = 0;
     const box = document.createElement("div");
@@ -237,11 +255,15 @@ class SportGoals {
     if (won.length === 0 && !moved && what === "points") return;
     write(KEY + this.book.sport, this.book.save());
     const all = GOALS[this.book.sport].length;
-    for (const goal of won) this.queue.push(goal.text);
+    for (const goal of won) {
+      this.queue.push(goal.text);
+      wallet.earn("goal", EARN_CAP.goal);
+    }
     if (won.length === 0 && !moved) return;
     if (won.length > 0) {
       const rank = rankIndex(this.book.done.size, all);
       if (rank !== rankIndex(before, all)) {
+        wallet.earn("rank", EARN_CAP.rank);
         this.queue.push(`Rang ${RANKS[rank]}: Design „${BOARD_STYLES[rank]!.name}“ freigeschaltet`);
         this.choose(rank);
       }
@@ -256,7 +278,13 @@ class SportGoals {
     this.hit("points", total);
   }
 
+  refresh(design: number): void {
+    if (this.book) this.choose(design);
+  }
+
   end(): void {
+    if (this.book) wallet.earn("ride", ridePay(this.book.sport, this.lastPoints));
+    this.lastPoints = 0;
     window.clearTimeout(this.timer);
     this.queue.length = 0;
     this.box?.remove();
@@ -278,10 +306,11 @@ class SportGoals {
     row.className = "sg-designs";
     const open = rankIndex(book.done.size, all);
     BOARD_STYLES.forEach((style, index) => {
+      if (index >= RANK_STYLES && !ownsDesign(index)) return;
       const button = document.createElement("button");
       button.type = "button";
       const left = goalsFor(index, all) - book.done.size;
-      const locked = index > open;
+      const locked = index > open && index < RANK_STYLES;
       button.className = locked ? "sg-design locked" : "sg-design";
       button.setAttribute("aria-pressed", String(index === this.design));
       button.setAttribute("aria-label", locked ? `Design ${style.name}, noch ${left} Ziele` : `Design ${style.name}`);
@@ -306,6 +335,19 @@ class SportGoals {
       row.append(button);
     });
     return row;
+  }
+
+  private shopButton(): HTMLElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sg-shop";
+    button.innerHTML = `Laden<span class="coins">${wallet.coins.toLocaleString("de-DE")}</span>`;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      button.blur();
+      this.onShop?.();
+    });
+    return button;
   }
 
   private later(ms: number): void {
@@ -348,7 +390,7 @@ class SportGoals {
       if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
       return row;
     });
-    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.designs(book, all)] : []));
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.designs(book, all), this.shopButton()] : []));
   }
 }
 

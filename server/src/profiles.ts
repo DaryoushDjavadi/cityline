@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Express, Request, Response } from "express";
 import { isReadyMade } from "../../shared/src/showTowns.ts";
 import { OPEN_PROFILES, cleanCloudCode, cleanOpenKey, type CloudCity, type CloudDoc, type OpenProfile } from "../../shared/src/cloudCode.ts";
+import { applyWallet, cleanWallet, cleanWalletOps } from "../../shared/src/wallet.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity, type CitySave } from "../../shared/src/save.ts";
 
@@ -14,7 +15,7 @@ const MAX_CITY_CHARS = 1_600_000;
 /** New profiles per hour for the whole server: far more than ever needed, but no one can fill the storage. */
 const MAX_NEW_PER_HOUR = 200;
 
-export function attachProfiles(app: Express, dataDir: string): void {
+export function attachProfiles(app: Express, dataDir: string, giveToCity: (code: string, euros: number) => boolean = () => false): void {
   const dir = path.join(dataDir, "profiles");
   let created: number[] = [];
 
@@ -22,6 +23,8 @@ export function attachProfiles(app: Express, dataDir: string): void {
   const keyOf = (code: string): string => createHash("sha256").update(`cityline:${code}`).digest("hex").slice(0, 40);
   const docFile = (key: string): string => path.join(dir, `${key}.json`);
   const cityFile = (key: string, id: string): string => path.join(dir, `${key}.${id}.city.json`);
+
+  const walletFile = (key: string): string => path.join(dir, `${key}.geld.json`);
 
   const write = (file: string, text: string): void => {
     mkdirSync(dir, { recursive: true });
@@ -138,6 +141,18 @@ export function attachProfiles(app: Express, dataDir: string): void {
     doc.hidden = true;
     write(docFile(key), JSON.stringify(doc));
     response.json({ ok: true });
+  });
+
+  /** The player's own money: the device sends what happened, the server decides what it was worth. */
+  route("wallet", (body, key, response) => {
+    if (!existsSync(docFile(key))) return bad(response, 404, "missing");
+    const device = typeof body.device === "string" && /^[a-z0-9]{4,16}$/.test(body.device) ? body.device : null;
+    if (!device) return bad(response, 400, "bad_device");
+    const wallet = cleanWallet(existsSync(walletFile(key)) ? JSON.parse(readFileSync(walletFile(key), "utf8")) : null);
+    const ops = cleanWalletOps(body.ops);
+    for (const op of ops) applyWallet(wallet, op, device, Date.now(), (code, euros) => giveToCity(cleanRoom(code) ?? "", euros));
+    if (ops.length > 0) write(walletFile(key), JSON.stringify(wallet));
+    response.json({ ok: true, wallet });
   });
 
   app.get("/api/profiles", (_request: Request, response: Response) => {
