@@ -1,11 +1,101 @@
 /** The living figure in the character editor: breathes, blinks, looks around and reacts to a new choice. */
 import * as THREE from "three";
-import { avatarBackdrop, renderAvatarPortraitSvg, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { AVATAR_SKINS, avatarBackdrop, renderAvatarPortraitSvg, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { onHead } from "./figureShapes.ts";
 import { buildAvatarRig, disposeObjectTree, type AvatarView } from "./avatarBuilder.ts";
 
-export type AvatarMove = "wave" | "hop" | "spin" | "look" | "nod" | "cheer" | "run";
-const MOVE_TIME: Record<AvatarMove, number> = { wave: 1.9, hop: 0.6, spin: 0.95, look: 1.3, nod: 0.8, cheer: 1.5, run: 1.9 };
+export type AvatarMove = "wave" | "hop" | "spin" | "look" | "nod" | "cheer" | "run"
+  | "wink" | "tongue" | "pout" | "cheeks" | "chin" | "shake" | "comb" | "tug" | "shrug" | "flex" | "hitch" | "shoes" | "tap" | "glasses" | "hat" | "scarf" | "behind" | "stretch" | "dance";
+const MOVE_TIME: Record<AvatarMove, number> = {
+  wave: 1.9, hop: 0.6, spin: 0.95, look: 1.3, nod: 0.8, cheer: 1.5, run: 1.9,
+  wink: 1.1, tongue: 1.5, pout: 1.6, cheeks: 1.7, chin: 1.8, shake: 1.3, comb: 1.7, tug: 1.4, shrug: 1.2, flex: 1.9, hitch: 1.4, shoes: 1.9, tap: 1.4, glasses: 1.7, hat: 1.6, scarf: 1.5, behind: 1.6, stretch: 1.6, dance: 1.9,
+};
 const SIDES = [["left", -1], ["right", 1]] as const;
+
+/** Shoulder forward (minus), shoulder twist, arm out to the side, elbow bent (minus), forearm outwards. */
+type Arm = readonly [armX: number, armY: number, armZ: number, elbowX: number, elbowZ: number];
+interface Act {
+  on: number; left: Arm | null; right: Arm | null;
+  headX: number; headY: number; headZ: number; spineX: number; spineY: number; spineZ: number; hipX: number;
+  /** Right leg held out, and the foot turned to show the shoe. */
+  leg: number; legTurn: number;
+  wink: number; tongue: number; pout: number; cheeks: number;
+}
+const ACTS: Partial<Record<AvatarMove, (a: Act, t: number, k: number, soft: number) => void>> = {
+  wink: (a, _t, _k, s) => { a.wink = s; a.headZ = s * 0.16; a.headX = s * 0.05; },
+  tongue: (a, t, _k, s) => { a.tongue = s; a.headZ = Math.sin(t * 9) * 0.07 * s; a.headX = -s * 0.1; a.wink = s > 0.8 ? 1 : 0; },
+  pout: (a, _t, _k, s) => { a.pout = s; a.headX = s * 0.12; a.headZ = -s * 0.14; a.headY = s * 0.2; },
+  cheeks: (a, t, _k, s) => { a.cheeks = s; a.pout = s * 0.55; a.headY = Math.sin(t * 5) * 0.12 * s; },
+  chin: (a, t, _k, s) => { a.right = [-1.15, -0.5, 0.1, -2.05 - Math.sin(t * 8) * 0.07, 0]; a.headZ = -s * 0.12; a.headX = s * 0.06; },
+  shake: (a, _t, k, s) => { a.headY = Math.sin(k * Math.PI * 6) * 0.55 * s; a.headZ = Math.cos(k * Math.PI * 6) * 0.08 * s; a.spineY = Math.sin(k * Math.PI * 6 - 0.8) * 0.08 * s; },
+  comb: (a, _t, k, s) => { a.right = [-2.35 + k * 0.5, -0.2, 0.55, -1.75, 0.15]; a.headZ = -s * 0.16; a.headY = -s * 0.25; a.headX = -s * 0.08; },
+  tug: (a, t, _k, s) => { const pull = Math.sin(t * 15) * 0.08; a.left = a.right = [-0.55 + pull, -0.55, 0.12, -1.15 - pull, 0]; a.headX = s * 0.36; },
+  shrug: (a, _t, _k, s) => { a.left = a.right = [-0.3, 0.5, 0.5, -1.5, 0.75]; a.headZ = s * 0.18; a.spineX = -s * 0.03; },
+  flex: (a, t, _k, s) => { a.left = a.right = [0, 0, 1.45 + Math.sin(t * 7) * 0.05, -0.25, 1.95 + Math.sin(t * 7) * 0.16]; a.headY = Math.sin(t * 3.4) * 0.55 * s; a.spineX = -s * 0.05; },
+  hitch: (a, t, _k, s) => { a.left = a.right = [-0.12, 0, 0.42 + Math.sin(t * 18) * 0.05, -1.05, -0.75]; a.hipX = Math.sin(t * 18) * 0.018 * s; a.headX = s * 0.26; },
+  shoes: (a, t, _k, s) => { a.leg = s; a.legTurn = Math.sin(t * 6) * 0.45 * s; a.headX = s * 0.32; a.spineX = -s * 0.04; a.left = a.right = [-0.1, 0, 0.6, -0.4, 0]; },
+  tap: (a, t, _k, s) => { a.leg = s * (0.2 + 0.18 * Math.max(0, Math.sin(t * 14))); a.left = a.right = [0.1, 0, 0.45, -1.35, -0.9]; a.headX = s * 0.12; },
+  glasses: (a, t, _k, s) => { a.right = [-1.72, -0.62, 0.1, -1.9 - Math.max(0, Math.sin(t * 9)) * 0.07, 0]; a.headX = -s * 0.1; a.wink = s > 0.85 ? 1 : 0; },
+  hat: (a, _t, k, s) => { const bow = Math.sin(Math.min(1, k * 1.2) * Math.PI); a.right = [-2.05, -0.3, 0.3, -1.65, 0]; a.headX = bow * 0.3; a.spineX = bow * 0.16; a.headZ = s * 0.06; },
+  scarf: (a, t, _k, s) => { const pull = Math.sin(t * 12) * 0.09; a.left = [-0.95 + pull, -0.4, 0.05, -1.75, 0]; a.right = [-0.95 - pull, -0.4, 0.05, -1.75, 0]; a.headX = -s * 0.12; a.headY = Math.sin(t * 6) * 0.14 * s; },
+  behind: (a, _t, _k, s) => { a.headY = s * 1.0; a.spineY = s * 0.35; a.left = a.right = [-0.6, 0, 0.18, -1.9, 0.1]; },
+  stretch: (a, t, _k, s) => { a.left = a.right = [0, 0, 2.75 + Math.sin(t * 4) * 0.05, -0.12, 0.15]; a.headX = -s * 0.2; a.spineX = -s * 0.05; },
+  dance: (a, t, _k, s) => { const b = Math.sin(t * 6.5); a.hipX = b * 0.045 * s; a.spineZ = -b * 0.1 * s; a.headZ = b * 0.12 * s; a.left = [-1.1 - b * 0.5, 0, 0.35, -1.5, 0]; a.right = [-1.1 + b * 0.5, 0, 0.35, -1.5, 0]; },
+};
+
+/** Tongue, pouting lips and puffed cheeks: they grow out of the face for a moment. */
+class Grimace {
+  private readonly tongue: THREE.Mesh;
+  private readonly skin = new THREE.MeshStandardMaterial({ roughness: 0.62 });
+  private readonly lipSkin = new THREE.MeshStandardMaterial({ roughness: 0.4 });
+  private readonly cover: THREE.Mesh;
+  private readonly lips: THREE.Mesh[] = [];
+  private readonly cheeks: THREE.Mesh[] = [];
+  private readonly group = new THREE.Group();
+
+  constructor() {
+    const ball = new THREE.SphereGeometry(1, 20, 14);
+    const make = (material: THREE.Material): THREE.Mesh => {
+      const mesh = new THREE.Mesh(ball, material);
+      mesh.visible = false;
+      this.group.add(mesh);
+      return mesh;
+    };
+    this.tongue = make(new THREE.MeshStandardMaterial({ color: 0xe06a6a, roughness: 0.35 }));
+    this.cover = make(this.skin);
+    this.lips.push(make(this.lipSkin), make(this.lipSkin));
+    this.cheeks.push(make(this.skin), make(this.skin));
+  }
+
+  fit(head: THREE.Object3D, config: AvatarConfig): void {
+    head.add(this.group);
+    const tone = new THREE.Color(AVATAR_SKINS[config.skin]?.hex ?? "#e9b48c");
+    this.skin.color.copy(tone);
+    this.lipSkin.color.copy(tone).lerp(new THREE.Color(0xb8403c), 0.6);
+  }
+
+  show(tongue: number, pout: number, cheeks: number, t: number): void {
+    const place = (mesh: THREE.Mesh, on: number, at: THREE.Vector3, x: number, y: number, z: number): void => {
+      mesh.visible = on > 0.02;
+      if (!mesh.visible) return;
+      mesh.position.copy(at);
+      mesh.scale.set(x, y, z);
+    };
+    place(this.tongue, tongue, onHead(0, -29 - tongue * 5, 0.012 * tongue), 0.021, 0.012 + 0.024 * tongue, 0.009 + 0.006 * tongue);
+    this.tongue.rotation.set(0.3, 0, Math.sin(t * 9) * 0.25);
+    place(this.cover, pout, onHead(0, -22.5, -0.022), 0.066 * Math.min(1, pout * 3), 0.036 * Math.min(1, pout * 3), 0.03);
+    this.lips.forEach((lip, i) => place(lip, pout, onHead(0, i ? -26.5 : -21.5, 0.008 + 0.01 * pout), 0.027, 0.0115, 0.008 + 0.012 * pout));
+    this.cheeks.forEach((cheek, i) => place(cheek, cheeks, onHead(i ? 31 : -31, -19, -0.05 + 0.022 * cheeks), 0.05, 0.046, 0.04));
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    this.tongue.geometry.dispose();
+    (this.tongue.material as THREE.Material).dispose();
+    this.skin.dispose();
+    this.lipSkin.dispose();
+  }
+}
 
 export class AvatarPreviewStage {
   private readonly renderer: THREE.WebGLRenderer | null;
@@ -33,6 +123,7 @@ export class AvatarPreviewStage {
   private goal: AvatarView = { y: 0.82, d: 3.6, yaw: 0.32 };
   private readonly now = { y: 0.82, d: 3.6, zoom: 1, lift: 0 };
   private move: { kind: AvatarMove; at: number } | null = null;
+  private readonly face = new Grimace();
   private blinkIn = 2;
   private glanceIn = 3;
   private readonly glance = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0 };
@@ -191,6 +282,7 @@ export class AvatarPreviewStage {
     const old = this.rig;
     this.rig = buildAvatarRig(config, { articulated: true });
     this.turntable.add(this.rig);
+    this.face.fit(this.rig.userData.head as THREE.Object3D, config);
     if (!old) return;
     this.turntable.remove(old);
     disposeObjectTree(old);
@@ -235,6 +327,7 @@ export class AvatarPreviewStage {
     let crouch = 0;
     let run = 0;
     let away = 0;
+    const act: Act = { on: 0, left: null, right: null, headX: 0, headY: 0, headZ: 0, spineX: 0, spineY: 0, spineZ: 0, hipX: 0, leg: 0, legTurn: 0, wink: 0, tongue: 0, pout: 0, cheeks: 0 };
     if (this.move) {
       const { kind } = this.move;
       this.move.at += dt;
@@ -271,9 +364,15 @@ export class AvatarPreviewStage {
         headX = soft * 0.42;
         arm.left = arm.right = soft * 0.32;
         bend.left = bend.right = soft * 0.2;
-      } else {
+      } else if (kind === "nod") {
         headX = Math.sin(k * Math.PI * 4) * 0.09 * (1 - k);
         headZ = soft * 0.12;
+      } else {
+        ACTS[kind]?.(act, t, k, soft);
+        act.on = soft;
+        if (kind === "stretch") lift = soft * 0.03;
+        else if (kind === "dance") crouch = soft * (0.35 + 0.35 * Math.sin(t * 13));
+        else if (kind === "hitch") lift = Math.max(0, Math.sin(k * Math.PI * 4)) * soft * 0.03;
       }
       if (k >= 1 && kind !== "run") this.move = null;
     }
@@ -290,7 +389,8 @@ export class AvatarPreviewStage {
     this.glance.pitch += (this.glance.toPitch - this.glance.pitch) * slow;
     this.blinkIn -= dt;
     if (this.blinkIn < -0.13) this.blinkIn = Math.random() < 0.15 ? 0.12 : 2 + Math.random() * 3;
-    for (const eye of j.eyes) eye.scale.y = this.blinkIn < 0 ? 0.1 : 1;
+    j.eyes.forEach((eye, i) => { eye.scale.y = this.blinkIn < 0 && act.wink === 0 ? 0.1 : i === 1 ? 1 - act.wink * 0.92 : 1; });
+    this.face.show(act.tongue, act.pout, act.cheeks, t);
 
     this.turntable.rotation.y = this.yaw;
     rig.rotation.y = turn;
@@ -320,6 +420,29 @@ export class AvatarPreviewStage {
       j[`${side}Elbow`]!.rotation.x = -0.26 - 1.2 * run;
     }
     if (run > 0) j.spine!.rotation.x += 0.2 * run;
+    if (act.on > 0) {
+      j.head!.rotation.x += act.headX;
+      j.head!.rotation.y = this.glance.yaw * (1 - act.on) + act.headY;
+      j.head!.rotation.z += act.headZ;
+      j.spine!.rotation.x += act.spineX;
+      j.spine!.rotation.y += act.spineY;
+      j.spine!.rotation.z += act.spineZ;
+      j.hips!.position.x = act.hipX;
+      for (const [side, s] of SIDES) {
+        const to = act[side];
+        if (!to) continue;
+        const [armX, armY, armZ, elbowX, elbowZ] = to;
+        const a = j[`${side}Arm`]!.rotation;
+        const e = j[`${side}Elbow`]!.rotation;
+        a.set(a.x + (armX - a.x) * act.on, armY * s * act.on, a.z + (armZ * s - a.z) * act.on);
+        e.set(e.x + (elbowX - e.x) * act.on, 0, e.z + (elbowZ * s - e.z) * act.on);
+      }
+      if (act.leg > 0) {
+        j.rightLeg!.rotation.set(-act.leg * 0.75, act.legTurn * 0.5, 0.035 + act.leg * 0.1);
+        j.rightKnee!.rotation.x = act.leg * 0.35;
+        j.rightAnkle!.rotation.set(-act.leg * 0.25, act.legTurn, 0);
+      }
+    } else j.hips!.position.x = 0;
   }
 
   resize(): void {
@@ -340,6 +463,7 @@ export class AvatarPreviewStage {
     this.host.removeEventListener("pointerup", this.onUp);
     this.host.removeEventListener("pointercancel", this.onUp);
     this.host.removeEventListener("wheel", this.onWheel);
+    this.face.dispose();
     disposeObjectTree(this.turntable);
     this.renderer?.dispose();
     this.renderer?.forceContextLoss();

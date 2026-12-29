@@ -19,7 +19,7 @@ import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { saveToCity } from "../../shared/src/save.ts";
-import { readThumb, cityWasDeleted, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
+import { readThumb, thumbUrl, cityWasDeleted, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = ROOM_MAX_PLAYERS;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
@@ -69,6 +69,8 @@ interface Room {
   /** Dev menu: waves, time of day and weather as the players set them. Never saved. */
   dev?: DevTune;
   emptyAt: number | null;
+  /** Photo for the main menu, taken by whoever played here last. */
+  thumb?: string;
   /**
    * No readable save existed when the room was made, and nobody has built or seeded anything
    * since. A pristine room is never written to disk: a fresh empty map must not become the
@@ -201,6 +203,8 @@ function sameHash(key: string | undefined, owner: string): boolean {
 
 export function attachCityServer(io: Server): {
   listRooms: () => RoomListing[];
+  /** The photo of a city as a data URL. */
+  thumbOf: (code: string) => string | null;
   listPlayers: () => OnlinePlayerListing[];
   importCity: (code: string, city: CityState, name?: string, auth?: ImportAuth) => ImportResult;
   removeCity: (code: string, ownerKey?: string) => "ok" | "missing" | "in_use" | "forbidden";
@@ -213,7 +217,7 @@ export function attachCityServer(io: Server): {
     for (const [code, room] of rooms) {
       if (room.players.length === 0) {
         if (room.emptyAt !== null && now - room.emptyAt > EMPTY_ROOM_MS) {
-          if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name, { keepRev: true });
+          if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name, { keepRev: true, thumb: room.thumb });
           rooms.delete(code);
         }
         continue;
@@ -227,7 +231,7 @@ export function attachCityServer(io: Server): {
           clock.credit -= 1;
           stepSimulation(room.city);
           if (room.level) syncLevel(room);
-          else if (room.city.tick % 8 === 0 && !room.pristine) saveCity(room.code, room.city, room.name);
+          else if (room.city.tick % 8 === 0 && !room.pristine) saveCity(room.code, room.city, room.name, { thumb: room.thumb });
         }
       }
       emitState(room);
@@ -311,12 +315,21 @@ export function attachCityServer(io: Server): {
       writeCity(room.city, packCells(next), buildMeta(next));
       refreshUtilities(room.city);
       room.pristine = false;
-      saveCity(room.code, room.city, room.name);
+      saveCity(room.code, room.city, room.name, { thumb: room.thumb });
       socket.emit("seedResult", { ok: true });
       emitState(room);
     });
 
     // 0.137: any player in the room may change the game speed; everyone gets it at once.
+    let thumbAt = 0;
+    socket.on("roomThumb", (payload: unknown) => {
+      if (!joined || joined.room.level || Date.now() - thumbAt < 5000) return;
+      const shot = readThumb((payload as { thumb?: unknown } | null)?.thumb);
+      if (!shot) return;
+      thumbAt = Date.now();
+      // Goes to the disk with the next save of the city
+      joined.room.thumb = shot;
+    });
     socket.on("speed", (payload: unknown) => {
       if (!joined) return;
       const speed = cleanSpeed((payload as { speed?: unknown })?.speed);
@@ -744,7 +757,7 @@ export function attachCityServer(io: Server): {
         if (joined.room.level) syncLevel(joined.room);
         else {
           joined.room.pristine = false;
-          saveCity(joined.room.code, joined.room.city, joined.room.name);
+          saveCity(joined.room.code, joined.room.city, joined.room.name, { thumb: joined.room.thumb });
         }
       }
     });
@@ -782,7 +795,7 @@ export function attachCityServer(io: Server): {
       broadcastLocks(room);
       broadcastPlayers(room);
       if (room.players.length === 0) {
-        if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name);
+        if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name, { thumb: room.thumb });
         room.emptyAt = Date.now();
       }
     });
@@ -804,7 +817,7 @@ export function attachCityServer(io: Server): {
       let saved = 0;
       for (const room of rooms.values()) {
         if (!room.level && !room.pristine) {
-          saveCity(room.code, room.city, room.name, { keepRev: true });
+          saveCity(room.code, room.city, room.name, { keepRev: true, thumb: room.thumb });
           saved += 1;
         }
       }
@@ -849,7 +862,7 @@ export function attachCityServer(io: Server): {
         refreshUtilities(live.city);
         live.pristine = false;
         live.name = label;
-        if (shot && "thumb" in live) (live as { thumb?: string | null }).thumb = shot;
+        if (shot) live.thumb = shot;
       } else {
         refreshUtilities(next);
       }
@@ -860,6 +873,7 @@ export function attachCityServer(io: Server): {
       if (!rev) return { ok: false, reason: "bad_city" };
       return issued ? { ok: true, rev, key: issued } : { ok: true, rev };
     },
+    thumbOf: (code) => rooms.get(code)?.thumb ?? readThumb(peekSave(code)?.thumb) ?? null,
     listRooms() {
       const listed: RoomListing[] = savedRooms().filter((entry) => !isLevelRoom(entry.code));
       for (const room of rooms.values()) {
@@ -873,6 +887,7 @@ export function attachCityServer(io: Server): {
           funds: room.city.funds,
           players: room.players.length,
           level: room.level?.id ?? null,
+          ...(room.thumb ? { thumb: thumbUrl(room.code, room.thumb) } : {}),
         };
         if (existing) Object.assign(existing, summary);
         else listed.push(summary);

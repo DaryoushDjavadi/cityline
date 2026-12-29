@@ -5,6 +5,7 @@
  * money or the shared world (boats, hold, taken treasure, book) is server-authoritative; fish swimming
  * around is client-side scenery seeded from the same deterministic spots.
  */
+import { SEA_ANIMALS, photoValue, type AnimalPhotos, type SeaAnimalKind } from "./seaAnimals.ts";
 import type { ApplyResult, CityState } from "./types.ts";
 import { CELL_SIZE, cellToWorld } from "./grid.ts";
 import { findSurfSpots, reefDepthAt, surfLocalToWorld } from "./surf.ts";
@@ -73,6 +74,8 @@ export interface SeaState {
   tank: TankFish[];
   /** Money earned from the sea so far. */
   earned: number;
+  /** Photos of dolphins, whales and manatees: how many, and when the last one was paid. */
+  photos?: AnimalPhotos;
 }
 
 export type SeaOp =
@@ -87,7 +90,8 @@ export type SeaOp =
   | { op: "sell"; boat: number }
   | { op: "keep"; boat: number; species: string[]; who: string }
   | { op: "untank"; fish: number }
-  | { op: "scrap"; boat: number };
+  | { op: "scrap"; boat: number }
+  | { op: "photo"; kind: SeaAnimalKind };
 
 // ------------------------------------------------------------------ species & finds
 
@@ -653,7 +657,12 @@ export function cloneSea(raw: unknown): SeaState | undefined {
   const tank = Array.isArray(r.tank)
     ? r.tank.slice(0, TANK_MAX).map((f) => ({ id: n(f?.id) | 0, species: s(f?.species, 16), by: s(f?.by) })).filter((f) => f.id > 0 && speciesById(f.species))
     : [];
-  return { seq: Math.max(1, n(r.seq, 1) | 0), boats, taken, book, tank, earned: Math.max(0, n(r.earned)) };
+  const photos: AnimalPhotos = {};
+  for (const kind of SEA_ANIMALS) {
+    const p = r.photos?.[kind];
+    if (p && n(p.n) > 0) photos[kind] = { n: n(p.n) | 0, tick: n(p.tick) | 0 };
+  }
+  return { seq: Math.max(1, n(r.seq, 1) | 0), boats, taken, book, tank, earned: Math.max(0, n(r.earned)), ...(Object.keys(photos).length > 0 ? { photos } : {}) };
 }
 
 function seaOf(city: CityState): SeaState | null {
@@ -772,6 +781,15 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
     sea.boats.push({ id: sea.seq++, owner: op.who.slice(0, 24) || "Crew", home: op.harbor, x: berth.x, z: berth.z, heading: 0, path: [], readyAt: city.tick + BOAT_BUILD_TICKS, hold: [], divers: [], lastCatch: 0, lastBounty: 0 });
     city.revision += 1;
     return done(BOAT_COST);
+  }
+  if (op.op === "photo") {
+    const price = photoValue(sea.photos, op.kind, city.tick);
+    const known = sea.photos?.[op.kind];
+    sea.photos = { ...sea.photos, [op.kind]: { n: (known?.n ?? 0) + 1, tick: price > 0 ? city.tick : known!.tick } };
+    city.funds = Math.min(50_000_000, city.funds + price);
+    sea.earned += price;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [], bonus: price };
   }
   if (op.op === "untank") {
     const fish = sea.tank.find((entry) => entry.id === op.fish);

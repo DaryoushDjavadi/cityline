@@ -82,7 +82,7 @@ export interface RoomListing {
   funds: number;
   players: number;
   level?: number | null;
-  /** Present for live rooms only (keeps the lobby list small). */
+  /** Address of the city's photo (not the photo itself, so the list stays small). */
   thumb?: string;
   /** Names of players currently in the room. */
   hosts?: string[];
@@ -269,6 +269,13 @@ export function saveCity(code: string, city: CityState, name?: string, options: 
 }
 
 /** Accept a small lobby JPEG/PNG data URL; reject anything else. */
+/** Address of a city's photo; it changes with the photo, so the browser may keep it for good. */
+export function thumbUrl(code: string, thumb: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < thumb.length; i += 7) hash = Math.imul(hash ^ thumb.charCodeAt(i), 16777619);
+  return `/api/thumb/${encodeURIComponent(code)}?v=${(hash >>> 0).toString(36)}${thumb.length.toString(36)}`;
+}
+
 export function readThumb(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   if (!value.startsWith("data:image/") || value.length > 48_000) return undefined;
@@ -333,6 +340,7 @@ export function savedRooms(): RoomListing[] {
           population: city ? countPopulation(city) : raw.meta?.stats?.population ?? 0,
           funds: city?.funds ?? raw.meta?.funds ?? 0,
           players: 0,
+          ...(readThumb(raw.thumb) ? { thumb: thumbUrl(code, raw.thumb!) } : {}),
         };
         listed.set(code, { mtimeMs, size, entry });
         return [{ ...entry }];

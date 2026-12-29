@@ -55,7 +55,7 @@ import { wireActionButton } from "./actionButton.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "./avatarConfig.ts";
 import { AvatarEditor } from "./avatarEditor.ts";
 import { playAvatarEntrance } from "./avatarEntrance.ts";
-import { islandPicture } from "./islandPicture.ts";
+import { cityThumb } from "./cityThumb.ts";
 import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from "./cityStats.ts";
 import type { CloudStatus } from "../game/cloudProfile.ts";
 import type { OpenProfile } from "../../../shared/src/index.ts";
@@ -2033,7 +2033,7 @@ export function createHud(events: HudControls): Hud {
       })));
     },
     setRooms(entries) {
-      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${compactMoney(entry.funds)}:${entry.players > 0 ? "" : entry.savedAt ?? ""}:${entry.thumb ? "1" : "0"}:${(entry.hosts ?? []).join(",")}`).join("|");
+      const stamp = entries.map((entry) => `${entry.code}:${entry.players}:${entry.population}:${compactMoney(entry.funds)}:${entry.players > 0 ? "" : entry.savedAt ?? ""}:${entry.thumb?.slice(-16) ?? ""}:${(entry.hosts ?? []).join(",")}`).join("|");
       if (roomsBusy) return;
       if (stamp === roomsStamp && cityGrid.childElementCount > 0) return;
       // Nicht unter dem Finger neu aufbauen, sonst geht das Tippen auf „Beitreten“ ins Leere. Die nächste Abfrage holt es nach.
@@ -2895,19 +2895,7 @@ function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {
 
   const top = document.createElement("div");
   top.className = "city-card-top";
-  if (entry.thumb) {
-    const image = document.createElement("img");
-    image.className = "city-thumb";
-    image.alt = "";
-    image.src = entry.thumb;
-    top.append(image);
-  } else {
-    const placeholder = document.createElement("div");
-    placeholder.className = "city-thumb placeholder";
-    placeholder.setAttribute("aria-hidden", "true");
-    placeholder.innerHTML = islandPicture(entry.code, entry.population);
-    top.append(placeholder);
-  }
+  top.append(cityThumb(entry));
   const badge = document.createElement("em");
   badge.className = "live-tag";
   badge.textContent = full ? "Voll" : "Online";
@@ -2982,19 +2970,7 @@ function cityCard(entry: RoomCard, options: { onOpen: () => void; onDelete: () =
   card.setAttribute("aria-label", `${label} öffnen`);
   const top = document.createElement("div");
   top.className = "city-card-top";
-  if (entry.thumb) {
-    const image = document.createElement("img");
-    image.className = "city-thumb";
-    image.alt = "";
-    image.src = entry.thumb;
-    top.append(image);
-  } else {
-    const placeholder = document.createElement("div");
-    placeholder.className = "city-thumb placeholder";
-    placeholder.setAttribute("aria-hidden", "true");
-    placeholder.innerHTML = islandPicture(entry.code, entry.population);
-    top.append(placeholder);
-  }
+  top.append(cityThumb(entry));
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "city-delete";

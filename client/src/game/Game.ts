@@ -16,6 +16,7 @@ import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
 import { BUILD_MENU } from "../ui/buildMenu.ts";
+import { keepLobby, lastLobby } from "../ui/cityThumb.ts";
 import { ActionWheel, type WheelItem } from "../ui/actionWheel.ts";
 import { SearchBox } from "../ui/searchBox.ts";
 import { buildHits, helpHits, personHits, placeHits, type SearchHit } from "./searchIndex.ts";
@@ -66,6 +67,8 @@ import { emptyWakeSeats, takeWakeSeat, wakeRoleOf, type WakeBoatPose, type WakeP
 import { WakeboardRide, type WakeCrew, type WakeboardTrickKind } from "../walk/wakeboardRide.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
 import { SurfRide } from "../walk/surfRide.ts";
+import type { AnimalPlace } from "../render/seaAnimals.ts";
+import { ANIMAL_NAMES, AnimalPhoto } from "../ui/animalPhoto.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
@@ -255,6 +258,7 @@ import {
   loadCitySlot,
   loadOrCreateClientId,
   mergeRoomLists,
+  photoValue,
   type OnlinePlayerEntry,
   employeesAt,
   evaluateLevel,
@@ -920,6 +924,8 @@ export class Game {
   private wakeHarbor = -1;
   private canvasSize: CanvasSize | null = null;
   private readonly surfRide = new SurfRide();
+  private nearAnimal: AnimalPlace | null = null;
+  private readonly animalPhoto = new AnimalPhoto(() => { if (this.nearAnimal) this.shootAnimal(this.nearAnimal); });
   private readonly snowboardRide = new SnowboardRide();
   private readonly solids = new CitySolids(() => this.view.solidMeshes());
   private readonly skateRide = new SkateRide();
@@ -2590,6 +2596,8 @@ export class Game {
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
+    this.view.friendBoat = this.wakeWatch.active ? { x: this.wakeWatch.state.riderX, z: this.wakeWatch.state.riderZ } : null;
+    this.offerPhoto();
     this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
     if (this.snowboardRide.active) {
       withStillTerrain(this.city, () => this.snowboardRide.step(dt));
@@ -4620,7 +4628,7 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && this.mateTap(event)) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)))) {
+    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && this.mateTap(event)) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -8468,6 +8476,11 @@ export class Game {
       thumb: slot.thumb,
       backup: slot.backup,
     }));
+    // Full at once with the cities of the last visit; the answer of the server only corrects it
+    if (this.lobbyRooms.length === 0) {
+      this.lobbyRooms = mergeRoomLists(local, lastLobby());
+      if (this.lobbyRooms.length > 0) this.hud.setRooms(this.lobbyRooms.filter((room) => !this.goneCities.has(room.code)));
+    }
     let remote: RoomListEntry[] = [];
     let online: OnlinePlayerEntry[] = [];
     try {
@@ -8477,6 +8490,7 @@ export class Game {
         isDevServer ? fetch(apiUrl("/api/host")).then((response) => response.json() as Promise<{ urls: string[] }>) : { urls: [] as string[] },
       ]);
       remote = rooms;
+      keepLobby(rooms);
       online = Array.isArray(players) ? players : [];
       this.lastRoomCodes = rooms.map((entry) => entry.code);
       // Ready-made towns are safe on the server; old copies only fill up this device
@@ -9875,6 +9889,41 @@ export class Game {
     return { x: seaTarget.x, z: seaTarget.z, depth };
   }
 
+  /** Tap on an animal in the water, seen from above or from the beach. */
+  private animalTap(event: PointerEvent): boolean {
+    const rect = this.canvas.getBoundingClientRect();
+    const reach = event.pointerType === "mouse" ? 34 : 48;
+    const at = new THREE.Vector3();
+    let best: AnimalPlace | null = null;
+    let dist = reach;
+    for (const place of this.view.seaAnimals.places) {
+      at.set(place.x, place.y, place.z).project(this.camera.camera);
+      if (at.z > 1 || place.up < -5) continue;
+      const d = Math.hypot(rect.left + ((at.x + 1) / 2) * rect.width - event.clientX, rect.top + ((1 - at.y) / 2) * rect.height - event.clientY);
+      if (d < dist && this.camera.camera.position.distanceTo(new THREE.Vector3(place.x, place.y, place.z)) < 420) { dist = d; best = place; }
+    }
+    if (!best) return false;
+    this.shootAnimal(best);
+    return true;
+  }
+
+  private shootAnimal(animal: AnimalPlace): void {
+    const shot = this.view.photographAnimal(animal.kind, animal.group);
+    if (!shot) return;
+    playSfx("shutter");
+    const money = photoValue(this.city.progress?.sea?.photos, animal.kind, this.city.tick);
+    const paid = this.playKind !== "level" && this.seaOp({ op: "photo", kind: animal.kind }, true).ok;
+    this.animalPhoto.show(shot, animal.kind, paid ? money : 0);
+  }
+
+  /** The camera button shows up while riding close to an animal. */
+  private offerPhoto(): void {
+    const me = this.view.jetskis.avoid;
+    const animal = me ? this.view.seaAnimals.nearest(me.x, me.z, 38) : null;
+    this.nearAnimal = animal;
+    this.animalPhoto.offer(animal?.kind ?? null);
+  }
+
   private waterItems(spot: { x: number; z: number; depth: number }): WheelItem[] {
     const harborCell = this.city.services.indexOf(ServiceKind.Harbor);
     this.view.surfWaves.sync(this.city);
@@ -9902,6 +9951,8 @@ export class Game {
       { id: "dive", label: mate ? "Mittauchen" : "Tauchen", image: "dive", off: noDive || undefined, note: mate ? `Bei ${mate.divers.join(" und ")}` : far ? `Boot kommt, ${far}` : "Boot kommt hin", onPick: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); } },
     ];
     if (wave) items.unshift({ id: "surf", label: "Surfen", image: "surf", note: `${away < 70 ? "Hier" : `In ${away} m`}, ${Math.round(wave.metres)} m hoch`, onPick: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }) });
+    const animal = this.view.seaAnimals.nearest(spot.x, spot.z, 60);
+    if (animal) items.push({ id: "photo", label: ANIMAL_NAMES[animal.kind][1], image: "dolphin", note: "Foto machen", onPick: () => this.shootAnimal(animal) });
     if (boat && way) items.push({ id: "send", label: "Boot holen", image: "boat", note: `${far} Fahrt`, onPick: () => this.sendBoatTo(boat, spot) });
     return items;
   }
