@@ -37,7 +37,7 @@ export function createAtmosphere(): Atmosphere {
   const cloudGeo = buildDioramaCloudGeometry();
   const clouds = new THREE.InstancedMesh(
     cloudGeo,
-    new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.96, depthWrite: true }),
+    cloudMaterial(),
     18,
   );
   clouds.count = 18;
@@ -389,9 +389,10 @@ export function seaMaterial(): THREE.ShaderMaterial {
         color += vec3(0.02, 0.05, 0.11) * uNight * (0.42 + nightSheen * 0.3);
         // Night: warm city lights spill onto the water near the shore, shimmering on the ripples.
         if (uGlowNight > 0.001) {
-          float g = texture2D(uGlowMap, (vWorld.xz + rp * 8.5 - uGlowRect.xy) * uGlowRect.zw).r;
+          vec4 gt = texture2D(uGlowMap, (vWorld.xz + rp * 8.5 - uGlowRect.xy) * uGlowRect.zw);
+          float g = gt.r;
           float shimmer = 0.58 + 0.42 * sin(vWorld.z * 0.6 + rp.x * 12.0 + uTime * 1.3);
-          color += vec3(1.0, 0.70, 0.36) * g * (0.38 + 0.62 * g) * shimmer * uGlowNight * 0.68;
+          color += vec3(1.0, 0.70, 0.36) * gt.gba * 3.0 * g * (0.38 + 0.62 * g) * shimmer * uGlowNight * 0.68;
         }
         // Specular sparkle on breaking crests near the shore.
         color += vec3(0.92, 0.97, 1.0) * wash * mix(0.18, 0.05, uNight) * (0.4 + 0.6 * spec);
@@ -585,6 +586,10 @@ export function applyLook(
 
   clouds.visible = quality.clouds;
   const cloudMat = clouds.material as THREE.MeshBasicMaterial;
+  const cloudLight = cloudMat.userData as CloudLight;
+  cloudLight.uSun.value.copy(sunDir);
+  cloudLight.uSoft.value = rainy ? 0.25 : cloudy ? 0.6 : 1;
+  cloudLight.uShadow.value.set(0xa9b9d6).lerp(mixB.set(0x9a6fa8), goldenAmt * 0.9);
   const dawnRose = mixA.set(0xfffaf2).lerp(mixB.set(0xffcfb0), dawnAmt * 0.88).lerp(mixB.set(0xffb48a), duskAmt * 0.92);
   if (rainy) dawnRose.lerp(mixB.set(0x9ca6b6), 0.55);
   else if (cloudy) dawnRose.lerp(mixB.set(0xd2d8e0), 0.35);
@@ -764,6 +769,10 @@ export function nightWindowCompile(shader: THREE.WebGLProgramParametersWithUnifo
        vec3 warmGold = vec3(1.0, 0.78, 0.34);
        vec3 softCream = vec3(1.0, 0.92, 0.68);
        vec3 lamp = h < 0.42 ? deepAmber : (h < 0.86 ? warmGold : softCream);
+       #ifdef HAS_GLOW
+       // Shopping quarters: every other window in the colour of its neon street
+       lamp = mix(lamp, min(lamp * glowTint, vec3(1.25)), step(0.45, fract(h * 53.7)) * 0.85);
+       #endif
        float glowGain = mix(0.85, 1.38, fract(h * 17.3));
        vec3 darkPane = vec3(0.08, 0.14, 0.28);
        vec3 targetCol = mix(darkPane, lamp, litRoom);
@@ -790,6 +799,9 @@ export function skyGradient(): THREE.ShaderMaterial {
       uGolden: { value: 0 },
       uTwilight: { value: 0 },
       uMoonDir: { value: new THREE.Vector3(0, 1, 0) },
+      uTime: { value: 0 },
+      /** Northern lights, 0…1; some nights only. */
+      uAurora: { value: 0 },
     },
     vertexShader: `
       varying vec3 vWorld;
@@ -811,6 +823,8 @@ export function skyGradient(): THREE.ShaderMaterial {
       uniform float uGolden;
       uniform float uTwilight;
       uniform vec3 uMoonDir;
+      uniform float uTime;
+      uniform float uAurora;
       varying vec3 vWorld;
       float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float skyNoise(vec2 p) {
@@ -837,11 +851,15 @@ export function skyGradient(): THREE.ShaderMaterial {
         color += vec3(1.0, 0.76, 0.40) * glow * 0.42;
         color += vec3(1.0, 0.82, 0.52) * halo * low;
         color = mix(color, uHorizon, uHaze * (1.0 - band) * 0.04);
-        color = mix(color, vec3(0.30, 0.33, 0.58), uNight * 0.22);
+        color = mix(color, vec3(0.16, 0.20, 0.44), uNight * 0.16 * (1.0 - smoothstep(0.0, 0.6, h)));
         // 0.181: golden hour — warm amber horizon band concentrated toward the sun side.
         float sunSide = 0.45 + 0.55 * max(dot(normalize(vec3(ray.x, 0.0, ray.z) + vec3(0.0001)), normalize(vec3(sun.x, 0.0, sun.z) + vec3(0.0001))), 0.0);
         float lowBand = pow(max(1.0 - clamp(h + 0.02, 0.0, 1.0), 0.0001), 2.6);
-        color += vec3(1.0, 0.52, 0.22) * lowBand * uGolden * sunSide * 0.20 * (1.0 - uNight * 0.6);
+        color += vec3(1.0, 0.52, 0.22) * lowBand * uGolden * sunSide * 0.24 * (1.0 - uNight * 0.6);
+        // Sunset: a glowing red line where the sun goes, fading into rose on the way up
+        float ember = pow(max(1.0 - clamp(h * 2.2, 0.0, 1.0), 0.0001), 3.0) * uGolden * smoothstep(0.55, 1.0, sunSide);
+        color = mix(color, vec3(1.0, 0.36, 0.20), ember * 0.55 * (1.0 - uNight));
+        color = mix(color, vec3(0.95, 0.50, 0.58), smoothstep(0.10, 0.30, h) * (1.0 - smoothstep(0.30, 0.62, h)) * uGolden * (0.16 + 0.24 * sunSide) * (1.0 - uNight));
         // 0.181: twilight — rosy belt just above the horizon fading into violet higher up (blue hour).
         float roseBelt = smoothstep(-0.02, 0.10, h) * (1.0 - smoothstep(0.16, 0.40, h));
         float violetBelt = smoothstep(0.18, 0.42, h) * (1.0 - smoothstep(0.45, 0.85, h));
@@ -855,11 +873,51 @@ export function skyGradient(): THREE.ShaderMaterial {
         vec2 cuv = ray.xz / max(h + 0.18, 0.12);
         float cloud = skyNoise(cuv * 1.3) * 0.6 + skyNoise(cuv * 3.1 + 17.0) * 0.3 + skyNoise(cuv * 7.0 + 5.0) * 0.1;
         cloud = smoothstep(0.52, 0.82, cloud) * up;
-        color = mix(color, mix(vec3(1.0, 0.98, 0.95), vec3(0.20, 0.26, 0.46), uNight), cloud * 0.55);
+        // In the evening the veils catch fire towards the sun and turn violet away from it
+        vec3 veilDay = mix(vec3(1.0, 0.98, 0.95), mix(vec3(0.80, 0.52, 0.76), vec3(1.0, 0.48, 0.24), smoothstep(0.5, 0.98, sunSide)), clamp(uGolden * 1.15, 0.0, 1.0));
+        color = mix(color, mix(veilDay, vec3(0.10, 0.13, 0.27), uNight), cloud * (0.55 + 0.27 * uGolden) * (1.0 - 0.35 * uNight));
         vec2 suv = vec2(atan(ray.z, ray.x) * 90.0, asin(clamp(h, -1.0, 1.0)) * 90.0);
         vec2 cell = floor(suv);
-        float star = step(0.985, skyHash(cell)) * (1.0 - smoothstep(0.08, 0.28, length(fract(suv) - 0.5)));
-        color += vec3(0.95, 0.93, 0.85) * star * uNight * up * (1.0 - cloud);
+        if (uNight > 0.05) {
+          float pickStar = skyHash(cell);
+          // Milky Way: a band across the sky with dust in it, and more stars than elsewhere
+          float across = dot(ray, vec3(0.52, 0.46, -0.72));
+          vec2 along = vec2(dot(ray, vec3(0.81, -0.02, 0.58)), across) * 5.0;
+          float dust = skyNoise(along * vec2(1.0, 2.2) + 3.0) * 0.6 + skyNoise(along * 3.4) * 0.4;
+          float milky = exp(-across * across * 26.0) * (0.35 + 0.95 * dust) * (1.0 - 0.6 * exp(-across * across * 420.0) * smoothstep(0.35, 0.7, dust));
+          float bright = step(0.9965, pickStar);
+          float seen = step(0.985 - milky * 0.022, pickStar);
+          float spark = 1.0 - smoothstep(0.06, 0.26 + bright * 0.16, length(fract(suv) - 0.5));
+          float twinkle = 0.72 + 0.28 * sin(uTime * (1.4 + pickStar * 90.0 - 88.0) + pickStar * 900.0);
+          vec3 tone = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.90, 0.74), fract(pickStar * 731.0));
+          float clearSky = uNight * up * (1.0 - cloud);
+          color += tone * seen * spark * twinkle * (0.75 + bright * 0.9) * clearSky;
+          color += vec3(0.30, 0.34, 0.58) * milky * 0.13 * clearSky;
+          // Shooting stars: every few seconds one, somewhere
+          float beat = uTime / 9.0;
+          float turn = floor(beat);
+          float gone = fract(beat) * 9.0;
+          if (gone < 1.1 && skyHash(vec2(turn, 5.0)) > 0.45) {
+            float side = skyHash(vec2(turn, 1.0)) * 6.283;
+            vec3 from = normalize(vec3(cos(side), 0.55 + 0.6 * skyHash(vec2(turn, 2.0)), sin(side)));
+            vec3 way = normalize(cross(from, vec3(0.3, 1.0, 0.2)) * (skyHash(vec2(turn, 3.0)) > 0.5 ? 1.0 : -1.0) - vec3(0.0, 0.45, 0.0));
+            vec3 rel = ray - normalize(from + way * gone * 0.42);
+            float back = -dot(rel, way);
+            float off = length(rel + way * back);
+            float trail = smoothstep(0.0, 0.01, back + 0.006) * (1.0 - smoothstep(0.0, 0.19, back)) * (1.0 - smoothstep(0.0008, 0.0034, off));
+            color += vec3(0.95, 0.97, 1.0) * trail * 1.6 * sin(min(gone / 1.1, 1.0) * 3.1416) * clearSky;
+          }
+          // Northern lights: slow curtains, green below, violet above
+          if (uAurora > 0.01 && h > 0.02) {
+            vec2 fold = ray.xz / (h + 0.32);
+            float bend = skyNoise(fold * 1.1 + vec2(uTime * 0.018, 0.0)) * 2.4;
+            float ribbon = abs(fract(fold.x * 0.42 + fold.y * 0.20 + bend * 0.38) - 0.5) * 2.0;
+            float curtain = pow(1.0 - ribbon, 3.0) * (0.55 + 0.45 * skyNoise(vec2(fold.x * 9.0 + bend * 5.0, uTime * 0.14)));
+            float rising = smoothstep(0.03, 0.16, h) * (1.0 - smoothstep(0.42, 0.88, h));
+            vec3 light = mix(vec3(0.16, 0.95, 0.56), vec3(0.56, 0.34, 0.95), smoothstep(0.16, 0.58, h + curtain * 0.08));
+            color += light * curtain * rising * uAurora * uNight * (1.0 - cloud * 0.7) * 0.6;
+          }
+        }
         // Fog and storm clouds swallow the sky.
         color = mix(color, uHorizon, uVeil);
         gl_FragColor = vec4(color, 1.0);
@@ -882,6 +940,7 @@ function buildDioramaCloudGeometry(): THREE.BufferGeometry {
     { x: 23.0, y: -0.9, z: 0.9, rx: 9.2, ry: 6.0, rz: 8.0 },
   ];
   const pos: number[] = [];
+  const nor: number[] = [];
   const col: number[] = [];
   const topC = new THREE.Color(0xffffff);
   const botC = new THREE.Color(0xd2d8e4);
@@ -900,6 +959,11 @@ function buildDioramaCloudGeometry(): THREE.BufferGeometry {
       vy = vy * puff.ry + puff.y;
       const vz = pAttr.getZ(vi) * puff.rz + puff.z;
       pos.push(vx, vy, vz);
+      const nx = (vx - puff.x) / (puff.rx * puff.rx);
+      const ny = (vy - puff.y) / (puff.ry * puff.ry);
+      const nz = (vz - puff.z) / (puff.rz * puff.rz);
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nor.push(nx / nl, ny / nl, nz / nl);
       const shade = Math.max(0, Math.min(1, (vy + 4) / 13));
       c.copy(botC).lerp(topC, shade);
       col.push(c.r, c.g, c.b);
@@ -909,8 +973,27 @@ function buildDioramaCloudGeometry(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  geo.computeVertexNormals();
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
   return geo;
+}
+
+interface CloudLight { uSun: { value: THREE.Vector3 }; uShadow: { value: THREE.Color }; uSoft: { value: number } }
+
+/** Lit from where the sun stands, darker below and behind: the clouds get a body. */
+function cloudMaterial(): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.96, depthWrite: true });
+  const light: CloudLight = { uSun: { value: new THREE.Vector3(0, 1, 0) }, uShadow: { value: new THREE.Color(0xa9b9d6) }, uSoft: { value: 1 } };
+  material.userData = light;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, light);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPuff;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvPuff = normalize(mat3(instanceMatrix) * normal);");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vPuff;\nuniform vec3 uSun;\nuniform vec3 uShadow;\nuniform float uSoft;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\nfloat puffLit = smoothstep(-0.55, 0.65, dot(normalize(vPuff), normalize(uSun + vec3(0.0, 0.35, 0.0))));\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uShadow, (1.0 - puffLit) * uSoft);");
+  };
+  return material;
 }
 
 export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3, timeSec = 0, walking = false, camera?: THREE.Vector3): void {
@@ -932,10 +1015,12 @@ export function layoutClouds(clouds: THREE.InstancedMesh, target: THREE.Vector3,
     const band = i % 3;
     const push = (band === 0 ? 175 : band === 1 ? 265 : 355) + ((i * 37) % 45) - 22;
     const yBase = (band === 0 ? 96 : band === 1 ? 118 : 142) + ((i * 17) % 16);
+    // On foot one looks into every direction: a ring all around. From above they stay where the default view looks.
+    const turn = i * 2.39996 + drift * 0.0011 * (0.75 + (i % 3) * 0.22);
     cloudDummy.position.set(
-      target.x + fwdX * push + leftX * rawSide,
+      target.x + (walking ? Math.cos(turn) * push * 1.5 : fwdX * push + leftX * rawSide),
       yBase + (walking ? 58 : 0),
-      target.z + fwdZ * push + leftZ * rawSide,
+      target.z + (walking ? Math.sin(turn) * push * 1.5 : fwdZ * push + leftZ * rawSide),
     );
     cloudDummy.rotation.set(0, az + (i % 5) * 0.42, 0.03 * ((i % 3) - 1));
     const toward = ((cloudDummy.position.x - target.x) * camX + (cloudDummy.position.z - target.z) * camZ) / away;
