@@ -11,6 +11,7 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.285.0", shot: "figuren", title: "Neue Frisuren und Kleider", text: "Dreads, Zöpfe, Daunenjacke, Hawaiihemd, Hasenschuhe: alles im Charakter-Editor." },
   { version: "0.284.0", shot: "haeuser", title: "Häuser wie die Insel", text: "Chalets in den Bergen, Strohdächer in den Tropen, bunte Holzhäuser im Norden, Kuppeln im Süden." },
   { version: "0.284.0", shot: "modern", title: "Altstadt und Moderne", text: "Jedes Viertel hat seinen eigenen Stil. Unter „Umgestalten“ wählst du für jedes Haus die Bauart." },
   { version: "0.283.0", shot: "nordlichter", title: "Der neue Himmel", text: "Glühende Sonnenuntergänge, Milchstraße, Sternschnuppen. Und mit etwas Glück ein Nordlicht." },
