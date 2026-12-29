@@ -4,6 +4,8 @@ export interface AudioSettings {
   master: number;
   musicOn: boolean;
   music: number;
+  /** Own songs with the sports, in the car, at the park. */
+  songsOn: boolean;
   ambienceOn: boolean;
   ambience: number;
   uiOn: boolean;
@@ -17,6 +19,7 @@ export const DEFAULT_AUDIO: AudioSettings = {
   master: 0.8,
   musicOn: true,
   music: 0.55,
+  songsOn: true,
   ambienceOn: true,
   ambience: 0.7,
   uiOn: true,
@@ -36,6 +39,7 @@ export function loadAudioSettings(): AudioSettings {
       master: clamp(parsed.master, DEFAULT_AUDIO.master),
       musicOn: parsed.musicOn !== false,
       music: clamp(parsed.music, DEFAULT_AUDIO.music),
+      songsOn: parsed.songsOn !== false,
       ambienceOn: parsed.ambienceOn !== false,
       ambience: clamp(parsed.ambience, DEFAULT_AUDIO.ambience),
       uiOn: parsed.uiOn !== false,

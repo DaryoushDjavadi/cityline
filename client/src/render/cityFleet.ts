@@ -374,35 +374,31 @@ function separateWheels(
     c.maxx - c.minx > 1.1 &&
     c.maxy - c.miny > 0.8 &&
     Math.abs(c.maxz - c.minz - (c.maxy - c.miny)) < 0.55;
-  const cores = comps.filter((c) => tire(c) || roller(c));
-  if (cores.length === 0) return { body, paint, wheels: null, radius: 0.38 };
-  const groups = cores.map((t) => ({ t, parts: [t] }));
-  const used = new Set(cores);
-  for (const c of comps) {
-    if (used.has(c)) continue;
-    const cz = (c.minz + c.maxz) / 2;
-    const cy = (c.miny + c.maxy) / 2;
-    for (const g of groups) {
-      const t = g.t;
-      const rollerCore = t.minx < -0.3 && t.maxx > 0.3;
-      const side = rollerCore ? c.minx > -0.2 || c.maxx < 0.2 || true : t.minx > 0 ? c.minx > 0.22 : c.maxx < -0.22;
-      if (!side) continue;
-      const tz = (t.minz + t.maxz) / 2;
-      const ty = (t.miny + t.maxy) / 2;
-      const rz = (t.maxz - t.minz) / 2 + 0.08;
-      const ry = (t.maxy - t.miny) / 2 + 0.08;
-      if (
-        Math.abs(cz - tz) <= rz &&
-        Math.abs(cy - ty) <= ry &&
-        c.maxz - c.minz <= t.maxz - t.minz + 0.12 &&
-        c.maxy - c.miny <= t.maxy - t.miny + 0.12
-      ) {
-        g.parts.push(c);
-        used.add(c);
-        break;
-      }
+  const isCore = (c: WheelComp): boolean => tire(c) || roller(c);
+  const size = (c: WheelComp): number => (isCore(c) ? 100 : 0) + c.maxy - c.miny;
+  /** How far the part reaches from an axle: whatever sticks out further than the tread (mudguard, lamp, can) does not turn with it. */
+  const reach = (c: WheelComp, y: number, z: number): number => {
+    let far = 0;
+    for (const id of c.tris) {
+      const { geo, tri } = owners[id]!;
+      const pos = geo.getAttribute("position");
+      for (let i = tri * 3; i < tri * 3 + 3; i += 1) far = Math.max(far, Math.hypot(pos.getY(i) - y, pos.getZ(i) - z));
     }
+    return far;
+  };
+  const groups: { t: WheelComp; y: number; z: number; r: number; parts: WheelComp[] }[] = [];
+  for (const c of [...comps].sort((one, two) => size(two) - size(one))) {
+    const cy = (c.miny + c.maxy) / 2;
+    const cz = (c.minz + c.maxz) / 2;
+    const home = groups.find((g) => {
+      const wide = g.t.minx < -0.3 && g.t.maxx > 0.3;
+      const side = wide || (g.t.minx > 0 ? c.minx > 0.22 : c.maxx < -0.22);
+      return side && Math.abs(cy - g.y) < g.r && Math.abs(cz - g.z) < g.r && reach(c, g.y, g.z) <= g.r * 1.1;
+    });
+    if (home) home.parts.push(c);
+    else if (isCore(c)) groups.push({ t: c, y: cy, z: cz, r: reach(c, cy, cz), parts: [c] });
   }
+  if (groups.length === 0) return { body, paint, wheels: null, radius: 0.38 };
   const bodyDrop = new Set<number>();
   const paintDrop = new Set<number>();
   const axleBody = new Map<number, [number, number, number]>();
@@ -410,14 +406,9 @@ function separateWheels(
   let radius = 0.28;
   for (const g of groups) {
     const parts = g.parts;
-    const miny = Math.min(...parts.map((p) => p.miny));
-    const maxy = Math.max(...parts.map((p) => p.maxy));
-    const minz = Math.min(...parts.map((p) => p.minz));
-    const maxz = Math.max(...parts.map((p) => p.maxz));
-    const minx = Math.min(...parts.map((p) => p.minx));
-    const maxx = Math.max(...parts.map((p) => p.maxx));
-    const axle: [number, number, number] = [(minx + maxx) / 2, (miny + maxy) / 2, (minz + maxz) / 2];
-    radius = Math.max(radius, (maxy - miny) / 2);
+    // The middle of the tyre alone: with everything around it the wheel would wobble
+    const axle: [number, number, number] = [(g.t.minx + g.t.maxx) / 2, g.y, g.z];
+    radius = Math.max(radius, (Math.max(...parts.map((p) => p.maxy)) - Math.min(...parts.map((p) => p.miny))) / 2);
     for (const part of parts) {
       for (const id of part.tris) {
         const owner = owners[id]!;

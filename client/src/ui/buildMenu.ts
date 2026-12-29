@@ -36,6 +36,13 @@ export interface BuildCategory {
   items: BuildItem[];
 }
 
+/** These share one tab, "Sport", and are chosen inside it. */
+const SPORTS: readonly BuildCategoryId[] = ["skate", "bike", "wake", "surf", "ski"];
+const isSport = (id: BuildCategoryId): boolean => SPORTS.includes(id);
+/** The tab that leads there: a category of its own or the common one. */
+type TabId = BuildCategoryId | "sport";
+const tabOf = (id: BuildCategoryId): TabId => (isSport(id) ? "sport" : id);
+
 const ICONS: Record<string, string> = {
   cottage: `<path d="M4 12 12 5l8 7"/><path d="M6.5 10.5V19h11v-8.5"/><path d="M10.5 19v-4h3v4"/>`,
   apartments: `<rect x="6" y="4" width="12" height="16" rx="1"/><path d="M9 8h1.5M13.5 8H15M9 12h1.5M13.5 12H15M10.5 20v-3h3v3"/>`,
@@ -111,6 +118,7 @@ const ICONS: Record<string, string> = {
   seaworld: `<path d="M3 13c3-5 9-6 13-1.500 1.500-1.500 3-2.500 5-3-.6 2-.6 5 0 7-2-.5-3.500-1.500-5-3-4 4.500-10 4-13 .5z"/><circle cx="8" cy="12" r=".9"/><path d="M3 20.500c2-1.300 4-1.300 6 0s4 1.300 6 0 4-1.300 6 0"/>`,
   skatepark: `<path d="M3 9.5c1 1.6 2 2 3.4 2h11.2c1.400 0 2.4-.4 3.4-2"/><circle cx="7.5" cy="15" r="2"/><circle cx="16.5" cy="15" r="2"/><path d="M7.5 11.5V13M16.5 11.5V13"/>`,
   bike: `<circle cx="5.500" cy="16.500" r="3.500"/><circle cx="18.500" cy="16.500" r="3.500"/><path d="M5.500 16.500 9 10h6l3.500 6.500M9 10l3 6h4M15 10l-1.500-4H17M6 9.500h4"/>`,
+  sport: `<path d="M3 15.500c5 2.500 13 2.500 18-1"/><circle cx="8" cy="19" r="1.600"/><circle cx="16" cy="18.500" r="1.600"/><path d="m8 15 2.500-4 3.500 1 1.500 3M10.500 11 9 7.500l5-1 3 2"/><circle cx="12" cy="3.600" r="1.700"/>`,
   surf: `<path d="M3 18c2-9 7-13 12-13 3.500 0 6 2 6 5-2-2-5-2-6.500 0-1.500 2-.5 5 2.500 6"/><path d="M3 21c2-1.300 4-1.300 6 0s4 1.300 6 0 4-1.300 6 0"/>`,
   fp_pipe: `<path d="M3 8c0 8 4 11 9 11s9-3 9-11"/><path d="M3 8v11M21 8v11"/>`,
 };
@@ -397,6 +405,7 @@ function itemUnlocked(item: BuildItem, rank: number, levelMode: boolean): boolea
 
 export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): BuildMenu {
   let active = loadTab();
+  let lastSport: BuildCategoryId = isSport(active) ? active : "skate";
   let open = true;
   let current: ToolId = "inspect";
   let unlockRank = 0;
@@ -518,18 +527,27 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
     }
   };
 
-  const visibleCategories = () => BUILD_MENU.filter((category) => !tabs.get(category.id)?.hidden);
+  /** The tabs in their row, left to right. */
+  const shownTabs = (): { id: TabId; label: string; button: HTMLButtonElement }[] => {
+    const own = BUILD_MENU.filter((category) => !isSport(category.id) && !tabs.get(category.id)?.hidden).map((category) => ({ id: category.id as TabId, label: category.label, button: tabs.get(category.id)! }));
+    return SPORTS.some((id) => !tabs.get(id)?.hidden) ? [...own, { id: "sport", label: "Sport", button: sportTab }] : own;
+  };
+  const selectTab = (id: TabId, toggle = false) => select(id === "sport" ? lastSport : id, toggle);
 
   const paintTabs = () => {
     paintUnlock();
-    const shown = visibleCategories();
-    shown.forEach((category, index) => {
-      const tab = tabs.get(category.id);
-      if (!tab) return;
-      const key = tab.querySelector(".tab-key");
+    sportTab.hidden = SPORTS.every((id) => tabs.get(id)?.hidden);
+    shownTabs().forEach(({ button, label }, index) => {
+      const key = button.querySelector(".tab-key");
       if (key) key.textContent = String(index + 1);
-      tab.title = `${category.label} (Taste ${index + 1})`;
+      button.title = `${label} (Taste ${index + 1})`;
     });
+    const sport = isSport(active);
+    sports.hidden = !sport;
+    sportTab.classList.toggle("active", sport && open);
+    sportTab.setAttribute("aria-selected", String(sport && open));
+    sportTab.setAttribute("aria-expanded", String(sport && open));
+    sportTab.tabIndex = sport ? 0 : -1;
     for (const [id, tab] of tabs) {
       const on = id === active && open;
       tab.classList.toggle("active", on);
@@ -546,6 +564,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
     if (toggle && id === active) open = !open;
     else open = true;
     active = id;
+    if (isSport(id)) lastSport = id;
     try {
       localStorage.setItem(TAB_KEY, id);
     } catch {
@@ -555,30 +574,51 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
     paintTabs();
   };
 
-  BUILD_MENU.forEach((category, categoryIndex) => {
+  const sports = document.createElement("div");
+  sports.className = "build-subs";
+  sports.setAttribute("role", "tablist");
+  sports.setAttribute("aria-label", "Sportarten");
+  gridHost.append(sports);
+  const sportTab = document.createElement("button");
+  sportTab.type = "button";
+  sportTab.className = "build-tab";
+  sportTab.id = "build-tab-sport";
+  sportTab.setAttribute("role", "tab");
+  sportTab.innerHTML = `<span class="tab-glyph">${toolSvg("sport", "tab-icon")}</span><span class="tab-label">Sport</span><kbd class="tab-key"></kbd>`;
+  sportTab.addEventListener("click", () => select(lastSport, true));
+  const walkTabs = (event: KeyboardEvent, row: readonly TabId[], at: TabId, go: (id: TabId) => HTMLElement | undefined) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const index = row.indexOf(at);
+    if (index >= 0) go(row[(index + (event.key === "ArrowRight" ? 1 : -1) + row.length) % row.length]!)?.focus();
+  };
+  const walkMain = (event: KeyboardEvent) => walkTabs(event, shownTabs().map((tab) => tab.id), tabOf(active), (id) => {
+    selectTab(id);
+    return shownTabs().find((tab) => tab.id === id)?.button;
+  });
+  sportTab.addEventListener("keydown", walkMain);
+
+  BUILD_MENU.forEach((category) => {
+    const sport = isSport(category.id);
     const tab = document.createElement("button");
     tab.type = "button";
-    tab.className = "build-tab";
+    tab.className = sport ? "build-sub" : "build-tab";
     tab.id = `build-tab-${category.id}`;
     tab.dataset.category = category.id;
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-controls", `build-panel-${category.id}`);
-    tab.title = `${category.label} (Taste ${categoryIndex + 1})`;
-    tab.innerHTML = `<span class="tab-glyph">${toolSvg(category.icon, "tab-icon")}</span><span class="tab-label"></span><kbd class="tab-key">${categoryIndex + 1}</kbd>`;
+    tab.innerHTML = `<span class="tab-glyph">${toolSvg(category.icon, "tab-icon")}</span><span class="tab-label"></span>${sport ? "" : '<kbd class="tab-key"></kbd>'}`;
     tab.querySelector(".tab-label")!.textContent = category.label;
-    tab.addEventListener("click", () => select(category.id, true));
+    tab.addEventListener("click", () => select(category.id, !sport));
     tab.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      event.preventDefault();
-      const shown = visibleCategories();
-      const index = shown.findIndex((entry) => entry.id === active);
-      if (index < 0 || shown.length === 0) return;
-      const next = shown[(index + (event.key === "ArrowRight" ? 1 : -1) + shown.length) % shown.length]!;
-      select(next.id);
-      tabs.get(next.id)?.focus();
+      if (!sport) return walkMain(event);
+      walkTabs(event, SPORTS.filter((id) => !tabs.get(id)?.hidden), active, (id) => {
+        selectTab(id);
+        return tabs.get(id as BuildCategoryId);
+      });
     });
     tabs.set(category.id, tab);
-    tabsHost.append(tab);
+    if (!sport) tabsHost.append(tab);
 
     const panel = document.createElement("div");
     panel.className = "build-grid";
@@ -647,6 +687,8 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
     panels.set(category.id, panel);
     gridHost.append(panel);
   });
+  sports.append(...SPORTS.map((id) => tabs.get(id)!));
+  tabsHost.append(sportTab);
   tabsHost.setAttribute("role", "tablist");
   tabsHost.setAttribute("aria-label", "Baukategorien");
   paintTabs();
@@ -689,8 +731,8 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
       paintTabs();
     },
     selectCategory(index) {
-      const category = visibleCategories()[index];
-      if (category) select(category.id, true);
+      const tab = shownTabs()[index];
+      if (tab) selectTab(tab.id, true);
     },
     paletteTool(key) {
       if (!open) return null;

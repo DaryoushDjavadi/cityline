@@ -13,7 +13,10 @@ export interface WelcomeView {
   /** Friends who were here meanwhile. */
   friends: readonly string[];
   next: { title: string; text: string; open: () => void } | null;
-  gift: boolean;
+  /** `gone`: asked for, but today's is already open. */
+  gift: boolean | "gone";
+  /** Opens by itself: somebody already tapped for it. */
+  unpack?: boolean;
 }
 
 export interface WelcomeHooks {
@@ -36,14 +39,22 @@ export class Welcome extends Sheet {
 
   show(view: WelcomeView): void {
     this.view = view;
-    this.giftLeft = view.gift;
+    this.giftLeft = view.gift === true;
     const rows = view.changes.map((one) => `<div data-tone="${one.tone}"><dt>${escapeText(one.label)}</dt><dd>${escapeText(one.value)}</dd></div>`).join("");
     const who = view.friends.length > 0 ? `<p>${escapeText(view.friends.join(" und "))} ${view.friends.length > 1 ? "waren" : "war"} inzwischen auch hier.</p>` : "";
     const news = rows || who ? `<div class="wb-since"><h3>${escapeText(view.since)}</h3>${rows ? `<dl>${rows}</dl>` : ""}${who}</div>` : "";
     const next = view.next ? `<button type="button" class="wb-next" data-act="next"><span><b>${escapeText(view.next.title)}</b><span>${escapeText(view.next.text)}</span></span><i aria-hidden="true">›</i></button>` : "";
     this.fill(view.title, false, `${view.gift ? `<div class="wb-gift"><button type="button" class="wb-open" data-act="gift" aria-label="Tagesgeschenk auspacken">${BOX}<span>Tagesgeschenk auspacken</span></button></div>` : ""}<div class="wb-side">${news}${next}<button type="button" class="rc-main" data-act="close">Los geht’s</button></div>`);
     this.root.classList.toggle("solo", !news && !next);
+    if (view.gift === "gone") this.none();
     this.reveal();
+    if (view.unpack && this.giftLeft) window.setTimeout(() => { if (this.open && this.view === view) this.unpack(); }, 450);
+  }
+
+  private none(): void {
+    const button = this.root.querySelector<HTMLButtonElement>(".wb-open")!;
+    button.disabled = true;
+    button.querySelector("span")!.textContent = "Heute schon ausgepackt. Morgen gibt es das nächste.";
   }
 
   override close(): void {
@@ -67,8 +78,7 @@ export class Welcome extends Sheet {
     const got = this.hooks.take();
     const button = stage.querySelector<HTMLButtonElement>(".wb-open")!;
     if (!got) {
-      button.disabled = true;
-      button.querySelector("span")!.textContent = "Das von heute hast du schon";
+      this.none();
       return;
     }
     button.classList.add("off");

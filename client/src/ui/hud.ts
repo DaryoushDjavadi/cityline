@@ -902,6 +902,25 @@ export function createHud(events: HudControls): Hud {
     }
     events.onCycleOverlay();
   });
+  // Power at a glance: made above, needed below. A tap shows the net on the map.
+  const markPower = required<HTMLButtonElement>("#mark-power");
+  const powerMade = required<HTMLElement>("#power-made");
+  const powerNeed = required<HTMLElement>("#power-need");
+  let powerShown = "";
+  const paintPower = (made: number, need: number): void => {
+    const key = `${made}/${need}`;
+    if (key === powerShown) return;
+    powerShown = key;
+    powerMade.textContent = `+${compactMoney(made)}`;
+    powerNeed.textContent = `−${compactMoney(need)}`;
+    markPower.dataset.tone = need > made ? "bad" : need > made * 0.9 && need > 0 ? "near" : "good";
+    markPower.title = `Strom: ${money.format(made)} erzeugt, ${money.format(need)} gebraucht. Antippen zeigt das Stromnetz.`;
+    markPower.setAttribute("aria-label", markPower.title);
+  };
+  markPower.addEventListener("click", () => {
+    events.onSelectOverlay?.(markPower.getAttribute("aria-pressed") === "true" ? "off" : "power");
+    playSfx("click");
+  });
   overlayPicker?.addEventListener("click", (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".ov-pick-btn[data-ov]");
     if (!btn) return;
@@ -1394,6 +1413,7 @@ export function createHud(events: HudControls): Hud {
       steelStock.dataset.tone = (meta.stats.steelStock ?? 0) <= 0 && (meta.stats.oreCapacity ?? 0) <= 0 ? "" : "good";
       traffic.textContent = `${meta.stats.traffic}`;
       werte.setSupply("power", meta.stats.powerUsed, meta.stats.powerCapacity);
+      paintPower(meta.stats.powerCapacity, meta.stats.powerUsed);
       werte.setSupply("water", meta.stats.waterUsed, meta.stats.waterCapacity);
       werte.setFlags(cityFlags(meta, hungry));
       paintDemand("r", meta.demand.residential);
@@ -1891,6 +1911,7 @@ export function createHud(events: HudControls): Hud {
       }
       const mode = overlayCycleMode(overlays);
       toggleOverlayHud.dataset.overlay = mode;
+      markPower.setAttribute("aria-pressed", String(mode === "power"));
       const labels = {
         off: "Aus",
         zones: "Zonen",
@@ -2585,7 +2606,7 @@ function constructionCompanyPanel(
   hireBtn.dataset.action = "hire-worker";
   hireBtn.textContent = info.workers >= info.maxWorkers ? `Alle ${info.maxWorkers} Arbeiter besetzt` : `+ Bauarbeiter (${info.hireCost} €)`;
   hireBtn.disabled = !info.canHire;
-  wireActionButton(hireBtn, "logistics:hire", () => onAction("hire"));
+  wireActionButton(hireBtn, "construction:hire", () => onAction("hire"), { durationMs: 200 });
 
   const fireBtn = document.createElement("button");
   fireBtn.type = "button";

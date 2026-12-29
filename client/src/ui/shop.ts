@@ -229,6 +229,11 @@ export function mountCoinNote(open: () => void): void {
     timer = window.setTimeout(() => {
       note.innerHTML = `${coins(sum, "+")}<span>${number(wallet.coins)} zusammen</span>`;
       note.hidden = false;
+      // Not over the line that says what the money is for
+      note.style.bottom = "";
+      const line = document.querySelector<HTMLElement>("#status")?.getBoundingClientRect();
+      const mine = note.getBoundingClientRect();
+      if (line && line.height > 0 && mine.top < line.bottom && mine.bottom > line.top) note.style.bottom = `${Math.round(window.innerHeight - line.top + 10)}px`;
       sum = 0;
       timer = window.setTimeout(() => { note.hidden = true; }, 3200);
     }, 900);

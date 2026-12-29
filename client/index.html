@@ -163,6 +163,10 @@
         </button>
         <button id="mark-coins" class="marke" type="button" title="Deine Taler" aria-label="Deine Taler, Laden öffnen"></button>
       </div>
+      <button id="mark-power" class="marke" type="button" aria-pressed="false" aria-label="Strom">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 13.500h6L10 22l8.500-12h-6L13 2Z"/></svg>
+        <span><b id="power-made">+0</b><b id="power-need">−0</b></span>
+      </button>
       <div id="flaggen" aria-live="polite"></div>
       <div class="top-right">
         <button id="dial" type="button" data-werte="time" aria-controls="city-stats" aria-expanded="false" aria-label="Uhrzeit">
@@ -512,6 +516,7 @@
         <h3 class="audio-head">Klang</h3>
         <label class="audio-row master"><input id="snd-on" type="checkbox" aria-label="Ton an" /><span>Ton</span><input id="snd-master" type="range" min="0" max="100" step="1" aria-label="Gesamtlautstärke" /></label>
         <label class="audio-row"><input id="snd-music-on" type="checkbox" /><span>Musik</span><input id="snd-music" type="range" min="0" max="100" step="1" aria-label="Musiklautstärke" /></label>
+        <label class="audio-row"><input id="snd-songs-on" type="checkbox" /><span>Lieder bei Sport und Fahrt</span></label>
         <label class="audio-row"><input id="snd-amb-on" type="checkbox" /><span>Stadtgeräusche</span><input id="snd-amb" type="range" min="0" max="100" step="1" aria-label="Lautstärke Stadtgeräusche" /></label>
         <label class="audio-row"><input id="snd-ui-on" type="checkbox" /><span>Knöpfe und Meldungen</span><input id="snd-ui" type="range" min="0" max="100" step="1" aria-label="Lautstärke Knöpfe und Meldungen" /></label>
         <p class="audio-note">Ruhige Klaviermusik, die dem Tag folgt. Stadtgeräusche hängen von Kamera und Zoom ab.</p>

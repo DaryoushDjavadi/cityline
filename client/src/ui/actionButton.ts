@@ -75,7 +75,13 @@ export function syncActionButtonVisual(button: HTMLButtonElement, key: string): 
   button.style.setProperty("--act-delay", "-" + Math.min(elapsed, state.durationMs) + "ms");
   button.classList.add("is-pending");
   button.classList.toggle("is-done", state.doneAt !== null);
+  if (!button.disabled) button.dataset.actWait = "";
   button.disabled = true;
+}
+
+/** Every button for this action: after the click the card may have been drawn anew with a fresh one. */
+function eachButton(key: string, run: (button: HTMLButtonElement) => void): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action-key]")) if (button.dataset.actionKey === key) run(button);
 }
 
 export function triggerActionWithProgress(
@@ -91,14 +97,16 @@ export function triggerActionWithProgress(
   onTrigger();
   window.setTimeout(() => {
     finishActionPending(key);
-    if (button.isConnected) syncActionButtonVisual(button, key);
+    eachButton(key, (now) => syncActionButtonVisual(now, key));
     window.setTimeout(() => {
       clearActionPending(key);
-      if (button.isConnected) {
-        button.classList.remove("is-pending", "is-done");
-        button.style.removeProperty("--act-dur");
-        button.style.removeProperty("--act-delay");
-      }
+      eachButton(key, (now) => {
+        syncActionButtonVisual(now, key);
+        // Closed only for the wait, not because it is full or too expensive
+        if (now.dataset.actWait === undefined) return;
+        delete now.dataset.actWait;
+        now.disabled = false;
+      });
     }, DONE_FLASH_MS);
   }, durationMs);
   return true;

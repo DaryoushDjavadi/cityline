@@ -221,7 +221,7 @@ function flatTestCity() {
 
 // 7. Reorganized City Build Menu completeness
 {
-  assert.equal(BUILD_MENU.length, 11, "11 clear city build categories (Pitbike and Surfen are the newest)");
+  assert.equal(BUILD_MENU.length, 11, "11 clear city build categories (the sports share one tab)");
   const allTools = BUILD_MENU.flatMap((c) => c.items.map((i) => i.tool));
   const unique = new Set(allTools);
   assert.equal(allTools.length, unique.size, "No duplicate tools in BUILD_MENU");

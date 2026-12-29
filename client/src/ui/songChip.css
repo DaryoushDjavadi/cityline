@@ -1,0 +1,11 @@
+/* Between the two sticks; with a keyboard above the line of keys */
+#song-chip { position: fixed; z-index: 58; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 98px); display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 24px); padding: 0 0 0 12px; transform: translateX(-50%); border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font-family: var(--cl-text); box-shadow: 0 3px 0 rgb(56 45 54 / 0.35); animation: song-in 0.35s ease-out; }
+#song-chip svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+#song-chip > svg { stroke: var(--ls-rot); }
+#song-chip b { overflow: hidden; margin: 0 4px; font: 400 16px/1.15 var(--cl-sign); text-overflow: ellipsis; white-space: nowrap; }
+#song-chip button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ls-tinte); cursor: pointer; }
+#song-chip button:hover { background: var(--ls-karte-2); }
+@media (hover: none) and (pointer: coarse) { #song-chip { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); } }
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) { #song-chip { bottom: calc(env(safe-area-inset-bottom, 0px) + 236px); } }
+@keyframes song-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+@media (prefers-reduced-motion: reduce) { #song-chip { animation: none; } }
