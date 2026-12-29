@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.275.0",
+    at: "29. Dez 2026, 15:29 Uhr",
+    title: "BMX mit zwei Sticks",
+    items: [
+      "BMX fährt sich wie die Bretter: links fahren, rechts Gewicht und Tricks",
+      "Runterziehen und hochschnippen: Bunny Hop; in der Luft zur Seite Tailwhip, nach vorn Barspin",
+      "Grinden auf Rails, Bänken und Kanten: nach vorn Toothpick, nach hinten Icepick, zur Seite Feeble und Smith Grind",
+      "Manual und Nose Manual, dazu neue Ziele und Tricks in der Liste",
+      "Am PC: J und L Tailwhip, I Barspin, K Manual",
+    ],
+  },
+  {
     version: "0.274.0",
     at: "29. Dez 2026, 15:04 Uhr",
     title: "Dein eigenes Haus",

@@ -62,6 +62,7 @@ interface Peer {
   /** Seconds since the fall. */
   fallen: number;
   whip: number;
+  bar: number;
   /** Metres per second between the last two messages: planes are too fast to follow from message to message. */
   drift: THREE.Vector3;
   /** Design on the board or bike. */
@@ -381,7 +382,7 @@ export class PeerFigures {
     root.add(sign);
     this.group.add(root);
     return {
-      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, land, guest, tow: null, fallen: 0, whip: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
+      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, land, guest, tow: null, fallen: 0, whip: 0, bar: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
       airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(), doing: "",
     };
@@ -474,8 +475,9 @@ export class PeerFigures {
       if (peer.land) {
         peer.fallen = pose.trick === "STURZ" ? peer.fallen + dt : 0;
         root.updateMatrixWorld();
+        peer.bar = pose.trick === "Barspin" ? (peer.bar + dt * 15) % (Math.PI * 2) : 0;
         peer.whip = pose.trick === "Tailwhip" ? (peer.whip + dt * 11.4) % (Math.PI * 2) : 0;
-        peer.land.update(dt, { speed: pose.speed, steer: Math.max(-1, Math.min(1, (-turned / Math.max(dt, 0.001)) * 0.6)), airborne: pose.airborne, crash: Math.min(1, peer.fallen / 1.8), grab: pose.trick === "Grab", whip: peer.whip, load: 0, slip: 0 });
+        peer.land.update(dt, { speed: pose.speed, steer: Math.max(-1, Math.min(1, (-turned / Math.max(dt, 0.001)) * 0.6)), airborne: pose.airborne, crash: Math.min(1, peer.fallen / 1.8), grab: pose.trick === "Grab", whip: peer.whip, bar: peer.bar, tilt: pose.trick === "Toothpick" ? 1 : pose.trick === "Icepick" ? -1 : 0, grind: pose.grinding, load: 0, slip: 0 });
         continue;
       }
       if (peer.craft) {

@@ -3370,6 +3370,7 @@ export class Game {
       at: { x, z, yaw },
       night: () => this.view.nightNow,
       traffic: (px, pz) => this.view.carAt(px, pz),
+      street: this.solids,
       onStop: (px, pz, dir) => this.landDone(px, pz, dir),
     });
   }

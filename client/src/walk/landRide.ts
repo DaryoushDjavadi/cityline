@@ -9,13 +9,14 @@ import { disposeObject3D } from "../render/dispose3d.ts";
 import { LAND_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
 import { PointPool } from "../render/surfWaves.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { BoardStick } from "./boardStick.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { LandBody, wrapTurn, type LandEvent, type LandInput, type LandKind, type LandWorld } from "./landPhysics.ts";
 import { PadStick } from "./padStick.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { RideViews } from "./rideViews.ts";
 import { SkateCombo } from "./skateCombo.ts";
-import { CitySkateWorld } from "./skateRide.ts";
+import { CitySkateWorld, type StreetProps } from "./skateRide.ts";
 import { sportGoals } from "./sportGoals.ts";
 
 export interface LandRideStart {
@@ -27,6 +28,8 @@ export interface LandRideStart {
   night: () => number;
   /** Cars of the city around a place. */
   traffic: (x: number, z: number) => { x: number; z: number } | null;
+  /** Benches, walls and boxes of the city, for the pegs of the BMX. */
+  street?: StreetProps;
   onStop: (x: number, z: number, yaw: number) => void;
 }
 
@@ -48,8 +51,16 @@ export class CityLandWorld implements LandWorld {
   private readonly base: CitySkateWorld;
   /** Where the own vehicle is: a car that already touches it only stops it from coming closer. */
   own = { x: 0, z: 0 };
-  constructor(public city: CityState, private readonly traffic: LandRideStart["traffic"] = () => null) {
-    this.base = new CitySkateWorld(city, null);
+  constructor(public city: CityState, private readonly traffic: LandRideStart["traffic"] = () => null, street: StreetProps | null = null) {
+    this.base = new CitySkateWorld(city, street);
+  }
+
+  get lines(): CitySkateWorld["lines"] {
+    return this.base.lines;
+  }
+
+  follow(x: number, z: number): void {
+    this.base.follow(x, z);
   }
 
   refresh(city: CityState): void {
@@ -163,11 +174,15 @@ export class LandRide {
   private readonly spray = new PointPool(260, 0.24, 0.85, 7, 0.4, -50);
   private marks = new TyreMarks();
   private beams: THREE.Mesh | null = null;
+  /** BMX: the right stick moves the weight and the bike, down and up is a hop. */
+  private right: PadStick | null = null;
+  private readonly board = new BoardStick();
+  private toFollow = 0;
   private readonly keys = new Set<string>();
   private readonly held = new Set<string>();
   private stick: PadStick | null = null;
   private script: Partial<LandInput> | null = null;
-  private pad = { x: 0, y: 0, jump: false, grab: false, was: 0 };
+  private pad = { x: 0, y: 0, rx: 0, ry: 0, jump: false, grab: false, was: 0 };
   private readonly views = new RideViews<View>("cityline-land-cam", [
     { id: "hinten", name: "Hinten" },
     { id: "tief", name: "Tief" },
@@ -197,7 +212,7 @@ export class LandRide {
     if (this.active) this.stop(false);
     this.active = true;
     this.opts = opts;
-    this.world = new CityLandWorld(opts.city(), opts.traffic);
+    this.world = new CityLandWorld(opts.city(), opts.traffic, kind === "bmx" ? opts.street : null);
     this.body = new LandBody(kind);
     this.model = kind === "car" ? pickedCar() : 0;
     this.start = opts.at;
@@ -206,6 +221,8 @@ export class LandRide {
     this.combo.total = this.combo.best = 0;
     this.keys.clear();
     this.held.clear();
+    this.board.reset();
+    this.toFollow = 0;
     this.script = null;
     this.camInit = false;
     this.guests = this.noSnow = 0;
@@ -244,7 +261,7 @@ export class LandRide {
     document.body.classList.remove("skate-mode", "land-mode");
     this.hud?.remove();
     this.hud = null;
-    this.stick = null;
+    this.stick = this.right = null;
     sportGoals.end();
     updatePitbikeAudio(null);
     const { scene, onStop } = this.opts!;
@@ -270,8 +287,9 @@ export class LandRide {
 
   get pose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: LandKind; kit: number } {
     const b = this.body;
-    const grab = b.mode === "air" && this.input().grab;
-    return { x: b.x, y: b.y, z: b.z, yaw: wrapTurn(b.yaw + b.spin), pitch: wrapTurn(b.pitch + b.flip), roll: b.roll, speed: Math.abs(b.speed), trick: b.mode === "crash" ? "STURZ" : b.whip !== 0 ? "Tailwhip" : grab ? "Grab" : b.skid > 0.3 ? "Drift" : "", grinding: false, airborne: b.mode === "air", lookSeed: 1, gear: b.kind, kit: this.model };
+    const input = this.input();
+    const grab = b.mode === "air" && (input.grab || (input.tilt ?? 0) < -0.55);
+    return { x: b.x, y: b.y + b.lift, z: b.z, yaw: wrapTurn(b.yaw + b.spin), pitch: wrapTurn(b.pitch + b.flip), roll: b.roll, speed: Math.abs(b.speed), trick: b.mode === "crash" ? "STURZ" : b.grind ? b.grind.name : b.whip !== 0 ? "Tailwhip" : b.bar !== 0 ? "Barspin" : grab ? "Grab" : b.skid > 0.3 ? "Drift" : "", grinding: b.mode === "grind", airborne: b.mode === "air", lookSeed: 1, gear: b.kind, kit: this.model };
   }
 
   step(dt: number): void {
@@ -281,11 +299,16 @@ export class LandRide {
     const world = this.world!;
     world.refresh(this.opts!.city());
     world.own = { x: b.x, z: b.z };
+    if (b.kind === "bmx" && (this.toFollow -= dt) < 0) {
+      this.toFollow = 0.4;
+      world.follow(b.x, b.z);
+    }
     this.readPad();
     const input = this.input();
     b.step(dt, input, world);
     for (const e of b.events) this.onEvent(e);
     b.events.length = 0;
+    if (b.grind) this.combo.run(dt * (Math.abs(b.grind.hub) > 0.5 ? 210 : 130));
     const length = this.combo.factor;
     const won = this.combo.step(dt, b.busy);
     if (won > 0) {
@@ -297,10 +320,10 @@ export class LandRide {
       playSfx("cash");
     }
     const craft = this.craft!;
-    craft.root.position.set(b.x, b.y, b.z);
+    craft.root.position.set(b.x, b.y + b.lift, b.z);
     craft.root.rotation.set(b.pitch + b.flip, b.yaw + b.spin, b.roll, "YXZ");
     craft.root.updateMatrixWorld();
-    craft.update(dt, { speed: b.speed, steer: input.steer, airborne: b.mode === "air", crash: b.mode === "crash" ? Math.max(0.001, 1 - b.crashTime / b.crashAll) : 0, grab: input.grab && b.mode === "air", whip: b.whip, load: b.load, slip: b.speed > 3 ? wrapTurn(b.way - b.yaw) : 0 });
+    craft.update(dt, { speed: b.speed, steer: input.steer, airborne: b.mode === "air", crash: b.mode === "crash" ? Math.max(0.001, 1 - b.crashTime / b.crashAll) : 0, grab: (input.grab || (input.tilt ?? 0) < -0.55) && b.mode === "air", whip: b.whip, bar: b.bar, tilt: b.mode === "crash" ? 0 : b.grind ? b.grind.hub : b.manual ? (b.nose ? 1 : -1) : (input.tilt ?? 0) * 0.5, grind: b.mode === "grind", load: Math.max(b.load, b.mode !== "air" && this.board.knees ? 0.7 : 0), slip: b.speed > 3 ? wrapTurn(b.way - b.yaw) : 0 });
     this.ground(dt);
     this.light();
     this.smoke.update(dt);
@@ -317,9 +340,17 @@ export class LandRide {
     } else if (e.type === "trick") {
       this.combo.add(e.name, e.points);
       sportGoals.tried(e.name);
-      sportGoals.hit(/flip/.test(e.name) ? "flip" : /^\d+$/.test(e.name) ? "spin" : /Donut/.test(e.name) ? "donut" : /Drift/.test(e.name) ? "drift" : /whip/.test(e.name) ? "whip" : /prung/.test(e.name) ? "jump" : e.name === "Manual" ? "manual" : e.name === "Bunny Hop" ? "hop" : "grab");
+      sportGoals.hit(/flip/.test(e.name) ? "flip" : /^\d+$/.test(e.name) ? "spin" : /Donut/.test(e.name) ? "donut" : /Drift/.test(e.name) ? "drift" : /whip/.test(e.name) ? "whip" : /Barspin/.test(e.name) ? "bar" : /prung/.test(e.name) ? "jump" : /Manual/.test(e.name) ? "manual" : e.name === "Bunny Hop" ? "hop" : "grab");
       if (/Drift|Donut/.test(e.name)) sportGoals.hit("driftpoints", e.points);
       if (/prung/.test(e.name)) sportGoals.hit("height", b.peak);
+    } else if (e.type === "grind") {
+      if (e.change === "again") return;
+      sportGoals.tried(e.name);
+      this.combo.add(e.name, /pick$/.test(e.name) ? 220 : e.change ? 120 : 150);
+      sportGoals.hit(/pick$/.test(e.name) ? "pick" : "peg");
+      if (!e.change) sportGoals.hit("grind");
+      playSfx("skatePop");
+      this.buzz(20);
     } else if (e.type === "land") {
       this.buzz(e.clean ? 12 : 30);
       if (e.hard > 0.35) playSound(this.world!.snow(b.x, b.z) > 0.1 ? "landSnow" : "stepWood", Math.min(1, e.hard));
@@ -394,7 +425,10 @@ export class LandRide {
     const world = this.world!;
     this.hornWait -= dt;
     if (b.kind === "bmx") {
-      if (b.mode === "ground" && pace > 0.03) loopSound(world.surface(b.x, b.z), (0.2 + pace * 0.5) * (b.manual ? 0.7 : 1), pace);
+      if (b.grind) {
+        const { m } = b.grind.line;
+        loopSound(m === "wood" ? "grindWood" : m === "stone" ? "grindStone" : "grindMetal", 0.55 + pace * 0.45, pace);
+      } else if (b.mode === "ground" && pace > 0.03) loopSound(world.surface(b.x, b.z), (0.2 + pace * 0.5) * (b.manual ? 0.7 : 1), pace);
       return;
     }
     if (b.kind === "car") loopSound("motorCar", 0.4 + pace * 0.4 + Math.max(0, input.gas) * 0.2, b.mode === "air" ? Math.min(1, pace + 0.35) : gearTone(pace));
@@ -417,7 +451,12 @@ export class LandRide {
     const k = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
     const s = this.stick;
     const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
+    const bmx = this.body.kind === "bmx";
+    const [rx, ry] = [this.right?.x || this.pad.rx, this.right?.y || this.pad.ry];
+    // Only the way it is pushed most counts: nobody meets a side exactly
+    const mostly = (one: number, other: number): number => (Math.abs(one) > Math.abs(other) * 0.8 && Math.abs(one) > 0.15 ? one : 0);
     return {
+      ...(bmx ? { tilt: clamp(k("KeyI") - k("KeyK") + mostly(ry, rx)), side: clamp(k("KeyL") - k("KeyJ") + mostly(rx, ry)) } : {}),
       steer: clamp(k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft") + (s && Math.abs(s.x) > 0.12 ? s.x : 0) + this.pad.x),
       gas: clamp(k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown") + (s && Math.abs(s.y) > 0.12 ? s.y * 1.25 : 0) + this.pad.y),
       jump: this.keys.has("Space") || this.held.has("jump") || this.pad.jump,
@@ -428,7 +467,7 @@ export class LandRide {
   private readPad(): void {
     const p = (navigator.getGamepads?.() ?? []).find((g) => g?.connected && g.axes.length >= 2);
     if (!p) {
-      this.pad.x = this.pad.y = 0;
+      this.pad.x = this.pad.y = this.pad.rx = this.pad.ry = 0;
       this.pad.jump = this.pad.grab = false;
       return;
     }
@@ -437,6 +476,11 @@ export class LandRide {
     this.pad.x = axis(0);
     this.pad.y = (p.buttons[7]?.value ?? 0) - (p.buttons[6]?.value ?? 0) || -axis(1);
     this.pad.jump = on(0);
+    if (this.body.kind === "bmx" && p.axes.length >= 4) {
+      this.pad.rx = axis(2);
+      this.pad.ry = -axis(3);
+      this.flick(p.axes[2]!, -p.axes[3]!);
+    }
     this.pad.grab = on(2);
     const now = (on(8) ? 1 : 0) | (on(9) || on(13) ? 2 : 0) | (on(1) ? 4 : 0) | (on(12) ? 8 : 0) | (on(3) ? 16 : 0);
     const fresh = now & ~this.pad.was;
@@ -448,9 +492,16 @@ export class LandRide {
     if (fresh & 4) this.stop(true);
   }
 
+  private flick(x: number, y: number): void {
+    const pop = this.board.move(x, y, performance.now() / 1000);
+    // A push straight to a side kicks the frame round, it is no hop
+    if (!pop || Math.abs(x) > Math.abs(y) * 1.2 || !this.world) return;
+    this.body.pop(pop.power, this.world);
+  }
+
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
-    if (/^(Arrow|Space|Key[WASDECRTH]$|Escape|Digit[1-5]$)/.test(e.code)) {
+    if (/^(Arrow|Space|Key[WASDECRTHIJKL]$|Escape|Digit[1-5]$)/.test(e.code)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -500,6 +551,7 @@ export class LandRide {
 
   reset(): void {
     this.combo.drop();
+    this.board.reset();
     this.body.place(this.start.x, this.start.z, this.start.yaw, this.world!);
     this.camInit = false;
   }
@@ -604,15 +656,17 @@ export class LandRide {
         <p data-r="names"></p>
         <div class="sk-worth"><b data-r="base"></b><i data-r="factor"></i></div>
       </div>
+      <div class="sk-balance" data-r="balance" hidden><i></i><b data-r="needle"></b><span>Gleichgewicht</span></div>
       <div class="sk-pads">
         <div class="sk-stick" data-r="stick" aria-label="Lenken und Gas"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>
         <div class="sk-right">
           <button type="button" class="sk-hold" data-a="horn">${kind === "bmx" ? "Klingel" : "Hupe"}</button>
-          ${car ? "" : `<button type="button" class="sk-hold" data-h="grab">${kind === "bmx" ? "Grab / Manual" : "Grab"}</button>`}
-          <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>
+          ${kind === "bmx" ? `<div class="sk-stick sk-tricks" data-r="stickR" aria-label="Gewicht: nach unten ziehen und hochschnippen springt, in der Luft zur Seite Tailwhip, nach vorn Barspin"><i></i><span class="t">Barspin</span><span class="l">Whip</span><span class="r">Whip</span><span class="b">Zurück</span></div>` : `
+          ${car ? "" : `<button type="button" class="sk-hold" data-h="grab">Grab</button>`}
+          <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>`}
         </div>
       </div>
-      <div class="sk-keys"><span><kbd>W A S D</kbd> fahren${car ? "" : ", in der Luft drehen"}</span><span><kbd>Leertaste</kbd> ${car ? "Handbremse, driften" : "halten, loslassen: Sprung"}</span>${car ? "" : `<span><kbd>E</kbd> ${kind === "bmx" ? "Grab, am Boden Manual" : "Grab"}</span>`}<span><kbd>H</kbd> ${kind === "bmx" ? "Klingel" : "Hupe"}</span><span><kbd>C</kbd> Kamera</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span></div>`;
+      <div class="sk-keys"><span><kbd>W A S D</kbd> fahren${car ? "" : ", in der Luft drehen"}</span><span><kbd>Leertaste</kbd> ${car ? "Handbremse, driften" : kind === "bmx" ? "Sprung" : "halten, loslassen: Sprung"}</span>${kind === "sled" ? "<span><kbd>E</kbd> Grab</span>" : ""}${kind === "bmx" ? "<span><kbd>J L</kbd> Tailwhip</span><span><kbd>I</kbd> Barspin, Toothpick</span><span><kbd>K</kbd> Manual, Icepick</span>" : "<span><kbd>H</kbd> Hupe</span><span><kbd>C</kbd> Kamera</span>"}<span><kbd>T</kbd> Marker</span><span><kbd>R</kbd> zurück</span></div>`;
     document.body.append(hud);
     this.hud = hud;
     for (const key of Object.keys(this.el)) delete this.el[key];
@@ -631,6 +685,7 @@ export class LandRide {
       for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(end, () => set(false));
     }
     this.stick = new PadStick(this.el.stick!, () => {});
+    this.right = this.el.stickR ? new PadStick(this.el.stickR, () => this.flick(this.right?.x ?? 0, this.right?.y ?? 0)) : null;
     hud.addEventListener("contextmenu", (e) => e.preventDefault());
     sportGoals.begin(kind === "bmx" ? "bmx" : "drive", (design) => this.craft?.wear(design), car ? {
       label: "Auto",
@@ -680,9 +735,18 @@ export class LandRide {
       this.set("factor", `× ${Math.max(1, c.factor + (drift > 25 ? 1 : 0))}`);
     }
     const load = `scaleY(${(Math.round(b.load * 20) / 20).toFixed(2)})`;
-    if (this.shown.loadT !== load) {
+    if (this.el.load && this.shown.loadT !== load) {
       this.shown.loadT = load;
-      this.el.load!.style.transform = load;
+      this.el.load.style.transform = load;
+    }
+    const rail = String(b.mode === "grind");
+    if (this.shown.rail !== rail) {
+      this.shown.rail = rail;
+      this.el.balance!.hidden = rail === "false";
+    }
+    if (b.mode === "grind") {
+      this.el.balance!.classList.toggle("warn", Math.abs(b.balance) > 0.62);
+      this.el.needle!.style.transform = `translateX(${(b.balance * 92).toFixed(1)}px)`;
     }
     if (b.kind === "sled" && b.mode === "ground") {
       this.noSnow = this.world!.snow(b.x, b.z) < 0.12 ? this.noSnow + dt : 0;
