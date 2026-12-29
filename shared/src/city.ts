@@ -40,6 +40,7 @@ import { changePlaces } from "./places.ts";
 import type { BuildLook } from "./looks.ts";
 import { addTag, type WallTag } from "./tags.ts";
 import { changeHomes } from "./home.ts";
+import { changeBonds } from "./bonds.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
@@ -1585,6 +1586,16 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     ensureProgress(city).homes = list;
     city.revision += 1;
     return { ok: true, spent: 0, applied, rejected: [] };
+  }
+
+  if (command.type === "bond") {
+    const { bond } = command;
+    const roomy = bond.lives < 0 || (city.progress?.homes ?? []).some((home) => home.owner === bond.owner && home.kind === bond.lives);
+    const list = roomy ? changeBonds(city.progress?.bonds ?? [], bond) : null;
+    if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    ensureProgress(city).bonds = list;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
   }
 
   if (command.type === "flag") {

@@ -873,9 +873,9 @@ body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-
 body.pitbike-mode #park-view :is(.pk-build, .pk-hint) { display: none !important; }
 /* Eine Entscheidung für die Stadt wartet dann als kleiner Knopf am Rand */
 .event-chip { display: none; }
-body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) #event-card:not(.unfolded) { left: auto; right: max(10px, env(safe-area-inset-right)); top: 42%; width: auto; padding: 0; border: 0; background: none; box-shadow: none !important; transform: none; animation: none; }
-body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) #event-card:not(.unfolded) > :not(.event-chip) { display: none; }
-body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"]) #event-card:not(.unfolded) > .event-chip { display: grid; gap: 1px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); font: 600 14px/1.15 var(--cl-text); text-align: left; box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"], [data-walk="on"]) #event-card:not(.unfolded) { left: auto; right: max(10px, env(safe-area-inset-right)); top: 42%; width: auto; padding: 0; border: 0; background: none; box-shadow: none !important; transform: none; animation: none; }
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"], [data-walk="on"]) #event-card:not(.unfolded) > :not(.event-chip) { display: none; }
+body:is(.pitbike-mode, .wakeboard-mode, .surf-mode, .excavator-mode, .snowboard-active, [data-balloon="on"], [data-plane="on"], [data-dive="on"], [data-mine="on"], [data-ride="on"], [data-walk="on"]) #event-card:not(.unfolded) > .event-chip { display: grid; gap: 1px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); font: 600 14px/1.15 var(--cl-text); text-align: left; box-shadow: 0 3px 0 var(--ls-gelb-tief); }
 /* Mit × weggelegt: wartet als kleiner Knopf am Rand */
 #event-card.folded { left: auto !important; right: max(10px, env(safe-area-inset-right)) !important; width: auto !important; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; transform: none; animation: none; overflow: visible; }
 #event-card.folded > :not(.event-chip) { display: none; }
@@ -1783,6 +1783,28 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
 #home-hud .hm-row .hm-party { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
 #home-hud .hm-row .hm-party[aria-pressed="true"] { background: var(--ls-pflaume); box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
 .hm-music p { margin: 0; font-size: 14px; }
+body[data-home="on"] #mini-map { display: none; }
+#talk-card { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 60; display: grid; grid-template-columns: 96px 1fr; gap: 8px 14px; width: min(560px, calc(100vw - 20px)); max-height: calc(100dvh - 24px); padding: 14px; overflow-y: auto; transform: translateX(-50%); border-radius: 18px; background: var(--ls-karte); color: #3c2f3a; font: 600 16px/1.3 var(--cl-text); box-shadow: 0 6px 0 rgba(56, 45, 54, 0.3); }
+#talk-card[hidden] { display: none; }
+.tk-face { position: relative; width: 96px; height: 96px; }
+.tk-face img { width: 100%; height: 100%; border-radius: 16px; object-fit: cover; }
+.tk-fly { position: absolute; left: calc(50% + var(--x)); top: 40%; width: 16px; height: 15px; background: #d9482c; clip-path: path("M8 15 1 8C-1 5 1 0 4 0c2 0 3 1 4 3 1-2 2-3 4-3 3 0 5 5 3 8Z"); opacity: 0; animation: tk-fly 1.2s ease-out forwards; }
+@keyframes tk-fly { 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-64px) scale(1.25); } }
+#talk-card header { display: grid; align-content: center; gap: 3px; min-width: 0; }
+#talk-card header b { font: 400 21px/1.1 var(--cl-sign); }
+#talk-card header span, #talk-card header em { font-size: 14px; font-style: normal; }
+.tk-bar { position: relative; height: 12px; margin-top: 3px; border-radius: 6px; background: #e6d6bb; overflow: hidden; }
+.tk-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: #d9482c; transition: width 0.5s; }
+.tk-bar u { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--ls-karte); }
+.tk-line { grid-column: 1 / -1; margin: 0; padding: 10px 14px; border-radius: 12px; background: #fffaf0; font-size: 17px; }
+.tk-list, .tk-more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.tk-list:empty { display: none; }
+.tk-list p { margin: 0; }
+#talk-card button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 8px 14px; border: 0; border-radius: 12px; background: #2f7f7f; color: #fff; font: 700 16px/1.15 var(--cl-text); cursor: pointer; }
+#talk-card button:disabled { opacity: 0.45; }
+#talk-card .tk-more button { background: #efe1ca; color: #3c2f3a; }
+#talk-card .tk-more .big { background: var(--ls-rot); color: #fff; }
+@media (max-height: 460px) { #talk-card { grid-template-columns: 64px 1fr; gap: 6px 12px; padding: 10px 12px; } .tk-face { width: 64px; height: 64px; } .tk-line { padding: 6px 12px; font-size: 16px; } #talk-card button { min-height: 44px; padding: 6px 12px; } }
 .hm-game { position: absolute; inset: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 #home-hud[data-game="true"] > :is(.hm-plate, .hm-top) { display: none; }
 #home-hud[data-game="true"] .hm-say { z-index: 5; }

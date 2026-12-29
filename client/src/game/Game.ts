@@ -24,6 +24,8 @@ import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
+import { TalkCard, type TalkPartner } from "../ui/talkCard.ts";
+import { avatarOfLook } from "../render/personLook.ts";
 import { allNews, showNews } from "../ui/news.ts";
 import { checkForUpdate, updateComing, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
@@ -122,7 +124,8 @@ import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/s
 import {
   currentGoal,
   shopItem,
-  withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId } from "../../../shared/src/index.ts";
+  withStillTerrain, pickCityTerrainRay, sampleLiveTerrainHeight, worldToTileFloat, type TerrainBrushMode, type TerrainMaterialId, HOUSEMATES, cleanBond, type Bond,
+} from "../../../shared/src/index.ts";
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
@@ -1430,7 +1433,7 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
   /** On foot: what stands right in front. */
-  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" } | null = null;
+  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk" } | null = null;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -3082,6 +3085,7 @@ export class Game {
     } else {
       this.walk.update(ride);
       if (this.walk.active) {
+        this.frameTalk();
         this.graffiti.step(ride, { x: this.walk.x, z: this.walk.z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
         this.walk.spray(this.graffiti.spraying);
         this.lookForOffer(dt);
@@ -4330,6 +4334,17 @@ export class Game {
       this.walk.offer(wall);
       return;
     }
+    if ((!this.offer || this.offer.act === "wall") && this.profileId && !this.talkCard.open) {
+      const near = this.view.personNear(x, z, this.walk.yaw, 4.2);
+      // In front of a wall only whoever is looked at
+      const ahead = near ? (-Math.sin(this.walk.yaw) * (near.x - x) - Math.cos(this.walk.yaw) * (near.z - z)) / (Math.hypot(near.x - x, near.z - z) || 1) : 0;
+      if (near && (!this.offer || ahead > 0.9)) {
+        this.person = { id: near.id, name: near.name, note: near.note, look: avatarOfLook(near.look, near.id) };
+        this.offer = { cell: -1, act: "talk" };
+        this.walk.offer(`Mit ${near.name.split(" ")[0]} reden`);
+        return;
+      }
+    }
     this.walk.offer(!this.offer ? null
       : top ? (myKit().kind === "board" ? "Mit dem Snowboard abfahren" : "Mit Ski abfahren")
         : kind === ServiceKind.SkiLift ? "Mit dem Lift hochfahren"
@@ -4404,6 +4419,13 @@ export class Game {
         this.walk.releaseLock();
         this.atelier.show("tag");
       }
+      return;
+    }
+    if (offer.act === "talk") {
+      this.walk.releaseLock();
+      if (this.person) this.talkCard.show(this.person);
+      this.offer = null;
+      this.walk.offer(null);
       return;
     }
     if (offer.act === "home") return this.enterHome(this.homeAt(offer.cell));
@@ -12027,6 +12049,10 @@ export class Game {
         else if (kind === "sled" && from && snowUnder(this.city, from.x, from.z) < 0.12) this.flash("Vor dem Haus liegt kein Schnee.");
         else this.startLandRide(kind, from);
       },
+      mates: (home) => this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).map((bond) => ({ id: bond.id, name: bond.name, look: this.personLook(bond.id) })),
+      talk: (mate) => this.talkCard.show({ ...mate, note: "Wohnt hier" }),
+      talking: () => this.talkCard.open,
+      hush: () => this.talkCard.close(),
       left: () => {
         delete document.body.dataset.mine;
         delete document.body.dataset.home;
@@ -12040,6 +12066,32 @@ export class Game {
     });
     return this.homeView;
   }
+  private bondsOf(owner: string | null): Bond[] { return (this.city.progress?.bonds ?? []).filter((bond) => bond.owner === owner); }
+  /** The same clothes as on the street. */
+  private personLook(id: string): AvatarConfig { return avatarOfLook(this.view.lookOfPerson(id), id); }
+  private readonly talkCard = new TalkCard({
+    day: () => Math.floor(this.city.tick / DAY_TICKS),
+    bond: (id) => this.bondsOf(this.profileId).find((bond) => bond.id === id) ?? null,
+    save: (partner, change) => {
+      if (!this.profileId) return null;
+      const old = this.bondsOf(this.profileId).find((bond) => bond.id === partner.id);
+      const bond = cleanBond({ owner: this.profileId, id: partner.id, name: partner.name, hearts: 0, lives: -1, talked: -1, gave: -1, ate: -1, ...old, by: this.myName(), ...change });
+      return bond && this.applyLocal({ type: "bond", bond }).ok ? bond : null;
+    },
+    pay: (amount) => (this.activeCityId && !this.activeCityId.startsWith("schau-") ? wallet.give(this.activeCityId, amount) : Promise.resolve(false)),
+    houses: () => this.ownHomes.filter((home) => homeStands(this.city, home) && this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).length < HOUSEMATES).map((home) => ({ kind: home.kind, name: HOME_KINDS[home.kind]!.name })),
+    home: () => !!this.homeView?.active && this.homeView.mine,
+    closed: () => { this.offerWait = 0; },
+  });
+  private person: TalkPartner | null = null;
+  /** Whoever is talked to stands still; walking away ends it. */
+  private frameTalk(): void {
+    const id = this.talkCard.open;
+    if (!id || this.homeView?.active) return;
+    const at = this.walk.active ? this.view.holdPerson(id, 1.2, this.walk.x, this.walk.z) : null;
+    if (!at || Math.hypot(at.x - this.walk.x, at.z - this.walk.z) > 6) this.talkCard.close();
+  }
+
   private homeExposure = 1;
   private homeGone = 0;
   /** On foot at the door before. */

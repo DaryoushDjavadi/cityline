@@ -304,6 +304,19 @@ const BUILD: Record<string, (y: Yard, c: number, m: HomeModel) => void> = {
     tail.bar([0, 0, 0], [-0.1, 0.02, 0.12], 0.03, fur, 7).bar([-0.1, 0.02, 0.12], [-0.03, 0.05, 0.22], 0.028, fur, 7).ball([-0.03, 0.05, 0.22], 0.032, HUE.cream);
     m.move = { solid: tail, at: [-0.2, 0.14, 0.02], how: "tail" };
   },
+  hund(y, c, m) {
+    const fur = c === PIECE_PAINTS[0] ? 0xc98a4e : c;
+    y.geo(lathe([[0, 0], [0.34, 0], [0.38, 0.12], [0.32, 0.16], [0.27, 0.06], [0, 0.05]], 20), HUE.brick);
+    y.geo(new THREE.CylinderGeometry(0.27, 0.27, 0.03, 20), HUE.cream, [0, 0.07, 0]);
+    // Only for the picture and from above: in the home the real one runs around (homePet.ts)
+    const dog = new Yard();
+    const blob = (at: P3, size: P3, color: number): Yard => dog.geo(new THREE.IcosahedronGeometry(1, 2).scale(...size), color, at);
+    blob([0, 0.24, -0.05], [0.13, 0.15, 0.17], fur); blob([0, 0.33, 0.05], [0.12, 0.16, 0.11], fur); blob([0, 0.29, 0.13], [0.075, 0.1, 0.05], HUE.cream);
+    blob([0, 0.54, 0.09], [0.115, 0.105, 0.115], fur); blob([0, 0.5, 0.19], [0.055, 0.05, 0.07], HUE.cream); dog.ball([0, 0.52, 0.26], 0.022, DARK);
+    for (const x of [-1, 1]) { dog.ball([x * 0.05, 0.57, 0.19], 0.016, DARK); blob([x * 0.115, 0.52, 0.07], [0.03, 0.085, 0.05], 0x6d4534); dog.bar([x * 0.06, 0.28, 0.13], [x * 0.065, 0.09, 0.17], 0.032, fur, 8); blob([x * 0.065, 0.09, 0.19], [0.04, 0.028, 0.055], HUE.cream); }
+    dog.cyl([0, 0.44, 0.08], 0.09, 0.03, 0xd9482c, [0.3, 0, 0], 14).bar([0.02, 0.16, -0.2], [0.12, 0.26, -0.27], 0.022, fur, 7);
+    m.move = { solid: dog, at: [0, 0, 0], how: "rest" };
+  },
   schirm(y, c) {
     y.cyl([0, 0.05, 0], 0.27, 0.1, HUE.stone, undefined, 16).bar([0, 0, 0], [0, 2.45, 0], 0.03, OAK, 8);
     for (let i = 0; i < 8; i += 1) {

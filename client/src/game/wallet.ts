@@ -49,9 +49,13 @@ export class PlayerWallet {
     return () => this.listeners.delete(listener);
   }
 
+  private meal = { until: 0, more: 0 };
+  /** After a good meal: for some minutes a bit more of everything. */
+  treat(minutes: number, more: number): void { this.meal = { until: Date.now() + minutes * 60_000, more }; }
+
   /** Returns what really came in (less late in the day). */
   earn(kind: EarnKind, amount: number): number {
-    const got = Math.round(amount);
+    const got = Math.round(amount * (Date.now() < this.meal.until ? 1 + this.meal.more : 1));
     if (!this.profile || got < 1) return 0;
     const { change } = this.run({ op: "earn", kind, amount: got });
     if (change > 0) this.onEarn?.(change);
