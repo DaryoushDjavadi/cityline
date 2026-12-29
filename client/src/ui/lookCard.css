@@ -1,0 +1,30 @@
+.look-card { position: fixed; z-index: 60; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); width: 420px; max-width: calc(100vw - 32px); padding: 14px; display: grid; gap: 12px; border-radius: 18px; background: var(--ls-karte); color: var(--ls-tinte); font: 600 16px/1.25 var(--cl-text); box-shadow: 0 5px 0 var(--ls-kante); }
+.look-card[hidden] { display: none; }
+.look-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.look-card h2 { margin: 0; min-width: 0; font: 400 20px/1.1 var(--cl-sign); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.look-card button { cursor: pointer; }
+.look-card .look-done { min-height: 44px; padding: 0 18px; border: 0; border-radius: 11px; background: var(--ls-rot); color: #fff; font: 700 16px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.look-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 13px; background: var(--ls-karte-3); }
+.look-tabs button { flex: 1 1 auto; min-height: 44px; padding: 0 6px; border: 0; border-radius: 10px; background: transparent; color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); }
+.look-tabs button[aria-selected="true"] { background: var(--ls-karte); box-shadow: 0 2px 0 var(--ls-kante); }
+.look-body { min-height: 96px; display: grid; gap: 12px; align-content: start; }
+.look-card .fp-swatch.none { background: linear-gradient(135deg, transparent 47%, var(--ls-rot) 47% 53%, transparent 53%), var(--ls-karte-2); }
+.look-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.look-chips button, .look-foot button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-kante); }
+.look-chips button[aria-pressed="true"] { background: var(--ls-tinte); color: var(--ls-karte); box-shadow: none; }
+.look-sign { display: grid; gap: 6px; }
+.look-sign input { min-height: 48px; padding: 0 12px; border: 2px solid var(--ls-kante); border-radius: 11px; background: #fff; color: var(--ls-tinte); font: 700 18px/1 var(--cl-text); text-transform: uppercase; }
+.look-foot { display: flex; gap: 8px; }
+.look-foot button { flex: 1 1 auto; }
+.look-card button:disabled { opacity: 0.45; cursor: default; }
+.look-card :is(button, input):focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
+#insp-look { justify-self: start; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1 var(--cl-text); }
+#insp-look[hidden] { display: none; }
+body[data-looks="on"] :is(#dock, #zoom, .city-undo-pill) { visibility: hidden; }
+@media (max-width: 700px) {
+  .look-card { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-width: none; padding: 10px; gap: 9px; }
+  .look-tabs button { font-size: 14px; padding: 0 5px; }
+}
+@media (max-height: 480px) {
+  .look-card { top: 8px; bottom: 8px; width: 330px; overflow-y: auto; align-content: start; }
+}

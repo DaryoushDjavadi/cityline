@@ -34,6 +34,7 @@ import { applySea } from "./sea.ts";
 import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyTrain, isRail } from "./monorail.ts";
 import { changePlaces } from "./places.ts";
+import type { BuildLook } from "./looks.ts";
 import { changeHomes } from "./home.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 
@@ -1068,6 +1069,7 @@ function clearBuildingRot(city: CityState, index: number): void {
     delete map[index];
     if (Object.keys(map).length === 0) delete city.progress!.buildingRot;
   }
+  setLook(city, index, null);
   const tuned = city.progress?.funpark;
   if (tuned && index in tuned) {
     delete tuned[index];
@@ -1080,13 +1082,31 @@ function clearBuildingRot(city: CityState, index: number): void {
   }
 }
 
+/** Homes, shops, workshops and the players' own homes can be given another look. */
+export function canLook(city: CityState, index: number): boolean {
+  if (index < 0 || index >= city.roads.length) return false;
+  if (isOwnHome(city.services[index])) return true;
+  const zone = city.zones[index];
+  return city.levels[index] > 0 && (zone === Zone.Residential || zone === Zone.Commercial || zone === Zone.Industrial);
+}
+
+function setLook(city: CityState, index: number, look: BuildLook | null): void {
+  if (look) (ensureProgress(city).looks ??= {})[index] = look;
+  else if (city.progress?.looks && index in city.progress.looks) {
+    delete city.progress.looks[index];
+    if (Object.keys(city.progress.looks).length === 0) delete city.progress.looks;
+  }
+}
+
 function moveBuildingRot(city: CityState, from: number, to: number): void {
   const old = cityBuildingRot(city, from);
   const tuned = city.progress?.funpark?.[from];
   const span = city.progress?.skiLifts?.[from];
+  const look = city.progress?.looks?.[from] ?? null;
   clearBuildingRot(city, from);
+  clearBuildingRot(city, to);
   if (old !== null) setBuildingRot(city, to, old);
-  else clearBuildingRot(city, to);
+  if (look) setLook(city, to, look);
   // A lift keeps its summit, model and light; the way down is a new one
   if (span) {
     const { run: _, more: __, ...rest } = span;
@@ -1490,6 +1510,8 @@ function carryOut(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "home") {
     const { home, place } = command;
+    const before = city.progress?.homes?.find((entry) => entry.owner === home.owner && entry.kind === home.kind)?.cell ?? -1;
+    const look = city.progress?.looks?.[before] ?? null;
     const homes = city.progress?.homes ?? [];
     const old = homes.find((entry) => entry.owner === command.owner && entry.kind === home.kind);
     const no: ApplyResult = { ok: false, reason: "rejected", spent: 0, applied: [], rejected: home.cell >= 0 ? [home.cell] : [] };
@@ -1506,6 +1528,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
         clearBuildingRot(city, stood);
         applied.push(stood);
       }
+      if (cell >= 0 && look) setLook(city, cell, look);
       if (cell >= 0) {
         city.services[cell] = ownService(home.kind);
         city.budget[cell] = 100;
@@ -1517,6 +1540,14 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     ensureProgress(city).homes = list;
     city.revision += 1;
     return { ok: true, spent: 0, applied, rejected: [] };
+  }
+
+  if (command.type === "look") {
+    const cells = uniqueCells(command.cells).filter((cell) => canLook(city, cell));
+    if (cells.length === 0) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: command.cells };
+    for (const cell of cells) setLook(city, cell, command.look);
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: cells, rejected: [] };
   }
 
   if (command.type === "route") {

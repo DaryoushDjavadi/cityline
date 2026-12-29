@@ -249,7 +249,7 @@ export class RtsCamera {
     this.smoothGround = before.ground;
     this.smoothFar = before.far;
     this.smoothCamY = before.camY;
-    this.focusNear(goal.x, goal.z, goal.distance);
+    this.focusNear(goal.x, goal.z, goal.distance, polar);
   }
 
   /** Wide overview of the island, used when a level starts. */

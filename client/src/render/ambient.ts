@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { finishInstances } from "./instanceUpload.ts";
 import { compose, type Part } from "./models.ts";
 import { homeShift } from "./constructionLayout.ts";
-import { baseKey, variantKey, variantSmoke, type SmokeOutlet } from "./buildingVariants.ts";
+import { baseKey, lookKey, variantKey, variantSmoke, type SmokeOutlet } from "./buildingVariants.ts";
 import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, cityBuildingRot, cityRotYaw, defaultCityBuildingRot, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
 
 /**
@@ -114,7 +114,7 @@ const OUTLETS: Record<string, SmokeOutlet[]> = {
 
 /** Smoke outlets of the very model that stands on the lot; designs without a chimney have none. */
 export function smokeOutlets(key: string): SmokeOutlet[] {
-  return variantSmoke(key) ?? OUTLETS[key] ?? [];
+  return variantSmoke(key) ?? OUTLETS[key] ?? OUTLETS[baseKey(key)] ?? [];
 }
 
 function chimneyKey(city: CityState, index: number): string | null {
@@ -122,8 +122,11 @@ function chimneyKey(city: CityState, index: number): string | null {
   if (city.services[index] === ServiceKind.CoalPlant) return "coalPlant";
   const level = city.levels[index];
   if (level <= 0) return null;
-  if (city.zones[index] === Zone.Residential && level <= 2) return variantKey("cottage", index);
-  if (city.zones[index] === Zone.Industrial) return variantKey(level <= 2 ? "workshop" : level <= 4 ? "factory" : "plant", index);
+  const plain = city.zones[index] === Zone.Residential && level <= 2 ? "cottage" : city.zones[index] === Zone.Industrial ? (level <= 2 ? "workshop" : level <= 4 ? "factory" : "plant") : null;
+  if (plain) {
+    const look = city.progress?.looks?.[index];
+    return look ? lookKey(variantKey(plain, index), look) : variantKey(plain, index);
+  }
   if (city.zones[index] === Zone.Lumber) return (city.skills[index] & 0b1000) !== 0 ? "lumberSawmill" : "lumber";
   return null;
 }

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.276.0",
+    at: "29. Dez 2026, 15:51 Uhr",
+    title: "Gebäude selbst gestalten",
+    items: [
+      "Haus, Laden, Betrieb oder dein Zuhause antippen und auf „Gestalten“ tippen",
+      "Wand, Dach und Rahmen in 16 Farben, dazu Markise, Balkone und andere Bauarten",
+      "Fünf Dachformen, auch ein Dachgarten mit Baum, Liegen und Lichterkette",
+      "Eigenes Schild mit bis zu 14 Zeichen",
+      "Zufall, für die Nachbarn übernehmen oder zurück zum Original. Alle in der Stadt sehen es",
+    ],
+  },
+  {
     version: "0.275.0",
     at: "29. Dez 2026, 15:29 Uhr",
     title: "BMX mit zwei Sticks",
