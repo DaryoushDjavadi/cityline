@@ -1,9 +1,9 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, HOME_KINDS, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_KINDS, WAKE_SHAPES } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, DIRT_KINDS, HOME_KINDS, REEF_COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_KINDS, WAKE_SHAPES } from "../../../shared/src/index.ts";
 import { wallet } from "../game/wallet.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate" | "wake";
+export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate" | "bike" | "wake" | "surf";
 
 export interface BuildItem {
   tool: ToolId;
@@ -110,6 +110,8 @@ const ICONS: Record<string, string> = {
   fp_box: `<path d="M3 19h18"/><path d="M5 12h14v7H5Z"/><path d="M5 15h14"/>`,
   seaworld: `<path d="M3 13c3-5 9-6 13-1.500 1.500-1.500 3-2.500 5-3-.6 2-.6 5 0 7-2-.5-3.500-1.500-5-3-4 4.500-10 4-13 .5z"/><circle cx="8" cy="12" r=".9"/><path d="M3 20.500c2-1.300 4-1.300 6 0s4 1.300 6 0 4-1.300 6 0"/>`,
   skatepark: `<path d="M3 9.5c1 1.6 2 2 3.4 2h11.2c1.400 0 2.4-.4 3.4-2"/><circle cx="7.5" cy="15" r="2"/><circle cx="16.5" cy="15" r="2"/><path d="M7.5 11.5V13M16.5 11.5V13"/>`,
+  bike: `<circle cx="5.500" cy="16.500" r="3.500"/><circle cx="18.500" cy="16.500" r="3.500"/><path d="M5.500 16.500 9 10h6l3.500 6.500M9 10l3 6h4M15 10l-1.500-4H17M6 9.500h4"/>`,
+  surf: `<path d="M3 18c2-9 7-13 12-13 3.500 0 6 2 6 5-2-2-5-2-6.500 0-1.500 2-.5 5 2.500 6"/><path d="M3 21c2-1.300 4-1.300 6 0s4 1.300 6 0 4-1.300 6 0"/>`,
   fp_pipe: `<path d="M3 8c0 8 4 11 9 11s9-3 9-11"/><path d="M3 8v11M21 8v11"/>`,
 };
 
@@ -291,6 +293,21 @@ export const BUILD_MENU: BuildCategory[] = [
     ],
   },
   {
+    id: "bike",
+    label: "Pitbike",
+    icon: "bike",
+    blurb: "Eigene Crossstrecke aus Erde: Absprünge, Tables, Steilkurven und Whoops. Auch mit dem BMX fahrbar.",
+    items: DIRT_KINDS.map((kind): BuildItem => ({
+      tool: `skate_${kind}`,
+      label: SKATE_SHAPES[kind].name,
+      name: SKATE_SHAPES[kind].name,
+      cost: SKATE_SHAPES[kind].cost,
+      group: "Crossstrecke",
+      blurb: SKATE_SHAPES[kind].blurb,
+      needs: ["Wiese, Parkplatz oder Straße"],
+    })),
+  },
+  {
     id: "wake",
     label: "Wakeboard",
     icon: "wake",
@@ -307,6 +324,19 @@ export const BUILD_MENU: BuildCategory[] = [
         needs: ["Neben einer Bootsstrecke"],
       })),
     ],
+  },
+  {
+    id: "surf",
+    label: "Surfen",
+    icon: "surf",
+    blurb: "Riffe umbauen: an jedem Strand die Welle aussuchen, für alle in der Stadt.",
+    items: ([
+      ["Korallenriff", "Von allem etwas, dazu eine kurze Tube."],
+      ["Skelettbucht", "Endlose Tubes, hoch und schnell."],
+      ["Tube-Riff", "Zwei Tubes mit einer Wand dazwischen."],
+      ["Lange Wand", "Sanft und lang, gut für den Anfang."],
+      ["Monsterriff", "Riesige Wellen, nur für Mutige."],
+    ] as const).map(([name, blurb], i): BuildItem => ({ tool: `reef_${i}` as ToolId, label: name, name, cost: REEF_COST, group: "Riff", blurb, needs: ["Ein Strand mit Wellen"] })),
   },
 ];
 

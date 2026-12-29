@@ -200,6 +200,13 @@ function pieceSolid(kind: SkateKind): Solid {
   const s = solid();
   const shape = SKATE_SHAPES[kind];
   const parts: Part[] = [];
+  if (shape.dirt) {
+    if (kind === "dirtgate") gateParts(parts);
+    else dirtPiece(s, kind, parts);
+    addParts(s, parts, TOKEN);
+    kits.set(kind, s);
+    return s;
+  }
   if (kind === "bowl") bowlPiece(s);
   else if (kind === "pyramid") pyramidPiece(s, parts);
   else if (kind === "bench") {
@@ -226,6 +233,86 @@ function pieceSolid(kind: SkateKind): Solid {
   addParts(s, parts, TOKEN);
   kits.set(kind, s);
   return s;
+}
+
+const EARTH = [0x9c6b41, 0x98683f, 0xa06f44, 0x9a6a40] as const;
+const SLOPE = 0x8a5d38;
+const RUT = 0x855a36;
+
+/** A heap: the ridden height in the middle, sides that slope off to the ground. */
+function dirtPiece(s: Solid, kind: SkateKind, parts: Part[]): void {
+  const shape = SKATE_SHAPES[kind];
+  const [hw, hd] = [shape.w / 2, shape.d / 2];
+  const height = (u: number, v: number): number => Math.max(0.02, shapeHeight(kind, Math.max(-hw + 1e-3, Math.min(hw - 1e-3, u)), Math.max(-hd + 1e-3, Math.min(hd - 1e-3, v))));
+  const normal = (u: number, v: number): V3 => {
+    const e = 0.12;
+    const dx = (height(u - e, v) - height(u + e, v)) / (2 * e);
+    const dz = (height(u, v - e) - height(u, v + e)) / (2 * e);
+    const l = Math.hypot(dx, 1, dz);
+    return [dx / l, 1 / l, dz / l];
+  };
+  /** How far the foot of a side lies out, a bit uneven like shovelled. */
+  const foot = (y: number, at: number): number => (y - 0.02) * (0.72 + 0.14 * Math.sin(at * 2.7) + 0.08 * Math.sin(at * 6.1 + 1));
+  if (shape.field) {
+    // The banked corner: rings around its inner corner
+    const at = (r: number, a: number): V3 => {
+      const [u, v] = [-hw + Math.sin(a) * r, -hd + Math.cos(a) * r];
+      return [u, height(u, v), v];
+    };
+    const rings = [3.2, 3.8, 4.4, 5, 5.6, 6.2, 6.8, 7.3, 7.7, 8, 8.4, 8.7, hw * 2 - 0.02];
+    const steps = 14;
+    const turn = (k: number): number => 0.002 + (k / steps) * (Math.PI / 2 - 0.004);
+    for (let i = 1; i < rings.length; i += 1) {
+      for (let k = 1; k <= steps; k += 1) {
+        const q: [V3, V3, V3, V3] = [at(rings[i - 1]!, turn(k - 1)), at(rings[i]!, turn(k - 1)), at(rings[i]!, turn(k)), at(rings[i - 1]!, turn(k))];
+        quad(s, q, q.map(([u, , v]) => normal(u, v)) as [V3, V3, V3, V3], i === 6 || i === 4 ? RUT : EARTH[(i * 3 + k) % 4]!);
+      }
+      for (const end of [0, 1]) {
+        const [p, q] = [at(rings[i - 1]!, turn(end * steps)), at(rings[i]!, turn(end * steps))];
+        const out = (n: V3): V3 => (end ? [n[0], 0, n[2] - foot(n[1], n[0])] : [n[0] - foot(n[1], n[2]), 0, n[2]]);
+        const n: V3 = end ? [0, 0.6, -0.8] : [-0.8, 0.6, 0];
+        flat(s, [p, q, out(q), out(p)], n, SLOPE);
+      }
+    }
+  } else {
+    const list = shape.profile!.map(([v]) => v);
+    for (let v = -hd; v <= hd; v += 0.6) list.push(v);
+    const vs = list.sort((a, b) => a - b).filter((v, i) => i === 0 || v - list[i - 1]! > 0.02);
+    const us = [-hw, -1.15, -0.4, 0.4, 1.15, hw];
+    for (let k = 1; k < vs.length; k += 1) {
+      const [v0, v1] = [vs[k - 1]!, vs[k]!];
+      for (let i = 1; i < us.length; i += 1) {
+        const [u0, u1] = [us[i - 1]!, us[i]!];
+        quad(s, [[u0, height(u0, v0), v0], [u1, height(u1, v0), v0], [u1, height(u1, v1), v1], [u0, height(u0, v1), v1]], [normal(u0, v0), normal(u1, v0), normal(u1, v1), normal(u0, v1)], i === 2 || i === 4 ? RUT : EARTH[(i * 3 + k) % 4]!);
+      }
+      for (const side of [-1, 1]) {
+        const [y0, y1] = [height(side * hw, v0), height(side * hw, v1)];
+        flat(s, [[side * hw, y0, v0], [side * hw, y1, v1], [side * (hw + 0.08 + foot(y1, v1 + side)), 0, v1], [side * (hw + 0.08 + foot(y0, v0 + side)), 0, v0]], [side * 0.8, 0.6, 0], SLOPE);
+      }
+    }
+  }
+  // Flags in the colour of the piece show from afar where it goes up
+  const flag = (u: number, v: number): void => {
+    const y = height(u, v);
+    parts.push(cyl(u, y + 0.6, v, 0.025, 1.2, 0.03, STYLE.cream), box(u, y + 1.02, v + 0.2, 0.02, 0.3, 0.4, TOKEN));
+  };
+  if (kind === "dirtberm") for (const a of [0.25, 0.75, 1.3]) flag(-hw + Math.sin(a) * 8.2, -hd + Math.cos(a) * 8.2);
+  else {
+    const p = shape.profile!;
+    const top = Math.max(...p.map(([, y]) => y));
+    const lip = p.find(([, y]) => y > top - 1e-6)![0];
+    for (const side of [-1, 1]) flag(side * (hw + 0.1), lip);
+  }
+}
+
+/** Arch over start and finish, with bales of straw at its feet. */
+function gateParts(parts: Part[]): void {
+  for (const side of [-1, 1]) {
+    parts.push(cyl(side * 2.9, 2.1, 0, 0.09, 4.2, 0.11, STYLE.plum), cyl(side * 2.9, 0.06, 0, 0.3, 0.12, 0.34, STYLE.plum));
+    for (const [v, y] of [[-0.42, 0.24], [0.42, 0.24], [0, 0.7]] as const) parts.push(box(side * 2.9 - side * 0.12, y, v, 0.5, 0.44, 0.8, y > 0.5 ? 0xe8c568 : 0xdcb655), box(side * 2.9 - side * 0.12, y, v, 0.515, 0.05, 0.815, 0xa87a35));
+  }
+  parts.push(box(0, 3.85, 0, 6, 0.95, 0.12, TOKEN));
+  for (const z of [-0.075, 0.075]) for (let i = 0; i < 20; i += 1) for (let row = 0; row < 2; row += 1) parts.push(box(-2.85 + i * 0.3, 3.5 + row * 0.7, z, 0.3, 0.15, 0.02, (i + row) % 2 ? STYLE.cream : STYLE.plum));
 }
 
 function join(list: { s: Solid; color: number; sin: number; cos: number; x: number; y: number; z: number }[]): THREE.BufferGeometry {

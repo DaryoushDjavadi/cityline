@@ -305,6 +305,8 @@ export type Command =
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   /** Free ramps and rails: only what changed, so two may build at once. */
   | { type: "street"; gone: SkatePiece[]; fresh: SkatePiece[] }
+  /** Another kind of wave at the break around this spot, -1 = natural. */
+  | { type: "reef"; x: number; z: number; kind: number }
   /** All pieces of a skate park as they stand after the change. */
   | { type: "skatepark"; index: number; pieces: SkatePiece[]; ext?: SkateExt; /** What the change started from: somebody else may have built meanwhile. */ base?: { pieces: SkatePiece[]; ext: SkateExt } }
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }

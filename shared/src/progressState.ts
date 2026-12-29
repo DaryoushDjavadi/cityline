@@ -11,6 +11,7 @@ import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cleanCalls, type CallBoard } from "./callState.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
+import { cleanReefs, type ReefPick } from "./reefs.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
@@ -151,6 +152,8 @@ export interface CityProgress {
   skateparks?: Record<number, SkateparkState>;
   /** Ramps and rails standing free in the city, in metres of the world (streetPieces.ts). */
   street?: SkatePiece[];
+  /** Rebuilt surf reefs (reefs.ts). */
+  reefs?: ReefPick[];
   /** Lines of the monorail (monorail.ts). */
   trains?: TrainLine[];
   /** Named places, districts and streets (places.ts). */
@@ -297,6 +300,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.funpark ? (() => { const funpark = cloneFunpark(p.funpark); return funpark ? { funpark } : {}; })() : {}),
     ...(p.skateparks ? (() => { const skateparks = cloneSkateparks(p.skateparks); return skateparks ? { skateparks } : {}; })() : {}),
     ...(p.street?.length ? { street: cleanStreetPieces(p.street) } : {}),
+    ...(p.reefs?.length ? { reefs: cleanReefs(p.reefs) } : {}),
     ...(p.trains?.length ? { trains: cleanTrainLines(p.trains) } : {}),
     ...(p.places?.length ? { places: cleanPlaces(p.places) } : {}),
     ...(p.homes?.length ? { homes: cleanHomes(p.homes) } : {}),

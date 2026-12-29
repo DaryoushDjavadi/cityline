@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.286.0",
+    at: "29. Dez 2026, 20:42 Uhr",
+    title: "Crossstrecke und Riffe selbst bauen",
+    items: [
+      "Neues Baumenü „Pitbike“: Absprung, Table, Double, Welle, Whoops, Steilkurve und Startbogen aus Erde, frei in der Stadt. Auch mit dem BMX fahrbar",
+      "Neues Baumenü „Surfen“: Riff umbauen und so an jedem Strand die Welle aussuchen, für alle in der Stadt",
+      "Zu zweit: Wer in der Stadt Rampen oder eine Crossstrecke baut, den sieht der andere jetzt schon beim Bauen",
+      "Pitbike mit Tastatur: Gas gedrückt halten löst in der Luft keinen Frontflip mehr aus",
+      "Bauen am Handy im Querformat: Die Karte ist flacher und verdeckt das Teil nicht mehr",
+    ],
+  },
+  {
     version: "0.285.0",
     at: "29. Dez 2026, 20:12 Uhr",
     title: "Neue Frisuren und Kleider",

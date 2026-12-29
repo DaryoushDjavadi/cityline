@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.286.0", shot: "crossstrecke", title: "Eigene Crossstrecke", text: "Baumenü „Pitbike“: Absprünge, Tables, Steilkurven und Whoops frei in die Stadt stellen." },
+  { version: "0.286.0", shot: "riffe", title: "Riffe umbauen", text: "Baumenü „Surfen“: Such dir für jeden Strand die Welle aus, von sanft bis Monster." },
   { version: "0.285.0", shot: "figuren", title: "Neue Frisuren und Kleider", text: "Dreads, Zöpfe, Daunenjacke, Hawaiihemd, Hasenschuhe: alles im Charakter-Editor." },
   { version: "0.284.0", shot: "haeuser", title: "Häuser wie die Insel", text: "Chalets in den Bergen, Strohdächer in den Tropen, bunte Holzhäuser im Norden, Kuppeln im Süden." },
   { version: "0.284.0", shot: "modern", title: "Altstadt und Moderne", text: "Jedes Viertel hat seinen eigenen Stil. Unter „Umgestalten“ wählst du für jedes Haus die Bauart." },

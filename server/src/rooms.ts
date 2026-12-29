@@ -13,7 +13,7 @@ import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type Ga
 import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFighterB, snapshotBrawl, stepBrawlMatch, type BrawlMatchState } from "../../shared/src/brawl.ts";
 import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { cleanDevTune, isPlainTune, type DevTune } from "../../shared/src/devTune.ts";
-import { cleanSkateDraft } from "../../shared/src/skatePieces.ts";
+import { STREET_CELL, cleanSkateDraft } from "../../shared/src/skatePieces.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
 import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
@@ -588,9 +588,9 @@ export function attachCityServer(io: Server): {
       } else if (body.k === "s") {
         // Building in a skate park: the others see it before it is saved
         const cell = Number((body as { cell?: unknown }).cell);
-        if (now - peerSkateAt < 90 || !Number.isInteger(cell) || cell < 0) return;
+        if (now - peerSkateAt < 90 || !Number.isInteger(cell) || (cell < 0 && cell !== STREET_CELL)) return;
         peerSkateAt = now;
-        out = { k: "s", cell, draft: cleanSkateDraft((body as { draft?: unknown }).draft) };
+        out = { k: "s", cell, draft: cleanSkateDraft((body as { draft?: unknown }).draft, cell === STREET_CELL) };
       } else if (body.k === "x") {
         // Races: come along, something new, somebody arrived, second place
         const { act, race, duel, wait } = body as Record<string, unknown>;
@@ -1197,7 +1197,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {

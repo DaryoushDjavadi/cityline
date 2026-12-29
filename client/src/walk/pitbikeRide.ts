@@ -95,6 +95,8 @@ export class PitbikeRide {
   /** Left: bars, gas and brake. Right: the rider's weight, forward, back and to the sides. */
   private bars: PadStick | null = null;
   private body: PadStick | null = null;
+  private heldW = false;
+  private heldS = false;
   private readonly pad = { on: false, x: 0, y: 0, rx: 0, ry: 0, gas: false, brake: false, turbo: false };
   private padWas = 0;
   /** Weight back and then forward: springs loaded and let go. */
@@ -474,8 +476,14 @@ export class PitbikeRide {
     const steerIn = down ? 0 : barsX ? -barsX : keySteer;
     this.steer += (steerIn - this.steer) * Math.min(1, dt * 11);
     // In the air S/↓ and W/↑ lean back and forward as well: gas and brake do nothing up there
-    const back = this.keys.has("KeyQ") || this.keys.has("KeyF") || this.keys.has("KeyK") || (this.airborne && (this.keys.has("KeyS") || this.keys.has("ArrowDown")));
-    const forth = this.keys.has("KeyZ") || this.keys.has("KeyY") || this.keys.has("KeyI") || (this.airborne && (this.keys.has("KeyW") || this.keys.has("ArrowUp")));
+    // Gas (or brake) still held from the ramp is no flip: let go and press again up there
+    if (!this.airborne) { this.heldW = this.keys.has("KeyW") || this.keys.has("ArrowUp"); this.heldS = this.keys.has("KeyS") || this.keys.has("ArrowDown"); }
+    else {
+      this.heldW &&= this.keys.has("KeyW") || this.keys.has("ArrowUp");
+      this.heldS &&= this.keys.has("KeyS") || this.keys.has("ArrowDown");
+    }
+    const back = this.keys.has("KeyQ") || this.keys.has("KeyF") || this.keys.has("KeyK") || (this.airborne && !this.heldS && (this.keys.has("KeyS") || this.keys.has("ArrowDown")));
+    const forth = this.keys.has("KeyZ") || this.keys.has("KeyY") || this.keys.has("KeyI") || (this.airborne && !this.heldW && (this.keys.has("KeyW") || this.keys.has("ArrowUp")));
     const leanY = -(pad.ry || body?.y || 0);
     const leanX = pad.rx || body?.x || (this.keys.has("KeyL") ? 1 : 0) - (this.keys.has("KeyJ") ? 1 : 0);
     const weightIn = down ? 0 : Math.abs(leanY) > 0.06 ? leanY : (back ? 1 : 0) - (forth ? 1 : 0);

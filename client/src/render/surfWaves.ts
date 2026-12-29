@@ -15,6 +15,7 @@ import { CELL_SIZE,
   MONSTER_STYLE,
   SURF_STYLES,
   WAVE_KINDS,
+  reefKind,
   plainWave,
   type WaveTune,
   type SurfSpotStyle,
@@ -387,9 +388,15 @@ export class SurfWaveSim {
     }
   }
 
+  /** Kind the players rebuilt this reef to, -1 = natural. */
+  chosen = -1;
+  /** Kind somebody looks at before building. */
+  trial: number | null = null;
+  get natural(): string { return this.reefStyle.name; }
+
   /** Turn this break into the monster reef or back. Waves on their way change with it. */
   setMonster(on: boolean): void {
-    const { kind } = this.tune;
+    const kind = this.tune.kind >= 0 ? this.tune.kind : this.trial ?? this.chosen;
     const giant = kind < 0 ? on : kind === WAVE_KINDS.length - 1;
     const style = giant ? MONSTER_STYLE : (SURF_STYLES[kind] ?? this.reefStyle);
     if (style === this.spot.style && giant === this.monster) return;
@@ -1528,7 +1535,10 @@ export class SurfWavesLayer {
 
   /** Waves rest where the ships of a harbour come and go. */
   private calmHarbors(city: CityState): void {
-    for (const sim of this.sims) sim.calm = false;
+    for (const sim of this.sims) {
+      sim.calm = false;
+      sim.chosen = reefKind(city.progress?.reefs, sim.spot.originX, sim.spot.originZ);
+    }
     for (let i = 0; i < city.services.length; i += 1) {
       if (city.services[i] !== ServiceKind.Harbor) continue;
       const hc = cellCoords(city, i);
@@ -1549,6 +1559,12 @@ export class SurfWavesLayer {
       sim.setMonster(sim === giant);
       if (was !== sim.monster) sim.setSea(this.sea);
     }
+  }
+
+  /** Show another kind of wave at one beach before it is built; null shows what is there. */
+  tryReef(beach: number, kind: number | null): void {
+    this.sims.forEach((sim, i) => { sim.trial = i === beach ? kind : null; });
+    this.pickGiant();
   }
 
   /** Dev menu: all beaches at once. */

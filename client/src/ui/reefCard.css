@@ -1,0 +1,28 @@
+#reef-card {
+  position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 60;
+  box-sizing: border-box; width: min(760px, calc(100vw - 20px)); padding: 12px; border-radius: 18px;
+  background: var(--ls-karte, #f6ebd9); color: #3d3038; box-shadow: 0 10px 30px rgb(61 48 56 / 28%); font-family: var(--cl-text); display: grid; gap: 10px;
+}
+body[data-reef="on"] :is(#dock, #zoom, .city-undo-pill, #event-card) { visibility: hidden; }
+#reef-card button { font: inherit; color: inherit; cursor: pointer; }
+.rf-head { display: flex; align-items: center; gap: 8px; }
+.rf-head > div { flex: 1; min-width: 0; display: grid; }
+.rf-head b { font: 700 20px/1.15 var(--cl-sign); }
+.rf-head span { font-size: 14px; }
+.rf-step { width: 44px; height: 44px; flex: none; border: 0; border-radius: 12px; background: rgb(91 76 88 / 12%); font-size: 24px; line-height: 1; }
+.rf-kinds { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(112px, 1fr); gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; position: relative; }
+.rf-kind { display: grid; grid-template-rows: auto auto 1fr; gap: 3px; padding: 5px 5px 8px; text-align: left; border: 2px solid transparent; border-radius: 13px; background: #fffaf0; }
+.rf-kind img { width: 100%; height: 66px; object-fit: cover; border-radius: 9px; background: #9fd0cf; }
+.rf-kind b { font-size: 15px; padding: 0 3px; }
+.rf-kind span { font-size: 14px; line-height: 1.2; padding: 0 3px; }
+.rf-kind[aria-pressed="true"] { border-color: #d9482c; }
+.rf-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.rf-acts button { min-height: 46px; padding: 0 18px; border: 0; border-radius: 13px; background: rgb(91 76 88 / 14%); font-size: 16px; font-weight: 700; }
+#reef-card .rf-ok { background: #d9482c; color: #fffaf0; }
+#reef-card .rf-ok:disabled { background: rgb(91 76 88 / 14%); color: #5b4c58; cursor: default; }
+@media (max-height: 460px) {
+  #reef-card { padding: 8px 10px; gap: 6px; }
+  .rf-kind { grid-template-rows: auto auto; }
+  .rf-kind img { height: 44px; }
+  .rf-kind span { display: none; }
+}

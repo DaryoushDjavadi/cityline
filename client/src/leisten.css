@@ -428,7 +428,7 @@ body[data-menu="closed"] #rail { display: none; }
 .build-tab .tab-key { display: none; }
 /* Nine tabs side by side */
 @media (min-width: 1101px) and (max-width: 1400px) { .build-tab { gap: 5px; padding: 0 8px; } }
-@media (min-width: 1101px) and (max-width: 1220px) and (min-height: 521px) { .build-tab:not(.active) .tab-glyph { display: none; } .build-tabs { gap: 3px; padding: 0 8px; } }
+@media (min-width: 1101px) and (max-width: 1290px) and (min-height: 521px) { .build-tab:not(.active) .tab-glyph { display: none; } .build-tabs { gap: 3px; padding: 0 8px; } }
 #rail[data-palette="closed"] .build-grids { display: none; }
 #rail[data-palette="closed"] .build-tab { height: 44px; border-radius: 10px; box-shadow: 0 4px 0 #a8926b; }
 .build-grids {
@@ -589,7 +589,7 @@ body[data-demand="closed"] #demand { display: none; }
   .build-grids { max-height: 152px; }
   .build-tab { height: 38px; }
   .build-tab.active { height: 42px; }
-  .build-tab:not(.active) .tab-label { display: inline; font-size: 13px; }
+  @media (min-width: 1000px) { .build-tab:not(.active) .tab-label { display: inline; font-size: 13px; } }
   #dock .hud-btn { flex-direction: row; height: 44px; gap: 7px; }
   #city-stats, .top-actions { top: 56px; max-height: calc(100dvh - 72px); }
   #quest { flex: 0 1 230px; min-width: 0; }
