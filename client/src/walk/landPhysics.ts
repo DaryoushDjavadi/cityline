@@ -2,6 +2,8 @@
  * Riding on land: car, BMX and snowmobile move by the same few rules, only the numbers differ.
  * No drawing here, so all of it can be tested. Heading as everywhere: 0 = +Z, +PI/2 = +X.
  */
+import type { SkateLine } from "../../../shared/src/skatePieces.ts";
+import { GrindMoves } from "./boardStick.ts";
 import { sportLevel } from "./sportLevel.ts";
 
 export type LandKind = "car" | "bmx" | "sled";
@@ -15,9 +17,15 @@ export interface LandInput {
   jump: boolean;
   /** BMX on the ground: manual. In the air: grab, with the stick to a side a tailwhip. */
   grab: boolean;
+  /** BMX, right stick: -1 weight on the back … 1 on the front. In the air forward spins the bars. */
+  tilt?: number;
+  /** BMX, right stick: -1 left … 1 right. In the air it kicks the frame round. */
+  side?: number;
 }
 
 export interface LandWorld {
+  /** Edges and rails close by, for the pegs. */
+  lines?: readonly SkateLine[];
   height(x: number, z: number): number;
   blocked(x: number, z: number, kind: LandKind): boolean;
   /** Share of the top speed this ground allows, and how well the wheels or skis hold on it (1 = dry road). */
@@ -26,6 +34,7 @@ export interface LandWorld {
 
 export type LandEvent =
   | { type: "jump" }
+  | { type: "grind"; name: string; change?: "new" | "again" }
   | { type: "trick"; name: string; points: number }
   | { type: "land"; clean: boolean; hard: number }
   | { type: "bail"; why: string }
@@ -65,6 +74,28 @@ const SUB = 1 / 120;
 const WALL = 3.2;
 const WHIP_SECONDS = 0.55;
 const MANUAL_SECONDS = 4;
+const BAR_SECONDS = 0.42;
+/** Hubs above the ground, and how far in front of and behind the middle they are. */
+const HUB = 0.25;
+const FRONT = 0.47;
+const REAR = -0.44;
+
+/** On the pegs: which one carries, by the weight on the right stick. */
+export function pegName(tilt: number, side: number): string {
+  if (tilt > 0.4) return "Toothpick";
+  if (tilt < -0.4) return "Icepick";
+  return side < -0.45 ? "Feeble Grind" : side > 0.45 ? "Smith Grind" : "Double Peg";
+}
+
+interface PegGrind { line: SkateLine; dir: 1 | -1; at: number; len: number; v: number; name: string;
+  /** Pegs of this side: the bike hangs where it came from. */
+  side: number;
+  time: number;
+  /** Which hub carries: 1 front, -1 rear, 0 both. */
+  hub: number;
+  twist: number;
+  /** What is left of the way over to the rail. */
+  off: [number, number, number] }
 export const wrapTurn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
@@ -79,11 +110,18 @@ export class LandBody {
   /** Along the way, below 0 backwards. */
   speed = 0;
   vy = 0;
-  mode: "ground" | "air" | "crash" = "ground";
+  mode: "ground" | "air" | "grind" | "crash" = "ground";
   spin = 0;
   flip = 0;
   /** Tailwhip: turn of the frame under the rider. */
   whip = 0;
+  /** Barspin: turn of the bars. */
+  bar = 0;
+  /** On two wheels the other one stays on the ground: how much higher the middle is. */
+  lift = 0;
+  grind: PegGrind | null = null;
+  /** While grinding: over 1 to a side one falls off. */
+  balance = 0;
   pitch = 0;
   roll = 0;
   airTime = 0;
@@ -93,6 +131,8 @@ export class LandBody {
   crashAll = 1;
   drifting = false;
   manual = false;
+  /** The manual is on the front wheel. */
+  nose = false;
   /** The hand brake is pulled or the wheels spin: smoke. */
   skid = 0;
   readonly events: LandEvent[] = [];
@@ -113,6 +153,15 @@ export class LandBody {
   private manualRest = 0;
   private bumpWait = 0;
   private launchY = 0;
+  private wobble = 0;
+  private cool = 0;
+  private barring = false;
+  private bars = 0;
+  private tiltTime = 0;
+  /** After a hop the finger is still at the edge: it has to pass the middle first. */
+  private tiltFree = true;
+  private sideFree = true;
+  private readonly moves = new GrindMoves();
 
   constructor(readonly kind: LandKind) {}
 
@@ -127,11 +176,11 @@ export class LandBody {
 
   /** In the middle of something: the combo clock stands still. */
   get busy(): boolean {
-    return this.mode === "air" || this.manual || this.drifting;
+    return this.mode === "air" || this.mode === "grind" || this.manual || this.drifting;
   }
 
   place(x: number, z: number, yaw: number, world: LandWorld): void {
-    Object.assign(this, { x, z, yaw, way: yaw, y: world.height(x, z), speed: 0, vy: 0, mode: "ground", spin: 0, flip: 0, whip: 0, pitch: 0, roll: 0, load: 0, airTime: 0, spinRate: 0, flipRate: 0, held: false, drifting: false, manual: false, manualTime: 0, driftTime: 0, skid: 0, whipping: false, whips: 0 });
+    Object.assign(this, { x, z, yaw, way: yaw, y: world.height(x, z), speed: 0, vy: 0, mode: "ground", spin: 0, flip: 0, whip: 0, pitch: 0, roll: 0, load: 0, airTime: 0, spinRate: 0, flipRate: 0, held: false, drifting: false, manual: false, manualTime: 0, driftTime: 0, skid: 0, whipping: false, whips: 0, bar: 0, bars: 0, barring: false, grind: null, balance: 0, lift: 0, nose: false, tiltFree: true });
   }
 
   step(dt: number, input: LandInput, world: LandWorld): void {
@@ -143,17 +192,25 @@ export class LandBody {
   private tick(dt: number, input: LandInput, world: LandWorld): void {
     this.bumpWait -= dt;
     this.manualRest -= dt;
+    this.cool -= dt;
+    if (Math.abs(input.tilt ?? 0) < 0.3) this.tiltFree = true;
+    if (Math.abs(input.side ?? 0) < 0.3) this.sideFree = true;
+    this.lift += ((this.manual && this.mode === "ground" ? 0.17 : 0) - this.lift) * Math.min(1, dt * 11);
     if (this.mode === "crash") {
       this.crashTime -= dt;
       this.speed *= Math.exp(-2.6 * dt);
       this.travel(dt, world);
       this.y += (world.height(this.x, this.z) - this.y) * Math.min(1, dt * 9);
       if (this.crashTime <= 0) {
-        Object.assign(this, { mode: "ground", vy: 0, spin: 0, flip: 0, whip: 0, pitch: 0, roll: 0, spinRate: 0, flipRate: 0, speed: 0, way: this.yaw, held: input.jump });
+        Object.assign(this, { mode: "ground", vy: 0, spin: 0, flip: 0, whip: 0, bar: 0, pitch: 0, roll: 0, spinRate: 0, flipRate: 0, speed: 0, way: this.yaw, held: input.jump });
       }
       return;
     }
-    if (this.mode === "air") this.fly(dt, input);
+    if (this.mode === "grind") return this.slide(dt, input, world);
+    if (this.mode === "air") {
+      this.fly(dt, input);
+      if (this.catchLine(input, world)) return;
+    }
     else this.drive(dt, input, world);
     const crashed = !this.travel(dt, world);
     if (crashed) return;
@@ -169,7 +226,9 @@ export class LandBody {
     const slip = wrapTurn(this.yaw - this.way);
     // Nose: little at a standstill, less at full speed, more with the hand brake
     const bite = Math.min(1, Math.abs(this.speed) / 4.5) * (1 - 0.5 * full) * (brake || this.drifting ? 1.35 : 1) * (this.kind === "car" ? 0.55 + 0.45 * Math.min(1, grip + 0.3) : 1);
-    const turn = -input.steer * k.turn * bite * Math.sign(this.speed || 1) * dt;
+    // Weight to a side pulls a BMX tighter round the bend
+    const steer = clamp(input.steer + (input.side ?? 0) * 0.45, -1, 1);
+    const turn = -steer * k.turn * bite * Math.sign(this.speed || 1) * dt;
     this.yaw = wrapTurn(this.yaw + turn);
     const slide = this.kind === "car" && this.speed > 4 && (brake || (this.drifting && input.gas > 0.1 && Math.abs(slip) > 0.14));
     const hold = k.grip * grip * (slide ? (brake ? 0.13 : 0.24) : 1);
@@ -202,9 +261,9 @@ export class LandBody {
     this.speed = clamp(this.speed, -k.back * 1.5, k.top * 1.25);
     this.skid = brake && Math.abs(this.speed) > 3 ? 1 : Math.min(1, Math.max(0, (Math.abs(off) - 0.18) * 2) * Math.min(1, Math.abs(this.speed) / 8));
     this.drift(dt, off, turn);
-    this.balance(dt, input);
+    this.twoWheels(dt, input);
     if (k.hop[1] > 0) this.press(dt, input.jump, world);
-    const lean = this.kind === "car" ? -clamp(off, -1, 1) * 0.09 - input.steer * k.lean * full : input.steer * k.lean * Math.min(1, full * 1.7);
+    const lean = this.kind === "car" ? -clamp(off, -1, 1) * 0.09 - input.steer * k.lean * full : (input.steer + (input.side ?? 0) * 0.6) * k.lean * Math.min(1, full * 1.7);
     this.roll += (lean - this.roll) * Math.min(1, dt * 6);
   }
 
@@ -236,18 +295,23 @@ export class LandBody {
     this.events.push({ type: "trick", name, points: Math.round(this.driftWorth * (rounds > 0 ? 1.4 : 1)) });
   }
 
-  private balance(dt: number, input: LandInput): void {
+  private twoWheels(dt: number, input: LandInput): void {
     if (this.kind !== "bmx") return;
-    const on = input.grab && this.speed > 2 && this.manualRest <= 0 && this.manualTime < MANUAL_SECONDS;
+    const tilt = this.tiltFree ? input.tilt ?? 0 : 0;
+    this.tiltTime = Math.abs(tilt) > 0.5 ? this.tiltTime + dt : 0;
+    // A short pull back only bends the knees for a hop
+    const by = this.tiltTime > 0.22 || (this.manual && Math.abs(tilt) > 0.35);
+    const on = (input.grab || by) && this.speed > 2 && this.manualRest <= 0 && this.manualTime < MANUAL_SECONDS;
     if (on) {
+      if (!this.manual) this.nose = !input.grab && tilt > 0;
       this.manual = true;
       this.manualTime += dt;
     } else if (this.manual) this.endManual();
   }
 
   private endManual(): void {
-    if (this.manualTime > 0.45) this.events.push({ type: "trick", name: "Manual", points: Math.round(60 + 90 * this.manualTime) });
-    this.manual = false;
+    if (this.manualTime > 0.45) this.events.push({ type: "trick", name: this.nose ? "Nose Manual" : "Manual", points: Math.round(60 + 90 * this.manualTime) });
+    this.manual = this.nose = false;
     this.manualTime = 0;
     this.manualRest = 0.3;
   }
@@ -261,22 +325,152 @@ export class LandBody {
     }
     if (!this.held) return;
     this.held = false;
-    const lift = k.hop[0] + (k.hop[1] - k.hop[0]) * this.load;
+    const load = this.load;
     this.load = 0;
+    this.hop(load, world);
+  }
+
+  /** The flick of the right stick: up at once, from the ground or off a rail. */
+  pop(power: number, world: LandWorld): void {
+    if (this.mode === "ground" || this.mode === "grind") this.hop(clamp(power, 0, 1), world);
+  }
+
+  private hop(load: number, world: LandWorld): void {
+    const k = this.tuning;
+    const lift = k.hop[0] + (k.hop[1] - k.hop[0]) * load;
+    const rail = this.mode === "grind";
     const go = this.kind === "sled" ? Math.min(1, Math.abs(this.speed) / 9) * Math.min(1, world.ground(this.x, this.z, this.kind).pace + 0.2) : 1;
     this.leave(Math.max(this.vy, 0) * 0.75 + lift * go);
-    if (this.kind === "bmx" && this.airTime === 0) this.events.push({ type: "trick", name: "Bunny Hop", points: 50 });
+    if (this.kind === "bmx" && !rail) this.events.push({ type: "trick", name: "Bunny Hop", points: 50 });
+  }
+
+  /** The pegs find a rail or an edge while coming down on it. */
+  private catchLine(input: LandInput, world: LandWorld): boolean {
+    if (this.kind !== "bmx" || !world.lines || this.cool > 0 || this.vy > 1.4) return false;
+    if (Math.abs(wrapTurn(this.flip)) > 0.8 || (this.whipping && Math.min(Math.abs(this.whip), FULL - Math.abs(this.whip)) > 1.6)) return false;
+    const [vx, vz] = [Math.sin(this.way) * this.speed, Math.cos(this.way) * this.speed];
+    for (const line of world.lines) {
+      const [dx, dz] = [line.bx - line.ax, line.bz - line.az];
+      const len = Math.hypot(dx, dz);
+      const part = clamp(((this.x - line.ax) * dx + (this.z - line.az) * dz) / (len * len), 0, 1);
+      const [px, pz] = [line.ax + dx * part, line.az + dz * part];
+      if (Math.hypot(px - this.x, pz - this.z) > 0.65) continue;
+      const py = line.ay + (line.by - line.ay) * part;
+      if (Math.abs(this.y - py) > 0.36) continue;
+      const along = (vx * dx + vz * dz) / len;
+      if (Math.abs(along) < Math.max(1.1, Math.abs(this.speed) * 0.42)) continue;
+      const dir = along < 0 ? -1 : 1;
+      const way = Math.atan2(dx * dir, dz * dir);
+      const from = (this.x - px) * Math.cos(way) - (this.z - pz) * Math.sin(way);
+      this.payAir();
+      const tilt = this.tiltFree ? input.tilt ?? 0 : 0;
+      const name = pegName(tilt, input.side ?? 0);
+      const g: PegGrind = { line, dir, at: part * len, len, v: Math.max(1.8, Math.abs(along)), name, side: from < 0 ? -1 : 1, time: 0, hub: 0, twist: 0, off: [0, 0, 0] };
+      this.moves.start(name);
+      this.mode = "grind";
+      this.grind = g;
+      this.way = this.yaw = way;
+      this.balance = Math.sin(this.x * 7 + this.z * 3) * 0.12;
+      this.wobble = this.vy = 0;
+      this.held = input.jump;
+      this.load = 0;
+      const { x, y, z } = this;
+      this.hang(g);
+      g.off = [x - this.x, y - this.y, z - this.z];
+      Object.assign(this, { x, y, z });
+      this.events.push({ type: "grind", name });
+      return true;
+    }
+    return false;
+  }
+
+  /** The hub that carries stays on the rail, the bike turns about it. */
+  private hang(g: PegGrind): void {
+    const t = clamp(g.at / g.len, 0, 1);
+    const { line } = g;
+    const pivot = g.hub > 0 ? g.hub * FRONT : -g.hub * REAR;
+    const up = HUB * Math.cos(this.pitch) - pivot * Math.sin(this.pitch);
+    const on = HUB * Math.sin(this.pitch) + pivot * Math.cos(this.pitch);
+    const [fx, fz] = [Math.sin(this.yaw), Math.cos(this.yaw)];
+    this.x = line.ax + (line.bx - line.ax) * t + fz * g.side * 0.1 - fx * on + g.off[0];
+    this.y = line.ay + (line.by - line.ay) * t + 0.03 - up + g.off[1];
+    this.z = line.az + (line.bz - line.az) * t - fx * g.side * 0.1 - fz * on + g.off[2];
+  }
+
+  private slide(dt: number, input: LandInput, world: LandWorld): void {
+    const g = this.grind!;
+    const tilt = this.tiltFree ? input.tilt ?? 0 : 0;
+    const side = input.side ?? 0;
+    const change = this.moves.step(dt, pegName(tilt, side));
+    if (change) {
+      g.name = change.name;
+      this.events.push({ type: "grind", name: change.name, change: change.fresh ? "new" : "again" });
+    }
+    const pick = Math.abs(tilt) > 0.4 ? Math.sign(tilt) : 0;
+    const fall = ((g.line.by - g.line.ay) * g.dir) / g.len;
+    g.v += (-this.tuning.gravity * fall - 0.35) * dt;
+    g.at += g.v * g.dir * dt;
+    g.time += dt;
+    this.speed = g.v;
+    const soft = Math.min(1, dt * 9);
+    g.hub += (pick - g.hub) * soft;
+    g.twist += ((pick === 0 && Math.abs(side) > 0.45 ? -Math.sign(side) * 0.4 : 0) - g.twist) * soft;
+    this.yaw = wrapTurn(this.way + g.twist);
+    this.pitch += (pick * 0.55 - Math.atan(fall) + (Math.abs(g.twist) > 0.1 ? Math.sign(g.twist) * 0.14 : 0) - this.pitch) * soft;
+    for (const i of [0, 1, 2] as const) g.off[i] *= Math.exp(-dt * 13);
+    // Harder on one peg and the longer it lasts
+    const hard = ((pick ? 0.62 : 0.3) + g.time * (pick ? 0.34 : 0.2)) / sportLevel.ease ** 2;
+    this.wobble += (this.balance * 2.6 * hard + Math.sin(g.time * 2.3 + g.len) * 0.5 * hard + input.steer * 6.5 - this.wobble * 1.6) * dt;
+    this.balance += this.wobble * dt;
+    this.roll += (this.balance * 0.4 - this.roll) * Math.min(1, dt * 10);
+    this.hang(g);
+    if (Math.abs(this.balance) > 1) {
+      this.grind = null;
+      this.x += Math.cos(this.way) * Math.sign(this.balance) * -0.4;
+      this.z -= Math.sin(this.way) * Math.sign(this.balance) * -0.4;
+      return this.crash("Vom Rail gekippt");
+    }
+    if ((g.at < 0 || g.at > g.len) && !this.nextLine(g, world)) return this.leave(0.6 + Math.max(-1.5, fall * g.v));
+    if (g.v < 0.7) return this.leave(0.8);
+    this.press(dt, input.jump, world);
+  }
+
+  /** Bent rails and rows of edges are many short lines. */
+  private nextLine(g: PegGrind, world: LandWorld): boolean {
+    const end = g.at < 0 ? [g.line.ax, g.line.ay, g.line.az] as const : [g.line.bx, g.line.by, g.line.bz] as const;
+    for (const line of world.lines ?? []) {
+      if (line === g.line) continue;
+      for (const dir of [1, -1] as const) {
+        const [sx, sy, sz] = dir === 1 ? [line.ax, line.ay, line.az] : [line.bx, line.by, line.bz];
+        if (Math.hypot(sx - end[0], sz - end[2]) > 0.6 || Math.abs(sy - end[1]) > 0.35) continue;
+        const [dx, dz] = [(line.bx - line.ax) * dir, (line.bz - line.az) * dir];
+        const len = Math.hypot(dx, dz);
+        if ((dx * Math.sin(this.way) + dz * Math.cos(this.way)) / len < 0.7) continue;
+        this.way = Math.atan2(dx, dz);
+        Object.assign(g, { line, dir, len, at: dir === 1 ? 0 : len });
+        return true;
+      }
+    }
+    return false;
   }
 
   private leave(vy: number): void {
+    if (this.grind) {
+      // Off the edge first, so it does not count as landed on it at once
+      this.y += 0.06 + HUB * 0.6;
+      this.grind = null;
+      this.balance = 0;
+      this.yaw = this.way;
+      this.cool = 0.3;
+    }
     if (this.manual) this.endManual();
     if (this.drifting) this.endDrift(true);
     this.vy = vy;
     this.mode = "air";
     this.airTime = this.peak = 0;
     this.launchY = this.y;
-    this.spin = this.flip = this.whip = this.spinRate = this.flipRate = this.grabTime = this.whips = 0;
-    this.whipping = false;
+    this.spin = this.flip = this.whip = this.spinRate = this.flipRate = this.grabTime = this.whips = this.bar = this.bars = this.tiltTime = 0;
+    this.whipping = this.barring = this.tiltFree = this.sideFree = false;
     this.steerFree = this.gasFree = false;
     this.events.push({ type: "jump" });
   }
@@ -291,10 +485,24 @@ export class LandBody {
     if (k.spin === 0) return;
     const steer = this.steerFree ? input.steer : 0;
     const gas = this.gasFree ? input.gas : 0;
-    if (this.kind === "bmx" && input.grab && !this.whipping && Math.abs(input.steer) > 0.5) {
-      this.whipping = true;
-      this.whipSide = input.steer < 0 ? 1 : -1;
+    const tilt = this.tiltFree ? input.tilt ?? 0 : 0;
+    if (this.kind === "bmx" && !this.whipping) {
+      const kick = this.sideFree && Math.abs(input.side ?? 0) > 0.55 ? input.side! : input.grab && Math.abs(input.steer) > 0.5 ? input.steer : 0;
+      if (kick !== 0) {
+        this.whipping = true;
+        this.whipSide = kick < 0 ? 1 : -1;
+      }
     }
+    if (tilt > 0.55 && !this.whipping) this.barring = true;
+    if (this.barring) {
+      this.bar += (FULL / BAR_SECONDS) * dt;
+      if (this.bar >= FULL) {
+        this.bar = 0;
+        this.barring = false;
+        this.bars += 1;
+      }
+    }
+    const grab = input.grab || tilt < -0.55;
     if (this.whipping) {
       this.whip += (FULL / WHIP_SECONDS) * dt * this.whipSide;
       if (Math.abs(this.whip) >= FULL) {
@@ -302,7 +510,7 @@ export class LandBody {
         this.whipping = false;
         this.whips += 1;
       }
-    } else if (input.grab) this.grabTime += dt;
+    } else if (grab) this.grabTime += dt;
     const rolls = Math.abs(gas) > 0.45 && Math.abs(gas) > Math.abs(steer) * 1.1;
     this.spinRate += ((rolls || input.grab ? 0 : -steer * k.spin) - this.spinRate) * Math.min(1, dt * 8);
     this.flipRate += ((rolls ? gas * k.flip : 0) - this.flipRate) * Math.min(1, dt * 8);
@@ -378,7 +586,8 @@ export class LandBody {
 
   private crash(why: string): void {
     const drop = Math.max(this.peak, this.y - this.launchY);
-    this.manual = this.drifting = this.whipping = false;
+    this.manual = this.nose = this.drifting = this.whipping = this.barring = false;
+    this.bar = 0;
     this.manualTime = 0;
     this.mode = "crash";
     this.crashAll = this.crashTime = 1.3 + Math.min(1.3, Math.max(0, drop) * 0.18);
@@ -419,7 +628,7 @@ export class LandBody {
     const ahead = world.height(this.x + fx * half, this.z + fz * half);
     const back = world.height(this.x - fx * half, this.z - fz * half);
     const slope = clamp(Math.atan2(ahead - back, half * 2), -1.1, 1.1);
-    const want = -slope - (this.manual ? 0.42 : 0) + (this.kind === "car" ? 0 : this.load * 0.06);
+    const want = -slope - (this.manual ? (this.nose ? -0.4 : 0.42) : 0) + (this.kind === "car" ? 0 : this.load * 0.06);
     this.pitch += (want - this.pitch) * Math.min(1, dt * 11);
   }
 
@@ -442,22 +651,31 @@ export class LandBody {
       return;
     }
     this.mode = "ground";
-    const turns = Math.round(Math.abs(this.spin) / Math.PI) * 180;
-    const flips = Math.round(Math.abs(this.flip) / FULL);
     if (offSpin >= 2.2) {
       this.yaw = wrapTurn(this.yaw + Math.PI);
       this.way = this.yaw;
       this.speed *= 0.55;
     }
+    this.payAir();
+    if (this.airTime > 0.25) this.events.push({ type: "land", clean: offSpin < 0.5 && offFlip < 0.5, hard: Math.min(1, hard / 9) });
+    this.tilt(0.05, world);
+  }
+
+  /** What was done in the air counts, on the ground and on a rail. */
+  private payAir(): void {
+    const turns = Math.round(Math.abs(this.spin) / Math.PI) * 180;
+    const flips = Math.round(Math.abs(this.flip) / FULL);
+    // Hands nearly back on the grips are good enough
+    if (this.barring && this.bar > FULL * 0.6) this.bars += 1;
+    if (this.whipping && Math.abs(this.whip) > FULL * 0.7) this.whips += 1;
     const many = (n: number): string => (n === 1 ? "" : n === 2 ? "Doppelter " : `${n}-facher `);
     if (flips > 0) this.events.push({ type: "trick", name: `${many(flips)}${this.flip < 0 ? "Backflip" : "Frontflip"}`, points: 260 * flips * flips });
     if (turns >= 180) this.events.push({ type: "trick", name: String(turns), points: 0.8 * turns });
     if (this.whips > 0) this.events.push({ type: "trick", name: `${many(this.whips)}Tailwhip`, points: 240 * this.whips * this.whips });
+    if (this.bars > 0) this.events.push({ type: "trick", name: `${many(this.bars)}Barspin`, points: 180 * this.bars * this.bars });
     if (this.grabTime > 0.3) this.events.push({ type: "trick", name: this.tuning.grab, points: Math.round(90 + 130 * Math.min(2.5, this.grabTime)) });
     if (this.peak > 1.5) this.events.push({ type: "trick", name: this.peak > 5 ? `Riesensprung ${Math.round(this.peak)} m` : "Sprung", points: Math.round(45 * this.peak) });
-    if (this.airTime > 0.25) this.events.push({ type: "land", clean: offSpin < 0.5 && offFlip < 0.5, hard: Math.min(1, hard / 9) });
-    this.spin = this.flip = this.whip = this.spinRate = this.flipRate = 0;
-    this.whipping = false;
-    this.tilt(0.05, world);
+    this.spin = this.flip = this.whip = this.bar = this.spinRate = this.flipRate = this.grabTime = this.whips = this.bars = this.peak = 0;
+    this.whipping = this.barring = false;
   }
 }

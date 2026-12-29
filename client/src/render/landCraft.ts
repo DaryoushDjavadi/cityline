@@ -34,6 +34,12 @@ export interface LandPose {
   grab: boolean;
   /** Turn of the BMX frame under the rider. */
   whip: number;
+  /** Turn of the bars in a barspin. */
+  bar?: number;
+  /** Weight of the rider: -1 back … 1 forward. */
+  tilt?: number;
+  /** On the pegs: nobody pedals. */
+  grind?: boolean;
   load: number;
   /** Nose against the way of travel, for the front wheels while drifting. */
   slip: number;
@@ -229,6 +235,7 @@ export class LandCraft {
   private roll = 0;
   private turn = 0;
   private pedalling = 0;
+  private shift = 0;
   private mood = "";
   private spent = 0;
 
@@ -373,7 +380,7 @@ export class LandCraft {
     for (const ski of this.skis) ski.rotation.y = this.turn * 0.8;
     if (this.bars) {
       if (this.kind === "car") this.bars.rotation.z = -this.turn * 3.2;
-      else this.bars.rotation.y = this.turn * (this.kind === "bmx" ? 0.7 : 0.9);
+      else this.bars.rotation.y = this.turn * (this.kind === "bmx" ? 0.7 : 0.9) + (pose.bar ?? 0);
     }
     this.body.rotation.set(0, 0, 0);
     // Thrown off and up again: the vehicle lies on its side meanwhile
@@ -404,7 +411,7 @@ export class LandCraft {
   /** Feet on the pedals as they go round, hands on the grips. */
   private stand(dt: number, pose: LandPose, down: number): void {
     const f = this.rig!;
-    const work = !pose.airborne && down === 0 && pose.speed > 0.4 && pose.speed < 10 && !pose.grab;
+    const work = !pose.airborne && down === 0 && pose.speed > 0.4 && pose.speed < 10 && !pose.grab && !pose.grind && Math.abs(pose.tilt ?? 0) < 0.8;
     this.pedalling += ((work ? 1 : 0) - this.pedalling) * Math.min(1, dt * 5);
     // Standing on level pedals whenever nobody pushes
     if (this.pedalling > 0.3) this.roll += pose.speed * dt * 1.25;
@@ -415,7 +422,9 @@ export class LandCraft {
     const free = Math.abs(pose.whip) > 0.05;
     const size = f.scale.x;
     const high = 0.36 + (free ? 0.3 : 0) - pose.load * 0.12 + (pose.airborne ? 0.05 : 0) + this.pedalling * 0.015 * Math.sin(this.roll * 2);
-    f.position.set(0, high, -0.14);
+    this.shift += ((pose.tilt ?? 0) - this.shift) * smoothStep(dt);
+    const ahead = this.shift * 0.17;
+    f.position.set(0, high, -0.14 + ahead);
     f.rotation.z += (pose.steer * 0.12 - f.rotation.z) * Math.min(1, dt * 6);
     if (down > 0.3) {
       poseSitting(f, FLING);
@@ -425,14 +434,15 @@ export class LandCraft {
       const a = this.roll + (side > 0 ? 0 : Math.PI);
       return free
         ? [0.14, 0.32, 0.2 * side]
-        : [0.15 / size, (0.29 - Math.sin(a) * 0.14 + 0.012 - high) / size, (-0.04 + Math.cos(a) * 0.14 + 0.14) / size];
+        : [0.15 / size, (0.29 - Math.sin(a) * 0.14 + 0.012 - high) / size, (-0.04 + Math.cos(a) * 0.14 + 0.14 - ahead) / size];
     };
     const grab = pose.grab && pose.airborne && !free;
+    const spin = (pose.bar ?? 0) !== 0;
     poseSitting(f, {
       foot: foot(1),
       footLeft: foot(-1),
-      hand: grab ? [0.72, 1.12, -0.05] : [0.33 / size, (0.95 - high) / size, (0.25 + 0.14) / size],
-      bend: grab ? -0.05 : 0.62 + pose.load * 0.3,
+      hand: grab ? [0.72, 1.12, -0.05] : spin ? [0.46, 0.98, 0.2] : [0.33 / size, (0.95 - high) / size, (0.25 + 0.14 - ahead) / size],
+      bend: grab ? -0.05 : (spin ? 0.3 : 0.62) + this.shift * 0.22 + pose.load * 0.3,
       kneesOut: 0.3,
     });
   }
@@ -442,6 +452,8 @@ export class LandCraft {
     if (this.kind === "car" && this.model > 0) this.body.clear();
   }
 }
+
+const smoothStep = (dt: number): number => 1 - Math.exp(-dt * 9);
 
 /** A friend who rides along: in the car, or on a tube behind the snowmobile. */
 export class LandGuest {
