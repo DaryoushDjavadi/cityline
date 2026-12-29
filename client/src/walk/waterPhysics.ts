@@ -2,6 +2,7 @@
  * Riding on open water: jetski, dolphin, kite and sailing boat move by the same few rules, only the numbers differ.
  * No drawing here, so all of it can be tested. Heading as everywhere: 0 = +Z, +PI/2 = +X.
  */
+import { sportLevel } from "./sportLevel.ts";
 export type WaterKind = "jetski" | "dolphin" | "kite" | "sail";
 
 export interface WaterInput {
@@ -289,11 +290,12 @@ export class WaterBody {
     const offSpin = Math.abs(wrapTurn(this.spin));
     const offFlip = Math.abs(wrapTurn(this.flip));
     if (hard > 1.5) this.events.push({ type: "splash", hard: Math.min(1.6, hard / 6) });
-    if (offFlip > 1 || (offSpin > 1.05 && offSpin < 2.4)) {
+    const e = sportLevel.ease;
+    if (offFlip > e || (offSpin > 1.05 * e && offSpin < Math.PI - 0.74 * e)) {
       this.mode = "crash";
       // The higher, the longer under
       this.crashAll = this.crashTime = 1.3 + Math.min(1.4, this.peak * 0.16);
-      this.events.push({ type: "bail", why: offFlip > 1 ? "Kopfüber gelandet" : "Quer gelandet" });
+      this.events.push({ type: "bail", why: offFlip > e ? "Kopfüber gelandet" : "Quer gelandet" });
       return;
     }
     this.mode = "water";

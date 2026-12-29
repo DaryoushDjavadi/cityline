@@ -293,6 +293,7 @@ export class SkateRide {
     const won = this.combo.step(dt, b.mode !== "ground" || b.manual);
     if (won > 0) {
       this.bank(won);
+      sportGoals.landed();
       sportGoals.hit("combo", won);
       sportGoals.hit("length", length);
       sportGoals.points(this.combo.total);
@@ -431,6 +432,7 @@ export class SkateRide {
       playSfx("skatePop");
       this.buzz(12);
     } else if (e.type === "trick") {
+      sportGoals.tried(e.name);
       // The plain ollie only opens a combo, it does not multiply it
       if (e.name === "Ollie" || e.name === "Nollie") this.combo.run(e.points);
       else this.combo.add(e.name, e.points);
@@ -438,20 +440,25 @@ export class SkateRide {
       else if (FLIPS.has(e.name)) sportGoals.hit("fliptrick");
     } else if (e.type === "grind") {
       if (e.change === "again") return;
+      sportGoals.tried(e.name);
       this.combo.add(e.name, e.change ? 120 : 150);
       if (!e.change) sportGoals.hit("grind");
       playSfx("skatePop");
       this.buzz(20);
     } else if (e.type === "manual") {
       this.combo.add("Manual", 100);
+      sportGoals.tried("Manual");
       sportGoals.hit("manual");
     } else if (e.type === "land") {
       playSfx("skateLand");
       this.shake = Math.min(0.5, e.hard * 0.05);
       this.buzz(e.clean ? 15 : 35);
       if (!e.clean && this.combo.factor > 0) this.say("Wackelig!");
+      // A lone ollie is no combo and never gets banked
+      if (this.combo.factor === 0) sportGoals.landed();
     } else if (e.type === "bail") {
       const lost = this.combo.drop();
+      sportGoals.failed();
       this.say(lost > 0 ? `${e.why} · ${lost.toLocaleString("de-DE")} weg` : e.why, "bad", 1.6);
       this.shake = 0.8;
       playSfx("punch");

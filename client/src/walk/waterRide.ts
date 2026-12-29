@@ -186,6 +186,7 @@ export class WaterRide {
     const length = this.combo.factor;
     const won = this.combo.step(dt, b.mode === "air");
     if (won > 0) {
+      sportGoals.landed();
       sportGoals.hit("combo", won);
       sportGoals.hit("length", length);
       sportGoals.points(this.combo.total);
@@ -197,6 +198,7 @@ export class WaterRide {
       if (this.rush > 6) {
         this.rush = -14;
         this.combo.add("Volle Fahrt", 150);
+        sportGoals.tried("Volle Fahrt");
         sportGoals.hit("rush");
       }
     }
@@ -240,11 +242,13 @@ export class WaterRide {
       }
     } else if (e.type === "trick") {
       this.combo.add(e.name, e.points);
+      sportGoals.tried(e.name);
       sportGoals.hit(/flip/.test(e.name) ? "flip" : /^\d+$/.test(e.name) ? "spin" : /prung/.test(e.name) ? "jump" : e.name === "Wellenritt" ? "wave" : /^(Wende|Halse)$/.test(e.name) ? "tack" : "grab");
       if (/prung/.test(e.name)) sportGoals.hit("height", b.peak);
     } else if (e.type === "land") this.buzz(e.clean ? 15 : 35);
     else if (e.type === "bail") {
       const lost = this.combo.drop();
+      sportGoals.failed();
       this.say(lost > 0 ? `${e.why} · ${lost.toLocaleString("de-DE")} weg` : e.why, "bad", 1.6);
       this.buzz(90);
     } else {

@@ -3,7 +3,7 @@
  * `readSurfGuide` is pure (unit tests), `SurfGuideMarks` draws the answer on the water.
  */
 import * as THREE from "three";
-import { faceWidth, SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
+import { faceWidth, type SurfWaveSim } from "../render/surfWaves.ts";
 import { STYLE } from "../render/modelStyle.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 
@@ -168,87 +168,56 @@ export function surfGuideText(g: SurfGuide): { title: string; note: string } {
   return { title: GUIDE_TEXT[g.phase], note };
 }
 
-const BAND = 26;
-const BAND_REACH = 30;
-const ROWS = [-3.6, -2.2, -0.9, 0.3] as const;
+/** Chevrons in the lane, their distance in metres, and how far ahead the lane is drawn. */
+const LANE = 14;
+const LANE_STEP = 2.5;
+/** The ring starts to fill this many seconds before the wave. */
+const CLOCK = 12;
+const ARC = 60;
 
-function chevronTexture(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d")!;
-  g.strokeStyle = "#fff";
-  g.lineWidth = 12;
-  g.lineJoin = "miter";
-  g.beginPath();
-  g.moveTo(14, 18);
-  g.lineTo(32, 42);
-  g.lineTo(50, 18);
-  g.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
-  return t;
-}
-
-/** Chevrons on the coming wave, a ring at the take-off spot and an arrow in front of the board. */
+/** A running lane from the board to the take-off spot, a ring there that fills up until the wave comes. */
 export class SurfGuideMarks {
   readonly group = new THREE.Group();
-  private readonly tex = chevronTexture();
-  private readonly pos = new Float32Array(BAND * ROWS.length * 3);
-  private readonly col = new Float32Array(BAND * ROWS.length * 4);
-  private readonly band: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private readonly ring: THREE.Group;
-  private readonly arrow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  private readonly tint = new THREE.Color();
+  /** Fills up until the wave is here. */
+  private readonly clock: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** Chevrons that run from the board to where it has to go. */
+  private readonly lane: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly put = new THREE.Object3D();
   private time = 0;
   private shown = 0;
 
   constructor() {
-    const geo = new THREE.BufferGeometry();
-    const uv = new Float32Array(BAND * ROWS.length * 2);
-    const index: number[] = [];
-    for (let a = 0; a < BAND; a += 1) {
-      for (let r = 0; r < ROWS.length; r += 1) {
-        const i = a * ROWS.length + r;
-        uv[i * 2] = ((a / (BAND - 1)) * BAND_REACH * 2) / 4;
-        uv[i * 2 + 1] = r / (ROWS.length - 1);
-        if (a < BAND - 1 && r < ROWS.length - 1) index.push(i, i + 1, i + ROWS.length, i + 1, i + ROWS.length + 1, i + ROWS.length);
-      }
-    }
-    geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute("color", new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(index);
-    this.band = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: this.tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-    this.band.frustumCulled = false;
-    this.band.renderOrder = 7;
-
     const flat = (geometry: THREE.BufferGeometry, color: number, opacity: number): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
       mesh.renderOrder = 7;
       return mesh;
     };
     this.ring = new THREE.Group();
-    const outer = new THREE.RingGeometry(2.6, 2.95, 48).rotateX(-Math.PI / 2);
+    const outer = new THREE.RingGeometry(2.55, 3.05, ARC, 1, Math.PI / 2, -Math.PI * 2).rotateX(-Math.PI / 2);
+    this.clock = flat(outer, STYLE.yellow, 1);
     const inner = new THREE.CircleGeometry(2.5, 40).rotateX(-Math.PI / 2);
     // A post with a flag, so the spot can also be seen from low cameras
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 4.4, 6).translate(0, 2.2, 0), new THREE.MeshBasicMaterial({ color: STYLE.cream }));
     const flagShape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1.9, 0.55), new THREE.Vector2(0, 1.15)]);
     const flag = new THREE.Mesh(new THREE.ShapeGeometry(flagShape).translate(0.05, 3.2, 0), new THREE.MeshBasicMaterial({ color: STYLE.brick, side: THREE.DoubleSide }));
     flag.name = "flag";
-    this.ring.add(flat(outer, STYLE.yellow, 0.9), flat(inner, STYLE.yellow, 0.14), post, flag);
+    this.ring.add(flat(outer.clone(), STYLE.cream, 0.4), flat(inner, STYLE.yellow, 0.14), post, flag, this.clock);
 
-    // Lies flat, points along +Z
-    const head = new THREE.Shape([
-      new THREE.Vector2(-0.32, 0), new THREE.Vector2(0.32, 0), new THREE.Vector2(0.32, 1.5), new THREE.Vector2(0.95, 1.5),
-      new THREE.Vector2(0, 2.9), new THREE.Vector2(-0.95, 1.5), new THREE.Vector2(-0.32, 1.5),
+    // One chevron of the lane, lies flat and points along +Z
+    const mark = new THREE.Shape([
+      new THREE.Vector2(-0.72, 0), new THREE.Vector2(0, 0.62), new THREE.Vector2(0.72, 0),
+      new THREE.Vector2(0.72, 0.42), new THREE.Vector2(0, 1.04), new THREE.Vector2(-0.72, 0.42),
     ]);
-    this.arrow = flat(new THREE.ShapeGeometry(head).rotateX(Math.PI / 2), STYLE.yellow, 0.95);
-    this.group.add(this.band, this.ring, this.arrow);
+    this.lane = new THREE.InstancedMesh(new THREE.ShapeGeometry(mark).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), LANE);
+    this.lane.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.lane.frustumCulled = false;
+    this.lane.renderOrder = 7;
+    this.group.add(this.ring, this.lane);
   }
 
   /** `g` = null hides everything (standing on the wave, wipeout). */
-  update(dt: number, sim: SurfWaveSim, g: SurfGuide | null, x: number, z: number, camera: THREE.Camera): void {
+  update(dt: number, sim: SurfWaveSim, g: SurfGuide | null, x: number, z: number, yaw: number, camera: THREE.Camera): void {
     this.time += dt;
     this.shown += ((g ? 1 : 0) - this.shown) * Math.min(1, dt * 7);
     this.group.visible = this.shown > 0.03;
@@ -262,52 +231,57 @@ export class SurfGuideMarks {
       const y = sim.heightAt(g.spotX, g.spotZ);
       this.ring.position.set(g.spotX, y + 0.12, g.spotZ);
       this.ring.scale.setScalar(1 + pulse * 0.05);
+      const full = g.eta < 0 ? 0 : 1 - Math.min(1, g.eta / CLOCK);
+      this.clock.geometry.setDrawRange(0, Math.round(full * ARC) * 6);
+      this.clock.material.color.setHex(g.eta >= 0 && g.eta < 3 ? STYLE.brick : STYLE.yellow);
       const flag = this.ring.children[3]!;
       // Right there the post would only stand in the way
       flag.visible = this.ring.children[2]!.visible = g.dist > 6;
       flag.rotation.y = Math.atan2(camera.matrixWorld.elements[8]!, camera.matrixWorld.elements[10]!);
     }
-    this.arrow.visible = g.phase !== "up" && g.phase !== "wait" && !(g.phase === "go" && g.dist < 3);
-    if (this.arrow.visible) {
-      const r = 2.1 + pulse * 0.5;
-      const ax = x + g.goX * r;
-      const az = z + g.goZ * r;
-      this.arrow.position.set(ax, Math.max(sim.heightAt(ax, az), sim.heightAt(ax + g.goX * 2.4, az + g.goZ * 2.4), SURF_WATER_Y) + 0.2, az);
-      this.arrow.rotation.y = Math.atan2(g.goX, g.goZ);
-      this.arrow.material.color.setHex(g.phase === "paddle" || g.phase === "dive" ? STYLE.brick : STYLE.yellow);
-    }
+    this.drawLane(sim, g, x, z, yaw);
+  }
 
-    const w = sim.waves[g.wave];
-    this.band.visible = !!w?.active && g.eta >= 0 && g.phase !== "up" && g.phase !== "far";
-    if (!w || !this.band.visible) return;
-    this.tint.setHex(g.phase === "dive" || g.phase === "paddle" ? STYLE.brick : g.eta < 6 ? STYLE.yellow : STYLE.white);
-    this.tex.offset.y = (this.time * 0.9) % 1;
-    const me = sim.worldToLocal(x, z);
-    const spread = 1 + Math.max(0, 0.25 - w.progress) * 0.9;
-    for (let a = 0; a < BAND; a += 1) {
-      const t = a / (BAND - 1);
-      const along = me.along + (t * 2 - 1) * BAND_REACH;
-      const crest = sim.crestDepth(w, along);
-      const fade = Math.min(1, Math.min(t, 1 - t) * 5) * this.shown;
-      for (let r = 0; r < ROWS.length; r += 1) {
-        const i = a * ROWS.length + r;
-        const at = sim.localToWorld(along, crest - ROWS[r]! * spread);
-        this.pos[i * 3] = at.x;
-        this.pos[i * 3 + 1] = sim.heightAt(at.x, at.z) + 0.42;
-        this.pos[i * 3 + 2] = at.z;
-        this.col[i * 4] = this.tint.r;
-        this.col[i * 4 + 1] = this.tint.g;
-        this.col[i * 4 + 2] = this.tint.b;
-        this.col[i * 4 + 3] = fade;
-      }
+  /** To the spot in a soft curve; when it is time to paddle or dive, straight ahead in red. */
+  private drawLane(sim: SurfWaveSim, g: SurfGuide, x: number, z: number, yaw: number): void {
+    const toSpot = g.phase === "go" || g.phase === "far";
+    const reach = toSpot ? g.dist - 3 : 12;
+    this.lane.visible = g.phase !== "up" && g.phase !== "wait" && reach > 2;
+    if (!this.lane.visible) return;
+    this.lane.material.color.setHex(toSpot ? STYLE.yellow : STYLE.brick);
+    const [ex, ez] = toSpot ? [g.spotX, g.spotZ] : [x + g.goX * 14, z + g.goZ * 14];
+    const whole = Math.hypot(ex - x, ez - z);
+    // Sets off the way the board points and bends round to the goal, so a turn shows as a turn
+    const lead = Math.min(6, whole * 0.45);
+    const cx = x + Math.sin(yaw) * lead;
+    const cz = z + Math.cos(yaw) * lead;
+    const flow = (this.time * (toSpot ? 1.1 : 2.2)) % 1;
+    const length = Math.min(LANE, Math.floor(reach / LANE_STEP));
+    const { put } = this;
+    for (let i = 0; i < LANE; i += 1) {
+      const far = 1.6 + (i + flow) * LANE_STEP;
+      const t = far / Math.max(1, whole);
+      // Grows out of the board and thins out at the far end
+      const size = i >= length || t > 1 ? 0 : Math.min(1, (i + flow) * 0.9 + 0.1, (length - i - flow) * 0.6 + 0.1) * (toSpot ? 1 : 1.25);
+      const k = 1 - t;
+      const px = k * k * x + 2 * k * t * cx + t * t * ex;
+      const pz = k * k * z + 2 * k * t * cz + t * t * ez;
+      const dx = k * (cx - x) + t * (ex - cx);
+      const dz = k * (cz - z) + t * (ez - cz);
+      const d = Math.hypot(dx, dz) || 1;
+      const y = size > 0 ? sim.heightAt(px, pz) : 0;
+      const ahead = size > 0 ? sim.heightAt(px + dx / d, pz + dz / d) : 0;
+      put.position.set(px, y + 0.22, pz);
+      put.rotation.set(-Math.atan(ahead - y), Math.atan2(dx, dz), 0, "YXZ");
+      put.scale.setScalar(Math.max(0.0001, size * this.shown));
+      put.updateMatrix();
+      this.lane.setMatrixAt(i, put.matrix);
     }
-    this.band.geometry.getAttribute("position").needsUpdate = true;
-    this.band.geometry.getAttribute("color").needsUpdate = true;
+    this.lane.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
     this.group.removeFromParent();
-    this.tex.dispose();
     disposeObject3D(this.group);
   }
 }

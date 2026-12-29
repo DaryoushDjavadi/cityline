@@ -1,4 +1,5 @@
 /** Free spin for board riders: turns as long as the button is held. Pure logic, shared by snowboard and wakeboard. */
+import { sportLevel } from "./sportLevel.ts";
 
 /** Spin speed while holding, in radians per second (one full turn in about 0.75 s). */
 export const SPIN_RATE = 8.6;
@@ -24,7 +25,7 @@ export function judgeSpinLanding(angle: number): SpinLanding {
   const turns = Math.round(angle / Math.PI);
   const rest = angle - turns * Math.PI;
   const off = Math.abs(rest) * (180 / Math.PI);
-  const grade: LandingGrade = off <= LAND_CLEAN_DEG ? "clean" : off < LAND_CRASH_DEG ? "shaky" : "crash";
+  const grade: LandingGrade = off <= LAND_CLEAN_DEG * sportLevel.ease ? "clean" : off < Math.min(89, LAND_CRASH_DEG * sportLevel.ease) ? "shaky" : "crash";
   return { grade, halfTurns: Math.abs(turns), rest, flipped: Math.abs(turns) % 2 === 1 };
 }
 
@@ -94,7 +95,7 @@ export interface FlipLanding {
 export function judgeFlipLanding(angle: number): FlipLanding {
   const turns = Math.round(Math.abs(angle) / FULL_TURN);
   const off = Math.abs(Math.abs(angle) - turns * FULL_TURN) * (180 / Math.PI);
-  return { grade: off <= 40 ? "clean" : off < 75 ? "shaky" : "crash", turns };
+  return { grade: off <= 40 * sportLevel.ease ? "clean" : off < 75 * sportLevel.ease ? "shaky" : "crash", turns };
 }
 
 /** Free flip: the rider turns over as long as the button is held. Nothing finishes by itself. */

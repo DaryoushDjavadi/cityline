@@ -5,6 +5,8 @@
 import { playSfx } from "../audio/sfx.ts";
 import { EARN_CAP, SHOP_BOARDS } from "../../../shared/src/wallet.ts";
 import { wallet } from "../game/wallet.ts";
+import { LEVELS, sportLevel } from "./sportLevel.ts";
+import { howHtml, TRICKS, tricksCalled, type TrickEntry } from "./trickList.ts";
 import { BOARD_STYLES, RANK_STYLES, styleCanvas } from "./boardStyles.ts";
 
 export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water";
@@ -125,14 +127,20 @@ export const rankOf = (done: number, all: number): string => RANKS[rankIndex(don
 /** Which goals are done and how far the others are. Pure, no page needed. */
 export class GoalBook {
   done = new Set<string>();
+  /** Tricks landed at least once, and the one to practise next. */
+  tricks = new Set<string>();
+  aim = "";
   count: Record<string, number> = {};
 
   constructor(readonly sport: Sport, saved?: string | null) {
     try {
-      const old = JSON.parse(saved ?? "null") as { done?: string[]; count?: Record<string, number> } | null;
+      const old = JSON.parse(saved ?? "null") as { done?: string[]; count?: Record<string, number>; tricks?: string[]; aim?: string } | null;
       const known = new Set(GOALS[sport].map((g) => g.id));
       this.done = new Set((old?.done ?? []).filter((id) => known.has(id)));
       this.count = old?.count ?? {};
+      const all = new Set(TRICKS[sport].map((trick) => trick.id));
+      this.tricks = new Set((old?.tricks ?? []).filter((id) => all.has(id)));
+      this.aim = old?.aim && all.has(old.aim) && !this.tricks.has(old.aim) ? old.aim : "";
     } catch {
       // unreadable: start again
     }
@@ -165,8 +173,22 @@ export class GoalBook {
     return { won, moved };
   }
 
+  /** Landed: returns the tricks that are new. */
+  land(names: Iterable<string>): TrickEntry[] {
+    const fresh: TrickEntry[] = [];
+    for (const name of names) {
+      for (const trick of tricksCalled(this.sport, name)) {
+        if (this.tricks.has(trick.id)) continue;
+        this.tricks.add(trick.id);
+        if (this.aim === trick.id) this.aim = "";
+        fresh.push(trick);
+      }
+    }
+    return fresh;
+  }
+
   save(): string {
-    return JSON.stringify({ done: [...this.done], count: this.count });
+    return JSON.stringify({ done: [...this.done], count: this.count, tricks: [...this.tricks], aim: this.aim });
   }
 }
 
@@ -213,6 +235,8 @@ class SportGoals {
   private lastPoints = 0;
   private wear: ((design: number) => void) | null = null;
   private design = 0;
+  private readonly open = new Set<string>();
+  private card: HTMLElement | null = null;
   /** Opened by hand: goals and designs are shown. */
   private picking = false;
 
@@ -224,6 +248,7 @@ class SportGoals {
   /** `wear` puts a design (index in BOARD_STYLES) on the board of this ride. */
   begin(sport: Sport, wear: (design: number) => void): void {
     this.end();
+    sportLevel.load();
     this.book = new GoalBook(sport, read(KEY + sport));
     this.wear = wear;
     const wish = Number(read(LOOK + sport)) || 0;
@@ -271,6 +296,35 @@ class SportGoals {
     }
   }
 
+  /** Done in the air or on a rail: counts for the trick list as soon as the landing holds. */
+  tried(...names: string[]): void {
+    for (const name of names) if (name) this.open.add(name);
+  }
+
+  failed(): void {
+    this.open.clear();
+  }
+
+  landed(): void {
+    if (this.open.size === 0) return;
+    const fresh = this.book?.land(this.open) ?? [];
+    this.open.clear();
+    if (!this.book || !this.box || fresh.length === 0) return;
+    write(KEY + this.book.sport, this.book.save());
+    for (const trick of fresh) {
+      wallet.earn("trick", EARN_CAP.trick);
+      this.queue.push(`Neuer Trick: ${trick.name}`);
+    }
+    if (this.card) this.fillTricks();
+    if (this.box.dataset.view !== "won") this.nextWin();
+  }
+
+  /** Counts right away. */
+  did(...names: string[]): void {
+    this.tried(...names);
+    this.landed();
+  }
+
   /** Points of this ride so far; call it whenever they change. */
   points(total: number): void {
     if (total <= this.lastPoints) return;
@@ -283,8 +337,10 @@ class SportGoals {
   }
 
   end(): void {
-    if (this.book) wallet.earn("ride", ridePay(this.book.sport, this.lastPoints));
+    if (this.book) wallet.earn("ride", Math.min(EARN_CAP.ride, Math.round(ridePay(this.book.sport, this.lastPoints) * sportLevel.pay)));
     this.lastPoints = 0;
+    this.open.clear();
+    this.closeTricks();
     window.clearTimeout(this.timer);
     this.queue.length = 0;
     this.box?.remove();
@@ -337,6 +393,90 @@ class SportGoals {
     return row;
   }
 
+  /** How easily one falls: beginner, normal, pro. */
+  private levelRow(): HTMLElement {
+    const row = document.createElement("span");
+    row.className = "sg-level";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Schwierigkeit");
+    LEVELS.forEach((level, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = level.name;
+      button.title = ["Stürze sind selten", "Wie bisher", "Sauber landen, dafür mehr Taler"][index]!;
+      button.setAttribute("aria-pressed", String(index === sportLevel.index));
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        button.blur();
+        sportLevel.save(index);
+        playSfx("click");
+        this.show("list");
+        this.later(4000);
+      });
+      row.append(button);
+    });
+    return row;
+  }
+
+  private tricksButton(book: GoalBook): HTMLElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sg-shop";
+    button.textContent = `Alle Tricks ${book.tricks.size}/${TRICKS[book.sport].length}`;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      button.blur();
+      this.openTricks();
+    });
+    return button;
+  }
+
+  /** The list of all tricks: a card at the side, the ride goes on next to it. */
+  private openTricks(): void {
+    this.closeTricks();
+    this.show("chip");
+    const card = document.createElement("section");
+    card.id = "trick-list";
+    card.setAttribute("aria-label", "Tricks");
+    // The boards steer with touches anywhere on the screen, and zoom with the wheel
+    for (const type of ["pointerdown", "wheel", "touchstart", "touchmove"]) card.addEventListener(type, (event) => event.stopPropagation(), { passive: true });
+    card.addEventListener("click", (event) => {
+      const button = (event.target as HTMLElement).closest("button");
+      if (!button || !this.book) return;
+      button.blur();
+      if (button.className === "tk-close") return this.closeTricks();
+      const id = button.dataset.trick!;
+      this.book.aim = this.book.aim === id ? "" : id;
+      write(KEY + this.book.sport, this.book.save());
+      // On a phone the card lies over the sticks
+      if (this.book.aim && matchMedia("(pointer: coarse)").matches) this.closeTricks();
+      else this.fillTricks();
+      this.show("chip");
+    });
+    this.card = card;
+    this.fillTricks();
+    document.body.append(card);
+  }
+
+  private closeTricks(): void {
+    this.card?.remove();
+    this.card = null;
+  }
+
+  private fillTricks(): void {
+    const { card, book } = this;
+    if (!card || !book) return;
+    const at = card.querySelector(".tk-rows")?.scrollTop ?? 0;
+    const all = TRICKS[book.sport];
+    card.innerHTML = `<header><b>Tricks ${book.tricks.size}/${all.length}</b><button type="button" class="tk-close" aria-label="Schließen">×</button></header>
+      <div class="tk-rows">${all.map((trick) => {
+        const done = book.tricks.has(trick.id);
+        const aim = book.aim === trick.id;
+        return `<button type="button" data-trick="${trick.id}" class="${done ? "done" : aim ? "aim" : ""}" ${done ? "disabled" : `aria-pressed="${aim}"`}><i aria-hidden="true">${done ? "✓" : ""}</i><b>${trick.name}</b><span class="tk-how">${howHtml(trick)}</span>${trick.keys ? `<kbd>${trick.keys}</kbd>` : ""}</button>`;
+      }).join("")}</div>`;
+    card.querySelector(".tk-rows")!.scrollTop = at;
+  }
+
   private shopButton(): HTMLElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -383,6 +523,12 @@ class SportGoals {
     if (view === "chip") {
       this.picking = false;
       box.replaceChildren(star);
+      const aim = TRICKS[book.sport].find((trick) => trick.id === book.aim);
+      if (aim) {
+        const row = line("sg-aim", "");
+        row.innerHTML = `<b>${aim.name}</b><span class="tk-how">${howHtml(aim)}</span>${aim.keys ? `<kbd>${aim.keys}</kbd>` : ""}`;
+        box.append(row);
+      }
       return;
     }
     const list = book.open.map((goal) => {
@@ -390,7 +536,7 @@ class SportGoals {
       if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
       return row;
     });
-    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.designs(book, all), this.shopButton()] : []));
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.levelRow(), this.tricksButton(book), this.designs(book, all), this.shopButton()] : []));
   }
 }
 

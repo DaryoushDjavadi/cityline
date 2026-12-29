@@ -879,6 +879,7 @@ export class SnowboardRide {
     this.takeOff(6.4 + power * 5 + Math.min(3, this.speed * 0.12) + Math.max(0, this.groundVy) * 0.8);
     this.popped = true;
     this.reachBoard();
+    sportGoals.tried(nollie ? "Nollie" : "Ollie");
     this.pendingPoints += Math.round(30 + power * 50);
     if (nollie) {
       this.pendingPoints += 40;
@@ -951,6 +952,7 @@ export class SnowboardRide {
     this.trickTimer = 0;
     this.combo += 1;
     this.trickLabel = "INDY GRAB";
+    sportGoals.tried("Indy Grab");
     this.pendingPoints += 90;
     playSfx("click");
   }
@@ -1063,6 +1065,7 @@ export class SnowboardRide {
   }
 
   private crash(): void {
+    sportGoals.failed();
     this.pipeRide = null;
     this.pipeAir = false;
     this.crashTimer = CRASH_SEC;
@@ -1166,13 +1169,16 @@ export class SnowboardRide {
     if (!shaky && air > 0.4) sportGoals.hit("land");
     if (air > 0.4) sportGoals.hit("air", air);
     if (spun && !shaky) {
+      sportGoals.tried(`${result.halfTurns * 180}°`);
       sportGoals.hit("spin", result.halfTurns);
       if (result.halfTurns >= 2) sportGoals.hit("spin360");
     }
     if (flipped && flip.turns > 0) {
       sportGoals.hit(back ? "backflip" : "frontflip");
       sportGoals.hit("flips", flip.turns);
+      sportGoals.tried((flip.turns > 1 ? "2× " : "") + (back ? "Backflip" : "Frontflip"));
     }
+    sportGoals.landed();
     if (this.pendingPoints > 0) {
       const spinName = spun && result.halfTurns > 0 ? spinLabel(result.halfTurns) + " · " : "";
       const flipName = flipped && flip.turns > 0 ? (flip.turns > 1 ? flip.turns + "× " : "") + (back ? "BACKFLIP" : "FRONTFLIP") + " · " : "";
@@ -1512,6 +1518,8 @@ export class SnowboardRide {
     this.pendingPoints += pts;
     this.grindsDone += 1;
     sportGoals.hit("grind");
+    sportGoals.tried(...this.moves.names);
+    if (!poppedOff) sportGoals.landed();
     this.grinding = false;
     this.grindObs = null;
     this.grindBoard = null;

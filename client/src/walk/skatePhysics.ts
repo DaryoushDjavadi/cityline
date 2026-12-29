@@ -1,4 +1,5 @@
 /** How a skateboard rolls, jumps, grinds and falls. Works on a height function and a list of edges, no drawing, no DOM. */
+import { sportLevel } from "./sportLevel.ts";
 import type { SkateLine } from "../../../shared/src/index.ts";
 import { BoardSpin, judgeSpinLanding } from "./boardSpin.ts";
 import { BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
@@ -243,7 +244,7 @@ export class SkateBody {
     const nz = this.z + fz * go;
     const next = w.height(nx, nz);
     if (next - this.y > 0.05 + go * 3.7 || w.blocked(nx, nz) || w.height(nx + fx * BODY, nz + fz * BODY) - next > HIGH) {
-      if (this.speed > 5.5) this.bail("Dagegen gefahren");
+      if (this.speed > 5.5 * sportLevel.ease) this.bail("Dagegen gefahren");
       else {
         this.yaw += Math.PI;
         this.speed *= 0.3;
@@ -299,7 +300,7 @@ export class SkateBody {
   /** True when the rider tips over: + = right or forwards, the stick to the other side holds it. Harder the longer it lasts. */
   private lose(h: number, against: number): boolean {
     this.balanceTime += h;
-    const hard = 0.6 + this.balanceTime * 0.42;
+    const hard = (0.6 + this.balanceTime * 0.42) / sportLevel.ease ** 2;
     this.wobble += (this.balance * 2.6 * hard + Math.sin(this.time * 2.3) * 0.5 * hard + against * 6.5 - this.wobble * 1.6) * h;
     this.balance += this.wobble * h;
     return Math.abs(this.balance) > 1;
@@ -421,9 +422,9 @@ export class SkateBody {
 
   private touchDown(): void {
     this.y = this.world.height(this.x, this.z);
-    if (this.flip && this.flip.at < 0.72) return this.bail("Board noch in der Drehung");
+    if (this.flip && this.flip.at < 1 - 0.28 * sportLevel.ease) return this.bail("Board noch in der Drehung");
     if (this.flip) this.events.push({ type: "trick", name: this.flip.trick.name, points: this.flip.trick.points });
-    if (this.grabbing && this.airTime > 0.35) return this.bail("Hand noch am Board");
+    if (this.grabbing && this.airTime > 0.35 * sportLevel.ease ** 2) return this.bail("Hand noch am Board");
     const spin = judgeSpinLanding(this.spin.angle);
     if (spin.grade === "crash") return this.bail("Schräg gelandet");
     if (this.vert) this.yaw = Math.atan2(this.vx + this.vert.nx * 1.6, this.vz + this.vert.nz * 1.6);
@@ -435,7 +436,7 @@ export class SkateBody {
     const cp = 1 / Math.hypot(1, this.rise);
     const flat = this.vx * fx + this.vz * fz;
     const hard = Math.abs(this.vy - flat * this.rise) * cp;
-    if (hard > 11.5) return this.bail("Zu hart gelandet");
+    if (hard > 11.5 * sportLevel.ease) return this.bail("Zu hart gelandet");
     if (this.shifty > 0.2) this.events.push({ type: "trick", name: "Shifty", points: 80 + Math.round(Math.min(1, this.shifty) * 9) * 10 });
     this.shifty = 0;
     // Still across: the wheels bite

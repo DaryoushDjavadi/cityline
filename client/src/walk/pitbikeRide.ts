@@ -386,6 +386,7 @@ export class PitbikeRide {
     this.wheelie.reset();
     if (!landed || sec < 0.7) return;
     sportGoals.hit("wheelie", sec);
+    sportGoals.did("Wheelie", sec >= 4 ? "Langer Wheelie" : "");
     const pts = this.earn(Math.round(sec * sec * 60 + sec * 90), true);
     this.showPopup("WHEELIE " + sec.toFixed(1) + "s! +" + pts + this.chainText());
   }
@@ -551,7 +552,9 @@ export class PitbikeRide {
           if (this.airTime > 0.45) sportGoals.hit("land");
           if (flips !== 0) sportGoals.hit("flips", Math.abs(flips));
           if (flips > 0) sportGoals.hit("backflip");
+          if (flips !== 0) sportGoals.did(flips > 0 ? "Backflip" : "Frontflip", flips > 1 ? "Doppelter Backflip" : "");
           if (whipDeg > 24) {
+            sportGoals.did("Whip", whipDeg >= 90 ? "Whip 90°" : "");
             sportGoals.hit("whip");
             sportGoals.hit("whipdeg", whipDeg);
           }

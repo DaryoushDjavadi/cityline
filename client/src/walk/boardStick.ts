@@ -110,6 +110,11 @@ export class GrindMoves {
     this.held = 0;
   }
 
+  /** All kinds this grind has had. */
+  get names(): string[] {
+    return [...this.seen].filter(Boolean);
+  }
+
   /** How many kinds this grind has had. */
   get count(): number {
     return this.seen.size;
