@@ -110,6 +110,11 @@ export class CloudProfile {
     return this.enqueue(() => this.post("wallet", { code: this.state(profileId).code, ...body }));
   }
 
+  /** Races and duels of a city, see shared/src/race.ts. */
+  race(profileId: string, body: Record<string, unknown>): Promise<unknown> {
+    return this.enqueue(() => this.post("race", { ...body, code: this.state(profileId).code }));
+  }
+
   /** Made on this device (then it knows the code), not taken from the open list. */
   isOwn(profileId: string): boolean {
     return cleanCloudCode(this.state(profileId).code) !== null;

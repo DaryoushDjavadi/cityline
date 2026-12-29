@@ -527,6 +527,7 @@ export function attachCityServer(io: Server): {
     let peerSkateAt = 0;
     let peerDevAt = 0;
     let peerSignalAt = 0;
+    const peerRaceAt: Record<string, number> = {};
     socket.on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
@@ -567,6 +568,13 @@ export function attachCityServer(io: Server): {
         if (now - peerSkateAt < 90 || !Number.isInteger(cell) || cell < 0) return;
         peerSkateAt = now;
         out = { k: "s", cell, draft: cleanSkateDraft((body as { draft?: unknown }).draft) };
+      } else if (body.k === "x") {
+        // Races: come along, something new, somebody arrived, second place
+        const { act, race, duel, wait } = body as Record<string, unknown>;
+        if ((act !== "go" && act !== "new" && act !== "end" && act !== "second") || now - (peerRaceAt[act] ?? 0) < 150) return;
+        peerRaceAt[act] = now;
+        const id = (value: unknown): string => (typeof value === "string" && /^[a-z0-9]{1,16}$/.test(value) ? value : "");
+        out = { k: "x", act, race: id(race), duel: id(duel), ...(typeof wait === "number" && wait > 0 && wait <= 30 ? { wait } : {}) };
       } else if (body.k === "d") {
         // Dev menu: open to everybody for now
         const { tune, money, go } = body as { tune?: unknown; money?: unknown; go?: unknown };

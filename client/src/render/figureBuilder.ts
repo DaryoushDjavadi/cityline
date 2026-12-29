@@ -750,6 +750,22 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
     head.add(pillow(0.036, 0.036, 0.026, 0.95, 10), BRASS, { at: at.clone().add(new THREE.Vector3(0.01, 0, 0.006)) });
     head.add(strand([at.clone().add(new THREE.Vector3(0, -0.03, 0)), at.clone().add(new THREE.Vector3(0.01, -0.07, -0.01))], [0.016, 0.003], { flat: 0.4 }), 0x4f8a4a);
   } else sculptShopWear(head, body, config, tone, bushy);
+  if (config.sticker) secondSticker(body, kind);
+}
+
+/** "2nd" on the back, over whatever hangs there. */
+function secondSticker(body: Sculptor, over: AvatarConfig["accessory"]): void {
+  const z = over === "guitar" || over === "backpack" || over === "wings" ? -0.36 : over === "cape" ? -0.3 : -0.185;
+  body.add(pillow(0.3, 0.21, 0.02, 0.5, 20), 0xd9482c, { at: [0, 0.99, z] });
+  body.add(pillow(0.27, 0.18, 0.02, 0.5, 20), 0xfffaf0, { at: [0, 0.99, z - 0.006] });
+  // Seen from behind: left on the paper is right on the figure
+  const line = (points: [number, number][], r: number): void => void body.add(strand(points.map(([x, y]) => [-x, 0.99 + y, z - 0.018] as [number, number, number]), [r, r], { seg: 6, rows: 26, flat: 0.6 }), 0x5b4c58);
+  line([[-0.105, 0.03], [-0.095, 0.055], [-0.065, 0.062], [-0.038, 0.045], [-0.04, 0.015], [-0.075, -0.025], [-0.108, -0.058]], 0.011);
+  line([[-0.108, -0.058], [-0.07, -0.058], [-0.032, -0.058]], 0.011);
+  line([[-0.008, 0.05], [-0.008, 0.02], [-0.008, -0.002]], 0.007);
+  line([[-0.008, 0.032], [0.014, 0.05], [0.032, 0.038], [0.034, 0.015], [0.034, -0.002]], 0.007);
+  line([[0.096, 0.072], [0.096, 0.03], [0.096, -0.002]], 0.007);
+  line([[0.096, 0.03], [0.074, 0.048], [0.056, 0.024], [0.072, 0], [0.096, 0.016]], 0.007);
 }
 
 /** What can be bought in the shop. */

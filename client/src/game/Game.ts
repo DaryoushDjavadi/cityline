@@ -10,6 +10,10 @@ import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { checkForUpdate, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
+import { RaceDirector } from "../race/raceDirector.ts";
+import { RaceBuilder } from "../race/raceBuilder.ts";
+import { RaceLayer } from "../render/raceLayer.ts";
+import { GHOST_ID } from "../render/peerFigures.ts";
 import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
 import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
 import { setNetLost } from "../ui/netBanner.ts";
@@ -136,6 +140,8 @@ import {
   runIsSmooth,
   RUN_LEASH,
   RUN_STEP,
+  type Race,
+  type RaceSport,
   type RunPoints,
   type SkiRunRoute,
   funparkJoins,
@@ -1177,6 +1183,11 @@ export class Game {
   /** Long press or right click on the map. */
   private readonly wheel = new ActionWheel(() => playSfx("click"));
   private readonly signals = new SignalLayer(() => playSfx("firework"));
+  private readonly raceLayer = new RaceLayer(nameSign);
+  private readonly raceBuilder = new RaceBuilder();
+  private races!: RaceDirector;
+  /** Invitation to a race that is about to start. */
+  private raceCall: { text: string; join: () => void; until: number } | null = null;
   private readonly searchBox = new SearchBox({
     collect: () => this.searchable(),
     people: () => personHits(this.city, this.camera.target),
@@ -1500,6 +1511,9 @@ export class Game {
     this.view.attach(this.plane.cityDitchGroup);
     this.view.attach(this.seaLayer.group);
     this.view.attach(this.signals.group);
+    this.view.attach(this.raceLayer.group);
+    this.races = this.makeRaces();
+    sportGoals.onTrick = (names) => this.races.trick(names);
     this.seaPanel = new SeaPanel({
       dive: (id) => this.startDive(id),
       home: (id) => {
@@ -1599,7 +1613,7 @@ export class Game {
       },
       habitat: (cell) => this.zooView.showHabitat(this.city, cell),
       animal: (id) => this.zooView.showAnimal(this.city, id),
-      ownAvatar: () => listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar,
+      ownAvatar: () => this.ownAvatar(),
       zoo: () => this.zooView.showZoo(this.city),
       closeHabitat: () => this.zooView.hide(),
       build: () => this.zooView.buildMode,
@@ -2606,6 +2620,9 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
+    this.races.step(dt);
+    // Before the start of a race everything stands still
+    const ride = this.races.frozen ? 0.0004 : dt;
     if (this.wakeWatch.active) this.wakeWatch.step(dt);
     if (this.wakeboardRide.active) {
       this.wakeboardRide.step(dt);
@@ -2613,7 +2630,7 @@ export class Game {
     if (this.surfRide.active) {
       this.surfRide.step(dt);
     }
-    if (this.waterRide.active) this.waterRide.step(dt);
+    if (this.waterRide.active) this.waterRide.step(ride);
     this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active || this.waterRide.active);
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
@@ -2622,15 +2639,15 @@ export class Game {
     this.offerPhoto();
     this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
     if (this.snowboardRide.active) {
-      withStillTerrain(this.city, () => this.snowboardRide.step(dt));
+      withStillTerrain(this.city, () => this.snowboardRide.step(ride));
     } else if (this.skateRide.active) {
-      withStillTerrain(this.city, () => this.skateRide.step(dt));
+      withStillTerrain(this.city, () => this.skateRide.step(ride));
     } else if (this.excavatorRide.active) {
       this.excavatorRide.step(dt);
     } else if (this.pitbikeRide.active) {
-      this.pitbikeRide.update(dt);
+      this.pitbikeRide.update(ride);
     } else {
-      this.walk.update(dt);
+      this.walk.update(ride);
       if (this.walk.active) {
         this.lookForOffer(dt);
         if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
@@ -2681,6 +2698,7 @@ export class Game {
     this.seaLayer.sight.zoom = this.camera.distance;
     this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
     this.signals.update(dt);
+    this.raceLayer.update(this.camera.camera.position);
     this.seaLayer.sight.tall = this.canvas.clientHeight;
     this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
@@ -2841,7 +2859,7 @@ export class Game {
     this.seaPanel.hide();
     this.view.setTerrainBrush(null);
     if (this.tfBar) this.tfBar.hidden = true;
-    const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    const riderConfig = this.ownAvatar();
     const online = !!this.socket?.connected && this.mode === "multi";
     const trial: WakeSeats = { ...this.wakeSeats };
     const role = online ? takeWakeSeat(trial, { id: this.playerId, name: this.hud.playerName() }, wanted) : wanted;
@@ -2957,7 +2975,7 @@ export class Game {
       this.flash("Rund um diese Insel bricht gerade keine Welle.");
       return;
     }
-    const riderConfig = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    const riderConfig = this.ownAvatar();
     this.surfRide.start(
       {
         scene: this.view.getScene(),
@@ -2980,7 +2998,7 @@ export class Game {
   }
 
   /** Jetski, dolphin, kite or sailing boat, from a place on the water or the closest one. */
-  private startWaterRide(kind: WaterKind, near: { x: number; z: number } = this.camera.target): void {
+  private startWaterRide(kind: WaterKind, near: { x: number; z: number } = this.camera.target, facing?: number): void {
     this.view.surfWaves.sync(this.city);
     const at = openWaterNear(this.city, this.view.surfWaves, near.x, near.z);
     if (!at) {
@@ -3000,7 +3018,7 @@ export class Game {
     // With the wind from the side a sail pulls at once
     const wind = windDirAt(this.city.tick);
     const side = Math.atan2(-Math.sin(wind), Math.cos(wind));
-    const yaw = WATER_KINDS[kind].wind ? (Math.cos(side - out) >= 0 ? side : side + Math.PI) : out;
+    const yaw = facing ?? (WATER_KINDS[kind].wind ? (Math.cos(side - out) >= 0 ? side : side + Math.PI) : out);
     const aside = this.besideFriends();
     this.view.setWalking(true);
     this.waterRide.begin(kind, {
@@ -3008,7 +3026,7 @@ export class Game {
       camera: this.camera.camera,
       city: this.city,
       surf: this.view.surfWaves,
-      avatar: listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar,
+      avatar: this.ownAvatar(),
       at: { x: at.x + aside, z: at.z, yaw },
       night: () => this.view.nightNow,
       onStop: (x, z) => {
@@ -3030,7 +3048,7 @@ export class Game {
     if (this.tfBar) this.tfBar.hidden = true;
     const profile = listProfiles(localStorage).find((p) => p.id === this.profileId);
     this.snowboardRide.start(this.view.getScene(), this.camera.camera, this.city, anchorCell, {
-      avatar: profile?.avatar,
+      avatar: this.ownAvatar(),
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",
       aside: this.besideFriends(),
@@ -3101,7 +3119,7 @@ export class Game {
     this.view.setWalking(true);
     this.skateRide.begin(this.view.getScene(), this.camera.camera, this.city, { x, z, yaw }, {
       street: this.solids,
-      avatar: profile?.avatar,
+      avatar: this.ownAvatar(),
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",
       onShow: (px, pz) => this.view.applaud(px, pz),
@@ -4644,7 +4662,7 @@ export class Game {
       return;
     }
     if (cameraDrag && event.button === 0) {
-      if (!dragged && (this.mateTap(event) || this.seaTap(event))) {
+      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.seaTap(event))) {
         this.anchor = null;
         return;
       }
@@ -4692,7 +4710,7 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && this.mateTap(event)) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
+    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -5024,6 +5042,7 @@ export class Game {
     const items = water ? this.waterItems(water) : this.landItems(cell!, at);
     items.push(
       { id: "signal", label: "Signal", image: "signal", note: this.mode === "multi" ? "Alle sehen es" : "Feuerwerk", onPick: () => this.sendSignal(at.x, at.z) },
+      { id: "race", label: "Rennen", image: "race", note: "Strecken und Herausforderungen", onPick: () => this.races.show() },
       { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
     );
     const snow = water || !cell ? 0 : localSnowDepthMeters(this.city, at.x, at.z);
@@ -5065,6 +5084,150 @@ export class Game {
     if (this.mode === "multi") this.socket?.emit("peer", { k: "i", x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 });
   }
 
+  // ---------------------------------------------------------------- races
+
+  private makeRaces(): RaceDirector {
+    const sounds = { count: "toggle", go: "goal", gate: "click", win: "achievement", lose: "lose", miss: "reject" } as const;
+    return new RaceDirector({
+      city: () => (this.playing && this.playKind !== "level" ? this.activeCityId : null),
+      ask: (body) => (this.profileId ? this.cloud.race(this.profileId, body) : Promise.resolve(null)),
+      friends: () => (this.mode === "multi" ? this.netPeers.filter((player) => !this.isSelfPlayer(player.id)).length : 0),
+      tell: (message) => { if (this.mode === "multi") this.socket?.emit("peer", { k: "x", ...message }); },
+      mount: (sport, x, z, yaw) => this.mountRace(sport, x, z, yaw),
+      rider: () => this.raceRider(),
+      look: () => {
+        const e = this.camera.camera.matrixWorld.elements;
+        return Math.atan2(-e[8]!, -e[10]!);
+      },
+      leave: () => this.exitSpecialModes(),
+      starts: (list) => this.raceLayer.showStarts(list, (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y)),
+      track: (points) => this.raceLayer.showTrack(points),
+      aim: (gate) => this.raceLayer.aim(gate),
+      ghost: (pose, sport, name) => {
+        if (!pose) return this.view.removePeerFigure(GHOST_ID);
+        const gear = ({ skate: "skate", bike: "pitbike", snow: undefined, jetski: "jetski", foot: "walk" } as const)[sport];
+        const mate = this.peers.find((player) => player.name === name);
+        this.view.setPeerFigure({ ...pose, playerId: GHOST_ID, name, pitch: 0, roll: 0, speed: 8, trick: "", grinding: false, airborne: false, lookSeed: 1, active: true, ...(gear ? { gear } : {}) }, mate ? this.lookOf(mate.id) : name === "Deine Bestzeit" ? this.ownAvatar() ?? null : defaultAvatarForSeed(name));
+      },
+      fly: (x, z) => {
+        this.exitSpecialModes();
+        this.camera.focusNear(x, z, 90, 0.8, 0);
+      },
+      edit: (race) => this.editRace(race),
+      earn: (kind, amount) => void wallet.earn(kind, amount),
+      coins: () => wallet.coins,
+      refreshCoins: () => wallet.flush(),
+      second: () => {
+        this.stickers.set("me", performance.now() + 5 * 60_000);
+        if (this.mode === "multi") this.socket?.emit("peer", { k: "x", act: "second" });
+      },
+      say: (text) => this.flash(text),
+      sound: (name) => playSfx(sounds[name]),
+    });
+  }
+
+  private mountRace(sport: RaceSport, x: number, z: number, yaw: number): boolean {
+    this.parkView.isOpen && this.parkView.close();
+    this.exitSpecialModes({ closePark: true });
+    if (this.pitbikeRide.active) this.pitbikeRide.stop(true);
+    this.closeAllPanels();
+    // Friends start side by side
+    const beside = this.besideFriends();
+    const sx = x + Math.cos(yaw) * beside;
+    const sz = z - Math.sin(yaw) * beside;
+    if (sport === "skate") this.startSkating(sx, sz, yaw);
+    // Pitbike and walking count their direction from the other side
+    else if (sport === "bike") this.startCityPitbike({ x: sx, z: sz, yaw: yaw - Math.PI });
+    else if (sport === "snow") this.startSnowboarding(-1, false, { x: sx, z: sz });
+    else if (sport === "jetski") this.startWaterRide("jetski", { x, z }, yaw);
+    else this.commitWalkStart(sx, sz, yaw + Math.PI);
+    return this.raceRider()?.sport === sport;
+  }
+
+  private raceRider(): { x: number; y: number; z: number; yaw: number; sport: RaceSport; points: number } | null {
+    const points = sportGoals.total;
+    if (this.skateRide.active) return { ...this.skateRide.state, sport: "skate", points };
+    if (this.snowboardRide.active) {
+      const { x, y, z } = this.snowboardRide.state;
+      return { x, y, z, yaw: this.snowboardRide.heading, sport: "snow", points };
+    }
+    const bike = this.pitbikeRide.active ? this.pitbikeRide.pose : null;
+    if (bike) return { ...bike, sport: "bike", points };
+    if (this.waterRide.active && this.waterRide.body.kind === "jetski") return { ...this.waterRide.pose, sport: "jetski", points };
+    if (this.walk.active) return { x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.move.yaw, sport: "foot", points: 0 };
+    return null;
+  }
+
+  private editRace(race: Race | null): void {
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    if (race) this.camera.lookAt(race.points[0]!, race.points[1]!);
+    const spot = new THREE.Vector3();
+    const high = (x: number, z: number): number => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
+    const flat = (points: readonly number[]): RunPoints => Array.from({ length: points.length / 2 }, (_, i) => [points[i * 2]!, points[i * 2 + 1]!, 0]).flat();
+    this.raceBuilder.open(race, { name: `Strecke ${this.races.races.length + 1}`, sport: "skate" }, {
+      canvas: this.canvas,
+      pick: (x, y) => this.pickWorldPoint(x, y),
+      fits: (sport, x, z) => {
+        const at = worldToCell(this.city, x, z);
+        if (!at) return false;
+        const cell = cellIndex(this.city, at.x, at.y);
+        if (sport === "jetski") return isWater(this.city, cell);
+        if (isWater(this.city, cell) && !isRoad(this.city, cell)) return false;
+        return sport === "snow" ? localSnowDepthMeters(this.city, x, z) >= 0.15 : !cityBlocked(this.city, x, z, 0.5);
+      },
+      screen: (points) => {
+        const rect = this.canvas.getBoundingClientRect();
+        this.camera.camera.updateMatrixWorld();
+        return Array.from({ length: points.length / 2 }, (_, i) => {
+          spot.set(points[i * 2]!, high(points[i * 2]!, points[i * 2 + 1]!) + 1, points[i * 2 + 1]!).project(this.camera.camera);
+          return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+        });
+      },
+      show: (points, chosen) => {
+        this.raceLayer.showTrack(points);
+        this.view.runEdit.show(this.city, points && points.length > 0 ? flat(points) : null, chosen, null, this.camera.camera, this.canvas.clientHeight, true);
+      },
+      save: async (track) => {
+        const id = await this.races.save(race?.id ?? null, track);
+        if (!id) return false;
+        this.races.show(this.races.races.find((entry) => entry.id === id));
+        return true;
+      },
+      close: () => undefined,
+    });
+  }
+
+  /** The start arch of a race was tapped. */
+  private raceTap(event: PointerEvent): boolean {
+    if (this.races.riding || this.raceBuilder.active) return false;
+    const race = this.raceLayer.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect(), event.pointerType === "mouse" ? 26 : 36);
+    if (!race) return false;
+    playSfx("click");
+    this.hud.hideInspect();
+    this.focus = null;
+    this.races.show(race);
+    return true;
+  }
+
+  private receiveRace(id: string, name: string, body: { act?: unknown; race?: unknown; duel?: unknown; wait?: unknown }): void {
+    if (body.act === "second") {
+      this.stickers.set(id, performance.now() + 5 * 60_000);
+      return;
+    }
+    void this.races.refresh().then(() => {
+      if (body.act !== "go" || this.races.riding) return;
+      const wait = Number(body.wait) || 0;
+      const call = this.races.invited(String(body.race), String(body.duel), name, wait);
+      if (!call) return;
+      this.raceCall = { ...call, until: performance.now() + (wait - 1) * 1000 };
+      playSfx("horn");
+    });
+  }
+
   private showSignal(key: string, x: number, z: number, name: string, slot: number): void {
     this.signals.signal(key, x, Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y), z, name, slotColor(slot));
   }
@@ -5098,6 +5261,7 @@ export class Game {
       { title: "Segeln", also: "Segelboot Wind Wasser Boot", note: "Mit dem Wind ums Eiland", run: () => this.startWaterRide("sail") },
       { title: "Auf einem Delfin reiten", also: "Delfin Tier Meer tauchen", note: "Tauchen und springen", run: () => this.startWaterRide("dolphin") },
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
+      { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
       { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
@@ -6433,6 +6597,15 @@ export class Game {
   private offerCompany(time: number): void {
     if (time - this.liftInviteAt < 400) return;
     this.liftInviteAt = time;
+    const race = this.raceCall;
+    if (race && (performance.now() > race.until || this.races.riding)) this.raceCall = null;
+    else if (race) {
+      showCoopInvite({ key: `race:${Math.round(race.until)}`, text: race.text, button: "Mitfahren", join: () => {
+        this.raceCall = null;
+        race.join();
+      } });
+      return;
+    }
     const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.waterRide.active || this.wakeboardRide.active || this.pitbikeRide.active
       || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
     const call = this.called;
@@ -6503,11 +6676,17 @@ export class Game {
 
   private lookOf(id: string): AvatarConfig | null {
     const look = this.peers.find((player) => player.id === id)?.avatar;
-    return look ? sanitizeAvatarConfig(look, id) : null;
+    if (!look) return null;
+    const second = (this.stickers.get(id) ?? 0) > performance.now();
+    return { ...sanitizeAvatarConfig(look, id), ...(second ? { sticker: true } : {}) };
   }
 
+  /** Who wears the "2nd" sticker, and until when. */
+  private readonly stickers = new Map<string, number>();
+
   private ownAvatar(): AvatarConfig | undefined {
-    return listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    const look = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    return look && (this.stickers.get("me") ?? 0) > performance.now() ? { ...look, sticker: true } : look;
   }
 
   private figureAt = 0;
@@ -6893,6 +7072,7 @@ export class Game {
     if (this.skateRide?.active) this.skateRide.stop(false);
     this.skateBuilder?.close(false, false);
     this.runBuilder?.close(false);
+    this.raceBuilder?.close(false);
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -7914,6 +8094,8 @@ export class Game {
     } else if (body.k === "s") {
       const { cell, draft } = body as { cell?: unknown; draft?: unknown };
       if (Number.isInteger(cell)) this.receiveSkateDraft(playerId, name, cell as number, cleanSkateDraft(draft));
+    } else if (body.k === "x") {
+      this.receiveRace(playerId, name, body as { act?: unknown });
     } else if (body.k === "p" && slot < this.playerSlot) {
       const news = cleanStreetNews(payload, this.city.width * this.city.height);
       if (!news) return;

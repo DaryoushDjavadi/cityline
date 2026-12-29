@@ -228,6 +228,8 @@ const ownsDesign = (design: number): boolean => wallet.owns(SHOP_BOARDS[design -
 class SportGoals {
   /** Set by the game: opens the shop. */
   onShop: (() => void) | null = null;
+  /** Clean landing with the names of the trick list, or null for a fall. */
+  onTrick: ((names: readonly string[] | null) => void) | null = null;
   private book: GoalBook | null = null;
   private box: HTMLElement | null = null;
   private timer = 0;
@@ -303,10 +305,16 @@ class SportGoals {
 
   failed(): void {
     this.open.clear();
+    this.onTrick?.(null);
   }
 
   landed(): void {
     if (this.open.size === 0) return;
+    if (this.book && this.onTrick) {
+      const { sport } = this.book;
+      const names = [...this.open].flatMap((name) => tricksCalled(sport, name).map((trick) => trick.name));
+      if (names.length > 0) this.onTrick([...new Set(names)]);
+    }
     const fresh = this.book?.land(this.open) ?? [];
     this.open.clear();
     if (!this.book || !this.box || fresh.length === 0) return;
@@ -331,6 +339,9 @@ class SportGoals {
     this.lastPoints = total;
     this.hit("points", total);
   }
+
+  /** Points of this ride. */
+  get total(): number { return this.lastPoints; }
 
   refresh(design: number): void {
     if (this.book) this.choose(design);

@@ -1,0 +1,72 @@
+/* Rennen: Liste, Uhr und Ergebnis. Aufbau in race/raceCards.ts, Editor in race/raceBuilder.ts */
+#races { position: fixed; inset: 0; z-index: 205; display: grid; place-items: center; padding: 16px; background: rgba(40, 28, 36, 0.6); }
+#races[hidden], #races [hidden], #race-hud[hidden], #race-hud [hidden], #race-result[hidden] { display: none; }
+#races, #race-hud, #race-result { font-family: var(--cl-text); color: var(--ls-tinte); }
+#races button, #race-hud button, #race-result button { margin: 0; border: 0; color: inherit; font-family: inherit; text-transform: none; letter-spacing: 0; cursor: pointer; touch-action: manipulation; }
+#races button:focus-visible { outline: 3px solid var(--ls-petrol); outline-offset: 2px; }
+.rc { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(480px, 100%); max-height: min(680px, 100%); overflow: hidden; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 6px 0 var(--ls-pflaume-tief), 0 22px 50px rgba(30, 20, 26, 0.4); }
+.rc:focus { outline: none; }
+.rc header { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 20px; border-bottom: 4px solid var(--ls-rot); }
+.rc h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font: 400 22px/1.15 var(--cl-sign); text-overflow: ellipsis; white-space: nowrap; }
+#races .rc-x, #races .rc-back { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 11px; background: var(--ls-karte-2); font: 700 30px/1 system-ui, sans-serif; }
+#races .rc-back { margin-left: -8px; }
+.rc-body { display: flex; flex-direction: column; gap: 12px; overflow: hidden auto; overscroll-behavior: contain; padding: 16px 18px 18px; font-size: 16px; line-height: 1.35; }
+.rc-body > * { flex: none; }
+.rc-body p { margin: 0; color: var(--ls-tinte-2); }
+.rc-rows { display: grid; gap: 9px; }
+#races .rc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 11px 14px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); text-align: left; font-size: 15px; }
+.rc-row b { overflow: hidden; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.rc-row small { align-self: center; font-size: 14px; color: var(--ls-tinte-2); }
+.rc-row span, .rc-row em { grid-column: 1 / -1; font-style: normal; color: var(--ls-tinte-2); }
+.rc-row em { color: var(--ls-rot-text); font-weight: 700; }
+#races .rc-main, #races .rc-second { min-height: 50px; border-radius: 11px; background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); font-size: 17px; font-weight: 700; }
+#races .rc-second { background: var(--ls-karte-3); box-shadow: 0 4px 0 var(--ls-kante); }
+#races .rc-duel { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 8px 8px 14px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 2px var(--ls-rot), 0 4px 0 1px var(--ls-rot-tief); font-size: 16px; text-align: left; }
+.rc-duel span:first-child { flex: 1; }
+.rc-duel strong { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: 9px; background: var(--ls-rot); color: #fff; }
+.rc-bet { display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: var(--ls-karte-2); }
+.rc-bet h3 { margin: 0; font: 700 16px/1.2 var(--cl-text); }
+.rc-stakes { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 6px; }
+#races .rc-stakes button { min-height: 44px; padding: 0 4px; border-radius: 9px; background: var(--ls-karte); font-size: 15px; font-weight: 600; }
+.rc-stakes .coins, .rc-duel .coins { gap: 5px; font-size: 15px; }
+#races .rc-stakes button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 2px 0 var(--ls-gelb-tief); }
+#races .rc-stakes button:disabled { opacity: 0.4; cursor: default; }
+.rc-best { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; counter-reset: place; }
+.rc-best li { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 8px; counter-increment: place; }
+.rc-best li::before { content: counter(place); width: 18px; font-weight: 700; color: var(--ls-tinte-2); }
+.rc-best li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-best li span { font-variant-numeric: tabular-nums; font-weight: 700; }
+.rc-best li.me { background: var(--ls-gelb); }
+.rc footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rc footer span { flex: 1; min-width: 90px; font-size: 14px; color: var(--ls-tinte-2); }
+#races .rc footer button { min-height: 44px; padding: 0 12px; border-radius: 9px; background: var(--ls-karte-2); font-size: 15px; font-weight: 600; }
+#races .rc footer .bad { color: var(--ls-rot-text); }
+
+#race-hud { position: fixed; inset: 0; z-index: 66; pointer-events: none; }
+.rh-card { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 72px); display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 12px; padding: 7px 7px 7px 14px; border-radius: 13px; background: var(--ls-karte); box-shadow: 0 4px 0 var(--ls-kante); translate: -50% 0; }
+.rh-card b { grid-column: 2; font: 400 24px/1.1 var(--cl-sign); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rh-card span { grid-column: 2; font-size: 15px; font-weight: 600; color: var(--ls-tinte-2); white-space: nowrap; }
+#race-hud .rh-card button { grid-column: 3; grid-row: 1 / 3; min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--ls-karte-2); font-size: 15px; font-weight: 600; pointer-events: auto; }
+.rh-arrow { grid-row: 1 / 3; width: 26px; height: 32px; background: var(--ls-rot); clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }
+.rh-gap { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 142px); padding: 5px 12px; border-radius: 9px; background: var(--ls-petrol); color: #fff; font: 700 20px/1.2 var(--cl-text); font-variant-numeric: tabular-nums; translate: -50% 0; }
+.rh-gap[data-good="false"] { background: var(--ls-rot); }
+.rh-gap:empty, .rh-count:empty { display: none; }
+.rh-count { position: absolute; left: 50%; top: 40%; translate: -50% -50%; color: var(--cl-paper, #f6ebd9); font: 400 clamp(54px, 15vmin, 120px) / 1.05 var(--cl-sign); text-align: center; text-shadow: 0 5px 0 var(--ls-pflaume-tief), 0 0 24px rgba(40, 28, 36, 0.5); white-space: pre-line; }
+
+#race-result { position: fixed; left: 50%; top: 50%; z-index: 204; display: grid; gap: 10px; width: min(380px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: hidden auto; padding: 18px; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 6px 0 var(--ls-pflaume-tief), 0 22px 50px rgba(30, 20, 26, 0.4); font-size: 16px; line-height: 1.35; translate: -50% -50%; animation: race-in 0.3s cubic-bezier(0.2, 1.4, 0.4, 1); }
+@keyframes race-in { from { transform: scale(0.85); opacity: 0; } }
+#race-result h2 { margin: 0; font: 400 28px/1.1 var(--cl-sign); color: var(--ls-rot-text); }
+#race-result[data-won="false"] h2 { color: var(--ls-tinte); }
+#race-result p { margin: 0 0 4px; }
+.rr-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+#race-result .rr-acts button { min-height: 48px; border-radius: 11px; background: var(--ls-karte-3); box-shadow: 0 3px 0 var(--ls-kante); font-size: 16px; font-weight: 700; }
+#race-result .rr-acts .ok { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+
+.race-build input { min-width: 0; min-height: 46px; padding: 0 12px; border: 2px solid var(--ls-kante); border-radius: 11px; background: #fff; color: var(--ls-tinte); font: 600 16px/1 var(--cl-text); pointer-events: auto; }
+.race-build .rb-picks { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 8px; }
+.race-build .rb-picks > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.race-build .rb-picks .sk-tool { padding: 0 11px; }
+.race-build input { flex: 1 1 180px; }
+@media (max-width: 560px) { .race-build .rb-picks .sk-tool { padding: 0 8px; } .race-build .rb-picks > div { flex: 1 1 100%; } .race-build .rb-picks .sk-tool { flex: 1 1 auto; } .race-build input { flex-basis: 100%; } }
+@media (max-height: 480px) { #races { padding: 8px; } .rh-card { top: calc(env(safe-area-inset-top) + 58px); } .rh-gap { top: calc(env(safe-area-inset-top) + 126px); } .race-build .sk-build-title span { display: none; } }
+@media (prefers-reduced-motion: reduce) { #race-result { animation: none; } }

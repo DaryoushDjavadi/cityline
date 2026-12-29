@@ -467,6 +467,8 @@ export class SnowboardRide {
     this.letGo();
   };
 
+  get heading(): number { return this.yaw; }
+
   get state(): SnowboardRideState {
     return {
       active: this.active,
