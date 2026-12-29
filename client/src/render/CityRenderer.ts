@@ -1727,6 +1727,17 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.traveller = { ...at, vx: jump ? 0 : moved.x, vz: jump ? 0 : moved.z };
   }
 
+  /** The nearest moving car around a place. */
+  carAt(x: number, z: number): { x: number; z: number } | null {
+    let best: Walker | null = null;
+    let near = 9;
+    for (const car of this.carNear.near(x, z)) {
+      const d = (car.x - x) ** 2 + (car.z - z) ** 2;
+      if (d < near) [near, best] = [d, car];
+    }
+    return best;
+  }
+
   setWalking(on: boolean): void {
     this.walking = on;
     if (!on) this.traveller = null;

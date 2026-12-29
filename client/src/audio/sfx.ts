@@ -39,11 +39,11 @@ export type Sound =
   | "buildWood" | "buildBrick" | "buildMetal" | "buildRoad" | "buildGreen" | "buildWater" | "buildPipe" | "buildBig"
   | "stepStreet" | "stepGrass" | "stepSand" | "stepSnow" | "stepWood" | "stepWater" | "landSnow"
   | "dolphin" | "whale" | "manatee" | "cow" | "rooster" | "dog" | "owl"
-  | "wave" | "townBell" | "liftMast"
+  | "wave" | "townBell" | "liftMast" | "horn" | "bikeBell"
   | "tap" | "tab" | "open" | "close";
 
 /** Sounds that go on as long as they are asked for every frame. */
-export type LoopSound = "rollStreet" | "rollWood" | "rollRough" | "grindMetal" | "grindStone" | "grindWood" | "lift" | "jetski" | "flutter" | "water";
+export type LoopSound = "rollStreet" | "rollWood" | "rollRough" | "grindMetal" | "grindStone" | "grindWood" | "lift" | "jetski" | "flutter" | "water" | "motorCar" | "motorSled" | "screech";
 
 /** 0.188: Active 3D special mode for smooth ambience crossfades and room/underwater acoustics. */
 export type AudioMode = "normal" | "plane" | "balloon" | "dive" | "mine";

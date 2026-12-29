@@ -25,6 +25,9 @@ const LOOPS: Record<LoopSound, { bands: readonly (readonly [number, number, numb
   grindWood: { bands: [[540, 2.2, 1], [1400, 2, 0.3]], top: 0.4, loud: 0.2 },
   lift: { bands: [[180, 2, 0.5]], tones: [[49, 0.24, "triangle"], [98.6, 0.12, "sine"]], top: 0.15, loud: 0.1 },
   jetski: { bands: [[900, 0.7, 0.35]], tones: [[58, 0.34, "sawtooth"], [116.8, 0.16, "square"]], top: 1.5, loud: 0.085 },
+  motorCar: { bands: [[240, 0.8, 0.3]], tones: [[46, 0.34, "sawtooth"], [69.5, 0.16, "triangle"], [92.6, 0.1, "square"]], top: 1.7, loud: 0.075 },
+  motorSled: { bands: [[1300, 0.7, 0.3]], tones: [[74, 0.3, "sawtooth"], [149.2, 0.14, "square"]], top: 1.6, loud: 0.07 },
+  screech: { bands: [[1150, 9, 0.8], [1720, 12, 0.5], [800, 2, 0.25]], top: 0.25, loud: 0.13 },
   flutter: { bands: [[520, 1.1, 1]], top: 0.8, loud: 0.09, trill: 9 },
   water: { bands: [[760, 0.8, 0.8], [1900, 0.9, 0.3]], top: 0.6, loud: 0.09 },
 };
@@ -258,6 +261,16 @@ export class Foley {
         const o = this.place(far, level, pan);
         for (const [f, loud, len] of [[262, 0.1, 3.4], [313, 0.05, 2.6], [524, 0.06, 2.2], [789, 0.03, 1.3], [1050, 0.02, 0.8]] as const) this.tone(o, t, [[0, f], [len, f * 0.998]], loud, len, "sine", 0.008);
         this.hit(o, t, 1800, 2, 0.05, 0.04);
+        break;
+      }
+      case "horn": {
+        const o = this.place(near, level, pan);
+        for (const [f, loud] of [[392, 0.05], [494, 0.045]] as const) this.tone(o, t, [[0, f], [0.32, f]], loud, 0.34, "square", 0.012);
+        break;
+      }
+      case "bikeBell": {
+        const o = this.place(near, level, pan);
+        for (const d of [0, 0.13]) for (const [f, loud, len] of [[2350, 0.09, 0.5], [3120, 0.05, 0.35]] as const) this.tone(o, t + d, [[0, f], [len, f * 0.998]], loud, len, "sine", 0.002);
         break;
       }
       case "liftMast": {

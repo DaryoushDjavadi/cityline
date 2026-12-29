@@ -19,13 +19,16 @@ import { RiderAnimator, seatOnLift } from "./riderRig.ts";
 import { LIFT_ROPE_ABOVE, friendSeats, playerChair, playerSeat, type RopeLine } from "./skiLiftModels.ts";
 import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
 import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
+import { LAND_KINDS, type LandKind } from "../walk/landPhysics.ts";
+import type { GuestSeat } from "../walk/landGuestRide.ts";
+import { GUEST_ROOM, LAND_SIZE, LandCraft, LandGuest } from "./landCraft.ts";
 import { BOARD_STYLES, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
-type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | WaterKind;
-const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top };
+type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | "guest" | LandKind | WaterKind;
+const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, guest: 1.8, car: LAND_SIZE.car.top, bmx: LAND_SIZE.bmx.top, sled: LAND_SIZE.sled.top, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top };
 /** Eyes above the feet, the board or the seat. */
-const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye };
+const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, guest: 1.2, car: LAND_SIZE.car.eye + 0.3, bmx: LAND_SIZE.bmx.eye, sled: LAND_SIZE.sled.eye, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye };
 const GONE_MS = 8000;
 /** Figure of a ride that was recorded in a race. */
 export const GHOST_ID = "geist";
@@ -50,8 +53,11 @@ interface Peer {
   diver: DiverFigure | null;
   air: AirFigure | null;
   craft: WaterCraft | null;
+  land: LandCraft | null;
+  guest: LandGuest | null;
   /** Seconds since the fall. */
   fallen: number;
+  whip: number;
   /** Metres per second between the last two messages: planes are too fast to follow from message to message. */
   drift: THREE.Vector3;
   /** Design on the board or bike. */
@@ -170,7 +176,7 @@ export class PeerFigures {
     const config = avatar ?? defaultAvatarForSeed(pose.playerId);
     const look = avatarKey(config);
     let peer = this.peers.get(pose.playerId);
-    if (peer && (peer.gear !== gear || (gear === "air" && peer.pose.trick !== pose.trick) || peer.look !== look || peer.name !== pose.name || peer.pose.lift?.cell !== pose.lift?.cell || (peer.pose.kit ?? 0) !== (pose.kit ?? 0))) {
+    if (peer && (peer.gear !== gear || (gear === "air" && peer.pose.trick !== pose.trick) || peer.look !== look || peer.name !== pose.name || (peer.guest && (peer.pose.host !== pose.host || peer.guest.kind !== (this.hostOf(pose.host)?.craft.kind ?? peer.guest.kind))) || peer.pose.lift?.cell !== pose.lift?.cell || (peer.pose.kit ?? 0) !== (pose.kit ?? 0))) {
       this.remove(pose.playerId);
       peer = undefined;
     }
@@ -190,6 +196,8 @@ export class PeerFigures {
     if (board !== peer.board) {
       peer.board = board;
       if (peer.craft) peer.craft.wear(board);
+      else if (peer.land) peer.land.wear(board);
+      else if (peer.guest) void 0;
       else if (peer.bike) wearBike(peer.root, BIKE_PAINT, board);
       else wearBoard(peer.root, board);
     }
@@ -208,6 +216,7 @@ export class PeerFigures {
     peer.sign.material.dispose();
     peer.root.remove(peer.sign);
     peer.craft?.dispose();
+    peer.land?.dispose();
     disposeObject3D(peer.root);
     this.peers.delete(id);
   }
@@ -233,7 +242,9 @@ export class PeerFigures {
   }
 
   private build(gear: Gear, look: string, config: AvatarConfig, pose: SnowboardPosePayload): Peer {
-    const root = new THREE.Group();
+    const guest = gear === "guest" ? new LandGuest(this.hostOf(pose.host)?.craft.kind ?? "car", config) : null;
+    const root = guest?.root ?? new THREE.Group();
+    let land: LandCraft | null = null;
     let animator: RiderAnimator | null = null;
     let bike: PitbikeRig | null = null;
     let walker: THREE.Group | null = null;
@@ -243,7 +254,12 @@ export class PeerFigures {
     let diver: DiverFigure | null = null;
     let air: AirFigure | null = null;
     let craft: WaterCraft | null = null;
-    if (gear === "surf") {
+    if (guest) {
+      // Sits in or behind the vehicle of the friend, see `ride`
+    } else if (gear in LAND_KINDS) {
+      land = new LandCraft(gear as LandKind, config, pose.kit ?? 0, pose.board ?? 0);
+      root.add(land.root);
+    } else if (gear === "surf") {
       const rig = buildSurferRig(config);
       root.add(rig.root);
       surfer = rig.avatar;
@@ -288,7 +304,7 @@ export class PeerFigures {
     root.add(sign);
     this.group.add(root);
     return {
-      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, fallen: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
+      gear, look, name: pose.name, pose, root, sign, animator, bike, walker, surfer, angel, diver, air, craft, land, guest, fallen: 0, whip: 0, drift: new THREE.Vector3(), board: 0, stand: pose.trick === "PADDELT" ? 0 : 1,
       pos: new THREE.Vector3(pose.x, pose.y, pose.z), yaw: pose.yaw, pitch: pose.pitch, roll: pose.roll,
       airTime: 0, stride: 0, pace: 0, along: pose.lift?.along ?? 0, side: 0, chair, seen: performance.now(), doing: "",
     };
@@ -310,13 +326,17 @@ export class PeerFigures {
     const now = performance.now();
     const dt = Math.max(0, Math.min(0.1, (now - this.lastUpdate) / 1000));
     this.lastUpdate = now;
-    if (this.peers.size === 0) return;
+    if (this.peers.size === 0) {
+      this.seat = null;
+      return;
+    }
     const blend = 1 - Math.exp(-dt * 11);
     for (const [id, peer] of this.peers) {
       if (now - peer.seen > GONE_MS) {
         this.remove(id);
         continue;
       }
+      if (peer.guest) continue;
       const { pose, pos, root } = peer;
       const fromX = pos.x;
       const fromZ = pos.z;
@@ -374,6 +394,13 @@ export class PeerFigures {
       this.want.set(0, top + size * 0.6, 0).applyQuaternion(root.quaternion.clone().invert());
       peer.sign.position.copy(this.want);
       peer.airTime = pose.airborne ? peer.airTime + dt : 0;
+      if (peer.land) {
+        peer.fallen = pose.trick === "STURZ" ? peer.fallen + dt : 0;
+        root.updateMatrixWorld();
+        peer.whip = pose.trick === "Tailwhip" ? (peer.whip + dt * 11.4) % (Math.PI * 2) : 0;
+        peer.land.update(dt, { speed: pose.speed, steer: Math.max(-1, Math.min(1, (-turned / Math.max(dt, 0.001)) * 0.6)), airborne: pose.airborne, crash: Math.min(1, peer.fallen / 1.8), grab: pose.trick === "Grab", whip: peer.whip, load: 0, slip: 0 });
+        continue;
+      }
       if (peer.craft) {
         peer.fallen = pose.trick === "STURZ" ? peer.fallen + dt : 0;
         root.updateMatrixWorld();
@@ -427,6 +454,88 @@ export class PeerFigures {
         });
       }
     }
+    this.ride();
+  }
+
+  /** The vehicle the player drives right now, so friends can ride along. */
+  ownRide: { craft: LandCraft; speed: number } | null = null;
+  ownId = "";
+  /** Ground with its snow. */
+  groundAt: (x: number, z: number) => number = () => 0;
+  /** Where the player sits while a friend drives. */
+  seat: GuestSeat | null = null;
+  private own: { host: string; guest: LandGuest; config: AvatarConfig } | null = null;
+
+  /** The player gets in with a friend; null = out again. */
+  rideWith(host: string | null, config: AvatarConfig): void {
+    if (this.own) {
+      this.group.remove(this.own.guest.root);
+      disposeObject3D(this.own.guest.root);
+    }
+    this.own = null;
+    this.seat = null;
+    const car = host ? this.hostOf(host) : null;
+    if (!host || !car) return;
+    this.own = { host, guest: new LandGuest(car.craft.kind, config), config };
+    this.group.add(this.own.guest.root);
+  }
+
+  private hostOf(id: string | undefined): { craft: LandCraft; speed: number; name: string } | null {
+    if (!id) return null;
+    if (id === this.ownId) return this.ownRide && { ...this.ownRide, name: "" };
+    const peer = this.peers.get(id);
+    return peer?.land ? { craft: peer.land, speed: peer.pose.speed, name: peer.name } : null;
+  }
+
+  /** Everybody who rides along with this one, always in the same order for all. */
+  private guestsOf(host: string): string[] {
+    const out: string[] = [];
+    for (const [id, peer] of this.peers) if (peer.guest && peer.pose.host === host) out.push(id);
+    if (this.own?.host === host) out.push(this.ownId);
+    return out.sort();
+  }
+
+  guestCount(host: string): number {
+    return this.guestsOf(host).length;
+  }
+
+  /** A friend whose vehicle still has room. */
+  lift(): { id: string; name: string; kind: LandKind } | null {
+    const now = performance.now();
+    for (const [id, peer] of this.peers) if (peer.land && now - peer.seen < 3000 && id !== GHOST_ID && id !== REPLAY_ID && this.guestCount(id) < GUEST_ROOM[peer.land.kind]) return { id, name: peer.name, kind: peer.land.kind };
+    return null;
+  }
+
+  /** Friends in a car or on a tube: after all vehicles got their place. */
+  private ride(): void {
+    for (const [id, peer] of this.peers) {
+      if (!peer.guest) continue;
+      const host = this.hostOf(peer.pose.host);
+      peer.root.visible = host !== null;
+      if (!host) continue;
+      peer.guest.update(host.craft.root, host.craft, this.guestsOf(peer.pose.host!).indexOf(id), host.speed, this.groundAt);
+      if (id === this.hidden) peer.root.visible = false;
+      peer.pos.setFromMatrixPosition(peer.root.matrixWorld.compose(peer.root.position, peer.root.quaternion, peer.root.scale));
+      peer.yaw = peer.guest.yaw;
+      peer.pose.speed = host.speed;
+      const far = this.eye.distanceTo(peer.pos);
+      const size = Math.min(9, Math.max(Math.min(0.34, far * 0.07), far * 0.034));
+      peer.sign.visible = !this.nameless;
+      peer.sign.scale.set(size * (peer.sign.userData.ratio as number), size, 1);
+      peer.sign.position.set(0, TOP.guest + size * 0.6, 0);
+    }
+    if (!this.own) return;
+    const { host: id, guest } = this.own;
+    const host = this.hostOf(id);
+    if (!host) {
+      this.seat = null;
+      guest.root.visible = false;
+      return;
+    }
+    if (host.craft.kind !== guest.kind) return this.rideWith(id, this.own.config);
+    guest.root.visible = true;
+    guest.update(host.craft.root, host.craft, this.guestsOf(id).indexOf(this.ownId), host.speed, this.groundAt);
+    this.seat = { at: guest.root.position, yaw: guest.yaw, figure: guest.rig, host: this.peers.get(id)!.pos, kind: guest.kind, speed: host.speed, name: host.name };
   }
 
   private readonly spot = { x: 0, y: 0, z: 0, yaw: 0 };

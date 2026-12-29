@@ -10,7 +10,7 @@ import { LEVELS, sportLevel } from "./sportLevel.ts";
 import { howHtml, TRICKS, tricksCalled, type TrickEntry } from "./trickList.ts";
 import { BOARD_STYLES, RANK_STYLES, styleCanvas } from "./boardStyles.ts";
 
-export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water";
+export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water" | "bmx" | "drive";
 
 export interface Goal {
   id: string;
@@ -116,6 +116,34 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
     sum("flip10", "10 Saltos landen", "flip", 10),
     once("p1", "15.000 Punkte sammeln", "points", 15000),
   ],
+  bmx: [
+    sum("hop", "Einen Bunny Hop springen", "hop"),
+    sum("manual", "Einen Manual fahren", "manual"),
+    once("c1", "Kombo mit 500 Punkten", "combo", 500),
+    sum("spin", "Im Sprung drehen und landen", "spin"),
+    sum("jump", "3 Sprünge über Rampen", "jump", 3),
+    sum("flip", "Einen Salto landen", "flip"),
+    sum("whip", "Einen Tailwhip landen", "whip"),
+    once("len4", "4 Tricks in einer Kombo", "length", 4),
+    sum("grab", "Freihändig fliegen und landen", "grab"),
+    once("c2", "Kombo mit 4.000 Punkten", "combo", 4000),
+    sum("whip10", "10 Tailwhips", "whip", 10),
+    once("p1", "15.000 Punkte sammeln", "points", 15000),
+  ],
+  drive: [
+    sum("drift", "Mit dem Auto driften", "drift"),
+    once("d1", "Ein Drift mit 300 Punkten", "driftpoints", 300),
+    sum("jump", "Mit dem Schneemobil springen", "jump"),
+    sum("drift10", "10 Drifts", "drift", 10),
+    sum("donut", "Einen Donut drehen", "donut"),
+    once("c1", "Kombo mit 1.500 Punkten", "combo", 1500),
+    sum("flip", "Mit dem Schneemobil einen Salto landen", "flip"),
+    once("d2", "Ein Drift mit 1.000 Punkten", "driftpoints", 1000),
+    once("high", "5 Meter hoch springen", "height", 5),
+    once("c2", "Kombo mit 6.000 Punkten", "combo", 6000),
+    sum("donut10", "10 Donuts", "donut", 10),
+    once("p1", "15.000 Punkte sammeln", "points", 15000),
+  ],
 };
 
 const RANKS = ["Neuling", "Könner", "Profi", "Legende"] as const;
@@ -214,7 +242,7 @@ const write = (key: string, value: string): void => {
 };
 
 /** Points that count as a good ride: brings about 40 Taler, a small one still a few. */
-const GOOD_RIDE: Record<Sport, number> = { snow: 6000, wake: 6000, surf: 6000, skate: 10000, bike: 8000, water: 10000 };
+const GOOD_RIDE: Record<Sport, number> = { snow: 6000, wake: 6000, surf: 6000, skate: 10000, bike: 8000, water: 10000, bmx: 8000, drive: 8000 };
 export const ridePay = (sport: Sport, points: number): number => (points < 100 ? 0 : Math.min(EARN_CAP.ride, Math.round(40 * Math.sqrt(points / GOOD_RIDE[sport]))));
 
 const SPORTS = Object.keys(GOALS) as Sport[];
@@ -403,9 +431,9 @@ class SportGoals {
       button.setAttribute("aria-pressed", String(index === this.design));
       button.setAttribute("aria-label", locked ? `Design ${style.name}, noch ${left} Ziele` : `Design ${style.name}`);
       button.title = style.name;
-      const canvas = book.sport === "bike" || book.sport === "water" ? null : styleCanvas(index);
+      const canvas = !(book.sport in FIRST) ? null : styleCanvas(index);
       if (canvas) button.style.backgroundImage = `url(${canvas.toDataURL("image/webp")})`;
-      else button.style.backgroundColor = index === 0 && book.sport !== "bike" && book.sport !== "water" ? FIRST[book.sport] : `#${style.bike.toString(16).padStart(6, "0")}`;
+      else button.style.backgroundColor = index === 0 && book.sport in FIRST ? FIRST[book.sport as keyof typeof FIRST] : `#${style.bike.toString(16).padStart(6, "0")}`;
       if (locked) {
         const count = document.createElement("b");
         count.textContent = `noch ${left}`;

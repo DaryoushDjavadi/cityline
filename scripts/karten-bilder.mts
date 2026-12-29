@@ -27,7 +27,7 @@ tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
 tools.push(...["board", "powder", "twintip", "racer", "blades"].map((id) => `kit_${id}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
@@ -170,6 +170,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
   const { buildSkateboard } = await load("/src/render/skateRider.ts");
   const { buildBoardModel } = await load("/src/render/boardModel.ts");
   const { buildResearchBoatGeometry } = await load("/src/render/boatModels.ts");
+  const { LandCraft } = await load("/src/render/landCraft.ts");
   const { jetskiCraft } = await load("/src/render/jetskiModel.ts");
   const { gateGeometry } = await load("/src/render/raceLayer.ts");
   const { boatHull, kiteShape, sailSet } = await load("/src/render/waterCraft.ts");
@@ -211,6 +212,14 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
   SCENES.rad_jetski = (g) => { const ski = new T.Mesh(jetskiCraft(0xd9482c, 0xf5b83a), vertex); ski.rotation.y = 0.9; g.add(ski); };
   SCENES.rad_sail = (g) => { const boat = new T.Mesh(boatHull(0xd9482c), vertex); const sails = new T.Mesh(sailSet(0xd9482c), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.75 })); const all = new T.Group(); all.add(boat, sails); all.rotation.y = 1.25; g.add(all); };
   SCENES.rad_kite = (g) => { const kite = new T.Mesh(kiteShape(0xd9482c), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.75 })); kite.rotation.set(0.85, 0.45, 0.2); g.add(kite); };
+  for (const [kind, turn] of [["car", 0.75], ["bmx", 1.05], ["sled", 0.75]] as const) SCENES[`rad_${kind}`] = (g) => { const c = new LandCraft(kind, defaultAvatarForSeed("Cityline"), 0, 0); c.rider.removeFromParent(); c.root.rotation.y = turn; g.add(c.root); };
+  SCENES.rad_more = (g) => {
+    // Offene Kiste mit bunten Kugeln
+    box(g, 0, -0.55, 0, 2.6, 1.1, 1.7, RED); box(g, 0, 0.02, 0, 2.7, 0.16, 1.8, WHITE); box(g, 0, -0.5, 0.88, 0.5, 0.42, 0.1, YELLOW);
+    const ball = (x: number, y: number, z: number, r: number, c: number) => { const m = new T.Mesh(new T.SphereGeometry(r, 22, 14), mat(c)); m.position.set(x, y, z); g.add(m); };
+    ball(-0.72, 0.42, 0.1, 0.5, 0x2f9c9c); ball(0.72, 0.4, 0.05, 0.48, YELLOW); ball(0, 0.6, -0.1, 0.56, 0xe8652d);
+    g.rotation.set(0.25, 0.5, 0);
+  };
   SCENES.rad_race = (g) => { const gate = new T.Mesh(gateGeometry(true, 0xd9482c), vertex); gate.scale.setScalar(0.3); gate.rotation.y = 0.45; g.add(gate); };
   SCENES.rad_signal = (g) => {
     // Rakete mit Sternen

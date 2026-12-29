@@ -1,5 +1,5 @@
 /** Records of a city: the three best of every kind of ride, one place per person. Kept next to the races. */
-export type MarkSport = "skate" | "snow" | "wake" | "surf" | "bike" | "water";
+export type MarkSport = "skate" | "snow" | "wake" | "surf" | "bike" | "water" | "bmx" | "drive";
 
 export interface MarkKind {
   id: string;
@@ -25,6 +25,10 @@ export const MARK_KINDS: readonly MarkKind[] = [
   kind("bike", "wheelie", "Längster Wheelie", "s", 600),
   kind("water", "points", "Beste Fahrt", "Punkte", 20_000_000),
   kind("water", "height", "Höchster Sprung", "m", 60),
+  kind("bmx", "points", "Beste Fahrt", "Punkte", 20_000_000),
+  kind("bmx", "combo", "Beste Kombo", "Punkte", 20_000_000),
+  kind("drive", "points", "Beste Fahrt", "Punkte", 20_000_000),
+  kind("drive", "driftpoints", "Bester Drift", "Punkte", 1_000_000),
 ];
 export const MARK_PLACES = 3;
 

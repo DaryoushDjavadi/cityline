@@ -27,7 +27,7 @@ export interface PitbikeCockpitRig {
 const vehiclePaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
 
 /** Speichenrad mit Stollenreifen in einem Netz, dreht um x. */
-function makeWheel(radius: number, width: number, rimColor: number): THREE.Group {
+export function makeWheel(radius: number, width: number, rimColor: number): THREE.Group {
   const y = new Yard();
   // Reifen mit rechteckigem Querschnitt und Stollen
   const lathe = new THREE.LatheGeometry(
@@ -55,7 +55,7 @@ function makeWheel(radius: number, width: number, rimColor: number): THREE.Group
 }
 
 /** Bauteil aus Querschnitten [z, y, halbe Breite unten, Höhe, halbe Breite oben]: Tank, Sitzbank, Schutzbleche. */
-function loft(y: Yard, rows: readonly (readonly [number, number, number, number, number?])[], color: number, top = color): void {
+export function loft(y: Yard, rows: readonly (readonly [number, number, number, number, number?])[], color: number, top = color): void {
   const ring = ([z, h, w, t, wTop]: readonly [number, number, number, number, number?]): P3[] => {
     const k = wTop ?? w * 0.55;
     return [[w, h, z], [w, h + t * 0.55, z], [k, h + t, z], [-k, h + t, z], [-w, h + t * 0.55, z], [-w, h, z]];

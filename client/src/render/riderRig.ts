@@ -657,6 +657,8 @@ export class RiderAnimator {
 export interface SittingPose {
   /** Avatar space, right side; the left side is mirrored. */
   foot: [number, number, number];
+  /** Left foot, if it stands somewhere else (x still counts to the outside). */
+  footLeft?: [number, number, number];
   hand: [number, number, number];
   /** Left hand, if it does something else (x still counts to the outside). */
   handLeft?: [number, number, number];
@@ -699,7 +701,8 @@ export function poseSitting(avatar: THREE.Object3D, pose: SittingPose): void {
   const pivot = new THREE.Vector3(0, J.spineY - J.hipsY, 0).applyQuaternion(hips.quaternion).add(hips.position);
   for (const side of [-1, 1] as const) {
     const k = side === -1 ? "left" : "right";
-    const foot = new THREE.Vector3(side * pose.foot[0], pose.foot[1] + J.ankleY, pose.foot[2]).sub(hips.position).applyQuaternion(inv);
+    const step = side === -1 && pose.footLeft ? pose.footLeft : pose.foot;
+    const foot = new THREE.Vector3(side * step[0], step[1] + J.ankleY, step[2]).sub(hips.position).applyQuaternion(inv);
     const pole = new THREE.Vector3(side * (pose.kneesOut ?? 0.15), 0.5, 1).applyQuaternion(inv);
     solveLimb(u[k + "Leg"]!, u[k + "Knee"]!, new THREE.Vector3(side * J.hipX, J.hipY - J.hipsY, 0), foot, pole, J.thigh, J.shin);
     u[k + "Ankle"]!.quaternion.copy(hips.quaternion).multiply(u[k + "Leg"]!.quaternion).multiply(u[k + "Knee"]!.quaternion).invert();
