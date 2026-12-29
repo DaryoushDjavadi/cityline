@@ -1,3 +1,4 @@
+import { SEASON_INFO, seasonOf } from "./season.ts";
 import { homeCells } from "./cells.ts";
 import { cloneTerrainDeltas } from "./terraforming.ts";
 import { citySnowDepth, isSnowCannonActive, skiResortIncome, stepSnowDepth } from "./ski.ts";
@@ -531,7 +532,7 @@ export function farmYield(city: CityState, index: number, workers: number): numb
   const bits = city.utility[index] & (POWER_BIT | WATER_BIT);
   const utility = bits === (POWER_BIT | WATER_BIT) ? 1 : bits === 0 ? 0.4 : 0.7;
   const farm = farmStatus(city, index);
-  const mult = farm?.yieldMult ?? 1;
+  const mult = (farm?.yieldMult ?? 1) * SEASON_INFO[seasonOf(city).id].farm;
   return Math.max(0, Math.round(workers * FOOD_PER_WORKER * utility * (cellBudget(city, index) / 100) * mult));
 }
 

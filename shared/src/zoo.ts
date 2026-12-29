@@ -3,6 +3,7 @@
  * city.progress.zoo. Everything here is deterministic (tick + map seed + ids) so the server,
  * the solo worker and coop clients compute the same births, names and genes.
  */
+import { seasonOf, type SeasonId } from "./season.ts";
 import { cellsWith } from "./cells.ts";
 import type { ApplyResult, CityState } from "./types.ts";
 import { climateAt, RAIN_VISIT_FACTOR } from "./climate.ts";
@@ -807,7 +808,8 @@ export function stepZoo(city: CityState): void {
   // Visitors only see habitats a path leads to, and only come while the Tierpark stands.
   const pop = populationHint(city);
   stepShows(city, zoo);
-  const first = parkReport(zoo, city.tick);
+  const season = seasonOf(city).id;
+  const first = parkReport(zoo, city.tick, season);
   if (first) {
     const note = stepMaintenance(
       zoo,
@@ -832,7 +834,7 @@ export function stepZoo(city: CityState): void {
     );
     if (note) zoo.staffNote = { tick: city.tick, text: note };
   }
-  const report = parkReport(zoo, city.tick);
+  const report = parkReport(zoo, city.tick, season);
   const thrill = report ? openThrill(report.summary) : 0;
   if (report && (report.count > 0 || thrill > 0)) {
     const shows = activeShows(zoo, city.tick);
@@ -841,7 +843,7 @@ export function stepZoo(city: CityState): void {
     const wet = climateAt(city.tick).weather === "rain" ? RAIN_VISIT_FACTOR : 1;
     zoo.visitors = Math.round(Math.min(appeal * 7, 25 + pop * 0.5) * report.economy.entry.factor * wet);
     stepLitter(city, zoo, report.summary);
-    const now = parkReport(zoo, city.tick)!.economy;
+    const now = parkReport(zoo, city.tick, season)!.economy;
     zoo.satisfaction = now.satisfaction;
     zoo.sales = now.sales;
     zoo.rideSales = now.rideSales;
@@ -862,7 +864,7 @@ export function stepZoo(city: CityState): void {
     zoo.sales = 0;
     zoo.rideSales = 0;
     zoo.satisfaction = report ? 50 : 0;
-    if (report) cost += parkReport(zoo, city.tick)!.economy.upkeep;
+    if (report) cost += parkReport(zoo, city.tick, season)!.economy.upkeep;
   }
   zoo.income = Math.round((zoo.visitors * (zoo.entry ?? ENTRY_DEFAULT) * (TICKET / ENTRY_DEFAULT) + zoo.sales + (zoo.rideSales ?? 0)) * 10) / 10;
   zoo.cost = Math.round(cost * 10) / 10;
@@ -1136,7 +1138,7 @@ function staffForReport(zoo: ZooState, tick: number): {
   };
 }
 
-export function parkReport(zoo: ZooState, tick = 0): { economy: ParkEconomy; summary: ReturnType<typeof summarize>; shown: Set<number>; count: number } | null {
+export function parkReport(zoo: ZooState, tick = 0, season?: SeasonId): { economy: ParkEconomy; summary: ReturnType<typeof summarize>; shown: Set<number>; count: number } | null {
   if (!zoo.park || zoo.gate < 0) return null;
   const summary = summarize(zoo.park, zoo.habitats, parkRides(zoo));
   const shown = new Set(summary.habitats.map((spot) => spot.tile));
@@ -1148,7 +1150,7 @@ export function parkReport(zoo: ZooState, tick = 0): { economy: ParkEconomy; sum
     count += 1;
   }
   const staff = staffForReport(zoo, tick);
-  const climate = climateAt(tick);
+  const climate = climateAt(tick, season);
   // Without animals the crowd still comes for open rides; their mood is neutral then.
   const crowd = count > 0 || openThrill(summary) > 0 ? zoo.visitors : 0;
   const economy = parkEconomy(summary, crowd, count > 0 ? mood / count : 50, count > 0 ? speciesCount(zoo, shown) : 0, zoo.prices, zoo.entry, staff, climate);

@@ -66,7 +66,7 @@ export function sampleAudioScene(city: CityState, targetX: number, targetZ: numb
   return {
     zoom,
     hour: climate.hour,
-    weather: climate.weather,
+    weather: climate.snowing ? "cloud" : climate.weather,
     traffic: Math.min(1, roadShare * 2.6 * (0.25 + climate.streetActivity * 0.75) * (0.7 + busy * 0.6)),
     green: Math.min(1, green / total),
     coast: Math.min(1, (water / total) * 1.8),

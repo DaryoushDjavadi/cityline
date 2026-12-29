@@ -6432,3 +6432,11 @@ body[data-inspect="on"] .walk-offer { display: none; }
 #update-banner .ub-wait { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: repeating-linear-gradient(115deg, var(--cl-red) 0 10px, var(--cl-paper) 10px 20px); background-size: 22px 100%; animation: ub-wait 0.9s linear infinite; }
 @keyframes ub-wait { to { background-position-x: 22px; } }
 @media (prefers-reduced-motion: reduce) { #update-banner .ub-wait { animation: none; } }
+
+/* Season to begin with, in "Insel erstellen" */
+.im-season { clear: both; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.im-season button { min-height: 44px; min-width: 0; padding: 0 2px; border: 2px solid transparent; border-radius: 10px; background: var(--ls-reiter); color: var(--ls-tinte); font: 600 14px/1.1 var(--cl-text); cursor: pointer; }
+.im-season button[aria-checked="true"] { border-color: var(--cl-gold-deep); background: var(--cl-gold); color: #3b2f38; }
+.im-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 44px; margin-top: 4px; font-size: 14px; font-weight: 600; }
+.im-hold input { width: 20px; height: 20px; accent-color: var(--cl-gold-deep); }
+.im-hold small { font-size: 13px; font-weight: 500; color: var(--ls-tinte-2); }

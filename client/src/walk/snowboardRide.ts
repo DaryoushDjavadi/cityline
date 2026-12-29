@@ -1,5 +1,6 @@
 /** 0.207: Interactive 3D Snowboard Mode (1P & 3P) — authentic downhill carving, snow spray, Funpark Kickers/Rails/Boxes/Pipes, Tricks & Combos, optional skippable Sessellift ride, WebAudio & Multiplayer pose broadcast. */
 
+import { snowUnder } from "./winterSnow.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
@@ -30,7 +31,6 @@ import {
   cellToWorld,
   inBounds,
   isWater,
-  localSnowDepthMeters,
   worldToCell,
   type SnowCannonSpray,
   sampleLiveTerrainHeight,
@@ -646,7 +646,7 @@ export class SnowboardRide {
     });
     this.tow.begin(scene, {
       height: this.heightAt,
-      snow: (x, z) => !this.overWater(x, z) && localSnowDepthMeters(this.city!, x, z, sampleLiveTerrainHeight(this.city!, x, z), this.sprays) >= 0.12,
+      snow: (x, z) => !this.overWater(x, z) && snowUnder(this.city!, x, z, sampleLiveTerrainHeight(this.city!, x, z), this.sprays) >= 0.12,
       friend: (x, z, reach) => opts.towBy?.(x, z, reach) ?? null,
     });
     if (opts.rideLift) this.takeLift();
@@ -1840,7 +1840,7 @@ export class SnowboardRide {
 
     // Local snow depth (in meters) drives glide, carving grip, spray, and bare-ground braking!
     const bareGroundY = sampleLiveTerrainHeight(this.city, this.x, this.z);
-    const snowMeters = this.overWater() ? 0 : localSnowDepthMeters(this.city, this.x, this.z, bareGroundY, this.sprays);
+    const snowMeters = this.overWater() ? 0 : snowUnder(this.city, this.x, this.z, bareGroundY, this.sprays);
     this.snowDepthCm = snowMeters * 100;
     const onGoodSnow = snowMeters >= 0.15;
     const onThinSnow = snowMeters >= 0.03 && snowMeters < 0.15;

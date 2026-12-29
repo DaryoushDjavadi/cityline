@@ -3,6 +3,7 @@
  * as long as somebody is in, it is never saved with the city, and the simulation of the city does not read it.
  */
 import { SKY_NAMES, type SkyKind } from "./climate.ts";
+import { SEASONS, type SeasonId } from "./season.ts";
 import { MONSTER_STYLE, SURF_STYLES } from "./surf.ts";
 
 export interface WaveTune {
@@ -24,6 +25,7 @@ export interface WaveTune {
 
 export interface DevTune {
   hour: number | null;
+  season: SeasonId | null;
   weather: SkyKind | null;
   wave: WaveTune;
 }
@@ -41,21 +43,22 @@ export const WAVE_LIMITS: Readonly<Record<Exclude<keyof WaveTune, "kind">, reado
 };
 
 export const plainWave = (): WaveTune => ({ height: 1, steep: 1, hollow: 1, pace: 1, gap: 1, rough: 1, kind: -1 });
-export const plainTune = (): DevTune => ({ hour: null, weather: null, wave: plainWave() });
+export const plainTune = (): DevTune => ({ hour: null, weather: null, season: null, wave: plainWave() });
 
 export function isPlainWave(w: WaveTune): boolean {
   return w.kind < 0 && (Object.keys(WAVE_LIMITS) as (keyof typeof WAVE_LIMITS)[]).every((key) => w[key] === 1);
 }
 
 export function isPlainTune(t: DevTune): boolean {
-  return t.hour === null && t.weather === null && isPlainWave(t.wave);
+  return t.hour === null && t.weather === null && !t.season && isPlainWave(t.wave);
 }
 
 /** Anything from the network becomes a tune inside the limits. */
 export function cleanDevTune(raw: unknown): DevTune {
   const out = plainTune();
   if (!raw || typeof raw !== "object") return out;
-  const { hour, weather, wave } = raw as { hour?: unknown; weather?: unknown; wave?: unknown };
+  const { hour, weather, wave, season } = raw as { hour?: unknown; weather?: unknown; wave?: unknown; season?: unknown };
+  if ((SEASONS as readonly unknown[]).includes(season)) out.season = season as SeasonId;
   if (typeof hour === "number" && Number.isFinite(hour)) out.hour = Math.round((((hour % 24) + 24) % 24) * 4) / 4 % 24;
   if (typeof weather === "string" && Object.hasOwn(SKY_NAMES, weather)) out.weather = weather as SkyKind;
   if (wave && typeof wave === "object") {

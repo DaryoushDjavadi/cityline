@@ -1785,13 +1785,19 @@ export function buildTreeModels(): BuiltModel[] {
     { shape: "blob", x: -0.02, y: 2.08, z: 0.02, sx: 0.44, sy: 0.78, sz: 0.44, color: leafMid },
     { shape: "tier", x: 0, y: 2.78, z: 0, sx: 0.36, sy: 0.96, sz: 0.36, color: leafTop },
   ];
+  // Trees that turn with the seasons: aLeaf is 1 (seasonLook.ts)
+  const leafy = (parts: Part[]): THREE.BufferGeometry => {
+    const geometry = compose(parts);
+    geometry.setAttribute("aLeaf", new THREE.BufferAttribute(new Float32Array(geometry.getAttribute("position").count).fill(1), 1));
+    return geometry;
+  };
   return [
-    { key: "tree0", height: 3.3, geometry: compose(oak(0x5c9a42, 0x74b04a, 0x92c95c)) },
-    { key: "tree1", height: 3.25, geometry: compose(birch(0x86b84e, 0x9fcb5c, 0xb9dc70)) },
-    { key: "tree2", height: 3.35, geometry: compose(linden(0x68a244, 0x86bb50, 0xa2cf62)) },
+    { key: "tree0", height: 3.3, geometry: leafy(oak(0x5c9a42, 0x74b04a, 0x92c95c)) },
+    { key: "tree1", height: 3.25, geometry: leafy(birch(0x86b84e, 0x9fcb5c, 0xb9dc70)) },
+    { key: "tree2", height: 3.35, geometry: leafy(linden(0x68a244, 0x86bb50, 0xa2cf62)) },
     { key: "tree3", height: 3.65, geometry: compose(spruce(0x2f6a48, 0x3d7c4f, 0x4d8f57, 0x62a463, 1.06)) },
     { key: "tree4", height: 3.55, geometry: compose(fir(0x2b6246, 0x37734c, 0x468454, 0x5a985f)) },
-    { key: "tree5", height: 3.35, geometry: compose(umbrellaPine(0x467442, 0x598a4e, 0x71a05d)) },
+    { key: "tree5", height: 3.35, geometry: leafy(umbrellaPine(0x467442, 0x598a4e, 0x71a05d)) },
     { key: "tree6", height: 3.45, geometry: compose(palm(0x488838, 0x5fa444, 0x7cc052)) },
     { key: "tree7", height: 3.45, geometry: compose(cypress(0x385e38, 0x477242, 0x5b884e)) },
   ];

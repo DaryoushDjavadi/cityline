@@ -15,6 +15,7 @@ export * from "./save.ts";
 export * from "./citySlots.ts";
 export * from "./people.ts";
 export * from "./climate.ts";
+export * from "./season.ts";
 export * from "./farm.ts";
 export * from "./mine.ts";
 export * from "./lumber.ts";

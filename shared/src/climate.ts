@@ -1,4 +1,5 @@
 /** Shared day/night + weather from city.tick (identical for all clients). */
+import { SEASON_INFO, type SeasonId } from "./season.ts";
 
 /** 600 ticks × 0.5 s = 5 real minutes per in-game day. */
 export const DAY_TICKS = 600;
@@ -35,6 +36,8 @@ export interface Climate {
   weather: WeatherKind;
   /** Thunder on top of the rain, or fog under the clouds. Only to see and hear. */
   extra: WeatherExtra | null;
+  /** It is winter: the rain comes down as snow, in the valley too (only to see). */
+  snowing?: true;
   clock: string;
   weatherLabel: string;
   /** Celsius, same tick as weather and the clock (no second clock). */
@@ -49,7 +52,8 @@ export interface Climate {
   vibeLabel: string;
 }
 
-export function climateAt(tick: number): Climate {
+/** With a season the temperature belongs to it (seasonOf(city).id). */
+export function climateAt(tick: number, season?: SeasonId): Climate {
   const safe = Math.max(0, tick | 0);
   const phase = (safe % DAY_TICKS) / DAY_TICKS;
   const hourFloat = phase * 24;
@@ -62,7 +66,8 @@ export function climateAt(tick: number): Climate {
   const daylight = daylightCurve(hourFloat);
   const streetActivity = streetActivityAt(hourFloat);
   const rushHour = streetActivity >= 0.85;
-  const tempC = temperatureC(safe, hourFloat, weather);
+  const warmth = season ? SEASON_INFO[season].temp : 0;
+  const tempC = Math.min(39, temperatureC(safe, hourFloat, weather) + warmth);
   return {
     tick: safe,
     phase,

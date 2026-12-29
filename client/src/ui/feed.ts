@@ -1,4 +1,5 @@
 /** Bürger-Feed: short, mostly funny lines from residents, picked from what the city is doing. */
+import { seasonOf } from "../../../shared/src/season.ts";
 import { climateAt, type CityState, type SimMeta, ServiceKind } from "../../../shared/src/index.ts";
 
 const FIRST = ["Mara", "Jonas", "Lea", "Emil", "Nora", "Theo", "Mila", "Anton", "Frieda", "Luis", "Ida", "Mats", "Greta", "Paul", "Hanna", "Oskar"];
@@ -27,7 +28,8 @@ export function residentName(): string {
 export function cityChatter(city: CityState, meta: SimMeta, recent: Set<string>, last?: string): FeedLine | null {
   const s = meta.stats;
   if (s.population <= 0) return null;
-  const climate = climateAt(city.tick);
+  const season = seasonOf(city).id;
+  const climate = climateAt(city.tick, season);
   const h = climate.hour;
   const mood = city.progress?.stats.mood ?? 0;
   const all: { text: string; tone: FeedLine["tone"]; weight: number }[] = [];
@@ -40,7 +42,11 @@ export function cityChatter(city: CityState, meta: SimMeta, recent: Set<string>,
   if (s.foodUsed > 0 && s.foodUsed > s.foodCapacity + s.foodStock) add(4, "bad", "Im Laden ist das Brot schon wieder aus.", "Mein Magen knurrt lauter als der Verkehr.");
   if (s.traffic > 55) add(3, "bad", "Stau auf der Hauptstraße. Ich komm zu spät zur Arbeit!", "Zu Fuß bin ich schneller als mit dem Auto.");
   if (meta.funds < 1_500) add(2, "bad", "Im Rathaus munkelt man, die Stadtkasse sei leer.");
-  if (climate.weather === "rain") add(2, "info", "Regenschirm vergessen. Typisch.", "Endlich Regen – meine Tomaten freuen sich.");
+  if (season === "spring") add(2, "good", "Die Kirschbäume blühen! Ich hab schon hundert Fotos.", "Endlich wieder ohne Jacke raus.");
+  if (season === "summer") add(2, "good", "Eis zum Frühstück zählt im Sommer als Obst.", "Der Strand ruft. Ich geh ran.");
+  if (season === "autumn") add(2, "good", "Ich harke Laub. Der Wind auch, nur zurück.", "Auf den Feldern ist Ernte. Es riecht nach Kürbissuppe.");
+  if (season === "winter") add(2, "good", "Mein Schneemann hat jetzt einen Schal. Ich hab keinen mehr.", "Heizung an, Kakao drauf, Decke. Fertig ist der Winter.");
+  if (climate.weather === "rain" && season !== "winter") add(2, "info", "Regenschirm vergessen. Typisch.", "Endlich Regen – meine Tomaten freuen sich.");
   if (h >= 6 && h < 9) add(2, "info", "Guten Morgen! Erst Kaffee, dann die Welt.", "Die Morgensonne über dem Meer – dafür steh ich gern früh auf.");
   if (h >= 21 || h < 5) add(2, "info", "Die Stadt schläft. Nur die Laternen summen leise.", "Nachtschicht. Zum Glück ist es ruhig.");
   if (h >= 11 && h < 18 && climate.weather !== "rain") add(1, "good", "Mittagspause im Freien – herrlich.");

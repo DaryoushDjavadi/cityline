@@ -245,7 +245,7 @@
             <span id="rank">Außenposten</span>
             <span id="players"></span>
           </div>
-          <div class="werte-zeit"><b id="clock">12:00</b><span id="weather-label">Klar</span><span id="vibe-label">Tagesverkehr</span></div>
+          <div class="werte-zeit"><b id="clock">12:00</b><span id="weather-label">Klar</span><span id="season-label">Frühling</span><span id="vibe-label">Tagesverkehr</span></div>
           <button id="werte-close" type="button" aria-label="Schließen">×</button>
         </header>
         <div class="stat" data-stat="funds" tabindex="0" role="button" aria-expanded="false">
@@ -792,6 +792,12 @@
               <input id="map-lakes" type="range" min="0" max="100" aria-label="Seen" /><small>keine</small><small>viele</small></label>
             <label class="im-slider"><span>Flüsse</span><output id="map-rivers-label"></output>
               <input id="map-rivers" type="range" min="0" max="100" aria-label="Flüsse" /><small>keine</small><small>viele</small></label>
+        </fieldset>
+        <fieldset><legend>Jahreszeit am Anfang</legend>
+            <div id="map-season" class="im-season" role="radiogroup" aria-label="Jahreszeit am Anfang">
+              <button type="button" role="radio" data-season="spring">Frühling</button><button type="button" role="radio" data-season="summer">Sommer</button><button type="button" role="radio" data-season="autumn">Herbst</button><button type="button" role="radio" data-season="winter">Winter</button>
+            </div>
+            <label class="im-hold"><input id="map-season-hold" type="checkbox" /> Bleibt immer so <small>Sonst wechselt sie alle 20 Minuten.</small></label>
         </fieldset>
         <label class="im-seed">Inselnummer <input id="map-seed" type="text" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" /><small>Gleiche Nummer und Regler ergeben die gleiche Insel.</small></label>
       </div>

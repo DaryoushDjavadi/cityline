@@ -6,6 +6,7 @@
 import "./devMenu.css";
 import { DEV_DEFAULTS, devPrefs, devTune, onDevPrefs, setDevPrefs, type DevPrefs } from "../game/devPrefs.ts";
 import { gameSpeed, speedLabel } from "../game/gameSpeed.ts";
+import { SEASON_INFO, SEASONS, type SeasonId } from "../../../shared/src/season.ts";
 import type { SkyKind } from "../../../shared/src/climate.ts";
 import { plainWave, WAVE_KINDS, WAVE_LIMITS, type DevTune, type WaveTune } from "../../../shared/src/devTune.ts";
 import { metresText } from "../render/surfForecast.ts";
@@ -125,6 +126,7 @@ export function mountDevMenu(hooks: DevHooks): void {
         <h4>Uhrzeit</h4>${chips("hour", TIMES)}
         <label class="dev-slider"><span>Uhr anhalten bei</span><input type="range" min="0" max="23.75" step="0.25" data-dev="hour" aria-label="Uhrzeit" /><b data-val="hour"></b></label>
         <h4>Wetter</h4>${chips("weather", WEATHER)}
+        <h4>Jahreszeit</h4>${chips("season", [["Von selbst", null], ...SEASONS.map((id) => [SEASON_INFO[id].name, id] as const)])}
         <p class="dev-note">Gilt für alle in der Stadt. Einkommen und Einwohner rechnen mit der echten Uhr weiter.</p>
       </section>
       <section data-page="cam">
@@ -162,7 +164,7 @@ export function mountDevMenu(hooks: DevHooks): void {
     watch();
   };
   const paint = () => {
-    const { hour, weather, wave } = devTune();
+    const { hour, weather, season, wave } = devTune();
     for (const { key } of WAVES) {
       const input = q<HTMLInputElement>(`[data-wave="${key}"]`);
       // The slider under one's own finger must not jump back
@@ -173,6 +175,7 @@ export function mountDevMenu(hooks: DevHooks): void {
     q<HTMLElement>('[data-val="hour"]').textContent = hour === null ? "läuft" : clock(hour);
     for (const b of p.querySelectorAll<HTMLButtonElement>("[data-hour]")) b.classList.toggle("on", (b.dataset.hour === "" ? null : Number(b.dataset.hour)) === hour);
     for (const b of p.querySelectorAll<HTMLButtonElement>("[data-weather]")) b.classList.toggle("on", (b.dataset.weather || null) === weather);
+    for (const b of p.querySelectorAll<HTMLButtonElement>("[data-season]")) b.classList.toggle("on", (b.dataset.season || null) === season);
     for (const b of p.querySelectorAll<HTMLButtonElement>("[data-kind]")) b.classList.toggle("on", Number(b.dataset.kind) === wave.kind);
     paintLive();
   };
@@ -236,7 +239,7 @@ export function mountDevMenu(hooks: DevHooks): void {
   p.addEventListener("click", (event) => {
     const el = (event.target as HTMLElement).closest<HTMLElement>("button");
     if (!el) return;
-    const { dev, tab: page, hour, weather, kind, preset } = el.dataset;
+    const { dev, tab: page, hour, weather, season, kind, preset } = el.dataset;
     el.blur();
     if (dev === "close") show(false);
     else if (dev === "fold") fold(!p.classList.contains("folded"));
@@ -246,6 +249,7 @@ export function mountDevMenu(hooks: DevHooks): void {
     else if (dev === "go") say(hooks.sendWave());
     else if (page) showTab(page as Tab);
     else if (hour !== undefined) tune({ hour: hour === "" ? null : Number(hour) });
+    else if (season !== undefined) tune({ season: (season || null) as SeasonId | null });
     else if (weather !== undefined) tune({ weather: (weather || null) as SkyKind | null });
     else if (kind !== undefined) tuneWave({ kind: Number(kind) });
     else if (preset !== undefined) tune({ wave: { ...plainWave(), ...PRESETS[Number(preset)]?.wave } });
