@@ -1095,7 +1095,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "skatepark") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "skatepark" || command.type === "street") return { command, blocked: [] };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "station" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {
     // Erlebnispark and Meereswelt cover 3×3 cells: a lock on any of them blocks placing them.

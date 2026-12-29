@@ -431,8 +431,13 @@ export function pavementAt(city: CityState, cx: number, cy: number, dx: number, 
   return PAVEMENT * Math.max(0, Math.min(1, (off - KERB_FROM) / (KERB_TO - KERB_FROM)));
 }
 
-/** What feet and wheels stand on: the drawn road with its pavement, the ground everywhere else. */
-export function streetY(city: CityState, wx: number, wz: number): number {
+import { streetTop } from "../../../shared/src/index.ts";
+
+/** What feet and wheels stand on: the ground with the ramps that stand free on it. */
+export const streetY = (city: CityState, wx: number, wz: number): number => streetGround(city, wx, wz) + streetTop(city, wx, wz);
+
+/** The drawn road with its pavement, the ground everywhere else, without ramps. */
+export function streetGround(city: CityState, wx: number, wz: number): number {
   const x = Math.floor(wx / CELL_SIZE + city.width / 2);
   const y = Math.floor(wz / CELL_SIZE + city.height / 2);
   if (roadAt(city, x, y) < 0) return cityGroundY(city, wx, wz);

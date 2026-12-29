@@ -1,6 +1,7 @@
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
-import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost, skateDiff, type SkateExt } from "./skatePieces.ts";
+import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost, skateDiff, STREET_MAX, type SkateExt } from "./skatePieces.ts";
+import { streetProblem } from "./streetPieces.ts";
 import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
 import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { applyPower, isPlant, plantProblem } from "./power.ts";
@@ -1181,6 +1182,27 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     setFunparkTune(city, index, command.tune);
     city.revision += 1;
     return { ok: true, spent: 0, applied: [index], rejected };
+  }
+
+  if (command.type === "street") {
+    const before = city.progress?.street ?? [];
+    const merged = mergeSkate(before, command);
+    const kept = new Set(before);
+    const pieces = merged.filter((p) => kept.has(p) || streetProblem(city, p) === null);
+    if (pieces.length > STREET_MAX) return { ok: false, reason: "rejected", spent: 0, applied, rejected };
+    const cost = skateChangeCost(before, pieces);
+    if (cost > 0 && !pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected };
+    city.funds -= cost;
+    const progress = ensureProgress(city);
+    if (pieces.length > 0) progress.street = pieces;
+    else delete progress.street;
+    city.revision += 1;
+    const touched = new Set<number>();
+    for (const p of [...command.gone, ...command.fresh]) {
+      const c = worldToCell(city, p.x, p.z);
+      if (c && inBounds(city, c.x, c.y)) touched.add(cellIndex(city, c.x, c.y));
+    }
+    return { ok: true, spent: Math.max(0, cost), applied: [...touched], rejected };
   }
 
   if (command.type === "skatepark") {

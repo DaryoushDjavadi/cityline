@@ -108,6 +108,7 @@ import {
   LEVEL_COUNT,
   POWER_BIT,
   ServiceKind,
+  SKATE_SHAPES,
   stepZoo,
   TRADE,
   WATER_BIT,
@@ -171,6 +172,14 @@ import {
   airportAnchorOf,
   airportCells,
   skateparkAnchorOf,
+  streetPieces,
+  streetPiecesOn,
+  streetProblem,
+  streetTop,
+  pieceSpots,
+  overPiece,
+  skateDiff,
+  NO_EXT,
   skateArea,
   skateBounds,
   skateExt,
@@ -445,6 +454,10 @@ const AUTO_SAVE_MS = (() => {
   const raw = Number(new URLSearchParams(location.search).get("autosave"));
   return Number.isFinite(raw) && raw >= 250 ? raw : 120_000;
 })();
+
+/** Stands for "free in the city" where otherwise the cell of a skate park is kept. */
+const STREET_BUILD = -2;
+const STREET_VIEW = 58;
 
 const HINTS: Partial<Record<ToolId, string>> = {
   inspect: "Lupe: Straßen, Häuser und fahrende Autos anklicken.",
@@ -3060,6 +3073,72 @@ export class Game {
     frame(site.ext);
   }
 
+  /** Ramps and rails anywhere in the city. kind: put one down right away; at: take the one standing there into the hand. */
+  private buildStreet(kind: SkateKind | null, at?: { x: number; z: number }): void {
+    if (this.skateBuilder.active && this.skateBuildCell === STREET_BUILD) {
+      if (kind) this.skateBuilder.start(kind);
+      return;
+    }
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    // From high up a rail is a thin line
+    this.camera.returnTo(this.camera.target.x, this.camera.target.z, Math.min(this.camera.distance, STREET_VIEW));
+    // From steep above, otherwise houses hide the street
+    this.camera.polar = Math.min(this.camera.polar, 0.5);
+    this.camera.update(0);
+    this.skateBuildCell = STREET_BUILD;
+    const [w, d] = [(this.city.width * CELL_SIZE) / 2, (this.city.height * CELL_SIZE) / 2];
+    this.skateBuilder.open(this.city.progress?.street ?? [], NO_EXT, {
+      canvas: this.canvas,
+      funds: () => this.city.funds,
+      pick: (x, y) => this.pickWorldPoint(x, y),
+      show: (pieces, _ext, chosen) => this.view.showStreetDraft(this.city, pieces, chosen),
+      problem: () => null,
+      frame: () => undefined,
+      others: () => [],
+      tell: () => undefined,
+      street: {
+        bounds: { x0: -w, z0: -d, x1: w, z1: d },
+        problem: (piece) => streetProblem(this.city, piece) ?? (pieceSpots(piece).some((s) => this.solids.at(s.x, s.z)) ? "Hier steht etwas im Weg." : null),
+      },
+      save: (pieces, _ext, base) => this.applyLocal({ type: "street", ...skateDiff(base.pieces, pieces) }).ok,
+      close: (ride) => {
+        this.skateBuildCell = -1;
+        if (ride) this.skateStreet();
+      },
+    });
+    if (kind) this.skateBuilder.start(kind);
+    else if (at) {
+      this.skateBuilder.choose(at.x, at.z);
+      // On a phone the panel would cover the piece just tapped
+      const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
+      const y = streetY(this.city, at.x, at.z);
+      const around = [-6, 6].flatMap((x) => [-6, 6].map((z) => new THREE.Vector3(at.x + x, y, at.z + z)));
+      this.camera.frame(around, { left: -0.95, right: 0.95, bottom: 1.02 - (low.top / window.innerHeight) * 2, top: window.innerWidth > 900 ? 0.8 : 0.6 }, 34, 0.5);
+    }
+  }
+
+  /** Off to the free ramp nearest to the middle of the picture, with some run-up. */
+  private skateStreet(): void {
+    const eye = this.camera.target;
+    const piece = [...streetPieces(this.city)].sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z))[0];
+    if (!piece) return this.startSkating(eye.x, eye.z, this.camera.azimuth + Math.PI);
+    let best = { x: piece.x, z: piece.z, yaw: 0, room: -1 };
+    for (const turn of [0, Math.PI]) {
+      const yaw = (piece.r * Math.PI) / 4 + turn;
+      const from = SKATE_SHAPES[piece.k].d / 2;
+      let room = 0;
+      const at = (r: number): [number, number] => [piece.x - Math.sin(yaw) * (from + r), piece.z - Math.cos(yaw) * (from + r)];
+      while (room < 9 && !cityBlocked(this.city, ...at(room + 1), 0.4) && streetTop(this.city, ...at(room + 1)) === 0) room += 1;
+      // Ramps are only fun from the low side
+      if (room - (turn ? 3 : 0) > best.room) best = { x: at(room)[0], z: at(room)[1], yaw, room: room - (turn ? 3 : 0) };
+    }
+    this.startSkating(best.x, best.z, best.yaw);
+  }
+
   private skateBuildCell = -1;
   /** Who else is building in which park, with what is not saved yet. */
   private readonly skateDrafts = new Map<string, { cell: number; name: string; draft: SkateDraft; at: number }>();
@@ -3113,6 +3192,7 @@ export class Game {
       return;
     }
     const cell = this.skateBuildCell;
+    if (cell === STREET_BUILD) return this.skateBuilder.rebase([...(this.city.progress?.street ?? [])], NO_EXT);
     if (this.city.services[cell] !== ServiceKind.Skatepark) this.skateBuilder.close(false);
     else this.skateBuilder.rebase(skatePieces(this.city, cell), skateExt(this.city, cell));
   }
@@ -3566,6 +3646,7 @@ export class Game {
   }
 
   private setTool(tool: ToolId): void {
+    if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     this.tool = tool;
     this.skiLiftFirstCell = null;
     this.liftPair = null;
@@ -4601,6 +4682,12 @@ export class Game {
       return;
     }
     const aspect = (this.canvas.clientWidth || window.innerWidth) / Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    const spot = this.city.progress?.street ? this.pickWorldPoint(this.pointer.x, this.pointer.y) : null;
+    if (spot && streetPiecesOn(this.city, spot.x, spot.z).some((p) => Math.hypot(p.x - spot.x, p.z - spot.z) < 4 && overPiece(p, spot.x, spot.z))) {
+      playSfx("click");
+      this.buildStreet(null, spot);
+      return;
+    }
     const wild = this.view.pickWildAnimal(this.camera.camera, this.pointer.x, this.pointer.y, isCompactHud(), aspect);
     if (wild) {
       playSfx("click");

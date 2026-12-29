@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.257.0",
+    at: "29. Dez 2026, 05:54 Uhr",
+    title: "Rampen in der ganzen Stadt",
+    items: [
+      "Im Baumenü gibt es den Reiter Skaten: Rampen, Rails, Curbs, Treppe und mehr kommen jetzt überall hin, auch auf die Straße",
+      "Antippen, hinschieben, drehen, färben. Rails rasten aneinander ein, dann geht der Grind weiter",
+      "Speichern und fahren setzt dich direkt mit Anlauf davor",
+      "Autos hüpfen über die Rampen, und mit dem Pitbike geht das auch",
+      "Teil in der Stadt antippen öffnet es wieder zum Ändern",
+    ],
+  },
+  {
     version: "0.256.0",
     at: "29. Dez 2026, 05:20 Uhr",
     title: "Freie Wege und Street-Skaten",
