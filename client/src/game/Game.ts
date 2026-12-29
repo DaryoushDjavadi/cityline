@@ -1,3 +1,4 @@
+import { CitySolids } from "../walk/citySolids.ts";
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
@@ -391,6 +392,7 @@ import {
   type WelcomePayload, type SpeedClock, CITY_WALK_SPEED,
   WALK_EYE,
   cityBlocked,
+  useDrawnSolids,
   cityGroundY,
   cityStart,
   cityStreetStart,
@@ -1335,6 +1337,8 @@ export class Game {
         this.selected = -1;
       },
     });
+    const solids = new CitySolids(() => this.view.solidMeshes());
+    useDrawnSolids((city, x, z) => (city === this.view.shownCity() ? solids.at(x, z) : undefined));
     this.walk = new WalkMode({
       eye: WALK_EYE,
       speed: CITY_WALK_SPEED,

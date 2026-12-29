@@ -460,10 +460,17 @@ export class SkiResortLayer {
   }
 
   private runs: SkiRunRoute[] = [];
+  /** Valley and summit stations per lift model, never drawn: walkers learn from them where the walls are. */
+  readonly stationWalls = [0, 1, 2].flatMap((id) => [false, true].map((summit) => {
+    const mesh = new THREE.InstancedMesh(compose(stationParts(id, summit)), this.liftMat, 64);
+    mesh.count = 0;
+    return mesh;
+  }));
 
   /** Stations, towers and rope as one mesh; chairs and riders come from the shared instances. */
   private buildLifts(city: CityState, cells: number[]): void {
     this.runs = [];
+    for (const mesh of this.stationWalls) mesh.count = 0;
     this.clearGroup(this.chairGroup);
     this.chairMeshes.clear();
     this.riderMeshes = [];
@@ -477,6 +484,13 @@ export class SkiResortLayer {
       const body = new THREE.Mesh(line.geometry(model.id, liftPaint(city, cell)), this.liftMat);
       body.castShadow = body.receiveShadow = true;
       this.liftsGroup.add(body);
+      for (const summit of [false, true]) {
+        const wall = this.stationWalls[model.id * 2 + (summit ? 1 : 0)]!;
+        if (wall.count >= 64) continue;
+        const at = summit ? route.summit : route.valley;
+        wall.setMatrixAt(wall.count++, new THREE.Matrix4().makeRotationY(route.upYaw + (summit ? Math.PI : 0)).setPosition(at.x, at.y, at.z));
+        wall.instanceMatrix.needsUpdate = true;
+      }
       const name = city.progress?.skiLifts?.[cell]?.name;
       if (name) this.liftsGroup.add(nameBoards(name, model.id, liftPaint(city, cell), [{ ...route.valley, yaw: route.upYaw }, { ...route.summit, yaw: route.upYaw + Math.PI }]));
       const chairs = Math.max(6, Math.round(line.loop / CHAIR_GAP[model.id]!));
