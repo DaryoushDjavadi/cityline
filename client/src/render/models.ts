@@ -6,7 +6,7 @@ import { styleParts } from "./modelStyle.ts";
 import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
-import { baseKey, buildingVariants, lookedParts, lookKey, variantKey } from "./buildingVariants.ts";
+import { baseKey, buildingVariants, designKey, lookedParts, lookKey, madeWhenSeen, variantKey } from "./buildingVariants.ts";
 import { OWN_HOME_KEYS, ownHomeModels } from "./ownHomeModels.ts";
 
 export interface BuiltModel {
@@ -1866,7 +1866,7 @@ function lookHeight(key: string): number {
 
 /** What stands on this cell of a home, shop or workshop, in the look the players gave it. */
 export function modelForBuilding(city: CityState, index: number): { key: string; height: number } | null {
-  const plain = modelForZone(city.zones[index], city.levels[index], index);
+  const plain = modelForZone(city.zones[index], city.levels[index], index, city);
   return plain ? inLook(plain, city.progress?.looks?.[index]) : null;
 }
 /** The same model in another look; a design without other changes is one of the shared models. */
@@ -1876,12 +1876,13 @@ export function inLook(plain: { key: string; height: number }, look: BuildLook |
   return key === plain.key ? plain : { key, height: lookHeight(key) };
 }
 
-/** `seed` (Feldindex) wählt den Entwurf; ohne Angabe kommt das Grundmodell. */
-export function modelForZone(zone: number, level: number, seed?: number): { key: string; height: number } | null {
+/** `seed` (Feldindex) wählt den Entwurf, mit `city` einen, der zur Insel passt; ohne Angabe kommt das Grundmodell. */
+export function modelForZone(zone: number, level: number, seed?: number, city?: CityState): { key: string; height: number } | null {
   const base = baseModelForZone(zone, level);
   if (!base || seed === undefined) return base;
-  const key = variantKey(base.key, seed);
+  const key = city ? designKey(city, seed, base.key) : variantKey(base.key, seed);
   if (key === base.key) return base;
+  if (madeWhenSeen(key)) return { key, height: lookHeight(key) };
   variantHeights ??= new Map(Object.entries(buildingVariants({ box, pitch, win: WIN })).map(([k, v]) => [k, v.height]));
   return { key, height: variantHeights.get(key) ?? base.height };
 }

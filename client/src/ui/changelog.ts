@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.284.0",
+    at: "29. Dez 2026, 20:02 Uhr",
+    title: "Häuser wie die Insel",
+    items: [
+      "Häuser passen jetzt zur Insel: Chalets, Hütten mit Strohdach auf Stelzen, bunte Holzhäuser mit Spitzgiebel, Lehmhäuser mit Kuppeln",
+      "Altstadt mit Treppengiebeln und Fachwerk, moderne Viertel mit Glas und Dachterrassen",
+      "Umgestalten: Unter Bauart wählst du für jedes Haus zwischen allen Stilen",
+      "Möwen fliegen nicht mehr riesengroß durchs Bild",
+    ],
+  },
+  {
     version: "0.283.0",
     at: "29. Dez 2026, 19:37 Uhr",
     title: "Bunte Nächte und ein neuer Himmel",

@@ -3,8 +3,9 @@
  * Jede Stufe behält ihr Grundmodell und bekommt weitere Entwürfe mit eigener Form, Farbe und Dach.
  * Die Vorderseite zeigt nach +z, die Grundfläche bleibt innerhalb des bisherigen Fußabdrucks.
  */
-import { LOOK_PAINTS, type BuildLook } from "../../../shared/src/index.ts";
+import { LOOK_PAINTS, type BuildLook, type CityState } from "../../../shared/src/index.ts";
 import type { Part } from "./models.ts";
+import { REGIONAL, REGION_NAMES, regionalRoof, regionalWalls, roofPitch, windowDress, type Region } from "./regionalHouses.ts";
 
 export interface BuildingKit {
   box: (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>) => Part;
@@ -16,7 +17,7 @@ export interface BuildingKit {
 
 export type BuildingDef = { height: number; parts: Part[] };
 
-interface Style {
+export interface Style {
   w: number;
   d: number;
   floors: number;
@@ -24,7 +25,7 @@ interface Style {
   wall: number;
   trim: number;
   roof: number;
-  roofKind: "gable" | "flat" | "shed" | "saw" | "step" | "garden";
+  roofKind: "gable" | "flat" | "shed" | "saw" | "step" | "garden" | "front" | "steps" | "thatch" | "dome" | "terrace";
   /** Markise oder Vordach über dem Erdgeschoss: zwei Streifenfarben. */
   awning?: [number, number];
   sign?: number;
@@ -38,15 +39,44 @@ interface Style {
   gates?: number;
   /** Letters on the sign, drawn by the kit. */
   text?: string;
+  /* ---- Houses that suit the island (regionalHouses.ts) ---- */
+  region?: Region;
+  /** Keeps its own paint instead of one of WALL_PAINTS. */
+  own?: boolean;
+  /** Angle and overhang of the roof. */
+  pitch?: number;
+  eave?: number;
+  /** Stands on stilts. */
+  lift?: number;
+  porch?: boolean;
+  /** Ground floor in masonry. */
+  stone?: number;
+  planks?: boolean;
+  corners?: boolean;
+  /** Balcony with flowers over the whole width. */
+  gallery?: boolean;
+  flowers?: boolean;
+  shutters?: number;
+  beams?: boolean;
+  arches?: boolean;
+  /** Colour of the dome. */
+  cap?: number;
+  fins?: number;
+  glass?: boolean;
+  clad?: number;
+  hoist?: boolean;
+  boards?: boolean;
 }
+
+const topOf = (s: Style): number => 0.4 + (s.lift ?? 0) + s.floors * (s.floorH ?? 2.55);
 
 function building(kit: BuildingKit, s: Style): BuildingDef {
   const { box, pitch, win } = kit;
   const fh = s.floorH ?? 2.55;
   const h = s.floors * fh;
-  const base = 0.4;
+  const base = 0.4 + (s.lift ?? 0);
   const top = base + h;
-  const parts: Part[] = [box(0, base / 2, 0, s.w + 0.7, base, s.d + 0.7, 0x8a8174), box(0, base + h / 2, 0, s.w, h, s.d, s.wall)];
+  const parts: Part[] = [...(s.lift ? [] : [box(0, base / 2, 0, s.w + 0.7, base, s.d + 0.7, 0x8a8174)]), box(0, base + h / 2, 0, s.w, h, s.d, s.wall)];
   const front = s.d / 2;
 
   // Fenster rundum, Geschoss für Geschoss
@@ -68,13 +98,16 @@ function building(kit: BuildingKit, s: Style): BuildingDef {
       place(0.07, 0.82, 0.92, 0.08, win);
       place(0.1, 0.07, 0.92, 0.05, s.trim);
       place(0.12, 1.16, 0.12, 0.24, s.trim, -0.62);
+      if (side === "front") parts.push(...windowDress(kit, s, off, y, front, i));
     }
   };
   for (let floor = 0; floor < s.floors; floor += 1) {
     for (const side of ["back", "left", "right"] as const) windows(floor, side);
-    if (floor > 0) windows(floor, "front");
+    if (floor > 0 && !s.glass) windows(floor, "front");
     if (floor > 0) parts.push(box(0, base + floor * fh, 0, s.w + 0.18, 0.14, s.d + 0.18, s.trim));
   }
+
+  parts.push(...regionalWalls(kit, s, base, fh));
 
   // Erdgeschoss vorn: Tür, Schaufenster, Tore oder normale Fenster
   if (s.gates) {
@@ -87,7 +120,7 @@ function building(kit: BuildingKit, s: Style): BuildingDef {
   } else {
     const doorX = s.shopfront ? s.w / 2 - 1.0 : 0;
     parts.push(box(doorX, base + 0.95, front + 0.04, 1.16, 1.9, 0.1, s.trim), box(doorX, base + 0.9, front + 0.1, 0.94, 1.76, 0.08, 0x6a4532));
-    parts.push(box(doorX + 0.28, base + 0.9, front + 0.16, 0.1, 0.1, 0.08, 0xe2b15a), box(doorX, 0.14, front + 0.55, 1.7, 0.28, 0.5, 0xc4b8a4));
+    parts.push(box(doorX + 0.28, base + 0.9, front + 0.16, 0.1, 0.1, 0.08, 0xe2b15a), ...(s.lift || s.porch ? [] : [box(doorX, 0.14, front + 0.55, 1.7, 0.28, 0.5, 0xc4b8a4)]));
     if (s.shopfront) {
       const wide = s.w - 3.0;
       const cx = -s.w / 2 + 0.4 + wide / 2;
@@ -96,7 +129,7 @@ function building(kit: BuildingKit, s: Style): BuildingDef {
     } else {
       for (const side of [-1, 1]) {
         const x = side * (s.w / 2 - 1.2);
-        parts.push(box(x, base + 1.35, front + 0.04, 1.2, 1.12, 0.08, s.trim), box(x, base + 1.35, front + 0.09, 1.0, 0.92, 0.08, win));
+        parts.push(box(x, base + 1.35, front + 0.04, 1.2, 1.12, 0.08, s.trim), box(x, base + 1.35, front + 0.09, 1.0, 0.92, 0.08, win), ...windowDress(kit, s, x, base + 1.35, front, side + 1));
       }
     }
   }
@@ -135,7 +168,11 @@ function building(kit: BuildingKit, s: Style): BuildingDef {
 
   // Dach
   let roofTop = top + 0.3;
-  if (s.roofKind === "gable") {
+  const own = regionalRoof(kit, s, top);
+  if (own) {
+    parts.push(...own.parts);
+    roofTop = own.top;
+  } else if (s.roofKind === "gable") {
     const half = s.d / 2 + 0.05;
     parts.push(...pitch(s.roof, { width: s.w + 0.6, half, wallTop: top, eave: 0.36, angle: 0.58, gableColor: s.wall, gableWidth: s.w - 0.05 }));
     roofTop = top + half * Math.tan(0.58) + 0.4;
@@ -170,7 +207,7 @@ function building(kit: BuildingKit, s: Style): BuildingDef {
   if (s.solar) for (const x of [-s.w * 0.22, s.w * 0.08]) parts.push(box(x, top + 0.45, s.d * 0.2, 1.3, 0.08, 1.2, 0x28486e, { rx: 0.35 }));
   for (let i = 0; i < (s.chimneys ?? 0); i += 1) {
     const x = (i === 0 ? 1 : -1) * s.w * 0.28;
-    parts.push(box(x, roofTop - 0.35, -s.d * 0.18, 0.52, 1.4, 0.52, 0x8e5242), box(x, roofTop + 0.4, -s.d * 0.18, 0.68, 0.16, 0.68, 0x5c4c42));
+    parts.push(box(x, roofTop - (own ? 1.05 : 0.35), -s.d * 0.18, 0.52, own ? 2.8 : 1.4, 0.52, 0x8e5242), box(x, roofTop + 0.4, -s.d * 0.18, 0.68, 0.16, 0.68, 0x5c4c42));
     roofTop = Math.max(roofTop, top + 1.6);
   }
   for (let i = 0; i < (s.stacks ?? 0); i += 1) {
@@ -239,7 +276,7 @@ const FIRST: Record<string, Style> = {
 };
 
 /** Zusätzliche Entwürfe je Grundmodell (Schlüssel wie im Katalog). */
-const STYLES: Record<string, Style[]> = {
+const GENERAL: Record<string, Style[]> = {
   cottage: [
     { w: 5.6, d: 4.6, floors: 2, floorH: 2.2, wall: 0xa8c8d8, trim: 0xf6efe2, roof: 0x4a5a6e, roofKind: "gable", chimneys: 1 },
     { w: 5.4, d: 4.6, floors: 1, floorH: 2.9, wall: 0xf0d890, trim: 0x6a4532, roof: 0x7a3f2c, roofKind: "gable", timber: true, chimneys: 1 },
@@ -285,6 +322,18 @@ const STYLES: Record<string, Style[]> = {
     { w: 8.2, d: 6.8, floors: 3, floorH: 3.0, wall: 0x9a5a48, trim: 0xd8d0bc, roof: 0x4a5058, roofKind: "saw", gates: 2, stacks: 3 },
   ],
 };
+
+/** Behind the general designs come the ones for the regions. */
+const STYLES: Record<string, Style[]> = Object.fromEntries(Object.entries(GENERAL).map(([key, list]) => [key, [...list, ...(REGIONAL[key] ?? [])]]));
+
+/** What the design is called in the card for painting houses. */
+export function formName(base: string, form: number): string {
+  const all = STYLES[base] ?? [];
+  const region = all[form - 1]?.region;
+  if (!region) return `Form ${form + 1}`;
+  const same = all.flatMap((style, i) => (style.region === region ? [i + 1] : []));
+  return same.length > 1 ? `${REGION_NAMES[region]} ${same.indexOf(form) + 1}` : REGION_NAMES[region];
+}
 
 /** Anzahl der Entwürfe inklusive Grundmodell. */
 export function variantCount(key: string): number {
@@ -355,6 +404,7 @@ export function lookedParts(kit: BuildingKit, key: string, hand: BuildingDef): B
   const { look } = cutLook(key);
   const style = styleOf(key);
   const exact = new Set([look.wall, look.roof, look.trim, look.awning].map((index) => paintOf(index)).filter((hex): hex is number => hex !== undefined));
+  if (style?.own) for (const hex of [style.wall, style.roof, style.stone, style.shutters, style.cap, style.fins, style.clad]) if (hex !== undefined) exact.add(hex);
   if (style) return { ...building(kit, style), exact };
   const wall = paintOf(look.wall), roof = paintOf(look.roof);
   let body: Part | null = null;
@@ -382,7 +432,7 @@ export function lookedParts(kit: BuildingKit, key: string, hand: BuildingDef): B
 }
 
 /** Solarfeld in Hauskoordinaten: Mitte der Unterseite, Neigung um x (+ = fällt nach vorn ab) und Maßstab. */
-export interface SolarMount { x: number; y: number; z: number; tilt: number; scale: number }
+export interface SolarMount { x: number; y: number; z: number; tilt: number; scale: number; /** The roof looks to the side: turned about the upright axis. */ turn?: number }
 
 const SOLAR_WIDTH = 4.55;
 const SOLAR_DEPTH = 1.65;
@@ -406,8 +456,15 @@ export function solarMount(key: string): SolarMount {
     if (base === "tower") return onFlat(16.53, -2.32, 0.88, -0.95);
     return onSlope(3.22, 2.58, 0.56, -1);
   }
-  const top = 0.4 + style.floors * (style.floorH ?? 2.55);
+  const top = topOf(style);
   if (style.roofKind === "gable") return onSlope(top, style.d / 2 + 0.05, 0.58, 1);
+  if (style.roofKind === "thatch") return onSlope(top + 0.1, style.d / 2 + 0.05, roofPitch(style), -1);
+  if (style.roofKind === "front" || style.roofKind === "steps") {
+    const flat = onSlope(top + 0.1, style.w / 2 + 0.05, roofPitch(style), 1);
+    return { ...flat, x: flat.z, z: 0, turn: Math.PI / 2, scale: Math.min(1, (style.d - 0.6) / SOLAR_WIDTH) };
+  }
+  if (style.roofKind === "dome") return onFlat(top + 0.5, style.d * 0.34, 0.62, 0.7);
+  if (style.roofKind === "terrace") return { x: -style.w * 0.24, y: top + 2.24, z: -style.d * 0.18, tilt: 0.12, scale: (style.w * 0.4 + 0.2) / SOLAR_WIDTH };
   if (style.roofKind === "shed") return { x: 0, y: top + 0.55 + 0.12 / Math.cos(0.17) + 0.02, z: 0, tilt: 0.17, scale: 1 };
   if (style.roofKind === "step") return onFlat(top + 1.93, -0.3, Math.min(1, (style.w * 0.68) / (SOLAR_WIDTH + 0.1)));
   return onFlat(top + 0.16, style.d * 0.32, Math.min(1, (style.w - 0.4) / (SOLAR_WIDTH + 0.1)));
@@ -419,22 +476,59 @@ export interface SmokeOutlet { x: number; y: number; z: number }
 export function variantSmoke(key: string): SmokeOutlet[] | null {
   const s = styleOf(key);
   if (!s) return null;
-  const top = 0.4 + s.floors * (s.floorH ?? 2.55);
+  const top = topOf(s);
   const out: SmokeOutlet[] = [];
   for (let i = 0; i < (s.stacks ?? 0); i += 1) out.push({ x: s.w / 2 - 0.9 - i * 1.3, y: top + 4.35, z: -s.d / 2 + 0.9 });
   if (s.chimneys && s.roofKind === "gable") out.push({ x: s.w * 0.28, y: top + (s.d / 2 + 0.05) * Math.tan(0.58) + 0.88, z: -s.d * 0.18 });
+  if (s.chimneys && s.roofKind === "front") out.push({ x: s.w * 0.28, y: top + (s.w / 2 + 0.05) * Math.tan(roofPitch(s)) + 0.88, z: -s.d * 0.18 });
   return out;
 }
 
 /** Fester Entwurf je Feld: 0 ist das Grundmodell. */
 export function variantKey(key: string, seed: number): string {
   const mixed = Math.imul(seed ^ 0x5bd1e995, 0x27d4eb2d) >>> 0;
-  const pick = ((mixed ^ (mixed >>> 15)) >>> 0) % variantCount(key);
+  const pick = ((mixed ^ (mixed >>> 15)) >>> 0) % (1 + (GENERAL[key]?.length ?? 0));
   return pick === 0 ? key : `${key}~${pick}`;
+}
+
+const regionForms = new Map<string, number[]>();
+function formsOf(key: string, region: Region): number[] {
+  const id = `${key} ${region}`;
+  let forms = regionForms.get(id);
+  if (!forms) regionForms.set(id, (forms = (STYLES[key] ?? []).flatMap((style, i) => (style.region === region ? [i + 1] : []))));
+  return forms;
+}
+const stir = (n: number): number => { const mixed = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d) >>> 0; return (mixed ^ (mixed >>> 15)) >>> 0; };
+
+/** Blocks of 14 × 14 cells share a taste: the region of the island, an old town, a modern quarter, or a bit of everything. */
+export function tasteOf(city: CityState, index: number): Region | null {
+  const biome = city.gen?.biome ?? "temperate";
+  const quarter = stir((((index % city.width) / 14) | 0) * 31 + (((index / city.width) / 14) | 0) * 17 + (city.gen?.seed ?? 0)) % 4;
+  if (biome === "temperate") return quarter === 0 || quarter === 3 ? "old" : quarter === 1 ? "new" : null;
+  return quarter === 3 ? "new" : biome;
+}
+
+/** The design on this cell. Houses painted before there were regions keep their old shape. */
+export function designKey(city: CityState, index: number, key: string): string {
+  const look = city.progress?.looks?.[index];
+  const taste = look && look.form === undefined ? null : tasteOf(city, index);
+  const forms = taste ? formsOf(key, taste) : [];
+  if (forms.length === 0) return variantKey(key, index);
+  const roll = stir(index + 977);
+  if (roll % 100 < 72) return `${key}~${forms[(roll >>> 8) % forms.length]}`;
+  const plain = (roll >>> 8) % 3;
+  return plain === 0 || plain > (GENERAL[key]?.length ?? 0) ? key : `${key}~${plain}`;
+}
+
+/** These are not built at the start but when the first one comes into view. */
+export function madeWhenSeen(key: string): boolean {
+  if (key.includes("|")) return true;
+  const cut = key.indexOf("~");
+  return cut > 0 && Number(key.slice(cut + 1)) > (GENERAL[key.slice(0, cut)]?.length ?? 99);
 }
 
 export function buildingVariants(kit: BuildingKit): Record<string, BuildingDef> {
   const out: Record<string, BuildingDef> = {};
-  for (const [key, styles] of Object.entries(STYLES)) styles.forEach((style, i) => (out[`${key}~${i + 1}`] = building(kit, style)));
+  for (const [key, styles] of Object.entries(GENERAL)) styles.forEach((style, i) => (out[`${key}~${i + 1}`] = building(kit, style)));
   return out;
 }

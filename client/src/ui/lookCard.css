@@ -11,6 +11,7 @@
 .look-card .fp-swatch.none { background: linear-gradient(135deg, transparent 47%, var(--ls-rot) 47% 53%, transparent 53%), var(--ls-karte-2); }
 .look-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-chips button, .look-foot button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 11px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-kante); }
+.look-chips button { min-width: 44px; }
 .look-chips button[aria-pressed="true"] { background: var(--ls-tinte); color: var(--ls-karte); box-shadow: none; }
 .look-sign { display: grid; gap: 6px; }
 .look-sign input { min-height: 48px; padding: 0 12px; border: 2px solid var(--ls-kante); border-radius: 11px; background: #fff; color: var(--ls-tinte); font: 700 18px/1 var(--cl-text); text-transform: uppercase; }
@@ -20,11 +21,12 @@
 .look-card :is(button, input):focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
 #insp-look { justify-self: start; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1 var(--cl-text); }
 #insp-look[hidden] { display: none; }
-body[data-looks="on"] :is(#dock, #zoom, .city-undo-pill) { visibility: hidden; }
+body[data-looks="on"] :is(#dock, #zoom, .city-undo-pill, #event-card) { visibility: hidden; }
 @media (max-width: 700px) {
   .look-card { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-width: none; padding: 10px; gap: 9px; }
   .look-tabs button { font-size: 14px; padding: 0 5px; }
 }
 @media (max-height: 480px) {
-  .look-card { top: 8px; bottom: 8px; width: 330px; overflow-y: auto; align-content: start; }
+  .look-card { top: 8px; bottom: 8px; width: 376px; overflow-y: auto; align-content: start; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
+  .look-tabs button { font-size: 14px; padding: 0 3px; }
 }

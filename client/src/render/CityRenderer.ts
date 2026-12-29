@@ -15,7 +15,7 @@ import { GreeneryMemory } from "./greeneryMemory.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
-import { baseKey, solarMount } from "./buildingVariants.ts";
+import { baseKey, madeWhenSeen, solarMount } from "./buildingVariants.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { WaterPeopleLayer } from "./waterPeople.ts";
 import { RouteLayer } from "./routeLayer.ts";
@@ -3029,14 +3029,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     } else if (spec.tool === "lumber") {
       modelKey = modelForLumber(0).key;
     } else if (spec.zone) {
-      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1, spec.cell)?.key ?? null;
+      modelKey = modelForZone(spec.zone as Parameters<typeof modelForZone>[0], spec.level ?? 1, spec.cell, city)?.key ?? null;
     }
 
     if (modelKey && modelKey !== this.buildGhostKey) {
-      const inst = this.models.get(modelKey);
-      if (inst && this.buildGhostMesh) {
-        this.buildGhostMesh.geometry = inst.geometry;
-        if (this.buildGhostBuried) this.buildGhostBuried.geometry = inst.geometry;
+      const shape = this.models.get(modelKey)?.geometry ?? (madeWhenSeen(modelKey) ? buildLookedModel(modelKey).geometry : null);
+      if (shape && this.buildGhostMesh) {
+        this.buildGhostMesh.geometry = shape;
+        if (this.buildGhostBuried) this.buildGhostBuried.geometry = shape;
         this.buildGhostKey = modelKey;
       }
     }
@@ -3584,6 +3584,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** `must`: draw even while shaders are still being built (pictures for the city cards). */
   render(camera: THREE.Camera, must = false): void {
+    this.ambient.eye.copy(camera.position);
     this.peerFigures.eye.copy(camera.position);
     if (!must && !this.shadersReady(camera)) return;
     this.viewCamera = camera;
@@ -7365,7 +7366,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   private placeModel(key: string, x: number, z: number, color: number, cell = -1, y = 0, rotY = 0): void {
     const slot = this.modelSlot.get(key) ?? 0;
-    const instances = key.includes("|") ? this.lookedMesh(key, slot) : this.models.get(key);
+    const instances = madeWhenSeen(key) ? this.lookedMesh(key, slot) : this.models.get(key);
     if (!instances) return;
     if (slot >= 700) return;
     const base = key === "tierparkSmall" ? 0.335 : 1;
@@ -7442,7 +7443,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const p = worldOf(m.x + shift.x, m.z + shift.z);
         // First the tilt of the roof, then the house turns with it
         this.dummy.rotation.order = "YXZ";
-        this.putEuler(this.upgradeSolars, counts.solars++, p.x, bY + m.y, p.z, m.scale, m.scale, m.scale, m.tilt, rotY, 0, 0xffffff);
+        this.putEuler(this.upgradeSolars, counts.solars++, p.x, bY + m.y, p.z, m.scale, m.scale, m.scale, m.tilt, rotY + (m.turn ?? 0), 0, 0xffffff);
         this.dummy.rotation.order = "XYZ";
       } else if (id === "pavilion" && counts.pavilions < 400) {
         const p = worldOf(UPGRADE_SPOTS.pavilion.x, UPGRADE_SPOTS.pavilion.z);

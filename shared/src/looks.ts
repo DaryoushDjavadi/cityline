@@ -7,7 +7,7 @@ export const LOOK_PAINTS: readonly { name: string; hex: number }[] = [
 ];
 export const LOOK_ROOFS = ["Spitzdach", "Flachdach", "Schrägdach", "Aufbau", "Dachgarten"] as const;
 /** Designs besides the first one, at most. */
-export const LOOK_FORMS_MAX = 5;
+export const LOOK_FORMS_MAX = 30;
 export const LOOK_SIGN_MAX = 14;
 /** Buildings painted with one command. */
 export const LOOK_CELLS_MAX = 24;
