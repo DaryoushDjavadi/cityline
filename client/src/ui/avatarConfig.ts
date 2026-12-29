@@ -1,5 +1,6 @@
 /** 0.197 / 0.202: Expressive modular stylized player avatar configuration & deterministic legacy fallback. */
 
+import { isArtId } from "../../../shared/src/art.ts";
 import { SHOP } from "../../../shared/src/wallet.ts";
 
 export type AvatarHairStyle =
@@ -44,6 +45,9 @@ export interface AvatarConfig {
   shoeStyle: AvatarShoeStyle;
   build: AvatarBuild;
   height: AvatarHeight;
+  /** Own paintings (art.ts) on the board and on the shirt. */
+  artBoard?: string;
+  artShirt?: string;
   /** "2nd" on the back for a few minutes after a lost race; never saved. */
   sticker?: boolean;
 }
@@ -322,6 +326,8 @@ export function sanitizeAvatarConfig(raw: unknown, fallbackSeed = "cityline"): A
     shoeStyle: AVATAR_SHOE_STYLES.some((b) => b.id === obj.shoeStyle) ? obj.shoeStyle! : "sneaker",
     build: AVATAR_BUILDS.some((b) => b.id === obj.build) ? obj.build! : "normal",
     height: AVATAR_HEIGHTS.some((b) => b.id === obj.height) ? obj.height! : "medium",
+    ...(isArtId(obj.artBoard) ? { artBoard: obj.artBoard } : {}),
+    ...(isArtId(obj.artShirt) ? { artShirt: obj.artShirt } : {}),
   };
 }
 
@@ -342,6 +348,8 @@ export function avatarKey(config: AvatarConfig): string {
     config.build,
     config.height,
     config.sticker ? "2nd" : "",
+    config.artShirt ?? "",
+    config.artBoard ?? "",
   ].join("-");
 }
 

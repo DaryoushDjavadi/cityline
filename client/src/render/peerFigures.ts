@@ -24,7 +24,7 @@ import type { GuestSeat } from "../walk/landGuestRide.ts";
 import { GUEST_ROOM, LAND_SIZE, LandCraft, LandGuest } from "./landCraft.ts";
 import { makeTowSled, placeSled, sledHook, type TowFriend } from "../walk/snowTow.ts";
 import { TowLine } from "./towLine.ts";
-import { BOARD_STYLES, wearBike, wearBoard } from "../walk/boardStyles.ts";
+import { knownDesign, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
 type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | "guest" | LandKind | WaterKind;
@@ -269,14 +269,15 @@ export class PeerFigures {
       if (gap > 1 || this.want.length() > 90) peer.drift.set(0, 0, 0);
       else peer.drift.lerp(this.want, 0.35);
     }
-    const board = Math.min(BOARD_STYLES.length - 1, pose.board ?? 0);
+    const board = knownDesign(pose.board);
     if (board !== peer.board) {
       peer.board = board;
-      if (peer.craft) peer.craft.wear(board);
-      else if (peer.land) peer.land.wear(board);
+      const art = config.artBoard ?? "";
+      if (peer.craft) peer.craft.wear(board, art);
+      else if (peer.land) peer.land.wear(board, art);
       else if (peer.guest) void 0;
-      else if (peer.bike) wearBike(peer.root, BIKE_PAINT, board);
-      else wearBoard(peer.root, board);
+      else if (peer.bike) wearBike(peer.root, BIKE_PAINT, board, art);
+      else wearBoard(peer.root, board, art);
     }
     peer.pose = pose;
     peer.seen = now;

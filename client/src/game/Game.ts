@@ -2,6 +2,9 @@ import { CitySolids } from "../walk/citySolids.ts";
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
 import { PhotoMode } from "../ui/photoMode.ts";
+import { Atelier } from "../ui/atelier.ts";
+import { Painter } from "../ui/painter.ts";
+import { myArt } from "../render/artTextures.ts";
 import { AlbumCard, albumCall } from "../ui/albumCard.ts";
 import { PlacesCard } from "../ui/placesCard.ts";
 import { LookCard } from "../ui/lookCard.ts";
@@ -59,7 +62,7 @@ import {
   loadDemoBuddyPref,
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
-import { avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { avatarShirtHex, avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { openGeneratorGame } from "../ui/generatorGame.ts";
 import { createHud, type HomeAct, type InspectStat, type InspectTrade, type InspectView, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
 import { wallet } from "./wallet.ts";
@@ -100,7 +103,7 @@ import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
 import { myKit, pickSort } from "../walk/snowKit.ts";
-import { ownedDesigns, sportGoals } from "../walk/sportGoals.ts";
+import { ownedDesigns, sportGoals, wearEverywhere, wornEverywhere } from "../walk/sportGoals.ts";
 import { liftStyleView } from "../ui/liftStylePanel.ts";
 import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
@@ -167,6 +170,7 @@ import {
   cityBuildingRot,
   cityRotYaw,
   LOOK_CELLS_MAX,
+  OWN_BOARD,
   defaultCityBuildingRot,
   computeSkiRunRoute,
   liftRuns,
@@ -883,7 +887,11 @@ export class Game {
     onBudget: (value) => this.setBudget(value),
     onGift: () => this.giveScholarship(),
     onRotate: () => this.rotateInspectedBuilding(),
-    onLook: () => { if (this.focus === "cell") this.openLook(this.selected); },
+    onLook: () => {
+      if (this.focus !== "cell") return;
+      if (this.city.services[this.selected] === ServiceKind.CityHall) this.atelier.show("flag");
+      else this.openLook(this.selected);
+    },
     onHire: (home, slot) => this.hire(home, slot),
     onHireAll: () => this.hireAll(this.selected),
     onTourismTrack: (home, slot, role) => this.setTourismTrack(home, slot, role),
@@ -1101,6 +1109,33 @@ export class Game {
     album: () => this.album.show(),
   });
   private readonly album = new AlbumCard({ city: () => this.albumCity(), name: () => this.cityLabel(), shoot: () => this.openPhoto() });
+  private readonly painter = new Painter();
+  private readonly atelier = new Atelier(this.painter, {
+    city: () => this.albumCity(),
+    me: () => this.hud.playerName(),
+    worn: (kind) => {
+      const look = this.ownAvatar();
+      if (kind === "flag") return this.city.progress?.flag ?? "";
+      return kind === "shirt" ? look?.artShirt ?? "" : wornEverywhere(OWN_BOARD) ? look?.artBoard ?? "" : "";
+    },
+    use: (kind, id) => {
+      playSfx("place");
+      if (kind === "flag") {
+        this.applyLocal({ type: "flag", art: id || null }, true);
+        return;
+      }
+      const look = { ...(this.ownAvatar() ?? defaultAvatarForSeed(this.myName())) };
+      delete look.sticker;
+      if (kind === "shirt") look.artShirt = id || undefined;
+      else if (id) look.artBoard = id;
+      this.updateCurrentProfileAvatar(look);
+      if (kind === "board") {
+        myArt.board = look.artBoard ?? "";
+        wearEverywhere(id ? OWN_BOARD : 0);
+      }
+    },
+    cloth: () => avatarShirtHex(this.ownAvatar() ?? defaultAvatarForSeed(this.myName())),
+  });
   private readonly lookCard = new LookCard({
     read: (cell) => this.city.progress?.looks?.[cell],
     stands: (cell) => this.playing && canLook(this.city, cell),
@@ -1862,6 +1897,7 @@ export class Game {
       void this.races.rode(values);
     };
     sportGoals.onShop = () => this.shop.open("board");
+    sportGoals.onPaint = () => { if (this.albumCity()) this.atelier.show("board"); else this.flash("Malen geht nur in einer eigenen Stadt."); };
     document.querySelector("#lobby-shop")?.addEventListener("click", () => this.shop.open());
     mountEyeSetting();
     this.bindInput();
@@ -2965,7 +3001,8 @@ export class Game {
     // 0.140: while the opaque sea chart still waits, render every third frame only (warms shaders,
     // leaves the main thread free for the load); full rate again before the crossfade.
     // Behind the loading screen a few frames are enough to warm up the shaders; the rest of the time loads the game
-    const every = splashCovers() ? 12 : voyageHolding() ? 3 : 1;
+    // Nothing of the town is to be seen behind the drawing table either
+    const every = this.painter.isOpen ? 30 : splashCovers() ? 12 : voyageHolding() ? 3 : 1;
     if (every === 1 || this.voyageTick++ % every === 0) this.view.render(this.camera.camera);
     voyageFrame();
     this.tickDemoBuddy(time);
@@ -5955,6 +5992,7 @@ export class Game {
       { title: "Einschienenbahn", also: "Bahn Zug Monorail Linie Haltestelle Schwebebahn mitfahren fahren", note: "Linien bauen, mitfahren, selbst steuern", run: () => this.trainCard.show(null) },
       { title: "Foto machen", also: "Fotomodus Bild Screenshot Kamera Postkarte ausblenden", note: "Alles ausblenden und abdrücken", run: () => this.openPhoto() },
       { title: "Fotoalbum", also: "Bilder Fotos Erinnerung Album", note: "Fotos aus dieser Stadt", run: () => this.album.show() },
+      { title: "Atelier", also: "malen zeichnen Design Brett Shirt Kleidung Flagge Sticker Graffiti selbst gemalt bemalen", note: "Brett, Shirt und Stadtflagge selbst malen", run: () => this.atelier.show() },
       { title: "Orte", also: "Lieblingsort Viertel Straße Name benennen merken Schild", note: "Hinspringen und Namen geben", run: () => this.placesCard.show() },
       { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
       { title: "Feste", also: "Fest Party Strandparty Stadtfest Konzert Weihnachtsmarkt Contest Feuerwerk Lagerfeuer feiern", note: "Etwas feiern", run: () => this.festCard.show(this.camera.target.x, this.camera.target.z) },
@@ -7462,6 +7500,7 @@ export class Game {
 
   private ownAvatar(): AvatarConfig | undefined {
     const look = listProfiles(localStorage).find((p) => p.id === this.profileId)?.avatar;
+    myArt.board = look?.artBoard ?? "";
     return look && (this.stickers.get("me") ?? 0) > performance.now() ? { ...look, sticker: true } : look;
   }
 
@@ -9218,6 +9257,7 @@ export class Game {
     if (!updated) return;
     this.hud.setProfiles(listProfiles(localStorage), updated.id);
     this.cloud.touchProfile(updated.id);
+    if (this.socket?.connected) this.socket.emit("look", { avatar: this.ownAvatar() });
     this.flash("Charakter gespeichert.");
   }
 
@@ -10371,7 +10411,8 @@ export class Game {
       budget: occupied && !isDeco(this.city.services[index]) ? cellBudget(this.city, index) : null,
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
       canRotate: canRotateCityCell(this.city, index),
-      canLook: canLook(this.city, index) && (!this.homeAt(index) || mayFurnish(this.homeAt(index)!, this.profileId, this.myName())),
+      ...(this.city.services[index] === ServiceKind.CityHall ? { lookText: "Flagge malen" } : {}),
+      canLook: (this.city.services[index] === ServiceKind.CityHall && this.albumCity() !== null) || canLook(this.city, index) && (!this.homeAt(index) || mayFurnish(this.homeAt(index)!, this.profileId, this.myName())),
     });
   }
 

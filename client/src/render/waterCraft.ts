@@ -1,6 +1,6 @@
 /** Jetski, dolphin, kite and sailing boat with their rider, for the player and for friends. +Z is the bow, y = 0 the water line. */
 import * as THREE from "three";
-import { BOARD_STYLES } from "../walk/boardStyles.ts";
+import { bikeTone } from "../walk/boardStyles.ts";
 import type { WaterKind } from "../walk/waterPhysics.ts";
 import { buildWakeboardRiderRig } from "../walk/wakeboardRide.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -122,8 +122,8 @@ export class WaterCraft {
   }
 
   /** Colours of the chosen design, 0 = as built. */
-  wear(design: number): void {
-    const main = design > 0 ? BOARD_STYLES[design]!.bike : null;
+  wear(design: number, art?: string): void {
+    const main = design > 0 ? bikeTone(design, art) : null;
     if (this.kind === "jetski") this.swap(this.hull!, jetskiCraft(main ?? HUE.brick, main === HUE.yellow ? HUE.plum : HUE.yellow));
     if (this.kind === "sail") {
       this.swap(this.hull!, boatHull(main ?? HUE.brick));
