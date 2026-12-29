@@ -1354,8 +1354,12 @@ export function createHud(events: HudControls): Hud {
         seenGoals = meta.goals ?? 0;
         return;
       }
-      quest.hidden = false;
       const goals = meta.goals ?? 0;
+      // The rank once reached counts: with people moving in and out the banner jumped back and forth
+      const reached = Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population));
+      // Everything done: the banner is gone for good
+      quest.hidden = currentGoal(goals) === null && !RANKS[reached + 1];
+      if (quest.hidden) hideQuestHint(false);
       const done = GOALS.filter((goal) => (goals & goal.bit) !== 0).length;
       const goal = currentGoal(goals);
       briefGoals.hidden = true;
@@ -1381,10 +1385,10 @@ export function createHud(events: HudControls): Hud {
           count: live.label,
           mini: `${done + 1}/${GOALS.length}`,
         });
-      } else if (RANKS[rankFor(meta.stats.population) + 1]) {
+      } else if (RANKS[reached + 1]) {
         // 0.140: after the 12 jobs the banner keeps a direction — the next city rank (its reward and perk).
         const population = meta.stats.population;
-        const next = RANKS[rankFor(population) + 1];
+        const next = RANKS[reached + 1];
         briefKicker.textContent = "Aufträge erledigt · Ausbau";
         briefTitle.textContent = `Nächster Rang: ${next.name}`;
         briefText.textContent = `Bring die Stadt auf ${money.format(next.at)} Einwohner. ${next.perk} Tagesaufgaben und Bestellungen bringen zusätzlich Geld.`;

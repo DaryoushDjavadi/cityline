@@ -166,6 +166,7 @@ export class SkateRide {
     this.script = null;
     this.camInit = false;
     this.camYaw = at.yaw;
+    this.shake = 0;
     this.stopTime = 0;
     try {
       this.best = Number(localStorage.getItem(BEST)) || 0;

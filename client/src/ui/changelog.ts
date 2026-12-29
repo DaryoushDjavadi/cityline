@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.251.0",
+    at: "29. Dez 2026, 01:49 Uhr",
+    title: "Weniger Gestupse, flüssigeres Bauen",
+    items: [
+      "Ziele beim Snowboarden, Wakeboarden, Skaten, Surfen und Pitbike: nur noch ein kleiner Stern links. Antippen zeigt Ziele und Board-Designs, die Karte klappt nicht mehr von selbst auf.",
+      "Wenn alle Aufträge geschafft sind und die Stadt Metropole ist, verschwindet das Auftrags-Schild. Es springt auch nicht mehr hin und her, wenn Leute weg- und zuziehen.",
+      "Die Zeitanzeige links ist viel kleiner.",
+      "Bauen ruckelt weniger: Ein Klick kostet nur noch etwa die Hälfte der Rechenzeit.",
+      "Park: Das Personal-Fenster ist wieder gut lesbar, auch am Handy im Querformat.",
+    ],
+  },
+  {
     version: "0.250.0",
     at: "29. Dez 2026, 01:24 Uhr",
     title: "Wellen-Ansicht, Kumpel folgen und Banden-Grind",
