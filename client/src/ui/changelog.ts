@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.249.0",
-    at: "28. Dez 2026, 00:55 Uhr",
+    at: "29. Dez 2026, 00:55 Uhr",
     title: "Meereswelt, Banden und größere Skateparks",
     items: [
       "Neu: die Meereswelt. Fische vom Tauchen behalten, begehbar mit mehreren Kameras",

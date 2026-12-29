@@ -4,6 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
+import { coastName } from "../render/surfForecast.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
@@ -30,7 +31,6 @@ import {
 } from "../render/surfWaves.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { softDotTexture } from "../render/softDot.ts";
-import { compassName } from "../../../shared/src/swell.ts";
 import { RideCam } from "./rideCam.ts";
 import { SurfGuideMarks, makeSurfGuide, pictureAngle, readSurfGuide, surfGuideText } from "./surfGuide.ts";
 
@@ -43,11 +43,6 @@ const VIEW_KEY = "cityline-surfview2";
 /** "★★★☆☆" */
 export function surfStars(stars: number): string {
   return "★".repeat(stars) + "☆".repeat(5 - stars);
-}
-
-/** Name of the coast a break lies on: "Nordküste". */
-export function coastName(spot: SurfBreakSpot): string {
-  return compassName(-spot.shoreDirX, spot.shoreDirZ).replace(/en$/, "") + "küste";
 }
 
 /** Low on the face the wave hardly pushes yet, right under the lip it is steep. */
