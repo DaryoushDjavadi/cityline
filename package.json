@@ -34,6 +34,7 @@
     "art-tests": "tsx scripts/art-tests.mts",
     "season-tests": "tsx scripts/season-tests.mts",
     "avenue-tests": "tsx scripts/avenue-tests.mts",
+    "passport-tests": "tsx scripts/passport-tests.mts",
     "come-back-tests": "tsx scripts/come-back-tests.mts",
     "graffiti-tests": "tsx scripts/graffiti-tests.mts",
     "update-tests": "tsx scripts/update-tests.mts",

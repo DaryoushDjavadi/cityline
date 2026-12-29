@@ -543,6 +543,8 @@ import { coopLog, coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
 import { Bell } from "../ui/bell.ts";
 import { AWAY_MS, changesSince, leaveBehind, leftBehind, type Left } from "../ui/comeBack.ts";
 import { Welcome } from "../ui/welcome.ts";
+import { FULL_COINS, Passport, STAMP_COINS, STAMPS } from "../ui/passport.ts";
+import { PassportCard, showStamp } from "../ui/passportCard.ts";
 import { loadSticks, stickSize } from "../ui/stickLook.ts";
 import { StickSheet } from "../ui/stickSettings.ts";
 import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
@@ -1133,7 +1135,10 @@ export class Game {
   private readonly homeSigns = new PlaceSigns();
   private readonly photo = new PhotoMode({
     title: () => this.cityLabel(),
-    shutter: () => playSfx("shutter"),
+    shutter: () => {
+      playSfx("shutter");
+      this.pass.did("photo");
+    },
     toggle: (on) => { this.view.peerFigures.nameless = on; },
     keep: async (image, text) => {
       const city = this.albumCity();
@@ -1148,6 +1153,13 @@ export class Game {
     take: () => this.unpackGift(),
     closed: (giftLeft) => { if (giftLeft) this.bell.add({ key: "gift", icon: "gift", title: "Dein Tagesgeschenk wartet", text: "Antippen zum Auspacken", open: () => this.greet(true) }); },
   });
+  private readonly pass: Passport = new Passport(() => localStorage, (stamp, full) => {
+    const coins = wallet.earn("goal", STAMP_COINS) + (full ? wallet.earn("rank", FULL_COINS) : 0);
+    showStamp(stamp, this.pass.count, full, coins);
+    this.bell.add({ icon: "good", title: `Stempel: ${stamp.title}`, text: `${this.pass.count} von ${STAMPS.length} im Entdeckerpass`, open: () => this.passCard.show() });
+  });
+  private readonly passCard = new PassportCard(this.pass, (id) => this.tryOut(id));
+  private passAt = 0;
   /** When this city may greet; 0 = done. */
   private greetAt = 0;
   private leftAt = 0;
@@ -1978,6 +1990,7 @@ export class Game {
     });
     mountCoinNote(() => this.shop.open());
     loadSticks();
+    document.querySelector("#open-pass")?.addEventListener("click", () => this.passCard.show());
     let sticks: StickSheet | null = null;
     document.querySelector("#open-sticks")?.addEventListener("click", () => (sticks ??= new StickSheet()).show());
     coopLog.add = (name, text, open) => this.bell.add({ key: `${name}|${text}`, icon: "friend", title: name, text, open });
@@ -5696,6 +5709,7 @@ export class Game {
       if (Math.hypot(goal.x - me.x, goal.z - me.z) < 14) {
         this.miniMap.goal = null;
         this.flash("Ziel erreicht!");
+        this.pass.did("goal");
         playSfx("goal");
       } else mates.push({ id: "ziel", name: "Ziel", color: "#d9482c", x: goal.x, y: Math.max(cityGroundY(this.city, goal.x, goal.z), SURF_WATER_Y) + 3, z: goal.z, pin: true });
     }
@@ -6189,6 +6203,7 @@ export class Game {
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
       { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
+      { title: "Entdeckerpass", also: "Stempel Aufgaben Quest Einstieg anfangen Hilfe lernen ausprobieren", note: `${this.pass.count} von ${STAMPS.length} Stempeln`, run: () => this.passCard.show() },
       { title: "Laden", also: "Geld Taler kaufen Shop Design Klamotten Spende Konto", note: `Du hast ${wallet.coins.toLocaleString("de-DE")} Taler`, run: () => this.shop.open() },
       { title: "Aufträge", also: "Quest Ziele Aufgaben Mission", note: "Was als Nächstes zählt", run: press("#open-brief") },
       { title: "Einstellungen", also: "Menü Optionen Settings", note: "Ton, Grafik und mehr", run: () => this.hud.setDemandOpen(true) },
@@ -7901,6 +7916,7 @@ export class Game {
     this.lastStats = meta.stats;
     this.watchPower();
     this.stepGreeting(meta);
+    this.stepPass();
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
     this.cityFb.update(this.city, this.view.policeStatus());
@@ -9481,6 +9497,7 @@ export class Game {
 
   private applyProfile(profile: PlayerProfile): void {
     this.profileId = profile.id;
+    this.pass.use(profile.id);
     wallet.use(profile.id, { send: (id, body) => this.cloud.wallet(id, body) });
     this.hud.setPlayerName(profile.name);
     this.hud.setLobby(true);
@@ -11000,6 +11017,56 @@ export class Game {
   private lastMood: PowerMood = "good";
 
   /** Says once what happens with the electricity, not again and again. */
+  // ---------------------------------------------------------------- passport
+
+  /** What is being done right now counts towards its stamp. */
+  private stepPass(): void {
+    const now = performance.now();
+    const dt = Math.min(1.5, (now - this.passAt) / 1000);
+    this.passAt = now;
+    if (!this.playing || this.pass.count >= STAMPS.length || this.replay.active) return;
+    const doing: [string, boolean][] = [
+      ["walk", this.walk.active],
+      ["car", this.landRide.active && this.landRide.body.kind === "car"],
+      ["skate", this.skateRide.active],
+      ["bike", this.pitbikeRide.active || (this.landRide.active && this.landRide.body.kind === "bmx")],
+      ["snow", this.snowboardRide.active],
+      ["surf", this.surfRide.active && this.surfRide.state.mode === "surfing"],
+      ["water", this.waterRide.active || this.wakeboardRide.active],
+      ["dive", Boolean(this.dive?.active)],
+      ["home", Boolean(this.homeView?.active)],
+      ["friend", this.mode === "multi" && this.peers.length > 1 && document.querySelector<HTMLElement>("#lobby")?.hidden === true],
+    ];
+    for (const [id, on] of doing) if (on) this.pass.did(id, dt);
+  }
+
+  private tryOut(id: string): void {
+    const harbor = this.city.services.indexOf(ServiceKind.Harbor);
+    if (id === "walk") this.enterWalkDefault();
+    else if (id === "goal") {
+      if (!this.walk.active) this.enterWalkDefault();
+      if (this.walk.active) this.miniMap.open();
+    } else if (id === "car") this.startLandRide("car");
+    else if (id === "skate") {
+      if (!this.walk.active) this.enterWalkDefault();
+      if (this.walk.active) this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI);
+    }
+    else if (id === "bike") this.startCityPitbike();
+    else if (id === "surf") this.startSurfing(harbor);
+    else if (id === "water") this.startWaterRide("jetski");
+    else if (id === "photo") this.openPhoto();
+    else if (id === "friend") this.setRosterOpen(true);
+    else if (id === "home") {
+      const own = (this.city.progress?.homes ?? []).find((home) => home.owner === this.profileId && homeStands(this.city, home));
+      if (own) this.enterHome(own);
+      else this.setTool("own_bungalow");
+    } else if (id === "snow") {
+      const lift = this.city.services.indexOf(ServiceKind.SkiLift);
+      if (lift >= 0) this.startSnowboarding(lift);
+      else this.flash("Dafür braucht die Stadt einen Skilift auf einem Berg.");
+    } else this.flash("Tippe lang aufs tiefe Meer und wähl Tauchen. Dafür brauchst du ein Boot am Hafen.");
+  }
+
   // ---------------------------------------------------------------- coming back
 
   private leftNow(meta: SimMeta): Left {
@@ -11035,7 +11102,7 @@ export class Game {
       since: back ? `Seit du ${agoText(old.at)} hier warst` : "",
       changes: back ? changesSince(old, this.leftNow(meta)) : [],
       friends: back ? this.lastPlayed.filter((friend) => friend.seen && friend.seen.at > old.at && friend.seen.city === this.cityLabel() && friend.name.toLocaleLowerCase("de-DE") !== me).map((friend) => friend.name).slice(0, 3) : [],
-      next: goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
+      next: !goal && back && this.pass.next ? { title: `Schon probiert? ${this.pass.next.title}`, text: `${this.pass.next.text} Noch ${STAMPS.length - this.pass.count} Stempel fehlen dir.`, open: () => this.passCard.show() } : goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
       gift,
     });
   }
