@@ -32,6 +32,7 @@ import { applyZoo, isHabitatKind } from "./zoo.ts";
 import { applySea } from "./sea.ts";
 import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyTrain, isRail } from "./monorail.ts";
+import { changePlaces } from "./places.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
@@ -1456,6 +1457,16 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     if (lines.length > 0) progress.trains = lines;
     else delete progress.trains;
     return result;
+  }
+
+  if (command.type === "place") {
+    const list = changePlaces(city.progress?.places ?? [], command.id, command.place);
+    if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    const progress = ensureProgress(city);
+    if (list.length > 0) progress.places = list;
+    else delete progress.places;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
   }
 
   if (command.type === "strip") {

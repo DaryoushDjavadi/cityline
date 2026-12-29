@@ -895,13 +895,23 @@ export function applySea(city: CityState, op: SeaOp): ApplyResult {
   return fail("rejected");
 }
 
+/** Metres in this tick: calm near the goal, up to four times as fast on a long way. */
+function boatPace(boat: { x: number; z: number; path: readonly number[] }): number {
+  let [x, z, left] = [boat.x, boat.z, 0];
+  for (let i = 0; i + 1 < boat.path.length; i += 2) {
+    left += Math.hypot(boat.path[i]! - x, boat.path[i + 1]! - z);
+    [x, z] = [boat.path[i]!, boat.path[i + 1]!];
+  }
+  return BOAT_SPEED * Math.min(4, Math.max(1, left / 90));
+}
+
 /** Sail boats along their paths and let treasure come back. Called every sim tick. */
 export function stepSea(city: CityState): void {
   const sea = city.progress?.sea;
   if (!sea) return;
   for (const boat of sea.boats) {
     if (boat.path.length >= 2) {
-      let budget = BOAT_SPEED;
+      let budget = boatPace(boat);
       while (budget > 0 && boat.path.length >= 2) {
         const tx = boat.path[0]!;
         const tz = boat.path[1]!;

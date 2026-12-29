@@ -14,7 +14,7 @@ export class MateCard {
   private el: HTMLElement | null = null;
   private shown = "";
 
-  constructor(private readonly on: { follow(): void; stop(): void; view(view: MateView): void }) {}
+  constructor(private readonly on: { follow(): void; jump(): void; stop(): void; view(view: MateView): void }) {}
 
   get open(): boolean {
     return this.el !== null;
@@ -56,7 +56,8 @@ export class MateCard {
       }
       button("stop", "Beenden", "stop");
     } else {
-      button("follow", "Folgen", "go");
+      button("jump", "Hinspringen", "go");
+      button("follow", "Folgen");
       button("stop", "Schließen");
     }
     this.el.replaceChildren(who, rows);
@@ -73,6 +74,7 @@ export class MateCard {
     if (!act) return;
     e.stopPropagation();
     if (act === "follow") this.on.follow();
+    else if (act === "jump") this.on.jump();
     else if (act === "stop") this.on.stop();
     else this.on.view(act as MateView);
   };

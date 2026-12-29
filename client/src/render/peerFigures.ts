@@ -74,6 +74,8 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class PeerFigures {
   readonly group = new THREE.Group();
+  /** In photos: no names above the heads. */
+  nameless = false;
   /** Where the picture is taken from, for the size of the signs. */
   readonly eye = new THREE.Vector3();
   private readonly peers = new Map<string, Peer>();
@@ -337,6 +339,7 @@ export class PeerFigures {
       // The sign stays upright above the head and readable from everywhere
       const far = this.eye.distanceTo(pos);
       const size = Math.min(9, Math.max(Math.min(0.34, far * 0.07), far * 0.034));
+      peer.sign.visible = !this.nameless;
       const ratio = peer.sign.userData.ratio as number;
       peer.sign.scale.set(size * ratio, size, 1);
       let top = TOP[peer.gear];

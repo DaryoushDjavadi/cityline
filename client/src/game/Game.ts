@@ -1,6 +1,10 @@
 import { CitySolids } from "../walk/citySolids.ts";
 import { MateCam } from "../walk/mateCam.ts";
 import { MateCard } from "../ui/mateCard.ts";
+import { PhotoMode } from "../ui/photoMode.ts";
+import { AlbumCard, albumCall } from "../ui/albumCard.ts";
+import { PlacesCard } from "../ui/placesCard.ts";
+import { PlaceSigns } from "../render/placeSigns.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
 import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
 import { surfReport } from "../ui/surfReport.ts";
@@ -357,6 +361,11 @@ import {
   stopProblem,
   trainChange,
   trainLines,
+  cleanPlace,
+  freePlaceId,
+  PLACE_KINDS,
+  PLACES_MAX,
+  type Place,
   trainProblem,
   trainTrack,
   type TrainLine,
@@ -962,6 +971,40 @@ export class Game {
       this.camera.focusNear(x, z, 150, 0.8, 0);
     },
   });
+  private readonly placeSigns = new PlaceSigns();
+  private readonly photo = new PhotoMode({
+    title: () => this.cityLabel(),
+    shutter: () => playSfx("shutter"),
+    toggle: (on) => { this.view.peerFigures.nameless = on; },
+    keep: async (image, text) => {
+      const city = this.albumCity();
+      if (!city) return "In dieser Stadt gibt es kein Album.";
+      const answer = await albumCall(city, { image, text, by: this.hud.playerName() });
+      return "why" in answer ? answer.why : null;
+    },
+    album: () => this.album.show(),
+  });
+  private readonly album = new AlbumCard({ city: () => this.albumCity(), name: () => this.cityLabel(), shoot: () => this.openPhoto() });
+  private readonly placesCard = new PlacesCard({
+    list: () => this.city.progress?.places ?? [],
+    here: () => ({ x: this.camera.target.x, z: this.camera.target.z, kind: 0 }),
+    fly: (place) => this.flyToPlace(place),
+    save: (id, name, kind, at) => {
+      const list = this.city.progress?.places ?? [];
+      const old = list.find((entry) => entry.id === id);
+      const { x, z } = at ?? old ?? this.camera.target;
+      const view: Place["view"] = kind === 0 ? old?.view ?? [this.camera.distance, this.camera.polar, this.camera.azimuth] : undefined;
+      const key = id ?? freePlaceId(list);
+      const place = cleanPlace({ id: key, name, kind, x, z, ...(view ? { view } : {}) });
+      if (!place || !this.applyLocal({ type: "place", id: key, place }).ok) {
+        this.flash(list.length >= PLACES_MAX ? "Mehr Orte passen nicht auf die Karte." : "Dieser Name geht nicht.");
+        return false;
+      }
+      playSfx("click");
+      return true;
+    },
+    drop: (id) => { this.applyLocal({ type: "place", id, place: null }); },
+  });
   private readonly skateBuilder = new SkateBuilder();
   private readonly runBuilder = new RunBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
@@ -1293,6 +1336,8 @@ export class Game {
       },
     });
     // On the phone the menu opens on top of the map: whatever lay there closes first.
+    document.querySelector("#open-photo")?.addEventListener("click", () => this.openPhoto());
+    document.querySelector("#open-places")?.addEventListener("click", () => this.placesCard.show());
     document.querySelector("#top-menu")?.addEventListener("click", () => {
       if (!isCompactHud()) return;
       this.onCompactPanel("menu");
@@ -1532,6 +1577,8 @@ export class Game {
     this.view.attach(this.seaLayer.group);
     this.view.attach(this.signals.group);
     this.view.attach(this.raceLayer.group);
+    this.placeSigns.groundAt = (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
+    this.view.attach(this.placeSigns.group);
     this.view.trains.groundAt = (x, z) => cityGroundY(this.city, x, z);
     this.view.trains.roofAt = (x, z) => this.solids.roofAt(x, z);
     this.races = this.makeRaces();
@@ -2723,6 +2770,9 @@ export class Game {
     this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
     this.signals.update(dt);
     this.raceLayer.update(this.camera.camera.position);
+    this.placeSigns.labels = !this.photo.active && !this.camera.walking;
+    this.placeSigns.show(this.city.progress?.places);
+    this.placeSigns.update(this.camera.camera, this.canvas.clientHeight);
     if (this.view.trains.driven.size > 0) this.checkTrainDrivers();
     this.seaLayer.sight.tall = this.canvas.clientHeight;
     this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
@@ -4656,7 +4706,7 @@ export class Game {
       return;
     }
     if (cameraDrag && event.button === 0) {
-      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.trainTap(event) || this.seaTap(event))) {
+      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.placeTap(event) || this.trainTap(event) || this.seaTap(event))) {
         this.anchor = null;
         return;
       }
@@ -4704,7 +4754,7 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event) || this.trainTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
+    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event) || this.placeTap(event) || this.trainTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -5030,7 +5080,7 @@ export class Game {
 
   /** What can be done at this place: on the water, on snow, on land. */
   /** An editor is open in which taps on the map set points or pieces. */
-  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active; }
+  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.photo.active; }
 
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
     if (this.laying) return;
@@ -5041,7 +5091,16 @@ export class Game {
     items.push(
       { id: "signal", label: "Signal", image: "signal", note: this.mode === "multi" ? "Alle sehen es" : "Feuerwerk", onPick: () => this.sendSignal(at.x, at.z) },
       { id: "race", label: "Rennen", image: "race", note: "Strecken und Herausforderungen", onPick: () => this.races.show() },
+      { id: "place", label: "Ort", image: "place", note: "Ort, Viertel oder Straße benennen", onPick: () => {
+        const road = cell && !water && this.city.roads[cellIndex(this.city, cell.x, cell.y)];
+        this.placesCard.name({ x: at.x, z: at.z, kind: road ? 2 : 0 });
+      } },
+      { id: "photo", label: "Foto", image: "photo", note: "Ohne Anzeigen, mit Album", onPick: () => this.openPhoto() },
       { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
+    );
+    const mate = this.mode === "multi" ? this.peers.find((peer) => peer.id !== this.playerId) : undefined;
+    if (mate) items.push(
+      { id: "friend", label: mate.name, image: "friend", note: "Hinspringen", onPick: () => this.jumpToMate(mate.id) },
     );
     const snow = water || !cell ? 0 : localSnowDepthMeters(this.city, at.x, at.z);
     const title = water ? (water.depth >= 12 ? "Tiefsee" : water.depth >= 6 ? "Meer" : "Flachwasser") : snow >= 0.15 ? "Schnee" : "Was jetzt?";
@@ -5068,6 +5127,58 @@ export class Game {
       items.splice(1, 0, { id: "snow", label: "Snowboard", image: "snow", note: "Hier abfahren", onPick: () => this.startSnowboarding(cellIndex(this.city, cell.x, cell.y), false, at) });
     }
     return items;
+  }
+
+  /** Beside the friend on foot, or above them with the map. */
+  private jumpToMate(id: string): void {
+    const peer = this.peers.find((entry) => entry.id === id);
+    if (!peer) return void this.flash("Die Person ist gerade nicht da.");
+    const pos = this.view.peerFigures.watch(id)?.pos;
+    const x = pos?.x ?? peer.lookX;
+    const z = pos?.z ?? peer.lookZ;
+    const beside = this.walk.active ? cityStreetStart(this.city, x, z, 14) : null;
+    this.mateShown = null;
+    this.setRosterOpen(false);
+    if (beside) {
+      this.exitSpecialModes();
+      this.commitWalkStart(beside.x, beside.z, beside.yaw);
+      return;
+    }
+    this.exitSpecialModes();
+    this.camera.focusNear(x, z, pos ? 55 : 138);
+  }
+
+  // ---------------------------------------------------------------- photos and places
+
+  private cityLabel(): string {
+    const id = this.activeCityId;
+    return (id && (readyTown(id)?.name || loadCitySlot(id, localStorage)?.name || id)) || "Cityline";
+  }
+
+  private albumCity(): string | null { return this.playing && this.mode === "multi" && this.playKind !== "level" ? this.activeCityId : null; }
+
+  private openPhoto(): void {
+    if (this.tool !== "inspect" && !this.walk.active) this.setTool("inspect");
+    this.hud.hideInspect();
+    this.focus = null;
+    this.photo.open();
+  }
+
+  private flyToPlace(place: Place): void {
+    if (this.walk.active || this.camera.walking) this.exitSpecialModes();
+    this.hud.hideInspect();
+    this.focus = null;
+    const [distance, polar, azimuth] = place.view ?? [place.kind === 1 ? 230 : 95, 0.72, undefined];
+    this.camera.focusNear(place.x, place.z, distance, polar, 4, azimuth);
+  }
+
+  private placeTap(event: PointerEvent): boolean {
+    if (this.laying || this.walk.active) return false;
+    const place = this.placeSigns.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect());
+    if (!place) return false;
+    playSfx("click");
+    this.placesCard.name(place);
+    return true;
   }
 
   /** Friends see a firework there and can fly to it. */
@@ -5370,7 +5481,9 @@ export class Game {
   private searchable(): SearchHit[] {
     const tools = new Map<number, string>(Object.entries(SERVICES).map(([tool, kind]) => [kind as number, tool]));
     const mates: SearchHit[] = this.mode === "multi" ? this.peers.filter((peer) => peer.id !== this.playerId).map((peer) => ({ id: `m${peer.id}`, kind: "person", title: peer.name, also: "Freund Mitspieler Koop", note: peer.doing ? `Mitspieler, ${peer.doing}` : "Mitspieler", mate: peer.id, far: 0 })) : [];
+    const places = (this.city.progress?.places ?? []).map((place): SearchHit => ({ id: `o${place.id}`, kind: "place", title: place.name, also: `${PLACE_KINDS[place.kind]} Ort`, note: PLACE_KINDS[place.kind]!, spot: place.id, far: 0 }));
     return [
+      ...places,
       ...placeHits(this.city, tools, this.camera.target),
       ...buildHits(BUILD_MENU, (item) => this.hud.toolLock(item.tool)),
       ...mates,
@@ -5397,6 +5510,9 @@ export class Game {
       { title: "Auf einem Delfin reiten", also: "Delfin Tier Meer tauchen", note: "Tauchen und springen", run: () => this.startWaterRide("dolphin") },
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
       { title: "Einschienenbahn", also: "Bahn Zug Monorail Linie Haltestelle Schwebebahn mitfahren fahren", note: "Linien bauen, mitfahren, selbst steuern", run: () => this.trainCard.show(null) },
+      { title: "Foto machen", also: "Fotomodus Bild Screenshot Kamera Postkarte ausblenden", note: "Alles ausblenden und abdrücken", run: () => this.openPhoto() },
+      { title: "Fotoalbum", also: "Bilder Fotos Erinnerung Album", note: "Fotos aus dieser Stadt", run: () => this.album.show() },
+      { title: "Orte", also: "Lieblingsort Viertel Straße Name benennen merken Schild", note: "Hinspringen und Namen geben", run: () => this.placesCard.show() },
       { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
@@ -5432,6 +5548,11 @@ export class Game {
   private searched(hit: SearchHit): void {
     if (hit.kind === "action") {
       this.searchActions().find((action) => action.title === hit.title)?.run();
+      return;
+    }
+    if (hit.spot) {
+      const place = this.city.progress?.places?.find((entry) => entry.id === hit.spot);
+      if (place) this.flyToPlace(place);
       return;
     }
     if (hit.tool) {
@@ -6715,7 +6836,7 @@ export class Game {
     const race = this.raceCall;
     if (race && (performance.now() > race.until || this.races.riding)) this.raceCall = null;
     else if (race) {
-      showCoopInvite({ key: `race:${Math.round(race.until)}`, text: race.text, button: "Mitfahren", join: () => {
+      showCoopInvite({ key: `race:${Math.round(race.until)}`, text: race.text, button: "Mitfahren", stay: true, join: () => {
         this.raceCall = null;
         race.join();
       } });
@@ -6726,7 +6847,7 @@ export class Game {
     const call = this.called;
     if (call && performance.now() - call.at > 14_000) this.called = null;
     else if (call && !busy && !this.walk.active && !this.snowboardRide.active) {
-      showCoopInvite({ key: `call:${Math.round(call.at)}`, text: `${call.name} ruft dich`, button: "Hinfliegen", join: () => {
+      showCoopInvite({ key: `call:${Math.round(call.at)}`, text: `${call.name} ruft dich`, button: "Hinfliegen", stay: true, join: () => {
         this.called = null;
         this.camera.focusNear(call.x, call.z);
       } });
@@ -7192,6 +7313,9 @@ export class Game {
     this.raceBuilder?.close(false);
     this.trainBuilder?.close(false);
     this.trainCard?.close();
+    this.photo?.close();
+    this.album?.close();
+    this.placesCard?.close();
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
@@ -8308,6 +8432,7 @@ export class Game {
   private mateShown: string | null = null;
   private readonly mateCard = new MateCard({
     follow: () => { if (this.mateShown) this.toggleFollow(this.mateShown); },
+    jump: () => { if (this.mateShown) this.jumpToMate(this.mateShown); },
     stop: () => {
       if (this.followId) this.stopFollow();
       this.mateShown = null;

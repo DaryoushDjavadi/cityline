@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.266.0",
+    at: "29. Dez 2026, 09:18 Uhr",
+    title: "Fotoalbum und Orte",
+    items: [
+      "Foto-Modus: Alle Anzeigen verschwinden, du schwenkst frei und drückst ab. Dazu fünf Farbstimmungen und ein Postkartenrahmen. Du findest ihn im Menü, im Auswahl-Rad und in der Suche.",
+      "Fotoalbum der Stadt: Klebe Fotos mit einem Satz ein. Alle, die hier spielen, sehen sie.",
+      "Orte: Merk dir schöne Blicke und gib Vierteln und Straßen einen Namen. Die Namen stehen auf der Karte und als Schild in der Stadt, die Suche findet sie auch.",
+      "Zu Freunden springen: per Karte über dem Freund oder im Auswahl-Rad. Zu Fuß landest du direkt daneben.",
+      "Einladungen wie „Paulus sitzt im Lift“ werden nach ein paar Sekunden zu einem kleinen runden Zeichen.",
+      "Das Forschungsboot fährt auf langen Strecken bis zu viermal so schnell.",
+    ],
+  },
+  {
     version: "0.265.0",
     at: "29. Dez 2026, 09:04 Uhr",
     title: "Einschienenbahn",

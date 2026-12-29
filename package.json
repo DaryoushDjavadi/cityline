@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.265.0",
+  "version": "0.266.0",
   "private": true,
   "workspaces": [
     "client",
@@ -13,6 +13,7 @@
     "harbor-tests": "tsx scripts/harbor-tests.ts",
     "harbor-traffic-tests": "tsx scripts/harbor-traffic-tests.ts",
     "monorail-tests": "tsx scripts/monorail-tests.ts",
+    "places-album-tests": "tsx scripts/places-album-tests.ts",
     "sim-tests": "tsx scripts/sim-tests.ts",
     "logistics-tests": "tsx scripts/logistics-tests.ts",
     "look-shots": "tsx scripts/look-shots.ts",

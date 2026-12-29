@@ -7,6 +7,7 @@ import { cleanSkateExt, cleanSkatePieces, cleanStreetPieces } from "./skatePiece
 import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
 import { cleanTrainLine } from "./monorail.ts";
+import { cleanPlace } from "./places.ts";
 import { cleanLiftName, MORE_RUNS } from "./progressState.ts";
 import { FUNPARK_COLORS } from "./funparkTune.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
@@ -288,6 +289,12 @@ export function parseCommand(raw: unknown): Command | null {
     if (!Number.isInteger(command.id) || (raw_ !== null && (!line || line.id !== command.id))) return null;
     return { type: "train", id: command.id as number, line };
   }
+  if (command.type === "place") {
+    const raw_ = (raw as { place?: unknown }).place;
+    const place = raw_ === null ? null : cleanPlace(raw_);
+    if (!Number.isInteger(command.id) || (raw_ !== null && (!place || place.id !== command.id))) return null;
+    return { type: "place", id: command.id as number, place };
+  }
   if (command.type === "terraform") {
     const rawTf = raw as { tx?: unknown; tz?: unknown; radius?: unknown; mode?: unknown; strength?: unknown; targetY?: unknown; material?: unknown };
     const mode = rawTf.mode;
@@ -515,7 +522,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "street" || command.type === "train") return [];
+  if (command.type === "terraform" || command.type === "street" || command.type === "train" || command.type === "place") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];

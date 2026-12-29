@@ -25,7 +25,7 @@ tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map(
 /** Teile für den Skatepark. */
 tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend"].map((kind) => `rad_${kind}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
@@ -205,6 +205,23 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
     round(rocket, 0, 0, 0, 0.42, 0.42, 1.7, RED, 16); round(rocket, 0, 0.1, 0, 0.43, 0.43, 0.36, WHITE, 16); round(rocket, 0, 1.2, 0, 0.02, 0.56, 0.8, YELLOW, 16); round(rocket, 0.3, -1.6, 0, 0.06, 0.06, 2.4, WOOD, 8);
     const star = (x: number, y: number, r: number, c: number) => { const s = new T.Shape(); for (let i = 0; i < 10; i += 1) { const a = i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; i ? s.lineTo(Math.sin(a) * q, Math.cos(a) * q) : s.moveTo(0, r); } const m = new T.Mesh(new T.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: false }), mat(c)); m.position.set(x, y, 0); m.rotation.y = 0.5; g.add(m); };
     star(-0.7, 1.5, 0.5, YELLOW); star(1.6, 0.5, 0.42, 0x2f9c9c); star(-1.2, -0.2, 0.32, 0xe8652d);
+  };
+  SCENES.rad_place = (g) => {
+    // Schild am Pfosten
+    round(g, 0, -0.5, 0, 0.13, 0.13, 3.6, PLUM, 12); round(g, 0, 1.4, 0, 0.2, 0.2, 0.2, YELLOW, 12);
+    box(g, 0.25, 0.7, 0.16, 2.3, 0.8, 0.16, WHITE); box(g, 0.25, 0.7, 0.2, 2.05, 0.58, 0.16, 0x2f9c9c);
+    box(g, -0.2, -0.3, 0.16, 1.9, 0.66, 0.16, WHITE); box(g, -0.2, -0.3, 0.2, 1.68, 0.44, 0.16, RED);
+    g.rotation.y = -0.45;
+  };
+  SCENES.rad_photo = (g) => {
+    box(g, 0, 0, 0, 2.7, 1.7, 0.95, RED); box(g, 0, 0.62, 0, 2.74, 0.5, 0.99, WHITE); box(g, -0.7, 1.02, 0, 0.8, 0.4, 0.7, PLUM); round(g, 0.85, 0.98, 0, 0.2, 0.2, 0.25, YELLOW, 16);
+    const lens = new T.Group(); lens.rotation.x = Math.PI / 2; lens.position.set(0.05, -0.08, 0.6); g.add(lens);
+    round(lens, 0, 0, 0, 0.72, 0.76, 0.5, PLUM, 28); round(lens, 0, 0.26, 0, 0.58, 0.58, 0.08, WHITE, 28); round(lens, 0, 0.3, 0, 0.48, 0.48, 0.08, 0x8fdde6, 28);
+    g.rotation.set(0.12, 0.5, 0);
+  };
+  SCENES.rad_friend = (g) => {
+    for (const [name, x, wave] of [["Mila", -0.42, -2.6], ["Jonas", 0.42, 2.6]] as const) { const rig = buildAvatarRig(defaultAvatarForSeed(name), { articulated: true }); const u = rig.userData as any; const arm = u[wave < 0 ? "rightArm" : "leftArm"]; if (arm) arm.rotation.z = wave; rig.position.x = x; g.add(rig); }
+    g.rotation.y = 0.35;
   };
   SCENES.rad_search = (g) => {
     const ring = new T.Mesh(new T.TorusGeometry(1, 0.2, 14, 36), mat(RED)); g.add(ring);

@@ -1,4 +1,5 @@
 import type { TrainLine } from "./monorail.ts";
+import type { Place } from "./places.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
@@ -244,6 +245,8 @@ export type Command =
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" }
   /** One line of the monorail as it stands after the change, null = gone. */
   | { type: "train"; id: number; line: TrainLine | null }
+  /** A named place as it stands after the change, null = gone. */
+  | { type: "place"; id: number; place: Place | null }
   | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
