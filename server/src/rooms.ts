@@ -50,7 +50,7 @@ interface Player {
   /** The last thing this player built, for "Rückgängig" with the full price. */
   /** Loads out of a mine this player may still bring up; fills again with time. */
   mineLoads?: { left: number; at: number };
-  lastBuild?: { cells: Set<number>; spent: number; at: number };
+  lastBuild?: { cells: Set<number>; spent: number; at: number; park?: boolean };
 }
 
 interface Room {
@@ -756,8 +756,14 @@ export function attachCityServer(io: Server): {
       // "Rückgängig" right after building gives the whole price back, as in a city of one's own
       const last = joined.player.lastBuild;
       joined.player.lastBuild = undefined;
-      if ((body as { undo?: unknown }).undo === true) {
-        if (last && Date.now() - last.at < UNDO_MS && result.applied.length > 0 && result.applied.every((cell) => last.cells.has(cell))) {
+      const zoo = command.type === "zoo" && result.ok ? command.zoo : null;
+      const undo = (body as { undo?: unknown }).undo === true;
+      if (zoo && undo) {
+        if (last?.park && zoo.op === "pclear" && Date.now() - last.at < UNDO_MS && zoo.cells.length === last.cells.size && zoo.cells.every((cell) => last.cells.has(cell))) joined.room.city.funds += Math.max(0, last.spent - Math.max(0, joined.room.city.funds - fundsBefore));
+      } else if (zoo && (zoo.op === "pbuild" || zoo.op === "fplace") && result.spent > 0) {
+        joined.player.lastBuild = { cells: new Set(zoo.op === "pbuild" ? zoo.cells : [zoo.tile]), spent: result.spent, at: Date.now(), park: true };
+      } else if (undo) {
+        if (last && !last.park && Date.now() - last.at < UNDO_MS && result.applied.length > 0 && result.applied.every((cell) => last.cells.has(cell))) {
           const share = result.applied.length / last.cells.size;
           joined.room.city.funds += Math.max(0, last.spent * share - Math.max(0, joined.room.city.funds - fundsBefore));
         }

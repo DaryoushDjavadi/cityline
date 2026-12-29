@@ -618,6 +618,10 @@ body[data-demand="closed"] #demand { display: none; }
 #tf-brush-bar .tf-chip { min-height: 38px; padding: 4px 11px; border: 0; border-radius: 8px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 14px; }
 #tf-brush-bar .tf-chip[aria-pressed="true"] { background: var(--ls-gelb); color: var(--ls-tinte); }
 .city-undo-pill { bottom: var(--bottom-ui, 90px); min-height: 44px; font-size: 14px; }
+body[data-park="on"] .city-undo-pill { z-index: 80; bottom: var(--park-undo, 230px); }
+/* Left of the zoom buttons */
+@media (min-width: 1000px) { body[data-park="on"] .city-undo-pill { right: 84px; } }
+.bcb-always { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--ls-tinte-2); font: 600 14px/1 var(--cl-text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .city-undo-pill b { color: var(--ls-rot-tief); }
 .city-undo-pill span { color: var(--ls-tinte-2); }
 #feed-ticker { left: max(16px, env(safe-area-inset-left)); bottom: var(--bottom-ui, 172px); width: 236px; padding: 8px 12px 9px; }

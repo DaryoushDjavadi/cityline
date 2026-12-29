@@ -1,7 +1,7 @@
 import { BASE_URL } from "../base.ts";
 import { CanvasSize } from "../render/canvasSize.ts";
 import type * as THREE from "three";
-import { mountBuildConfirmBar, type BuildConfirmBar } from "./buildConfirmBar.ts";
+import { BUILD_ASK_OFF, buildAsks, mountBuildConfirmBar, type BuildConfirmBar } from "./buildConfirmBar.ts";
 /**
  * Tierpark UI: the gate panel in the city ("Tierpark betreten") and the park level overlay with its
  * own canvas, top bar with stats, build bar (Gehege, Wege, Stände, Deko, Abriss), ghost previews,
@@ -169,6 +169,9 @@ import {
 
 export interface ParkHooks {
   command: (op: ZooOp) => void;
+  /** Shows "Rückgängig" for a moment: `back` undoes what was just done, `spent` comes back in full. */
+  offerUndo: (label: string, back: ZooOp, spent: number) => void;
+  undo: () => void;
   sound: (cue: Cue) => void;
   policeStatus?: () => PoliceIncidentStatus;
   onParkPoliceCalls?: (count: number) => void;
@@ -709,6 +712,11 @@ export class ParkView {
             this.hooks.flash("Nochmal Esc drücken: zurück in die Stadt");
           }
         }
+        return;
+      }
+      if (event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !this.ridePanel.editing) {
+        event.preventDefault();
+        if (!event.repeat) this.hooks.undo();
         return;
       }
       if (event.key === "Enter" && this.pending && !this.ridePanel.editing) {
@@ -1364,6 +1372,8 @@ export class ParkView {
     if (panel && sheet && !beside) bottom = Math.max(0, window.innerHeight - panel.top);
     if (staffOpen && compact) bottom = Math.max(bottom, window.innerHeight - this.staffPanel.el.getBoundingClientRect().top);
     this.scene.setInset(side, bottom, top.bottom);
+    // "Rückgängig" sits right above the build bar
+    document.body.style.setProperty("--park-undo", `${Math.round(bottom) + 12}px`);
     this.placeStaffPanel();
     this.placeSidePanel(this.board, this.boardOpen);
     if (!compact) this.placeSidePanel(this.pitbikePanel.el, this.pitbikePanel.open);
@@ -2265,8 +2275,16 @@ export class ParkView {
     }
     // Stands and benches face the path by themselves, or the way you turned them (R / ↻).
     const rot = ROTATABLE.includes(kind) && grid ? this.buildRot ?? (free.length === 1 ? autoRot(grid, free[0]) : null) : null;
-    this.hooks.command({ op: "pbuild", kind: tool as ParkBuild, cells: free, ...(rot !== null ? { rot } : {}) });
+    this.buildWithUndo({ op: "pbuild", kind: tool as ParkBuild, cells: free, ...(rot !== null ? { rot } : {}) }, free.length > 1 ? `${free.length} × ${nameOf(tool as PkItem)}` : nameOf(tool as PkItem), tool === "entrance" ? null : free);
     this.hooks.sound("place");
+  }
+
+  /** Builds and offers to take it back. */
+  private buildWithUndo(op: ZooOp, label: string, cells: number[] | null): void {
+    const before = this.city?.funds ?? 0;
+    this.hooks.command(op);
+    const spent = before - (this.city?.funds ?? 0);
+    if (spent > 0 && cells) this.hooks.offerUndo(label, { op: "pclear", cells }, spent);
   }
 
   /** 0.138: does the current tool place something that can be turned (stand, bench, flat ride, pitbike)? */
@@ -2969,7 +2987,7 @@ export class ParkView {
       const mid = this.scene.pick(window.innerWidth / 2, window.innerHeight * 0.42).tile;
       if (mid >= 0) {
         this.hover = mid;
-        if (window.matchMedia("(pointer: coarse)").matches && !this.walk.active) this.pending = { start: mid, end: mid };
+        if (window.matchMedia("(pointer: coarse)").matches && !this.walk.active && buildAsks()) this.pending = { start: mid, end: mid };
       }
     }
     this.preview();
@@ -2988,6 +3006,14 @@ export class ParkView {
   private setPending(start: number, end: number): void {
     this.pending = { start, end };
     this.hover = start;
+    if (!buildAsks()) {
+      // Straight away; what does not fit says why and leaves the tool in the hand
+      if (this.pendingStatus()?.ok !== false) return this.commitPending();
+      this.commitPending();
+      if (!this.moving) this.pending = null;
+      this.preview();
+      return;
+    }
     this.hooks.sound("click");
     this.preview();
   }
@@ -3093,6 +3119,7 @@ export class ParkView {
         onConfirm: () => this.commitPending(),
         onCancel: () => this.cancelPending(),
         onRotate: () => this.turnBuild(),
+        onAlways: () => this.notice(BUILD_ASK_OFF),
         bottomOffset: () => {
           const build = this.overlay.querySelector<HTMLElement>(".pk-build");
           const top = build && build.offsetParent ? build.getBoundingClientRect().top : window.innerHeight - 250;
@@ -3127,17 +3154,20 @@ export class ParkView {
     const tool = this.tool;
     if (moving) {
       const to = moving.flat ? this.flatAnchor(pending.start) : pending.start;
+      const park = this.zoo()?.park;
+      const rot = moving.flat ? flatAtTile(this.zoo()?.flats, moving.from)?.rot ?? 0 : park?.rot?.[moving.from];
       this.hooks.command({ op: "pmove", from: moving.from, to, ...(this.buildRot !== null ? { rot: this.buildRot } : {}) });
+      this.hooks.offerUndo("Verschoben", { op: "pmove", from: to, to: moving.from, ...(rot !== undefined ? { rot } : {}) }, 0);
       this.hooks.sound("place");
       this.moving = null;
       this.buildRot = null;
     } else if (tool && flatKindOf(tool)) {
       const anchor = this.flatAnchor(pending.start);
       this.pendingFlat = anchor;
-      this.hooks.command({ op: "fplace", kind: flatKindOf(tool)!, tile: anchor, ...(this.buildRot !== null && this.buildRot > 0 ? { rot: this.buildRot } : {}) });
+      this.buildWithUndo({ op: "fplace", kind: flatKindOf(tool)!, tile: anchor, ...(this.buildRot !== null && this.buildRot > 0 ? { rot: this.buildRot } : {}) }, nameOf(tool as PkItem), [anchor]);
       this.hooks.sound("place");
     } else if (tool && isHabitat(tool)) {
-      this.hooks.command({ op: "pbuild", kind: tool, cells: [this.anchorFor(pending.start)] });
+      this.buildWithUndo({ op: "pbuild", kind: tool, cells: [this.anchorFor(pending.start)] }, nameOf(tool as PkItem), [this.anchorFor(pending.start)]);
       this.hooks.sound("place");
     } else {
       this.commitDrag(pending.start, pending.end);
