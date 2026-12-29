@@ -18,6 +18,7 @@ import { Parkour, type ParkourInput, type ParkourTrick, type ParkourWorld } from
 import { lookSens } from "../game/devPrefs.ts";
 import { WalkBody, WALK_CAM_MAX, WALK_CAM_MIN } from "../walk/walkBody.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
+import type { Seat } from "../walk/homeSeats.ts";
 
 export interface WalkHost {
   /** Eye height above the ground and walking speed in world units per second. */
@@ -59,6 +60,8 @@ export interface WalkHost {
   solid?(x: number, z: number, y: number): boolean;
   /** Waving, dancing and so on. */
   gestures?: boolean;
+  /** Got up from a seat. */
+  onRise?(): void;
   /** The button for the thing right in front was pressed (see `offer`). */
   onOffer?: () => void;
 }
@@ -226,6 +229,7 @@ export class WalkMode {
 
   /** Which way the figure looks for the others (0 = +z). */
   get facing(): number {
+    if (this.seat) return this.seat.yaw;
     return this.body?.facing ?? this.yaw + Math.PI;
   }
 
@@ -237,6 +241,53 @@ export class WalkMode {
   private doing: GestureId | null = null;
   private doingTime = 0;
   private lent = false;
+  /** Sits or lies there until it wants to walk. */
+  seat: Seat | null = null;
+  private seatTime = 0;
+
+  sit(seat: Seat): void {
+    this.gesture(null);
+    this.seat = seat;
+    this.seatTime = 0;
+    this.doing = seat.pose;
+    this.doingTime = 0;
+    this.x = seat.x;
+    this.z = seat.z;
+    this.yaw = seat.yaw - Math.PI;
+    this.pitch = seat.pose === "chair" ? -0.05 : 0.12;
+    if (this.gestureBar) this.gestureBar.hidden = true;
+  }
+
+  rise(): void {
+    if (!this.seat) return;
+    this.seat = null;
+    if (this.body) this.body.head = 1.8;
+    this.gesture(null);
+    const free = this.host.rescue?.(this.x, this.z);
+    if (free) Object.assign(this, free);
+    this.host.onRise?.();
+  }
+
+  private updateSeat(dt: number, seat: Seat): void {
+    this.seatTime += dt;
+    this.doingTime += dt;
+    const { x, z } = this.input();
+    if (this.seatTime > 0.5 && Math.hypot(x, z) > 0.3) return this.rise();
+    this.yaw += ((this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0)) * dt * 1.8;
+    // Down onto it instead of there at once
+    const k = 1 - Math.exp(-dt * 9);
+    if (this.body) {
+      this.y = seat.y + this.host.eye;
+      this.body.facing = seat.yaw;
+      this.body.head = seat.pose === "chair" ? 1.75 : 0.95;
+      this.body.gesture = { id: seat.pose, time: this.doingTime };
+      this.body.update(dt, seat.x, seat.y, seat.z, this.yaw, this.pitch, this.camBack, this.host.solid ?? this.host.blocked, this.host.groundY);
+      const eye = this.body.eye;
+      return this.host.pose(eye.x, Math.max(eye.y, 0.7), eye.z, this.yaw, this.pitch);
+    }
+    this.y += (seat.eye.y - this.y) * k;
+    this.host.pose(seat.eye.x, this.y, seat.eye.z, this.yaw, this.pitch);
+  }
   private gestureBar: HTMLElement | null = null;
 
   /** What the others see of it. */
@@ -297,12 +348,13 @@ export class WalkMode {
 
   /** What the figure shows the others while it stands; walking on ends it. */
   gesture(id: GestureId | null): void {
+    if (id && this.seat) return;
     if (id && this.parkour && this.parkour.mode !== "ground") return;
     this.doing = id;
     this.doingTime = 0;
     const want = id !== null;
     // Nobody sees the own arms from inside: look from behind as long as it lasts
-    if (this.camBtn && want && id !== "spray" && !this.third) {
+    if (this.camBtn && want && id !== "spray" && id !== "throw" && !this.third) {
       this.lent = true;
       this.third = true;
       this.syncView();
@@ -407,6 +459,7 @@ export class WalkMode {
   exit(): void {
     if (!this.active) return;
     this.active = false;
+    this.seat = null;
     this.gesture(null);
     if (this.gestureBar) this.gestureBar.hidden = true;
     this.syncView();
@@ -566,6 +619,7 @@ export class WalkMode {
 
   update(dt: number): void {
     if (!this.active) return;
+    if (this.seat) return this.updateSeat(dt, this.seat);
     if (this.parkour) return this.updateParkour(dt, this.parkour);
     if (this.host.rescue && this.host.blocked(this.x, this.z)) {
       const free = this.host.rescue(this.x, this.z);

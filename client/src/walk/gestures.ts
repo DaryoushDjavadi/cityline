@@ -9,12 +9,15 @@ export const GESTURES = [
   { id: "point", name: "Zeigen", time: 3 },
   { id: "sit", name: "Hinsetzen", time: Infinity },
 ] as const;
-/** "spray" has no button: the graffiti sets it. */
-export type GestureId = (typeof GESTURES)[number]["id"] | "spray";
+/** Without a button: graffiti, a seat, a bed, a lounger, a throw at the basket. */
+const QUIET = ["spray", "chair", "lie", "lounge", "throw"] as const;
+export type GestureId = (typeof GESTURES)[number]["id"] | (typeof QUIET)[number];
 
 /** In the pose that travels to the friends, `trick` starts with this. */
 export const GESTURE_TAG = "@";
-export const gestureOf = (trick: string): GestureId | null => (trick === `${GESTURE_TAG}spray` ? "spray" : trick.startsWith(GESTURE_TAG) ? GESTURES.find((entry) => entry.id === trick.slice(1))?.id ?? null : null);
+export const gestureOf = (trick: string): GestureId | null => (trick.startsWith(GESTURE_TAG) ? GESTURES.find((entry) => entry.id === trick.slice(1))?.id ?? QUIET.find((id) => id === trick.slice(1)) ?? null : null);
+/** Hips above the feet, before scaling. */
+const HIP = 0.86;
 
 export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: number): void {
   const joints = rig.userData as Record<string, THREE.Object3D | undefined>;
@@ -33,6 +36,7 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
   let low = 0;
   let turn = 0;
   let side = 0;
+  let back = 0;
   both("Leg", 0, 0.05);
   both("Knee", 0.04);
   both("Ankle", 0);
@@ -83,6 +87,34 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     set("rightElbow", -0.04);
     set("leftArm", -0.2, -0.5);
     set("leftElbow", -1.5);
+  } else if (id === "chair") {
+    // The place itself carries the hips, see homeSeats
+    set("spine", -0.06 + Math.sin(time * 1.4) * 0.015);
+    both("Leg", -1.5, 0.12);
+    both("Knee", 1.42);
+    both("Arm", -0.42, 0.12);
+    both("Elbow", -0.85);
+  } else if (id === "lie" || id === "lounge") {
+    back = 1;
+    const up = id === "lounge";
+    set("spine", (up ? 0.6 : 0.07) + Math.sin(time * 1.2) * 0.014);
+    both("Leg", up ? -0.06 : 0, 0.07);
+    set("rightKnee", up ? 0.5 : 0.05);
+    if (up) set("rightLeg", -0.42, 0.07);
+    // Hands behind the head in the sun, at the sides in bed
+    both("Arm", up ? -2.55 : -0.1, up ? 0.5 : 0.2);
+    both("Elbow", up ? -1.9 : -0.25);
+  } else if (id === "throw") {
+    // Up over the head and after the ball
+    const go = Math.min(1, time / 0.16);
+    low = 0.1 * (1 - go);
+    set("spine", 0.08 - 0.1 * go);
+    both("Leg", -0.35 * (1 - go), 0.06);
+    both("Knee", 0.6 * (1 - go));
+    set("rightArm", -1.9 - 0.75 * go, 0.05);
+    set("rightElbow", -1.5 * (1 - go) - 0.1);
+    set("leftArm", -1.7 - 0.5 * go, -0.1);
+    set("leftElbow", -1.1 * (1 - go) - 0.35);
   } else {
     low = 0.46;
     set("spine", 0.02 + Math.sin(time * 1.4) * 0.02);
@@ -91,6 +123,6 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     both("Arm", -0.75, 0.12);
     both("Elbow", -0.55);
   }
-  rig.rotation.set(0, turn, 0);
-  rig.position.set(side, -low * rig.scale.y, 0);
+  rig.rotation.set(back * -Math.PI / 2, turn, 0);
+  rig.position.set(side, -low * rig.scale.y, back * HIP * rig.scale.y);
 }

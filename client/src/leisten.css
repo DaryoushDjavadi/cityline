@@ -1771,6 +1771,25 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
 .hm-ring button { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 12px; font: 700 15px/1.1 var(--cl-text); color: var(--ls-tinte); background: rgba(56, 45, 54, .1); }
 .hm-ring [data-act="let"] { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
 .hm-list p { margin: 0; padding: 14px 6px; font-size: 16px; }
+.hm-music { position: absolute; left: 50%; bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px)); z-index: 4; display: grid; gap: 10px; width: min(440px, calc(100vw - 24px)); padding: 12px 14px 16px; transform: translateX(-50%); border-radius: 16px; background: var(--ls-karte); box-shadow: 0 6px 0 rgba(56, 45, 54, 0.28); pointer-events: auto; }
+.hm-music header { display: flex; align-items: center; justify-content: space-between; }
+.hm-music header b { font: 400 20px/1.1 var(--cl-sign); }
+#home-hud .hm-music header button { width: 44px; border-radius: 12px; background: transparent; font-size: 24px; }
+.hm-songs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#home-hud .hm-songs button, #home-hud .hm-row button { padding: 8px 10px; border-radius: 10px; background: #efe1ca; }
+#home-hud .hm-songs button[aria-pressed="true"] { background: #2f7f7f; color: #fff; }
+.hm-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.hm-row button { flex: 1 1 auto; }
+#home-hud .hm-row .hm-party { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
+#home-hud .hm-row .hm-party[aria-pressed="true"] { background: var(--ls-pflaume); box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
+.hm-music p { margin: 0; font-size: 14px; }
+.hm-throw { position: absolute; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 6px; width: min(320px, calc(100vw - 260px)); min-width: 190px; transform: translateX(-50%); }
+.hm-throw b { margin-top: 6px; padding: 4px 12px; white-space: nowrap; border-radius: 10px; background: rgba(56, 45, 54, 0.82); color: #fff8ea; font-size: 15px; font-variant-numeric: tabular-nums; text-align: center; }
+@media (max-width: 760px) and (min-height: 521px) { .hm-throw { bottom: calc(272px + env(safe-area-inset-bottom)); } }
+@media (max-height: 520px) { .hm-throw { bottom: calc(62px + env(safe-area-inset-bottom)); } }
+.hm-bar { position: relative; width: 100%; height: 22px; border-radius: 11px; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); overflow: hidden; }
+.hm-bar i { position: absolute; top: 0; bottom: 0; left: var(--from); width: var(--wide); background: #5c9a42; }
+.hm-bar u { position: absolute; top: 0; bottom: 0; left: calc(var(--at) - 3px); width: 6px; border-radius: 3px; background: var(--ls-rot); }
 .hm-top { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); display: flex; gap: 8px; }
 .hm-top button { padding: 8px 16px; border-radius: 12px; background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
 #home-hud .hm-edit { background: #2f9c9c; color: #fff; box-shadow: 0 4px 0 #1f7272; }

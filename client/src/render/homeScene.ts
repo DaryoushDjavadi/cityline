@@ -1,5 +1,6 @@
 /** Inside the own home: rooms, garage and the garden with its pool. Floor plan and furniture come from shared/home.ts. */
 import * as THREE from "three";
+import { HomeParty, PARTY_LIGHTS } from "./homeParty.ts";
 import {
   FIXED, HOME_WALLS, PIECE_PAINTS, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, pieceBox, roomAt, type Home, type HomePiece, type RoomId,
 } from "../../../shared/src/index.ts";
@@ -87,7 +88,13 @@ interface Standing {
   kick: number;
 }
 
+const LAMP = 0xffc98a;
+
 export class HomeScene {
+  readonly party = new HomeParty();
+  private readonly balls = new Map<string, THREE.Group>();
+  private indoors = true;
+  private dancing: { bpm: number } | null = null;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.08, 260);
   readonly people = new THREE.Group();
@@ -123,7 +130,7 @@ export class HomeScene {
   private readonly flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   constructor(private readonly renderer: THREE.WebGLRenderer, low: boolean, avatar: AvatarConfig) {
-    this.scene.add(this.people, this.wallsGroup, this.roof, this.furniture, this.decor, this.hemi, this.sun, this.sun.target);
+    this.scene.add(this.party.group, this.people, this.wallsGroup, this.roof, this.furniture, this.decor, this.hemi, this.sun, this.sun.target);
     this.sun.position.set(-13, 21, -24);
     this.sun.target.position.set(-1, 0, -5);
     this.sun.castShadow = !low;
@@ -133,7 +140,7 @@ export class HomeScene {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.03;
     for (const [x, y, z, far] of [[-3.5, 2.05, 0, 12], [-5.5, 2.05, 7, 9], [0.5, 2.05, 7, 8], [7.5, 2.1, 5, 12], [-3, 2.4, -6.2, 13]] as const) {
-      const lamp = new THREE.PointLight(0xffc98a, 0, far, 1.5);
+      const lamp = new THREE.PointLight(LAMP, 0, far, 1.5);
       lamp.position.set(x, y, z);
       this.lamps.push(lamp);
       this.scene.add(lamp);
@@ -635,15 +642,65 @@ export class HomeScene {
     return best;
   }
 
+  /** Lights down and colours on, or back to the evening before. */
+  setParty(song: { bpm: number } | null): void {
+    if (song === this.dancing) return;
+    this.dancing = song;
+    this.night = -1;
+    if (!song) for (const lamp of this.lamps) lamp.color.setHex(LAMP);
+  }
+  /** Beat of the song in the lamps, spots of the mirror ball, dancers. */
+  frameParty(dt: number, time: number, ball: HomePiece | null): void {
+    if (!this.dancing) return;
+    const { bpm } = this.dancing;
+    const beat = (time * bpm) / 60;
+    const pulse = 0.55 + 0.45 * Math.exp(-(beat % 1) * 3);
+    this.lamps.forEach((lamp, i) => {
+      if (i === 3) return;
+      lamp.color.setHex(PARTY_LIGHTS[(Math.floor(beat / 2) + i * 2) % PARTY_LIGHTS.length]!);
+      lamp.intensity = (i === 0 ? 26 : 13) * pulse;
+    });
+    this.party.update(dt, time, bpm, ball);
+  }
+
+  /** A basketball somewhere, null takes it away. */
+  ball(id: string, at: { x: number; y: number; z: number } | null, roll = 0): void {
+    let ball = this.balls.get(id);
+    if (!at) {
+      if (!ball) return;
+      this.balls.delete(id);
+      this.scene.remove(ball);
+      return disposeObject3D(ball);
+    }
+    if (!ball) {
+      ball = new THREE.Group();
+      const skin = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), new THREE.MeshStandardMaterial({ color: 0xe8652d, roughness: 0.7 }));
+      const seam = new THREE.MeshBasicMaterial({ color: 0x4a2f33 });
+      skin.castShadow = true;
+      ball.add(skin);
+      for (const [x, y] of [[0, 0], [Math.PI / 2, 0], [0, Math.PI / 2]] as const) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1195, 0.0028, 5, 28), seam);
+        ring.rotation.set(x, y, 0);
+        ball.add(ring);
+      }
+      this.balls.set(id, ball);
+      this.scene.add(ball);
+    }
+    ball.position.set(at.x, at.y, at.z);
+    ball.rotation.set(-roll, roll * 0.3, 0);
+  }
+
   setNight(night: number): void {
     if (Math.abs(night - this.night) < 0.01) return;
     this.night = night;
     const day = 1 - night;
     this.hemi.color.setHex(0xfff3e2).lerp(new THREE.Color(0x7f86c8), night);
     this.hemi.groundColor.setHex(0xf2d9b6).lerp(new THREE.Color(0x54405a), night);
-    this.hemi.intensity = 0.62 + 1.4 * day;
+    // Dark for the coloured lights, but only for whoever is inside
+    const dim = this.dancing && this.indoors ? 0.3 + night * 0.25 : 1;
+    this.hemi.intensity = (0.62 + 1.4 * day) * dim;
     this.sun.color.setHex(0xffdcae).lerp(new THREE.Color(0x9fb0ff), night);
-    this.sun.intensity = 0.55 + 2.75 * day;
+    this.sun.intensity = (0.55 + 2.75 * day) * dim;
     const inside = [9, 6, 5, 8, 7];
     this.lamps.forEach((lamp, i) => { lamp.intensity = inside[i]! * (i === 4 ? night : 0.3 + night * 1.5); });
     this.bulbs.color.setHex(0xffe2a8).multiplyScalar(0.75 + night * 0.35);
@@ -685,6 +742,10 @@ export class HomeScene {
     // Eyes get used to the light: brighter indoors by day
     const eye = this.want.eye;
     const inside = !this.editing && eye.z > -4 && eye.x < 12;
+    if (inside !== this.indoors) {
+      this.indoors = inside;
+      if (this.dancing) this.night = -1;
+    }
     const light = inside ? 1.34 - this.night * 0.2 : 1;
     this.light += (light - this.light) * (this.time < 0.3 ? 1 : 1 - Math.exp(-dt * 3));
     this.renderer.toneMappingExposure = this.light;
@@ -723,6 +784,7 @@ export class HomeScene {
 
   dispose(): void {
     this.sun.shadow.dispose();
+    this.party.stop();
     this.floorMat.map?.dispose();
     this.scene.traverse((node) => {
       const mat = (node as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined;

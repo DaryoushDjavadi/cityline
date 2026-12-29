@@ -135,6 +135,8 @@ export class WalkBody {
   /** Set by the walk while a gesture is shown. */
   gesture: { id: GestureId; time: number } | null = null;
   private back = 0.4;
+  /** The camera turns around this point above the feet. */
+  head = 1.8;
   private lastX: number;
   private lastZ: number;
 
@@ -177,7 +179,7 @@ export class WalkBody {
     const bx = Math.sin(yaw) * cp + Math.cos(yaw) * 0.13;
     const bz = Math.cos(yaw) * cp - Math.sin(yaw) * 0.13;
     const by = 0.1 - Math.sin(pitch);
-    const top = y + 1.8;
+    const top = y + this.head;
     let free = 0;
     for (let d = STEP; d <= distance; d += STEP) {
       const cx = x + bx * d;
