@@ -44,6 +44,8 @@ export interface AvatarConfig {
   shoeStyle: AvatarShoeStyle;
   build: AvatarBuild;
   height: AvatarHeight;
+  /** "2nd" on the back for a few minutes after a lost race; never saved. */
+  sticker?: boolean;
 }
 
 export interface SwatchOption {
@@ -339,6 +341,7 @@ export function avatarKey(config: AvatarConfig): string {
     config.shoeStyle,
     config.build,
     config.height,
+    config.sticker ? "2nd" : "",
   ].join("-");
 }
 

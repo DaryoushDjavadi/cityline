@@ -5,7 +5,8 @@ import path from "node:path";
 import type { Express, Request, Response } from "express";
 import { isReadyMade } from "../../shared/src/showTowns.ts";
 import { OPEN_PROFILES, cleanCloudCode, cleanOpenKey, type CloudCity, type CloudDoc, type OpenProfile } from "../../shared/src/cloudCode.ts";
-import { applyWallet, cleanWallet, cleanWalletOps } from "../../shared/src/wallet.ts";
+import { applyWallet, cleanWallet, cleanWalletOps, type Wallet } from "../../shared/src/wallet.ts";
+import { raceRequest } from "./races.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity, type CitySave } from "../../shared/src/save.ts";
 
@@ -15,7 +16,7 @@ const MAX_CITY_CHARS = 1_600_000;
 /** New profiles per hour for the whole server: far more than ever needed, but no one can fill the storage. */
 const MAX_NEW_PER_HOUR = 200;
 
-export function attachProfiles(app: Express, dataDir: string, giveToCity: (code: string, euros: number) => boolean = () => false): void {
+export function attachProfiles(app: Express, dataDir: string, giveToCity: (code: string, euros: number) => boolean = () => false): (city: string) => void {
   const dir = path.join(dataDir, "profiles");
   let created: number[] = [];
 
@@ -25,6 +26,9 @@ export function attachProfiles(app: Express, dataDir: string, giveToCity: (code:
   const cityFile = (key: string, id: string): string => path.join(dir, `${key}.${id}.city.json`);
 
   const walletFile = (key: string): string => path.join(dir, `${key}.geld.json`);
+
+  const raceFile = (city: string): string => path.join(dataDir, "races", `${city}.json`);
+  const readWallet = (key: string): Wallet => cleanWallet(existsSync(walletFile(key)) ? JSON.parse(readFileSync(walletFile(key), "utf8")) : null);
 
   const write = (file: string, text: string): void => {
     mkdirSync(dir, { recursive: true });
@@ -148,11 +152,41 @@ export function attachProfiles(app: Express, dataDir: string, giveToCity: (code:
     if (!existsSync(docFile(key))) return bad(response, 404, "missing");
     const device = typeof body.device === "string" && /^[a-z0-9]{4,16}$/.test(body.device) ? body.device : null;
     if (!device) return bad(response, 400, "bad_device");
-    const wallet = cleanWallet(existsSync(walletFile(key)) ? JSON.parse(readFileSync(walletFile(key), "utf8")) : null);
+    const wallet = readWallet(key);
     const ops = cleanWalletOps(body.ops);
     for (const op of ops) applyWallet(wallet, op, device, Date.now(), (code, euros) => giveToCity(cleanRoom(code) ?? "", euros));
     if (ops.length > 0) write(walletFile(key), JSON.stringify(wallet));
     response.json({ ok: true, wallet });
+  });
+
+  /** Races of a city, with stakes from the wallets. */
+  route("race", (body, key, response) => {
+    const doc = existsSync(docFile(key)) ? read(key) : null;
+    if (!doc) return bad(response, 404, "missing");
+    const city = cleanRoom(body.city);
+    if (!city) return bad(response, 400, "bad_city");
+    const file = raceFile(city);
+    const name = typeof doc.profile?.name === "string" && doc.profile.name.trim() ? doc.profile.name.trim().slice(0, 24) : "Spieler";
+    response.json(raceRequest({
+      read: () => (existsSync(file) ? readFileSync(file, "utf8") : null),
+      write: (_city, text) => {
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(`${file}.tmp`, text, "utf8");
+        renameSync(`${file}.tmp`, file);
+      },
+      take: (who, amount) => {
+        const wallet = readWallet(who);
+        if (wallet.coins < amount) return false;
+        wallet.coins -= amount;
+        write(walletFile(who), JSON.stringify(wallet));
+        return true;
+      },
+      pay: (who, amount) => {
+        const wallet = readWallet(who);
+        wallet.coins += amount;
+        write(walletFile(who), JSON.stringify(wallet));
+      },
+    }, city, key, name, body, Date.now()));
   });
 
   app.get("/api/profiles", (_request: Request, response: Response) => {
@@ -184,4 +218,16 @@ export function attachProfiles(app: Express, dataDir: string, giveToCity: (code:
     list.sort((a, b) => b.at - a.at);
     response.json(list.slice(0, 60).map(({ at: _at, ...entry }) => entry));
   });
+
+  // The city is gone: its races as well. Open stakes stay in the file and go back when anybody asks again.
+  return (city) => {
+    const file = raceFile(city);
+    try {
+      if (!existsSync(file)) return;
+      const book = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+      writeFileSync(file, JSON.stringify({ ...book, races: [], ghosts: {} }), "utf8");
+    } catch (error) {
+      console.error("[races]", city, error);
+    }
+  };
 }

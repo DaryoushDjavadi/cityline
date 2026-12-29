@@ -25,6 +25,8 @@ const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1,
 /** Eyes above the feet, the board or the seat. */
 const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye };
 const GONE_MS = 8000;
+/** Figure of a ride that was recorded in a race. */
+export const GHOST_ID = "geist";
 const PARKOUR: readonly ParkourMode[] = ["air", "climb", "wall", "roll", "crash"];
 /** Same first look as the bike of the player. */
 const BIKE_PAINT = 0xd94b26;
@@ -99,7 +101,7 @@ export class PeerFigures {
     const now = performance.now();
     const out: { id: string; name: string; x: number; y: number; z: number }[] = [];
     for (const [id, { pose, name, gear, seen }] of this.peers) {
-      if (gear !== "angel" && now - seen < 4000 && Math.hypot(pose.x - x, pose.z - z) < range) out.push({ id, name, x: pose.x, y: pose.y, z: pose.z });
+      if (id !== GHOST_ID && gear !== "angel" && now - seen < 4000 && Math.hypot(pose.x - x, pose.z - z) < range) out.push({ id, name, x: pose.x, y: pose.y, z: pose.z });
     }
     return out;
   }
@@ -116,7 +118,7 @@ export class PeerFigures {
     let dist = 45;
     for (const [id, peer] of this.peers) {
       const d = Math.hypot(peer.pos.x - x, peer.pos.z - z);
-      if (peer.gear !== "jetski" || d > dist) continue;
+      if (peer.gear !== "jetski" || id === GHOST_ID || d > dist) continue;
       [best, who, dist] = [peer, id, d];
     }
     return best && { id: who, name: best.name, x: best.pos.x, z: best.pos.z, yaw: best.yaw, speed: best.pose.speed };
@@ -168,6 +170,7 @@ export class PeerFigures {
     }
     if (!peer) {
       peer = this.build(gear, look, config, pose);
+      if (pose.playerId === GHOST_ID) this.fade(peer.root);
       this.peers.set(pose.playerId, peer);
     }
     const now = performance.now();
@@ -205,7 +208,22 @@ export class PeerFigures {
 
   /** Whoever left the room is gone at once. */
   keep(living: ReadonlySet<string>): void {
-    for (const id of [...this.peers.keys()]) if (!living.has(id)) this.remove(id);
+    for (const id of [...this.peers.keys()]) if (id !== GHOST_ID && !living.has(id)) this.remove(id);
+  }
+
+  /** The ghost of a race can be looked through. */
+  private fade(root: THREE.Object3D): void {
+    root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const thin = (material: THREE.Material): THREE.Material => {
+        const copy = material.clone();
+        copy.transparent = true;
+        copy.opacity = 0.45;
+        return copy;
+      };
+      node.material = Array.isArray(node.material) ? node.material.map(thin) : thin(node.material as THREE.Material);
+      node.castShadow = false;
+    });
   }
 
   private build(gear: Gear, look: string, config: AvatarConfig, pose: SnowboardPosePayload): Peer {

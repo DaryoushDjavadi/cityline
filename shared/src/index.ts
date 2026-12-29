@@ -69,3 +69,4 @@ export * from "./showPark.ts";
 export * from "./showTowns.ts";
 export * from "./cloudCode.ts";
 export * from "./wallet.ts";
+export * from "./race.ts";

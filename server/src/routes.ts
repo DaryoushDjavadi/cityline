@@ -99,13 +99,14 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
       response.status(404).json({ ok: false, reason: "missing" });
       return;
     }
+    clearRaces(code);
     response.json({ ok: true, code });
   });
 
   const FEEDBACK_DATA_DIR = process.env.DATA_DIR
     ? path.resolve(process.env.DATA_DIR)
     : storageInfo().directory;
-  attachProfiles(app, FEEDBACK_DATA_DIR, (code, euros) => city.donate(code, euros));
+  const clearRaces = attachProfiles(app, FEEDBACK_DATA_DIR, (code, euros) => city.donate(code, euros));
   const FEEDBACK_STATUS_FILE = path.join(FEEDBACK_DATA_DIR, "feedback-status.json");
 
   function loadFeedbackStatus(): FeedbackStatusMap {

@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.264.0",
+    at: "29. Dez 2026, 08:34 Uhr",
+    title: "Rennen gegen Freunde",
+    items: [
+      "Eigene Rennstrecken: Start und Tore setzen, verschieben und benennen. Für Skateboard, Pitbike, Snowboard, Jetski und zu Fuß",
+      "Freunde herausfordern, auch wenn sie gerade nicht da sind: Sie fahren später gegen deinen Geist",
+      "Drei Arten: Rennen auf Zeit, Punkteduell und S.K.A.T.E. (Tricks nachmachen)",
+      "Auf Wunsch um Taler aus dem eigenen Geldbeutel, der Sieger bekommt alles",
+      "Gemeinsamer Start mit Countdown, Bestenliste je Strecke und Sofort nochmal",
+      "Wer Zweiter wird, trägt ein paar Minuten den Aufkleber 2nd auf dem Rücken",
+      "Zu finden im Auswahl-Rad und über die Suche unter Rennen",
+    ],
+  },
+  {
     version: "0.263.0",
     at: "29. Dez 2026, 08:08 Uhr",
     title: "Trick-Liste und Schwierigkeit",

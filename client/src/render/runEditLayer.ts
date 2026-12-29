@@ -64,10 +64,10 @@ export class RunEditLayer {
   private arrow: THREE.Sprite | null = null;
 
   /** Heights are read from the ground as it lies now; a raised point shows its new height already while it is dragged. */
-  show(city: CityState | null, points: RunPoints | null, chosen: number, laid: RunPoints | null, camera: THREE.PerspectiveCamera, high: number): void {
+  show(city: CityState | null, points: RunPoints | null, chosen: number, laid: RunPoints | null, camera: THREE.PerspectiveCamera, high: number, flat = false): void {
     this.clear();
     if (!city || !points) return;
-    const path = runPath(points);
+    const path = points.length > 3 ? runPath(points) : { x: [], z: [], yaw: [] };
     const count = path.x.length;
     // A flat ribbon lies on the snow and stays visible from above
     const pos = new Float32Array(count * 6);
@@ -101,7 +101,7 @@ export class RunEditLayer {
       knob.renderOrder = i === chosen ? 41 : 40;
       this.knobs.push(knob);
       this.group.add(knob);
-      if (i !== chosen) continue;
+      if (i !== chosen || flat) continue;
       if (!this.faces.has("arrow")) this.faces.set("arrow", arrowFace());
       this.arrow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.faces.get("arrow")!, sizeAttenuation: false, depthTest: false, transparent: true }));
       this.arrow.position.copy(knob.position);
