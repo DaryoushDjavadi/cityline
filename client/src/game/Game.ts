@@ -36,6 +36,7 @@ import { WakeBuilder } from "../wake/wakeBuilder.ts";
 import { TrainRide } from "../train/trainRide.ts";
 import { RaceLayer } from "../render/raceLayer.ts";
 import { FestCard } from "../ui/festCard.ts";
+import { MiniMap } from "../ui/miniMap.ts";
 import { MateArrows, type ArrowMate } from "../ui/mateArrows.ts";
 import { RideReplay, type RidePose } from "../walk/rideReplay.ts";
 import { GHOST_ID, REPLAY_ID } from "../render/peerFigures.ts";
@@ -414,6 +415,8 @@ import {
   jobOpenings,
   isPipe,
   isRoad,
+  isAvenue,
+  avenueCellCost,
   freeTrainId,
   isRail,
   lineBooks,
@@ -1085,6 +1088,24 @@ export class Game {
     fly: (fest) => this.flyToFest(fest),
   });
   private readonly mateArrows = new MateArrows();
+  private readonly miniMap = new MiniMap({
+    city: () => (this.playing ? this.city : null),
+    season: () => viewSeason(this.city.tick).id,
+    me: () => {
+      const e = this.camera.camera.matrixWorld.elements;
+      const at = this.walk.active ? this.walk : this.camera.target;
+      return { x: at.x, z: at.z, view: Math.atan2(-e[8]!, e[10]!) };
+    },
+    mates: () => (this.mode === "multi" ? this.peers.filter((peer) => peer.id !== this.playerId && peer.id !== DEMO_BUDDY_ID).map((peer) => {
+      const pos = this.view.peerFigures.watch(peer.id)?.pos;
+      return { x: pos?.x ?? peer.lookX, z: pos?.z ?? peer.lookZ, name: peer.name, color: `#${slotColor(peer.slot).toString(16).padStart(6, "0")}` };
+    }) : []),
+    homes: () => this.ownHomes.filter((home) => homeStands(this.city, home)).map((home) => {
+      const { x, y } = cellCoords(this.city, home.cell);
+      return { ...cellToWorld(this.city, x, y), name: HOME_KINDS[home.kind]!.name };
+    }),
+    goal: () => playSfx("click"),
+  });
   /** Models of the ride that hide during a replay, and what they were before. */
   private readonly curtained = new Map<THREE.Object3D, boolean>();
   private readonly replay = new RideReplay({
@@ -4655,10 +4676,10 @@ export class Game {
       const cost = n * this.cost();
       return `${this.toolLabel()} · ${cost.toLocaleString("de-DE")} €`;
     }
-    if (this.tool === "road") {
+    if (this.roadTool) {
       const priced = this.strokePrice(this.strokeCells());
       if (priced.n > 0) {
-        const tag = priced.bridges > 0 && priced.roads > 0 ? "Straße + Brücke" : priced.bridges > 0 ? "Brücke" : "Straße";
+        const tag = priced.bridges > 0 && priced.roads > 0 ? `${this.toolLabel()} + Brücke` : priced.bridges > 0 ? "Brücke" : this.toolLabel();
         return `${tag} · ${priced.cost.toLocaleString("de-DE")} €`;
       }
     }
@@ -4698,7 +4719,7 @@ export class Game {
       const priced = this.strokePrice(this.stroke);
       if (priced.cost > 0) {
         const count = `${priced.n} Feld${priced.n === 1 ? "" : "er"} · ${priced.cost.toLocaleString("de-DE")} €`;
-        if (this.tool === "road" && priced.bridges > 0) {
+        if (this.roadTool && priced.bridges > 0) {
           return `${count} (${priced.roads} Straße, ${priced.bridges} Brücke)`;
         }
         return count;
@@ -4755,6 +4776,7 @@ export class Game {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
     if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.dive?.active || this.parkView.isOpen) return;
+    if (down && event.code === "KeyM" && !event.repeat && !event.ctrlKey && !event.metaKey && this.miniMap.active) return this.miniMap.open();
     if (down && event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !this.walk.active && this.lastUndo) {
       event.preventDefault();
       if (!event.repeat) this.performUndo();
@@ -5644,6 +5666,18 @@ export class Game {
   /** While riding or walking: where the friends are that cannot be seen. */
   private stepArrows(): void {
     const mates: ArrowMate[] = [];
+    const onTheWay = this.playing && (this.walk.active || this.ridePose() !== null || this.surfRide.active || this.wakeboardRide.active || this.excavatorRide.active);
+    const free = !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active;
+    this.miniMap.step(onTheWay && free);
+    const goal = this.miniMap.goal;
+    if (goal && onTheWay && free) {
+      const me = this.walk.active ? this.walk : this.camera.target;
+      if (Math.hypot(goal.x - me.x, goal.z - me.z) < 14) {
+        this.miniMap.goal = null;
+        this.flash("Ziel erreicht!");
+        playSfx("goal");
+      } else mates.push({ id: "ziel", name: "Ziel", color: "#d9482c", x: goal.x, y: Math.max(cityGroundY(this.city, goal.x, goal.z), SURF_WATER_Y) + 3, z: goal.z, pin: true });
+    }
     if (this.mode === "multi" && this.playing && !this.looksFromAbove && !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active) {
       for (const peer of this.peers) {
         if (peer.id === this.playerId) continue;
@@ -6231,7 +6265,7 @@ export class Game {
       } else {
         this.stroke = this.rectStroke(this.anchor.x, this.anchor.y, cell.x, cell.y);
       }
-    } else if (this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing) {
+    } else if (this.roadTool || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
       this.strokeComplete = stroke.complete;
@@ -6338,7 +6372,7 @@ export class Game {
     // Moving the mouse onto the card empties the stroke; the building in hand still stands where it was put
     const pending = this.cityPlacement.anchor;
     if (this.stroke.length === 0 && pending && isCityConfirmTool(this.tool)) this.stroke = [cellIndex(this.city, pending.x, pending.y)];
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing;
+    const linked = this.roadTool || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: boolean[] = [];
     const supplied: boolean[] = [];
@@ -6352,7 +6386,7 @@ export class Game {
       legal.push(accept);
       if (accept && cost > 0) running += cost;
       supplied.push(accept && this.ghostSupplied(index));
-      decks.push(this.tool === "road" && isWater(this.city, index));
+      decks.push(this.roadTool && isWater(this.city, index));
     }
     const service = SERVICES[this.tool];
     const radius = service ? (serviceInfo(service)?.radius ?? 0) : 0;
@@ -6416,6 +6450,7 @@ export class Game {
     if (this.tool === "line") return isLine(this.city, index);
     if (this.tool === "pipe") return isPipe(this.city, index);
     if (this.tool === "road") return isRoad(this.city, index);
+    if (this.tool === "avenue") return isAvenue(this.city, index) && isLine(this.city, index);
     return false;
   }
 
@@ -6435,7 +6470,7 @@ export class Game {
       const placeable = this.stroke.filter((index) => this.canUse(index) || isPipe(this.city, index));
       return !strokeConnected(this.city, placeable);
     }
-    if (this.tool !== "road") return !strokeConnected(this.city, this.stroke);
+    if (!this.roadTool) return !strokeConnected(this.city, this.stroke);
     const placeable = this.stroke.filter((index) => this.canUse(index) || isRoad(this.city, index));
     return !strokeConnected(this.city, placeable);
   }
@@ -6443,7 +6478,7 @@ export class Game {
   private commit(rot?: number): void {
     const preview = this.stroke;
     const stripping = this.erasing;
-    const linked = this.tool === "road" || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || stripping;
+    const linked = this.roadTool || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || stripping;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
     const legal: number[] = [];
     let running = 0;
@@ -6575,12 +6610,12 @@ export class Game {
     const priced = this.strokePrice(preview);
     if (priced.n > 0 && priced.cost > 0 && this.city.funds < this.minPlaceCost(preview)) {
       const cost = this.minPlaceCost(preview);
-      const label = this.tool === "road" && isWater(this.city, index) ? "Brücke" : this.toolLabel();
+      const label = this.roadTool && isWater(this.city, index) ? "Brücke" : this.toolLabel();
       // 0.138: never a dead end — when the till is (nearly) empty, say how money comes back.
       const tip = this.city.funds < 1000 ? " Tipp: Wohn- und Gewerbegebiete bringen Steuern, erledigte Aufträge Geld; Abriss teurer Dienste senkt den Unterhalt." : "";
       return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.${tip}`;
     }
-    if (this.tool === "road") return placeBlockReason(this.city, index, "road") ?? "Keine gültige Fläche unter dem Zeiger.";
+    if (this.tool === "road" || this.tool === "avenue") return placeBlockReason(this.city, index, this.tool) ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "line") return placeBlockReason(this.city, index, "line") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "pipe") return placeBlockReason(this.city, index, "pipe") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "bulldoze") return placeBlockReason(this.city, index, "bulldoze") ?? "Keine gültige Fläche unter dem Zeiger.";
@@ -6594,12 +6629,17 @@ export class Game {
     return "Keine gültige Fläche unter dem Zeiger.";
   }
 
+  private get roadTool(): boolean {
+    return this.tool === "road" || this.tool === "avenue";
+  }
+
   private toolLabel(): string {
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.name;
     const kind = SERVICES[this.tool];
     if (kind) return serviceInfo(kind)?.name ?? "Dieses Gebäude";
     if (this.tool === "road") return "Straße";
+    if (this.tool === "avenue") return "Allee";
     if (this.tool === "fill") return "Aufschütten";
     if (this.tool === "flatten") return "Einebenen";
     if (this.tool === "raise") return "Anheben";
@@ -6609,7 +6649,7 @@ export class Game {
 
   private canUse(index: number): boolean {
     if (this.tool === "inspect") return false;
-    if (this.tool === "road") return canPlace(this.city, index, "road");
+    if (this.tool === "road" || this.tool === "avenue") return canPlace(this.city, index, this.tool);
     if (this.tool === "fill") return canPlace(this.city, index, "fill");
     if (this.tool === "flatten") return canPlace(this.city, index, "sculpt", { mode: "flat" });
     if (this.tool === "raise") return canPlace(this.city, index, "sculpt", { mode: "raise" });
@@ -6624,6 +6664,7 @@ export class Game {
 
   private cellCost(index: number): number {
     if (this.tool === "road") return isWater(this.city, index) ? COST.bridge : COST.road;
+    if (this.tool === "avenue") return avenueCellCost(this.city, index);
     return this.cost();
   }
 
@@ -6644,7 +6685,7 @@ export class Game {
       if (this.isExistingLink(index) || !this.canUse(index) || this.denied.has(index)) continue;
       n += 1;
       cost += this.cellCost(index);
-      if (this.tool === "road" && isWater(this.city, index)) bridges += 1;
+      if (this.roadTool && isWater(this.city, index)) bridges += 1;
       else roads += 1;
     }
     return { n, cost, roads, bridges };
@@ -6662,6 +6703,7 @@ export class Game {
 
   private cost(): number {
     if (this.tool === "road") return COST.road;
+    if (this.tool === "avenue") return COST.avenue;
     if (this.tool === "fill") return COST.fill;
     if (this.tool === "flatten") return COST.flatten;
     if (this.tool === "raise") return COST.raise;
@@ -6673,7 +6715,7 @@ export class Game {
   }
 
   private command(cells: number[], rot?: number): Command {
-    if (this.tool === "road") return { type: "road", cells };
+    if (this.tool === "road" || this.tool === "avenue") return { type: this.tool, cells };
     if (this.tool === "fill") return { type: "fill", cells };
     if (this.tool === "flatten") return { type: "sculpt", mode: "flat", cells };
     if (this.tool === "raise") return { type: "sculpt", mode: "raise", cells };
@@ -8130,7 +8172,7 @@ export class Game {
         ? placeBlockReason(this.city, index, "service", { kind })
         : building
           ? placeBlockReason(this.city, index, "build")
-          : this.tool === "road" || this.tool === "fill" || this.tool === "bulldoze"
+          : this.tool === "road" || this.tool === "avenue" || this.tool === "fill" || this.tool === "bulldoze"
             ? placeBlockReason(this.city, index, this.tool)
             : this.tool === "flatten"
               ? placeBlockReason(this.city, index, "sculpt", { mode: "flat" })
@@ -8141,14 +8183,14 @@ export class Game {
         this.hud.setStatus(reason);
         return;
       }
-      if (this.tool === "road") {
+      if (this.roadTool) {
         if (this.building || this.stroke.length > 0) {
           this.hud.setStatus(this.cursorHint());
           return;
         }
         const bridge = isWater(this.city, index);
-        const cost = bridge ? COST.bridge : COST.road;
-        this.hud.setStatus(`${bridge ? "Brücke" : "Straße"} · ${cost.toLocaleString("de-DE")} €`);
+        const cost = this.cellCost(index);
+        this.hud.setStatus(`${bridge ? "Brücke" : this.toolLabel()} · ${cost.toLocaleString("de-DE")} €`);
         return;
       }
       if (building) {
@@ -8845,6 +8887,7 @@ export class Game {
 
   private beginSession(level: boolean): void {
     this.hud.resetQuests();
+    this.miniMap.reset();
     this.setBriefOpen(level && !isCompactHud());
     if (!level && !this.city.relaxed) this.hud.showQuestIntro();
   }
@@ -13122,7 +13165,7 @@ export class Game {
       }
       if (command.type === "fill") this.wheel.hide();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
-      else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || (command.type === "home" && command.home.cell >= 0)) {
+      else if (command.type === "build" || command.type === "road" || command.type === "avenue" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || (command.type === "home" && command.home.cell >= 0)) {
         this.view.noteBuilt(result.applied);
       }
     }

@@ -2,10 +2,14 @@ export const GRID_SIZE = 128;
 export const CELL_SIZE = 10;
 export const ROAD_FLAG = 0b10000;
 export const BRIDGE_FLAG = 0b100000;
+/** The nicer street with trees, its lines run below it. */
+export const AVENUE_FLAG = 0b1000000;
 
 export const COST = {
   road: 40,
   bridge: 140,
+  /** A street with trees, lanterns and the lines below it. */
+  avenue: 120,
   fill: 8000,
   /** Flatten one land cell to a building pad. */
   flatten: 90,

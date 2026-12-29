@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.280.0",
+    at: "29. Dez 2026, 18:21 Uhr",
+    title: "Allee und Minikarte",
+    items: [
+      "Neu im Baumenü unter Verkehr: die Allee, eine Straße mit Bäumen, Blumenbeeten und Laternen. Strom und Wasser verlegt sie gleich mit",
+      "Eine alte Straße kannst du einfach zur Allee ausbauen und zahlst nur den Unterschied",
+      "Zu Fuß und bei jeder Fahrt gibt es oben links eine Minikarte, die sich mitdreht",
+      "Karte antippen oder M drücken: die ganze Insel mit Sehenswürdigkeiten, Häusern und Freunden. Tipp irgendwohin und ein Pfeil führt dich zum Ziel",
+      "Behoben: Wer am PC zu Fuß eine Karte oder den Laden öffnete, flog aus dem Zu-Fuß-Modus",
+    ],
+  },
+  {
     version: "0.279.0",
     at: "29. Dez 2026, 17:35 Uhr",
     title: "Jahreszeiten",

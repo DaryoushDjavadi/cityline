@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import "./mateArrows.css";
 
-export interface ArrowMate { id: string; name: string; color: string; x: number; y: number; z: number }
+export interface ArrowMate { id: string; name: string; color: string; x: number; y: number; z: number; /** Also marked while it is in the picture. */ pin?: boolean }
 
 interface Arrow { el: HTMLElement; tip: HTMLElement; far: HTMLElement; text: string }
 
@@ -22,8 +22,10 @@ export class MateArrows {
       const behind = local.z > -0.1;
       const [lx, ly] = [local.x, local.y];
       local.applyMatrix4(camera.projectionMatrix);
-      if (far < NEAR || (!behind && Math.abs(local.x) < 0.96 && Math.abs(local.y) < 0.96)) continue;
+      const inside = !behind && Math.abs(local.x) < 0.96 && Math.abs(local.y) < 0.96;
+      if (!mate.pin && (far < NEAR || inside)) continue;
       seen.add(mate.id);
+      const [px, py] = [(local.x + 1) * width / 2, (1 - local.y) * height / 2];
       let dx = behind ? lx : local.x * width;
       let dy = behind ? Math.max(0.35 * Math.abs(lx), -ly) : -local.y * height;
       const long = Math.hypot(dx, dy) || 1;
@@ -32,8 +34,13 @@ export class MateArrows {
       // As far as the edge of the picture lets it, above the sticks and below the display at the top
       const reach = Math.min((width / 2 - EDGE) / Math.max(1e-3, Math.abs(dx)), (height * 0.27) / Math.max(1e-3, Math.abs(dy)));
       const arrow = this.arrows.get(mate.id) ?? this.make(mate);
-      arrow.el.style.transform = `translate(${(width / 2 + dx * reach).toFixed(1)}px, ${(height * 0.45 + dy * reach).toFixed(1)}px)`;
-      arrow.tip.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
+      if (inside) {
+        arrow.el.style.transform = `translate(${px.toFixed(1)}px, ${Math.max(60, py).toFixed(1)}px)`;
+        arrow.tip.style.transform = "rotate(1.571rad)";
+      } else {
+        arrow.el.style.transform = `translate(${(width / 2 + dx * reach).toFixed(1)}px, ${(height * 0.45 + dy * reach).toFixed(1)}px)`;
+        arrow.tip.style.transform = `rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
+      }
       arrow.el.classList.toggle("right", dx > 0);
       const text = far < 1000 ? `${Math.round(far / (far < 100 ? 1 : 10)) * (far < 100 ? 1 : 10)} m` : `${(far / 1000).toLocaleString("de-DE", { maximumFractionDigits: 1 })} km`;
       if (text !== arrow.text) arrow.far.textContent = arrow.text = text;

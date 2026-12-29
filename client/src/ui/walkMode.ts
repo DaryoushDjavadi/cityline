@@ -70,6 +70,16 @@ const CAM_KEY = "cityline-walk-cam";
 const WALK_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 const SWIM_KEYS = new Set(["Space", "KeyE", "KeyQ", "KeyC"]);
 
+/** The game itself let go of the mouse: a card was opened. */
+let byGame = false;
+if (typeof document !== "undefined" && typeof document.exitPointerLock === "function") {
+  const release = document.exitPointerLock.bind(document);
+  document.exitPointerLock = () => {
+    if (document.pointerLockElement) byGame = true;
+    release();
+  };
+}
+
 export class WalkMode {
   active = false;
   x = 0;
@@ -89,7 +99,6 @@ export class WalkMode {
   /** Up/down buttons (touch): +1 rise, −1 sink. */
   private vert = 0;
   private locked = false;
-  private selfRelease = false;
   private canvas: HTMLCanvasElement | null = null;
   private third = localStorage.getItem(CAM_KEY) === "3p";
   private camBack = 4.2;
@@ -431,10 +440,7 @@ export class WalkMode {
 
   /** Free the mouse (a panel opened) without leaving the walk. */
   releaseLock(): void {
-    if (document.pointerLockElement) {
-      this.selfRelease = true;
-      document.exitPointerLock();
-    }
+    if (document.pointerLockElement) document.exitPointerLock();
   }
 
   private onLockChange(): void {
@@ -442,7 +448,8 @@ export class WalkMode {
     const was = this.locked;
     this.locked = now;
     if (!now && was) {
-      if (this.selfRelease) this.selfRelease = false;
+      // Esc ends the walk; a card that needs the mouse does not
+      if (byGame) byGame = false;
       else this.exit();
     }
   }
