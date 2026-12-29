@@ -525,6 +525,7 @@ export function attachCityServer(io: Server): {
     let peerGhostAt = 0;
     let peerReactAt = 0;
     let peerMileAt = 0;
+    let peerBellAt = 0;
     let peerWaveAt = 0;
     let peerStreetAt = 0;
     let peerSkateAt = 0;
@@ -554,6 +555,12 @@ export function attachCityServer(io: Server): {
         if (typeof x !== "number" || typeof z !== "number" || !(Math.abs(x) <= wide) || !(Math.abs(z) <= wide) || now - peerSignalAt < 2500) return;
         peerSignalAt = now;
         out = { k: "i", x, z };
+      } else if (body.k === "h") {
+        // At the door of a home: ringing, and being let in
+        const { act, cell } = body as { act?: unknown; cell?: unknown };
+        if ((act !== "ring" && act !== "open") || !Number.isInteger(cell) || (cell as number) < 0 || now - peerBellAt < 800) return;
+        peerBellAt = now;
+        out = { k: "h", act, cell };
       } else if (body.k === "m") {
         const text = cleanChat(body.text)?.slice(0, 60);
         if (!text || now - peerMileAt < 15_000) return;
@@ -1149,7 +1156,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {

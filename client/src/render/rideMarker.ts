@@ -19,13 +19,20 @@ export class RideMarker {
       flag.castShadow = true;
       flag.position.x = 0.7;
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.78, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf5b83a, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-      ring.position.y = 0.05;
+      ring.position.y = 0.16;
       this.mesh = new THREE.Group();
       this.mesh.add(flag, ring);
     }
     this.mesh.position.set(spot.x, spot.y, spot.z);
     this.mesh.rotation.y = spot.yaw;
     scene.add(this.mesh);
+  }
+
+  /** Off the board: the flag goes, the place is kept for the next ride in this city. */
+  rest(): void {
+    const { spot } = this;
+    this.clear();
+    this.spot = spot;
   }
 
   clear(): void {

@@ -1,6 +1,7 @@
 import type { FestKind } from "./festState.ts";
 import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
+import type { Home } from "./home.ts";
 import type { BoatRoute } from "./boatRoutes.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
@@ -99,6 +100,11 @@ export const ServiceKind = {
   HydroPlant: 50,
   CoalPlant: 51,
   Battery: 52,
+  /** Homes of the players (home.ts), in the order of HOME_KINDS. They go up and down only with the command "home". */
+  OwnBungalow: 53,
+  OwnBeach: 54,
+  OwnChalet: 55,
+  OwnTown: 56,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -106,6 +112,7 @@ export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
 export const SPREAD_MAX = 48;
 /** Things of one square that can be put up many at a time. */
 export const isSpread = (kind: number | undefined): boolean => isDeco(kind) || kind === ServiceKind.Lamp || kind === ServiceKind.Park;
+export const isOwnHome = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.OwnBungalow && kind <= ServiceKind.OwnTown;
 export const isDeco = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.DecoAllotment && kind <= ServiceKind.DecoPingPong;
 
 export interface Demand {
@@ -252,6 +259,8 @@ export type Command =
   | { type: "train"; id: number; line: TrainLine | null }
   /** A named place as it stands after the change, null = gone. */
   | { type: "place"; id: number; place: Place | null }
+  /** Furniture and colours; only with `place` it goes to another cell (-1 = taken down, everything in it is kept). */
+  | { type: "home"; owner: string; home: Home; place?: true; rot?: number }
   | { type: "route"; id: number; route: BoatRoute | null }
   | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune; /** Lamps, parks and decoration: all of these squares at once, see isSpread. */ cells?: number[] }
   | { type: "budget"; index: number; value: number }

@@ -77,7 +77,10 @@ export class TowRope {
   }
 }
 
-/** Drives up the run on the free side, turns at the top, comes down again, and so on. */
+/** Where the snowmobile is told to go: up, down (turning at the ends), or to the summit, where it lets go. */
+export type TowGoal = "up" | "down" | "top";
+
+/** Drives the run on the free side, turns at the ends, and so on. */
 export class TowDriver implements TowSled {
   x = 0;
   z = 0;
@@ -85,19 +88,31 @@ export class TowDriver implements TowSled {
   speed = 0;
   /** 1 up, -1 down. */
   way: 1 | -1 = 1;
+  /** Told to stop at the summit, and it is there. */
+  arrived = false;
+  private toTop = false;
   private along = 0;
   private rest = 0;
 
   /** `snow`: is there enough of it for the sled? */
-  constructor(private readonly route: SkiRunRoute, private readonly snow: (x: number, z: number) => boolean, me: { x: number; z: number }) {
+  constructor(private readonly route: SkiRunRoute, private readonly snow: (x: number, z: number) => boolean, me: { x: number; z: number }, goal?: TowGoal) {
     const near = pisteNear(route, me.x, me.z).along;
-    this.way = near < route.path.length * 0.6 ? 1 : -1;
+    this.way = goal ? (goal === "down" ? -1 : 1) : near < route.path.length * 0.6 ? 1 : -1;
+    this.toTop = goal === "top";
     this.along = Math.max(4, Math.min(route.path.length - 4, near - this.way * 24));
     const at = pistePoint(route, this.along, LANE);
     this.x = at.x;
     this.z = at.z;
     this.yaw = pisteDownYaw(route, this.along) + (this.way > 0 ? Math.PI : 0);
     this.speed = 9;
+  }
+
+  /** A new wish on the way: it turns around if it has to. */
+  steer(goal: TowGoal): void {
+    this.way = goal === "down" ? -1 : 1;
+    this.toTop = goal === "top";
+    this.arrived = false;
+    this.rest = 1.2;
   }
 
   /** `gap`: metres to the one on the rope, null = still on the way to them. */
@@ -122,6 +137,8 @@ export class TowDriver implements TowSled {
         this.rest = 0.3;
         const next = place(this.along + this.way * 12);
         if ((this.way > 0 ? ahead > path.length - 3 : ahead < 3) || !this.snow(next.x, next.z)) {
+          if (this.toTop && ahead > path.length - 3) this.arrived = true;
+          this.toTop = false;
           this.way = this.way > 0 ? -1 : 1;
           this.rest = 4;
         }

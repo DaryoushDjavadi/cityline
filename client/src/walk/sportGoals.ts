@@ -255,6 +255,12 @@ export const wearEverywhere = (design: number): void => {
 export const wornEverywhere = (design: number): boolean => SPORTS.every((sport) => Number(read(LOOK + sport)) === design);
 const ownsDesign = (design: number): boolean => wallet.owns(SHOP_BOARDS[design - RANK_STYLES]?.id ?? "");
 
+/** Every design this player may ride: from the shop and from the ranks. */
+export function ownedDesigns(): number[] {
+  const rank = Math.max(...SPORTS.map((sport) => rankIndex(new GoalBook(sport, read(KEY + sport)).done.size, GOALS[sport].length)));
+  return BOARD_STYLES.map((_, index) => index).filter((index) => (index < RANK_STYLES ? index <= rank : ownsDesign(index)));
+}
+
 const MARK_IDS = new Set(MARK_KINDS.map((kind) => kind.id));
 
 /** What one rides on, to change in the star card. */

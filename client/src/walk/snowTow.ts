@@ -6,7 +6,7 @@ import { disposeObject3D } from "../render/dispose3d.ts";
 import { LandCraft } from "../render/landCraft.ts";
 import { TowLine } from "../render/towLine.ts";
 import { defaultAvatarForSeed } from "../ui/avatarConfig.ts";
-import { TOW_HOOK, TOW_REACH, TowDriver, TowRope, type TowSled, type Towed } from "./snowTowPhysics.ts";
+import { TOW_HOOK, TOW_REACH, TowDriver, TowRope, type TowGoal, type TowSled, type Towed } from "./snowTowPhysics.ts";
 
 export interface TowFriend extends TowSled { id: string; name: string; y: number; speed: number }
 
@@ -63,9 +63,18 @@ export class SnowTow {
     return this.on ? null : this.world?.friend(x, z, TOW_REACH) ?? null;
   }
 
-  call(route: SkiRunRoute, me: Towed): void {
+  /** Told where to go; a friend drives wherever they like. */
+  goal: TowGoal = "up";
+  get hired(): boolean { return this.called; }
+  steer(goal: TowGoal): void {
+    this.goal = goal;
+    this.driver?.steer(goal);
+  }
+
+  call(route: SkiRunRoute, me: Towed, goal: TowGoal): void {
     if (!this.scene || this.on) return;
-    this.driver = new TowDriver(route, this.world!.snow, me);
+    this.driver = new TowDriver(route, this.world!.snow, me, goal);
+    this.goal = goal;
     this.called = true;
     this.waited = 0;
     if (!this.craft) {
@@ -109,7 +118,7 @@ export class SnowTow {
   }
 
   /** Returns what happened to the rope. */
-  step(dt: number, me: Towed, steer: number, state: "ground" | "air" | "rail"): "" | "taken" | "torn" {
+  step(dt: number, me: Towed, steer: number, state: "ground" | "air" | "rail"): "" | "taken" | "torn" | "top" {
     const world = this.world;
     if (!world) return "";
     let sled: (TowSled & { speed: number }) | null = this.driver;
@@ -134,6 +143,10 @@ export class SnowTow {
         this.send();
         return "";
       }
+    }
+    if (this.on && !this.host && this.driver?.arrived) {
+      this.release();
+      return "top";
     }
     if (!this.on) return news;
     if (this.host) {

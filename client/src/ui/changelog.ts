@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.274.0",
+    at: "29. Dez 2026, 15:04 Uhr",
+    title: "Dein eigenes Haus",
+    items: [
+      "Eigenes Haus: Bungalow, Strandhaus, Berghütte oder Stadthaus, im Baumenü unter Stadt und bezahlt mit deinen Talern",
+      "Einrichten, versetzen, abbauen und wieder aufstellen; Freunde klingeln, und wen du magst, darf mit einrichten",
+      "Taler stehen jetzt oben neben dem Geld der Stadt",
+      "Sessellift: Ski oder Snowboard wählen; Schneemobil: bergauf, bergab oder zum Gipfel",
+      "Zeitlupe zeigt die letzten 20 Sekunden, mit Zeitregler, Pause und Tempo",
+      "Feste anklicken: was sie bringen und wie lange sie noch gehen",
+      "Marker auf dem Berg bleibt nach dem Absteigen und hat einen eigenen Knopf zurück",
+    ],
+  },
+  {
     version: "0.273.0",
     at: "29. Dez 2026, 13:22 Uhr",
     title: "Ans Seil vom Schneemobil",

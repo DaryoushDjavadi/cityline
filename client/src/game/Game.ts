@@ -58,7 +58,7 @@ import {
 } from "./demoBuddy.ts";
 import { avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { openGeneratorGame } from "../ui/generatorGame.ts";
-import { createHud, type InspectStat, type InspectTrade, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
+import { createHud, type HomeAct, type InspectStat, type InspectTrade, type InspectView, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
 import { wallet } from "./wallet.ts";
 import { mountCoinNote, Shop } from "../ui/shop.ts";
 import { buildSound } from "../audio/materials.ts";
@@ -96,8 +96,8 @@ import type { LandKind } from "../walk/landPhysics.ts";
 import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
-import { pickSort } from "../walk/snowKit.ts";
-import { sportGoals } from "../walk/sportGoals.ts";
+import { myKit, pickSort } from "../walk/snowKit.ts";
+import { ownedDesigns, sportGoals } from "../walk/sportGoals.ts";
 import { liftStyleView } from "../ui/liftStylePanel.ts";
 import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
@@ -115,6 +115,8 @@ import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
 import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
+import { HOME_TAG, HomeView } from "../ui/homeView.ts";
+import type { Cup } from "../render/homeScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP } from "../ui/mapContextMenu.ts";
 import {
@@ -242,6 +244,15 @@ import {
   seaworldAnchorOf,
   seaworldIncome,
   hasSeaworld,
+  homeStands,
+  homeTitle,
+  mayFurnish,
+  HOME_KINDS,
+  freshHome,
+  HOMES_MAX,
+  MARK_KINDS,
+  markText,
+  type Home,
   TANK_MAX,
   HARPOONS,
   harpoonLevel,
@@ -577,6 +588,10 @@ const HINTS: Partial<Record<ToolId, string>> = {
   deco_orchard: `Obstwiese zum Verschönern, auf jedes freie Feld. ${COST.decoOrchard} €. R dreht.`,
   deco_pitch: `Bolzplatz zum Verschönern, auf jedes freie Feld. ${COST.decoPitch} €. R dreht.`,
   deco_pingpong: `Tischtennis zum Verschönern, auf jedes freie Feld. ${COST.decoPingpong} €. R dreht.`,
+  own_bungalow: "Dein eigenes Haus: auf ein freies Feld tippen. Bezahlt wird mit deinen Talern.",
+  own_strand: "Dein Strandhaus: auf ein freies Feld tippen, gern direkt am Meer. Bezahlt wird mit deinen Talern.",
+  own_berg: "Deine Berghütte: auf ein freies Feld tippen, gern oben am Hang. Bezahlt wird mit deinen Talern.",
+  own_stadt: "Dein Stadthaus: auf ein freies Feld tippen. Bezahlt wird mit deinen Talern.",
   lamp: `Laterne für die Nacht. Auf Straße oder Leitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
 };
@@ -616,6 +631,10 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   cityhall: ServiceKind.CityHall,
   tvtower: ServiceKind.Tower,
   skatepark: ServiceKind.Skatepark,
+  own_bungalow: ServiceKind.OwnBungalow,
+  own_strand: ServiceKind.OwnBeach,
+  own_berg: ServiceKind.OwnChalet,
+  own_stadt: ServiceKind.OwnTown,
   seaworld: ServiceKind.Seaworld,
   deco_allotment: ServiceKind.DecoAllotment,
   deco_picnic: ServiceKind.DecoPicnic,
@@ -893,6 +912,7 @@ export class Game {
     },
     onSkate: (cell) => this.skateAt(cell),
     onSeaworld: () => this.enterSeaworld(),
+    onDwelling: (cell, act) => this.homeAct(cell, act),
     onSkateBuild: (cell) => this.buildSkatepark(cell),
     onStartSnowboarding: (cell, rideLift, run) => this.startSnowboarding(cell, rideLift, undefined, run),
     onSnowCannonMode: (mode: SnowCannonMode) => {
@@ -1058,6 +1078,8 @@ export class Game {
     },
   });
   private readonly placeSigns = new PlaceSigns();
+  /** Names above the homes of the players. */
+  private readonly homeSigns = new PlaceSigns();
   private readonly photo = new PhotoMode({
     title: () => this.cityLabel(),
     shutter: () => playSfx("shutter"),
@@ -1143,6 +1165,7 @@ export class Game {
   private diveEdgeNote = 0;
   private mineScene: MineScene | null = null;
   private seaworld: SeaworldView | null = null;
+  private homeView: HomeView | null = null;
   private radar: SonarRadar | null = null;
   private seaworldExposure = 1;
   /** Fish on their way: the camera flies to the Meereswelt first. */
@@ -1225,7 +1248,7 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
   /** On foot: what stands right in front. */
-  private offer: { cell: number; act: "up" | "down" | "open" | "skate" } | null = null;
+  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" } | null = null;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -1668,6 +1691,8 @@ export class Game {
     this.view.attach(this.raceLayer.group);
     this.placeSigns.groundAt = (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
     this.view.attach(this.placeSigns.group);
+    this.homeSigns.groundAt = (x, z) => cityGroundY(this.city, x, z);
+    this.view.attach(this.homeSigns.group);
     this.view.attach(this.view.fests.group);
     this.view.attach(this.view.storm.group);
     this.view.fests.groundAt = (x, z) => cityGroundY(this.city, x, z);
@@ -2793,6 +2818,11 @@ export class Game {
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
+    if (this.homeView?.active) {
+      this.frameHome(dt, time);
+      requestAnimationFrame((next) => this.frame(next));
+      return;
+    }
     this.balloon.update(dt, this.city);
     this.plane.update(dt, this.city);
     this.races.step(dt);
@@ -2894,6 +2924,9 @@ export class Game {
     this.stepArrows();
     this.placeSigns.show(this.city.progress?.places);
     this.placeSigns.update(this.camera.camera, this.canvas.clientHeight);
+    this.homeSigns.labels = this.placeSigns.labels;
+    this.homeSigns.show(this.homePlaces());
+    this.homeSigns.update(this.camera.camera, this.canvas.clientHeight);
     if (this.view.trains.driven.size > 0) this.checkTrainDrivers();
     this.seaLayer.sight.tall = this.canvas.clientHeight;
     this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
@@ -3970,10 +4003,20 @@ export class Game {
         }
       }
     }
+    // Right at the door of a home
+    for (const home of this.city.progress?.homes ?? []) {
+      if (!here || !homeStands(this.city, home)) continue;
+      const at = cellCoords(this.city, home.cell);
+      const spot = cellToWorld(this.city, at.x, at.y);
+      if (Math.hypot(spot.x - x, spot.z - z) >= Math.min(bestD, CELL_SIZE * 1.15)) continue;
+      this.offer = { cell: home.cell, act: "home" };
+      this.walk.offer(home.owner === this.profileId ? "Hineingehen" : this.hostIn(home) ? `Bei ${home.name} klingeln` : `${home.name} besuchen`);
+      return;
+    }
     const kind = best >= 0 ? this.city.services[best] : ServiceKind.None;
     this.offer = best < 0 ? null : { cell: best, act: top ? "down" : kind === ServiceKind.SkiLift ? "up" : "open" };
     this.walk.offer(!this.offer ? null
-      : top ? "Mit dem Board abfahren"
+      : top ? (myKit().kind === "board" ? "Mit dem Snowboard abfahren" : "Mit Ski abfahren")
         : kind === ServiceKind.SkiLift ? "Mit dem Lift hochfahren"
           : kind === ServiceKind.SkiLodge ? "In die Skibar" : "Zum Verleih");
   }
@@ -3982,6 +4025,7 @@ export class Game {
     const offer = this.offer;
     if (!offer) return;
     playSfx("click");
+    if (offer.act === "home") return this.enterHome(this.homeAt(offer.cell));
     if (offer.act !== "open") {
       this.startSnowboarding(offer.cell, offer.act === "up");
       return;
@@ -4021,6 +4065,7 @@ export class Game {
   }
 
   private setTool(tool: ToolId): void {
+    this.homeToMove = null;
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     if (tool.startsWith("wake_")) return this.editRoute(undefined, tool === "wake_route" ? null : tool.slice(5) as WakeKind);
     if (tool === "train") {
@@ -4514,7 +4559,7 @@ export class Game {
   private onKey(event: KeyboardEvent, down: boolean): void {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-    if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || this.parkView.isOpen) return;
+    if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.dive?.active || this.parkView.isOpen) return;
     if (down && event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !this.walk.active && this.lastUndo) {
       event.preventDefault();
       if (!event.repeat) this.performUndo();
@@ -4940,7 +4985,7 @@ export class Game {
           !this.walkStart.open &&
           !this.dive?.active &&
           !this.mineScene?.active &&
-          !this.seaworld?.active &&
+          !this.seaworld?.active && !this.homeView?.active &&
           !this.plane?.active &&
           !this.balloon?.active
         ) {
@@ -5013,7 +5058,7 @@ export class Game {
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
     if (this.tool !== "inspect") return false;
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -5045,6 +5090,14 @@ export class Game {
     }
     // 0.198: If the 3D ray directly hit a building volume, prefer that building over tiny actors behind it.
     const hit = this.lastPickHit;
+    const fest = this.view.fests.pick(this.camera.camera, this.pointer.x, this.pointer.y);
+    if (fest && !(hit?.kind === "building" && this.cellHasStructure(hit.index) && hit.t < fest.distance)) {
+      playSfx("click");
+      this.focus = null;
+      this.hud.hideInspect();
+      this.festCard.showFest(fest.fest);
+      return;
+    }
     if (hit && hit.kind === "building" && this.cellHasStructure(hit.index)) {
       this.showCell(hit.cell);
       return;
@@ -5396,7 +5449,7 @@ export class Game {
   /** While riding or walking: where the friends are that cannot be seen. */
   private stepArrows(): void {
     const mates: ArrowMate[] = [];
-    if (this.mode === "multi" && this.playing && !this.looksFromAbove && !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active) {
+    if (this.mode === "multi" && this.playing && !this.looksFromAbove && !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active) {
       for (const peer of this.peers) {
         if (peer.id === this.playerId) continue;
         const pos = this.view.peerFigures.watch(peer.id)?.pos;
@@ -5452,6 +5505,12 @@ export class Game {
   private placeTap(event: PointerEvent): boolean {
     if (this.laying || this.walk.active) return false;
     const place = this.placeSigns.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect());
+    const home = place ? null : this.homeSigns.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect());
+    if (home) {
+      playSfx("click");
+      this.showCell(cellCoords(this.city, home.id));
+      return true;
+    }
     if (!place) return false;
     playSfx("click");
     this.placesCard.name(place);
@@ -5905,6 +5964,12 @@ export class Game {
     const skate = services.indexOf(ServiceKind.Skatepark);
     if (skate >= 0) list.push({ title: "Skateboard fahren", also: "Skatepark", note: "Im Skatepark", run: () => this.skateAt(skate) });
     if (services.indexOf(ServiceKind.Tierpark) >= 0) list.push({ title: "Erlebnispark betreten", also: "Achterbahn Zoo Freizeitpark", note: "Drinnen bauen und fahren", run: () => { this.showCell(cellCoords(this.city, services.indexOf(ServiceKind.Tierpark))); } });
+    if (this.canLiveHere) {
+      const own = this.ownHomes.filter((home) => homeStands(this.city, home));
+      for (const home of own) list.push({ title: own.length > 1 ? `Nach Hause: ${HOME_KINDS[home.kind]!.name}` : "Nach Hause", also: "Zuhause Haus Wohnung einrichten Möbel Garage Pool", note: "In deine eigenen vier Wände", run: () => this.enterHome(home) });
+      if (own.length === 0) list.push({ title: "Eigenes Zuhause", also: "Haus Wohnung einziehen Möbel Garage Pool bauen", note: "Im Baumenü unter Stadt, der Bungalow kostet 100 Taler", run: () => this.setTool("own_bungalow") });
+      for (const home of this.city.progress?.homes ?? []) if (home.owner !== this.profileId && homeStands(this.city, home)) list.push({ title: `${home.name} besuchen`, also: "Zuhause Haus Freund Besuch", note: HOME_KINDS[home.kind]!.name, run: () => this.enterHome(home) });
+    }
     if (hasSeaworld(this.city)) list.push({ title: "Meereswelt betreten", also: "Aquarium Fische", note: "Deine Fische ansehen", run: () => this.enterSeaworld() });
     if (this.mode === "multi") list.push({ title: "Chat", also: "schreiben Nachricht Koop", note: "Mit allen im Raum", run: press("#open-chat") });
     return list;
@@ -6064,7 +6129,7 @@ export class Game {
   /** Funpark pieces are tuned and lifts have two ends: those always ask. */
   private get buildsAtOnce(): boolean {
     const service = SERVICES[this.tool];
-    return !buildAsks() && isCityConfirmTool(this.tool) && this.tool !== "ski_lift" && !(service && isFunparkService(service));
+    return !buildAsks() && this.ownTool < 0 && isCityConfirmTool(this.tool) && this.tool !== "ski_lift" && !(service && isFunparkService(service));
   }
 
   private freeRot(idx: number): number {
@@ -6221,6 +6286,7 @@ export class Game {
       this.flash(this.rejectReason(preview));
       return;
     }
+    if (this.ownTool >= 0) return this.buildHome(legal[0]!, rot);
     if (this.tool === "bulldoze") {
       const heavy = legal.some((index) => {
         if (this.city.levels[index] > 0) return true;
@@ -6753,17 +6819,19 @@ export class Game {
     const woodMissing = woodNeed > 0 && (this.city.wood ?? 0) < woodNeed;
     const fundsMissing = cost > 0 && this.city.funds < cost;
     const canPlaceHere = this.canUse(idx) && !this.denied.has(idx);
-    const ok = canPlaceHere && !fundsMissing && !woodMissing;
+    const own = this.ownTool >= 0 ? this.ownHomeOffer() : null;
+    const ok = canPlaceHere && !fundsMissing && !woodMissing && !own?.problem;
 
     let reason = "";
     if (!canPlaceHere) reason = this.rejectReason([idx]);
+    else if (own?.problem) reason = own.problem;
     else if (woodMissing) reason = "Noch " + Math.max(1, woodNeed - Math.floor(this.city.wood ?? 0)) + " Holz nötig.";
     else if (fundsMissing) reason = "Zu wenig Geld (" + cost.toLocaleString("de-DE") + " € nötig).";
 
     const dirLabels = ["Süd", "Ost", "Nord", "West"];
     const park = sKind && isFunparkService(sKind) ? this.funparkDraft(idx, sKind) : null;
     const dirNote = park ? (park.snapped ? " · Schließt ans nächste Stück an" : "") : this.cityPlacement.rotatable ? " · Ausrichtung: " + dirLabels[this.cityPlacement.rot] : "";
-    const hint = ok && !park && !isDeco(sKind) && !this.ghostSupplied(idx) && !isPlant(sKind) && this.tool !== "water" && this.tool !== "lamp"
+    const hint = ok && !park && !own && !isDeco(sKind) && !this.ghostSupplied(idx) && !isPlant(sKind) && this.tool !== "water" && this.tool !== "lamp"
       ? "Noch ohne Strom/Wasser" + dirNote
       : "";
     const size = sKind === ServiceKind.Tierpark || sKind === ServiceKind.Seaworld ? "3×3" : sKind === ServiceKind.Airport ? "3×2" : sKind === ServiceKind.Skatepark ? "4×4" : "1×1";
@@ -6774,7 +6842,8 @@ export class Game {
       ok,
       size,
       name: this.toolLabel(),
-      confirmLabel: "Bauen" + costSuffix + woodSuffix,
+      ...(own ? { asks: true } : {}),
+      confirmLabel: own ? own.label : "Bauen" + costSuffix + woodSuffix,
       line: reason || hint || ("Passt" + dirNote + (isSpread(sKind) ? ". Ziehen baut mehrere auf einmal." : ". Woanders tippen verschiebt die Vorschau.")),
       tone: reason ? "bad" : hint ? "warn" : "good",
       canRotate: this.cityPlacement.rotatable,
@@ -6955,6 +7024,18 @@ export class Game {
         if (this.seaworld?.active) this.seaworld.friend(p, this.lookOf(p.playerId));
         return;
       }
+      if (p.active && typeof p.trick === "string" && p.trick.startsWith(HOME_TAG)) {
+        if (this.view.peerFigures.has(p.playerId)) {
+          this.view.peerFigures.remove(p.playerId);
+          this.renderPlayers(this.peers);
+        }
+        // In the same house one sees each other
+        this.seenHome.set(p.playerId, Number(p.trick.split(/[:@]/)[1]));
+        if (this.homeView?.active && p.trick.split(/[:@]/)[1] === String(this.homeView.home.cell)) this.homeView.friend(p, this.lookOf(p.playerId));
+        else this.homeView?.friendGone(p.playerId);
+        return;
+      }
+      this.homeView?.friendGone(p.playerId);
       this.seaworld?.friendGone(p.playerId);
       const fresh = !this.view.peerFigures.has(p.playerId);
       this.view.setPeerFigure(p, this.lookOf(p.playerId));
@@ -7227,7 +7308,7 @@ export class Game {
       return;
     }
     const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.wakeboardRide.active || this.pitbikeRide.active
-      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
+      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
     const call = this.called;
     if (call && performance.now() - call.at > 14_000) this.called = null;
     else if (call && !busy && !this.walk.active && !this.snowboardRide.active) {
@@ -7316,6 +7397,15 @@ export class Game {
 
   private figureAt = 0;
   private visitorToJoin(busy: boolean): Parameters<typeof showCoopInvite>[0] {
+    for (const player of busy ? [] : this.netPeers) {
+      if (this.isSelfPlayer(player.id)) continue;
+      const host = player.doing === "Zuhause" ? player.name : /^Bei (.+) zuhause$/.exec(player.doing ?? "")?.[1];
+      const cell = this.seenHome.get(player.id);
+      const home = host && this.city.progress?.homes?.find((entry) => entry.name === host && (cell === undefined || entry.cell === cell) && homeStands(this.city, entry));
+      if (!home) continue;
+      const mine = home.owner === this.profileId;
+      return { key: `home:${player.id}`, text: mine ? `${player.name} besucht dich zuhause` : player.doing === "Zuhause" ? `${player.name} ist zuhause` : `${player.name} ist bei ${host}`, button: mine ? "Nach Hause" : this.hostIn(home) ? "Klingeln" : "Besuchen", join: () => this.enterHome(home) };
+    }
     const guest = busy ? undefined : this.netPeers.find((player) => !this.isSelfPlayer(player.id) && player.doing === "In der Meereswelt");
     return guest && hasSeaworld(this.city) ? { key: `sea:${guest.id}`, text: `${guest.name} ist in der Meereswelt`, button: "Dazukommen", join: () => this.enterSeaworld() } : null;
   }
@@ -7326,7 +7416,7 @@ export class Game {
   /** The free view over the map, not in a vehicle, on foot, under water or underground. */
   private get looksFromAbove(): boolean {
     return this.playing && !this.camera.walking && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.snowboardRide.active && !this.trainRide.active
-      && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active;
+      && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active;
   }
 
   /** Between the camera and what it looks at, a little to the side: whoever shares the view still sees the middle. */
@@ -7354,6 +7444,7 @@ export class Game {
       const hall = this.seaworld?.active ? this.seaworld.figure : null;
       if (hall) pose = { ...flat, ...hall, gear: "walk", trick: SEAWORLD_TAG };
       else if (this.seaworld?.active) pose = null;
+      else if (this.homeView?.active) pose = this.homeView.figure ? { ...flat, ...this.homeView.figure, gear: "walk" } : null;
       else if (this.dive?.active) pose = { ...flat, x: this.diveWalk.x, y: this.diveWalk.y, z: this.diveWalk.z, yaw: this.diveWalk.yaw + Math.PI, gear: "dive" };
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
       else if (this.surfRide.active) pose = this.surfRide.pose;
@@ -7387,6 +7478,7 @@ export class Game {
     if (this.dive?.active) return { doing: "Taucht im Meer", focus: "city" };
     if (this.mineScene?.active) return { doing: "In der Untergrund-Mine", focus: "city" };
     if (this.seaworld?.active) return { doing: "In der Meereswelt", focus: "city" };
+    if (this.homeView?.active) return { doing: this.homeView.mine ? "Zuhause" : `Bei ${this.homeView.home.name} zuhause`, focus: "city" };
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.surfRide.active) return { doing: "Surft", focus: "city" };
     if (this.trainRide.active) return { doing: this.trainRide.driving ? "Fährt die Einschienenbahn" : "Sitzt in der Einschienenbahn", focus: "city" };
@@ -7697,6 +7789,7 @@ export class Game {
     if (this.mineScene?.active) this.exitMine();
     window.clearTimeout(this.moveIn);
     this.seaworld?.exit();
+    this.homeView?.exit();
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
     if (this.surfRide?.active) this.surfRide.stop(false);
     if (this.waterRide?.active) this.waterRide.stop(false);
@@ -8732,6 +8825,9 @@ export class Game {
         showCoopChip(name, word, slot, "react");
         playSfx("click");
       }
+    } else if (body.k === "h") {
+      const { act, cell } = body as { act?: unknown; cell?: unknown };
+      if (Number.isInteger(cell)) this.receiveBell(name, act, cell as number);
     } else if (body.k === "m" && typeof body.text === "string") {
       showCoopChip(name, body.text.slice(0, 60), slot, "mile");
     } else if (body.k === "i") {
@@ -10002,10 +10098,13 @@ export class Game {
     this.hud.showInspect({
       kind: isPlant(service?.kind) || service?.kind === ServiceKind.Battery ? "power" : service?.kind === ServiceKind.Water ? "water" : farm ? "farm" : mine ? "mine" : lumber ? "lumber" : workplace ? "work" : families.length > 0 ? "home" : "field",
       kicker: farm ? "Landwirtschaft" : mine ? "Bergbau" : lumber ? "Holzwirtschaft" : service ? "Gebäude" : workplace ? (this.city.zones[index] === Zone.Industrial ? "Industrie" : "Gewerbe") : families.length > 0 ? "Wohnhaus" : "Feld",
-      title: service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : mine ? (mineInfo?.modeLabel ?? "Bergwerk") : lumber ? (lumberInfo?.modeLabel ?? "Holzfällerhütte") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
+      title: (this.homeAt(index) ? homeTitle(this.homeAt(index)!, this.profileId) : undefined) ?? service?.name ?? (farm ? (farmInfo?.livestock ? "Bauernhof mit Tieren" : "Bauernhof · Getreide") : mine ? (mineInfo?.modeLabel ?? "Bergwerk") : lumber ? (lumberInfo?.modeLabel ?? "Holzfällerhütte") : families.length > 0 || workplace ? `Stufe ${this.city.levels[index]}` : `${cell.x}, ${cell.y}`),
       stats: isPlant(service?.kind) || service?.kind === ServiceKind.Battery ? this.powerStats(index) : [
+        // A home of one's own does without both
+        ...(this.homeAt(index) ? [] : <InspectStat[]>[
         { icon: "bolt", label: "Strom", value: powered ? "versorgt" : "ohne", tone: powered ? "good" : "bad" },
         { icon: "drop", label: "Wasser", value: watered ? "versorgt" : "ohne", tone: watered ? "good" : "bad" },
+        ]),
         ...(families.length > 0 ? [
           { icon: "people" as const, label: "Bewohner", value: `${this.city.levels[index] * 12} · ${families.length} ${families.length === 1 ? "Haushalt" : "Haushalte"}` },
           { icon: "car" as const, label: "Autos", value: String(families.reduce((sum, family) => sum + family.cars.length, 0)) },
@@ -10048,6 +10147,7 @@ export class Game {
           { icon: "truck" as const, label: "Spedition", value: "+20 % Lieferbonus", tone: "good" as const },
         ] : []),
       ],
+      dwelling: this.dwellingOf(index),
       families: families.map((family) => ({
         surname: family.surname,
         cars: family.cars.map((car) => car.label),
@@ -10187,6 +10287,7 @@ export class Game {
           const info = this.view.parkingInfo(index);
           return info ? `Belegt: ${info.used} von ${info.total} Stellplätzen. ${info.used >= info.total ? "Voll – ein weiterer Parkplatz in der Nähe hilft." : "Es gibt noch freie Plätze."}` : (service?.blurb ?? null);
         })()
+        : this.homeAt(index) ? HOME_KINDS[this.homeAt(index)!.kind]!.blurb
         : service?.blurb
         ?? (workplace ? [staff.length > 0 ? `Beschäftigt: ${staff.map((adult) => adult.name).join(", ")}` : "Noch niemand angestellt.", seeking.length > 0 ? "Arbeitslose aus der Stadt anstellen." : ""].filter(Boolean).join(" ") : null)
         ?? (happy?.beach ? "Die Bewohner gehen an den Strand — starkes Glück, grüne Smileys über den Köpfen." : null)
@@ -11068,6 +11169,222 @@ export class Game {
       return true;
     }
     return (this.dive?.floorAt(x, z) ?? -5) > -0.9;
+  }
+
+  // ------------------------------------------------------------------ Zuhause
+
+  private get canLiveHere(): boolean { return this.playing && this.playKind !== "level" && !!this.profileId; }
+  private homeAt(cell: number): Home | undefined { return this.city.progress?.homes?.find((home) => home.cell === cell && homeStands(this.city, home)); }
+  private get ownHomes(): Home[] { return (this.city.progress?.homes ?? []).filter((home) => home.owner === this.profileId); }
+
+  private homeList: { of: unknown; rev: number; places: Place[] } = { of: null, rev: -1, places: [] };
+  /** Signs only for houses that stand; looked up again when something was built. */
+  private homePlaces(): Place[] {
+    const homes = this.city.progress?.homes;
+    const list = this.homeList;
+    if (list.of === homes && list.rev === this.city.revision) return list.places;
+    const places = (homes ?? []).filter((home) => homeStands(this.city, home)).map((home): Place => {
+      const at = cellCoords(this.city, home.cell);
+      const { x, z } = cellToWorld(this.city, at.x, at.y);
+      return { id: home.cell, name: homeTitle(home, this.profileId), kind: 0, x, z };
+    });
+    this.homeList = { of: homes, rev: this.city.revision, places: JSON.stringify(places) === JSON.stringify(list.places) ? list.places : places };
+    return this.homeList.places;
+  }
+
+  private dwellingOf(cell: number): InspectView["dwelling"] {
+    const home = this.homeAt(cell);
+    if (!home) return null;
+    const mine = home.owner === this.profileId;
+    const acts: { act: HomeAct; text: string }[] = [{ act: "enter", text: mine ? "Hineingehen" : this.hostIn(home) ? "Klingeln" : `${home.name} besuchen` }];
+    if (this.canLiveHere && mayFurnish(home, this.profileId, this.myName())) acts.push({ act: "move", text: "Versetzen" }, { act: "remove", text: "Abbauen" });
+    return { cell, acts };
+  }
+
+  private homeAct(cell: number, act: HomeAct): void {
+    const home = this.homeAt(cell);
+    if (!home) return;
+    if (act === "enter") return this.enterHome(home);
+    if (act === "move") {
+      this.hud.hideInspect();
+      this.setTool(`own_${HOME_KINDS[home.kind]!.id}` as ToolId);
+      this.homeToMove = home;
+      return void this.flash("Tippe ein freies Feld an, dort zieht das Haus hin.");
+    }
+    if (!this.applyLocal({ type: "home", owner: home.owner, home: { ...home, cell: -1 }, place: true }).ok) return;
+    playSfx("demolish");
+    this.hud.hideInspect();
+    this.flash("Abgebaut. Stell es jederzeit wieder auf, die Möbel kommen mit.");
+  }
+
+  /** The house of a friend picked up to be put down elsewhere. */
+  private homeToMove: Home | null = null;
+  private get ownTool(): number { return HOME_KINDS.findIndex((kind) => this.tool === `own_${kind.id}`); }
+  private toolHome(): Home | undefined {
+    const kind = this.ownTool;
+    return this.homeToMove?.kind === kind ? this.homeToMove : this.ownHomes.find((home) => home.kind === kind);
+  }
+
+  /** What it says before building, and why it cannot. */
+  private ownHomeOffer(): { label: string; problem: string | null } {
+    const kind = HOME_KINDS[this.ownTool]!;
+    if (!this.canLiveHere) return { label: "Bauen", problem: "Ein eigenes Haus gibt es nur in freien Städten." };
+    const home = this.toolHome();
+    if (home) return { label: homeStands(this.city, home) ? "Hierher umziehen" : "Hier aufstellen", problem: null };
+    if ((this.city.progress?.homes?.length ?? 0) >= HOMES_MAX) return { label: "Bauen", problem: "In dieser Stadt gibt es schon genug eigene Häuser." };
+    if (wallet.owns(`b_${kind.id}`)) return { label: "Hier aufstellen", problem: null };
+    const short = kind.price - wallet.coins;
+    return { label: `Kaufen · ${kind.price} Taler`, problem: short > 0 ? `Dir fehlen noch ${short.toLocaleString("de-DE")} Taler. Die gibt es für Tricks, Ziele und Fotos.` : null };
+  }
+
+  private buildHome(cell: number, rot?: number): void {
+    const { problem } = this.ownHomeOffer();
+    const kind = this.ownTool;
+    const owner = this.profileId;
+    const info = HOME_KINDS[kind];
+    if (problem || !owner || !info) {
+      playSfx("reject");
+      return this.flash(problem ?? "Hier geht das nicht.");
+    }
+    const old = this.toolHome();
+    if (!old && !wallet.owns(`b_${info.id}`)) {
+      if (wallet.buy(`b_${info.id}`) !== "ok") return void playSfx("reject");
+      playSfx("cash");
+    }
+    const home: Home = old ? { ...old, cell } : { ...freshHome(owner, this.myName(), cell, kind), boards: ownedDesigns().slice(-12) };
+    const done = this.applyLocal({ type: "home", owner: home.owner, home, place: true, ...(rot === undefined ? {} : { rot }) }).ok;
+    if (this.mode === "multi") this.socket?.emit("unlock");
+    if (!done) return void playSfx("reject");
+    playSfx("achievement");
+    this.setTool("inspect");
+    this.flash(old ? "Umgezogen! Alles steht wieder an seinem Platz." : `${homeTitle(home, owner)} steht. Tippe es an und geh hinein.`);
+    this.showCell(cellCoords(this.city, cell));
+  }
+
+  /** In which house each of the others was seen last. */
+  private readonly seenHome = new Map<string, number>();
+  /** The one who lives there is in there right now. */
+  private hostIn(home: Home): boolean {
+    return this.mode === "multi" && this.netPeers.some((player) => !this.isSelfPlayer(player.id) && player.name === home.name && player.doing === "Zuhause" && (this.seenHome.get(player.id) ?? home.cell) === home.cell);
+  }
+  private ringing: { cell: number; at: number } | null = null;
+  private receiveBell(name: string, act: unknown, cell: number): void {
+    const view = this.homeView;
+    if (act === "ring" && view?.active && view.mine && view.home.cell === cell) view.ring(name, () => this.socket?.emit("peer", { k: "h", act: "open", cell }));
+    else if (act === "open" && this.ringing?.cell === cell && performance.now() - this.ringing.at < 60_000) this.enterHome(this.homeAt(cell), true);
+  }
+
+  /** Records of the city on the shelf of whoever lives there. */
+  private cupsOf(home: Home): Cup[] {
+    const { marks, you } = this.races.view();
+    const mine = home.owner === this.profileId;
+    return MARK_KINDS.flatMap((kind) => {
+      const place = (marks[kind.id] ?? []).findIndex((entry) => (mine && you ? entry.who === you : entry.name === home.name));
+      return place < 0 || place > 2 ? [] : [{ place: place + 1, text: `${MARK_SPORTS[kind.sport]}: ${kind.name}|${markText(kind.id, marks[kind.id]![place]!.score)}` }];
+    }).sort((a, b) => a.place - b.place);
+  }
+
+  /** Where one stands in front of the house. */
+  private atHome(cell: number): { x: number; z: number; yaw: number } | null {
+    const at = cellCoords(this.city, cell);
+    return cityWalkNear(this.city, at.x, at.y, this.camera.azimuth) ?? (() => {
+      const { x, z } = cellToWorld(this.city, at.x, at.y);
+      return cityStreetStart(this.city, x, z, 14);
+    })();
+  }
+
+  private ensureHome(): HomeView {
+    this.homeView ??= new HomeView({
+      renderer: this.view.renderer,
+      canvas: this.canvas,
+      low: () => this.view.gfxLevel().level === "low",
+      night: () => this.view.nightNow,
+      avatar: () => this.ownAvatar() ?? defaultAvatarForSeed(this.myName()),
+      sign: nameSign,
+      friends: () => (this.mode === "multi" ? this.netPeers.filter((player) => !this.isSelfPlayer(player.id)).map((player) => player.name) : []),
+      save: (home) => void this.applyLocal({ type: "home", owner: home.owner, home }),
+      ride: (kind) => {
+        const from = this.atHome(this.homeView!.home.cell) ?? undefined;
+        if (kind === "pitbike") this.startCityPitbike(from);
+        else if (kind === "sled" && from && localSnowDepthMeters(this.city, from.x, from.z) < 0.12) this.flash("Vor dem Haus liegt kein Schnee.");
+        else this.startLandRide(kind, from);
+      },
+      left: () => {
+        delete document.body.dataset.mine;
+        delete document.body.dataset.home;
+        this.view.renderer.toneMappingExposure = this.homeExposure;
+        this.view.renderer.shadowMap.needsUpdate = true;
+        this.resize();
+        const from = this.homeCame;
+        this.homeCame = null;
+        if (from) this.commitWalkStart(from.x, from.z, from.yaw);
+      },
+    });
+    return this.homeView;
+  }
+  private homeExposure = 1;
+  private homeGone = 0;
+  /** On foot at the door before. */
+  private homeCame: { x: number; z: number; yaw: number } | null = null;
+
+  private enterHome(home: Home | undefined, invited = false): void {
+    if (!home || this.homeView?.active) return;
+    if (!homeStands(this.city, home)) return void this.flash("Das Haus steht nicht mehr.");
+    if (!invited && home.owner !== this.profileId && this.hostIn(home)) {
+      this.ringing = { cell: home.cell, at: performance.now() };
+      this.socket?.emit("peer", { k: "h", act: "ring", cell: home.cell });
+      playSound("bell", 0.6);
+      return void this.flash(`Du klingelst bei ${home.name}.`);
+    }
+    this.ringing = null;
+    const came = this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw + Math.PI } : null;
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    if (this.tool !== "inspect") this.setTool("inspect");
+    this.hud.closeOverlays();
+    this.hud.hideInspect();
+    this.focus = null;
+    showCoopInvite(null);
+    this.homeCame = came;
+    this.homeExposure = this.view.renderer.toneMappingExposure;
+    this.view.renderer.toneMappingExposure = 1;
+    document.body.dataset.mine = "on";
+    document.body.dataset.home = "on";
+    this.resize();
+    const mine = home.owner === this.profileId;
+    if (mine) {
+      // New designs since the last time go up on the wall
+      const boards = ownedDesigns().slice(-12);
+      if (boards.join() !== home.boards.join() || home.name !== this.myName()) {
+        this.applyLocal({ type: "home", owner: home.owner, home: { ...home, boards, name: this.myName() } }, true);
+        home = this.ownHomes.find((one) => one.kind === home!.kind) ?? home;
+      }
+    }
+    this.ensureHome().enter(home, mine, mayFurnish(home, this.profileId, this.myName()), this.cupsOf(home));
+    const shown = home;
+    void this.races.refresh().then(() => {
+      if (this.homeView?.active && this.homeView.home.cell === shown.cell) this.homeView.cups(this.cupsOf(shown));
+    });
+    setAudioMode("normal");
+    playSfx("toggle");
+  }
+
+  private frameHome(dt: number, time: number): void {
+    const view = this.homeView!;
+    const home = this.city.progress?.homes?.find((entry) => entry.owner === view.home.owner && entry.kind === view.home.kind);
+    const gone = !home || !homeStands(this.city, home) || home.cell !== view.home.cell;
+    // Right after moving in, an older state of the city may still come from the server
+    this.homeGone = gone ? this.homeGone + dt : 0;
+    if (gone && this.homeGone > 4) {
+      view.exit();
+      this.flash(home && homeStands(this.city, home) ? "Das Haus steht jetzt woanders." : "Das Haus wurde abgebaut.");
+      return;
+    }
+    if (home && !gone) view.sync(home);
+    view.frame(dt);
+    this.emitFigure(time);
+    this.emitPresence(time, false);
   }
 
   // ------------------------------------------------------------------ Meereswelt
@@ -12535,7 +12852,7 @@ export class Game {
       }
       if (command.type === "fill") this.wheel.hide();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
-      else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe") {
+      else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || (command.type === "home" && command.home.cell >= 0)) {
         this.view.noteBuilt(result.applied);
       }
     }
@@ -12573,6 +12890,8 @@ export class Game {
     return result;
   }
 }
+
+const MARK_SPORTS: Record<string, string> = { skate: "Skate", snow: "Schnee", wake: "Wakeboard", surf: "Surfen", bike: "Pitbike", water: "Wasser", bmx: "BMX", drive: "Auto" };
 
 const OVERLAY_KEY = "cityline.overlays";
 const ROOM_KEY = "cityline.lastRoom";

@@ -13,7 +13,7 @@ export const START_COINS = 100;
 /** What one Taler is worth to a city. */
 export const CITY_RATE = 20;
 
-export interface ShopItem { id: string; kind: "board" | "wear"; name: string; price: number }
+export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house"; name: string; price: number }
 
 /** Paintings for all boards and vehicles (index 4 and up in BOARD_STYLES), and things to wear. */
 export const SHOP: readonly ShopItem[] = [
@@ -33,6 +33,36 @@ export const SHOP: readonly ShopItem[] = [
   { id: "w_cape", kind: "wear", name: "Umhang", price: 750 },
   { id: "w_viking", kind: "wear", name: "Wikingerhelm", price: 900 },
   { id: "w_wings", kind: "wear", name: "Flügel", price: 1500 },
+  // Houses (HOME_KINDS in home.ts): the first one is paid with what everybody starts with
+  { id: "b_bungalow", kind: "house", name: "Bungalow", price: 100 },
+  { id: "b_strand", kind: "house", name: "Strandhaus", price: 600 },
+  { id: "b_berg", kind: "house", name: "Berghütte", price: 600 },
+  { id: "b_stadt", kind: "house", name: "Stadthaus", price: 900 },
+  // For the own home (home.ts), bought once and put up as often as one likes
+  { id: "h_kaktus", kind: "home", name: "Kaktus", price: 60 },
+  { id: "h_zwerg", kind: "home", name: "Gartenzwerg", price: 60 },
+  { id: "h_schirm", kind: "home", name: "Sonnenschirm", price: 80 },
+  { id: "h_ente", kind: "home", name: "Riesenente", price: 100 },
+  { id: "h_schreibtisch", kind: "home", name: "Schreibtisch", price: 120 },
+  { id: "h_lichterkette", kind: "home", name: "Lichterkette", price: 140 },
+  { id: "h_feuerschale", kind: "home", name: "Feuerschale", price: 150 },
+  { id: "h_boxsack", kind: "home", name: "Boxsack", price: 180 },
+  { id: "h_korb", kind: "home", name: "Basketballkorb", price: 200 },
+  { id: "h_grill", kind: "home", name: "Grill", price: 200 },
+  { id: "h_plattenspieler", kind: "home", name: "Plattenspieler", price: 220 },
+  { id: "h_haengematte", kind: "home", name: "Hängematte", price: 220 },
+  { id: "h_palme", kind: "home", name: "Palme", price: 250 },
+  { id: "h_fernseher", kind: "home", name: "Fernseher", price: 300 },
+  { id: "h_disco", kind: "home", name: "Discokugel", price: 350 },
+  { id: "h_einhorn", kind: "home", name: "Einhorn für den Pool", price: 350 },
+  { id: "h_kamin", kind: "home", name: "Kamin", price: 450 },
+  { id: "h_kicker", kind: "home", name: "Kicker", price: 500 },
+  { id: "h_katze", kind: "home", name: "Katze", price: 500 },
+  { id: "h_aquarium", kind: "home", name: "Aquarium", price: 600 },
+  { id: "h_billard", kind: "home", name: "Billardtisch", price: 650 },
+  { id: "h_automat", kind: "home", name: "Spielautomat", price: 700 },
+  { id: "h_klavier", kind: "home", name: "Klavier", price: 800 },
+  { id: "h_whirlpool", kind: "home", name: "Whirlpool", price: 1000 },
 ];
 export const shopItem = (id: unknown): ShopItem | undefined => SHOP.find((item) => item.id === id);
 /** Boards of the shop in the order of BOARD_STYLES. */

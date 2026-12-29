@@ -10,9 +10,21 @@
 #replay-offer svg, #replay-bar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #replay-offer kbd { padding: 3px 7px; border-radius: 6px; background: var(--ls-karte); font: inherit; font-size: 14px; }
 @media (pointer: coarse) { #replay-offer kbd { display: none; } }
-#replay-bar { position: fixed; inset: 0; z-index: 320; display: flex; flex-direction: column; justify-content: space-between; border: 0; padding: 0; background: none; color: var(--ls-tinte); font: 700 16px/1 var(--cl-text); cursor: pointer; touch-action: none; }
-#replay-bar::before, #replay-bar::after { content: ""; height: 9dvh; background: var(--ls-pflaume); }
-#replay-bar span { position: absolute; left: 18px; top: calc(4.5dvh - 9px); color: var(--ls-karte); font: 400 18px/1 var(--cl-sign); }
-#replay-bar b { position: absolute; right: 18px; bottom: calc(4.5dvh - 8px); color: var(--ls-karte); }
-#replay-bar i { position: absolute; left: 0; bottom: 9dvh; width: 100%; height: 4px; transform-origin: left; background: var(--ls-gelb); }
+#replay-bar { position: fixed; inset: 0; z-index: 320; display: flex; flex-direction: column; justify-content: space-between; color: var(--ls-karte); font: 700 16px/1 var(--cl-text); touch-action: none; }
+#replay-bar > div { display: flex; align-items: center; gap: 12px; padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); background: var(--ls-pflaume); }
+#replay-bar .rp-top { justify-content: space-between; padding-top: max(8px, env(safe-area-inset-top)); }
+#replay-bar .rp-bottom { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+#replay-bar span { font: 400 18px/1 var(--cl-sign); }
+#replay-bar button { min-width: 48px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 11px; background: rgba(246, 235, 217, 0.16); color: inherit; font: inherit; white-space: nowrap; touch-action: manipulation; cursor: pointer; }
+#replay-bar [data-rp="run"] { display: grid; place-items: center; background: var(--ls-gelb); color: var(--ls-tinte); }
+#replay-bar [data-rp="pace"] { min-width: 124px; }
+#replay-bar output { min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.rp-track { position: relative; flex: 1; min-width: 60px; height: 44px; }
+.rp-track::before, .rp-track i { content: ""; position: absolute; top: 18px; height: 8px; border-radius: 4px; }
+.rp-track::before { left: 0; right: 0; background: rgba(246, 235, 217, 0.26); }
+.rp-track i { background: var(--ls-rot); }
+.rp-track input { position: absolute; inset: 0; width: 100%; height: 44px; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: none; }
+.rp-track input::-webkit-slider-thumb { appearance: none; width: 22px; height: 30px; border: 0; border-radius: 8px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+.rp-track input::-moz-range-thumb { width: 22px; height: 30px; border: 0; border-radius: 8px; background: var(--ls-gelb); }
+@media (max-width: 560px) { #replay-bar .rp-bottom { flex-wrap: wrap; } .rp-track { order: -1; flex: 1 0 100%; } #replay-bar output { flex: 1; text-align: center; } }
 body.replaying :is(.skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-list, .mate-arrow, .cl-note, #topbar, #dock) { visibility: hidden; }

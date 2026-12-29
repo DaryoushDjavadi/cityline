@@ -60,6 +60,7 @@ import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { PadStick } from "./padStick.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
 import { SnowTow, type TowFriend } from "./snowTow.ts";
+import type { TowGoal } from "./snowTowPhysics.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { loopSound, playSfx, playSound, updateSnowboardAudio } from "../audio/sfx.ts";
 
@@ -185,6 +186,8 @@ const BOARD_HALF = 1.18;
 /** Bar or deck above the snow. */
 const GRIND_TOP = 1.42;
 const GRAVITY = 21.5;
+
+const TOW_GOALS: readonly [TowGoal, string][] = [["up", "Bergauf"], ["down", "Bergab"], ["top", "Zum Gipfel"]];
 
 export class SnowboardRide {
   active = false;
@@ -397,6 +400,10 @@ export class SnowboardRide {
   private readonly towHand = new THREE.Vector3();
   private readonly towGrip = new THREE.Vector3();
   private towPillEl: HTMLElement | null = null;
+  private towGoalEl: HTMLElement | null = null;
+  /** The question where to is open. */
+  private towAsk = false;
+  private towShown = "";
   private towBtnEl: HTMLElement | null = null;
   private towText = "";
   private towScan = 0;
@@ -451,6 +458,10 @@ export class SnowboardRide {
       return;
     }
     const pick = /^Digit([1-9])$/.exec(k);
+    if (pick && this.towGoals && Number(pick[1]) <= 3) {
+      if (!e.repeat) this.pickTowGoal(TOW_GOALS[Number(pick[1]) - 1]![0]);
+      return;
+    }
     if (pick) {
       const view = this.views.all[Number(pick[1]) - 1];
       if (view) this.pickView(view.id);
@@ -622,6 +633,10 @@ export class SnowboardRide {
 
     document.body.classList.add("snowboard-active");
     this.mountHud();
+    const { spot } = this.marker;
+    if (spot && this.markedIn === (city.gen?.seed ?? null)) this.marker.set(scene, { ...spot, y: this.heightAt(spot.x, spot.z) });
+    else this.marker.clear();
+    this.showMark();
     sportGoals.begin("snow", (design) => this.riderGroup && wearBoard(this.riderGroup, design), {
       label: "Ausrüstung",
       names: SNOW_KITS.map((kit) => kit.name),
@@ -702,8 +717,39 @@ export class SnowboardRide {
     if (this.tow.called) return;
     if (this.snowDepthCm < 15) return this.showCallout("Hier liegt zu wenig Schnee fürs Schneemobil");
     if (pisteNear(this.route, this.x, this.z).dist > 45) return this.showCallout("Das Schneemobil kommt nur an die Piste");
-    this.tow.call(this.route, this.me);
-    this.showCallout("SCHNEEMOBIL KOMMT");
+    this.towAsk = !this.towAsk;
+    this.showTowGoals();
+  }
+
+  /** Where the driver of the resort shall go: asked before they come, and open to change on the rope. */
+  private pickTowGoal(goal: TowGoal): void {
+    if (!this.route || !this.active) return;
+    const summit = goal === "top" && this.route.path.length - pisteNear(this.route, this.x, this.z).along < 26;
+    if (summit) return this.showCallout("Du bist schon am Gipfel");
+    if (this.towAsk) {
+      this.towAsk = false;
+      this.tow.call(this.route, this.me, goal);
+      this.showCallout("SCHNEEMOBIL KOMMT");
+    } else if (this.tow.hired && this.tow.goal !== goal) {
+      this.tow.steer(goal);
+      playSfx("click");
+      this.showCallout({ up: "BERGAUF!", down: "BERGAB!", top: "AUF ZUM GIPFEL!" }[goal]);
+    }
+    this.showTowGoals();
+  }
+
+  private get towGoals(): boolean { return this.towAsk || this.tow.hired; }
+
+  private showTowGoals(): void {
+    const el = this.towGoalEl;
+    if (!el) return;
+    if (this.ridingLift || this.crashTimer > 0 || this.sinkTimer > 0) this.towAsk = false;
+    const key = !this.towGoals ? "" : this.towAsk ? "ask" : this.tow.goal;
+    if (key === this.towShown) return;
+    this.towShown = key;
+    el.hidden = !key;
+    el.querySelector("b")!.hidden = key !== "ask";
+    for (const button of el.querySelectorAll<HTMLElement>("[data-goal]")) button.setAttribute("aria-pressed", String(button.dataset.goal === key));
   }
 
   private dropTow(text: string): void {
@@ -722,6 +768,11 @@ export class SnowboardRide {
     const news = this.tow.step(dt, this.me, steer, state);
     if (news === "taken") this.showCallout("FESTHALTEN! LENKEN SCHWINGT DICH RAUS");
     else if (news === "torn") this.showCallout("SEIL WEG!");
+    else if (news === "top") {
+      this.runDone = false;
+      this.runTime = this.score = this.nextGate = this.gatesHit = this.gateRow = 0;
+      this.showCallout("GIPFEL! GUTE ABFAHRT");
+    }
     if (!this.tow.on) return;
     ({ vx: this.vx, vz: this.vz, yaw: this.yaw } = this.towMe);
     if (state === "ground") this.speed = Math.max(0, this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw));
@@ -818,12 +869,21 @@ export class SnowboardRide {
 
   /** Session marker: R brings one back here instead of to the summit. */
   private mark(): void {
-    if (this.ridingLift || this.airborne || this.crashTimer > 0 || this.sinkTimer > 0) return;
-    this.marker.set(this.root.parent!, { x: this.x, y: this.y, z: this.z, yaw: this.yaw });
-    const button = this.hudEl?.querySelector<HTMLElement>("[data-sb-spot]");
-    if (button) button.hidden = false;
+    if (this.ridingLift || this.sinkTimer > 0) return this.showCallout("ERST AUF DEN SCHNEE");
+    // In the air or on a rail: where the ground was last
+    const { x, z } = this.airborne || this.grinding ? this.safe : { x: this.x, z: this.z };
+    this.marker.set(this.root.parent!, { x, y: this.heightAt(x, z), z, yaw: this.airborne ? Math.atan2(this.vx, this.vz) : this.yaw });
+    this.markedIn = this.city?.gen?.seed ?? null;
+    this.showMark();
     playSfx("toggle");
-    this.showCallout("START GESETZT");
+    this.showCallout("MARKER GESETZT");
+  }
+
+  /** A city the marker belongs to: it stays when one gets off and comes back. */
+  private markedIn: number | string | null = null;
+  private showMark(): void {
+    const button = this.hudEl?.querySelector<HTMLElement>("[data-sb-spot]");
+    if (button) button.hidden = !this.marker.spot;
   }
 
   /** To the own flag, or to the summit without one. */
@@ -838,6 +898,7 @@ export class SnowboardRide {
     this.yaw = spot.yaw;
     this.vx = Math.sin(this.yaw) * this.speed;
     this.vz = Math.cos(this.yaw) * this.speed;
+    this.showCallout("NEUER VERSUCH");
   }
 
   get models(): THREE.Object3D[] { return [this.root]; }
@@ -882,6 +943,7 @@ export class SnowboardRide {
     this.x = (at ?? start).x + Math.cos(down) * aside;
     this.z = (at ?? start).z - Math.sin(down) * aside;
     if (at) {
+      this.runAt = pisteNear(this.route, this.x, this.z).along;
       // Nose where it goes down
       const here = (x: number, z: number): number => this.heightAt(this.x + x, this.z + z);
       const fallX = here(-3, 0) - here(3, 0);
@@ -2483,9 +2545,9 @@ export class SnowboardRide {
       '    <button type="button" class="sb-btn" data-sb-skip hidden>Gipfel direkt</button>',
       '    <button type="button" class="sb-btn" data-sb-cam title="Nächste Kamera (C)">' + rideButtonInner("camera", "Kamera") + "</button>",
       '    <button type="button" class="sb-btn" data-sb-tow title="Vom Schneemobil ziehen lassen (H)">' + rideButtonInner("tow", "Schneemobil") + "</button>",
-      '    <button type="button" class="sb-btn" data-sb-mark title="Startpunkt hierher setzen (T)">' + rideButtonInner("flag", "Start hier") + "</button>",
-      '    <button type="button" class="sb-btn" data-sb-spot title="Zurück zum eigenen Start (R)" hidden>' + rideButtonInner("spot", "Zum Start") + "</button>",
-      '    <button type="button" class="sb-btn" data-sb-reset aria-label="Zurück zum Gipfel">' + rideButtonInner("lineup", "Gipfel") + "</button>",
+      '    <button type="button" class="sb-btn" data-sb-mark title="Marker hierher setzen (T)">' + rideButtonInner("flag", "Marker setzen") + "</button>",
+      '    <button type="button" class="sb-btn" data-sb-spot title="Zurück zum Marker (R)" hidden>' + rideButtonInner("spot", "Zum Marker") + "</button>",
+      '    <button type="button" class="sb-btn" data-sb-reset aria-label="Zurück zum Gipfel">' + rideButtonInner("summit", "Gipfel") + "</button>",
       '    <button type="button" class="sb-btn sb-exit" data-sb-exit aria-label="Beenden">' + rideButtonInner("exit", "Beenden") + "</button>",
       '  </div>',
       '</div>',
@@ -2497,6 +2559,7 @@ export class SnowboardRide {
       '</div>',
       '<button type="button" class="sb-again" data-sb-again hidden>Mit dem Lift hoch <kbd>L</kbd></button>',
       '<button type="button" class="sb-again" data-sb-towpill hidden><span></span> <kbd>H</kbd></button>',
+      `<div class="sb-goals" data-sb-goals hidden><b>Wohin?</b>${TOW_GOALS.map(([goal, text], i) => `<button type="button" data-goal="${goal}" aria-pressed="false">${text} <kbd>${i + 1}</kbd></button>`).join("")}</div>`,
       '<div class="sb-nosnow" data-sb-nosnow hidden><i></i><span data-sb-nosnow-text></span><button type="button" data-sb-off>Absteigen <kbd>F</kbd></button></div>',
       '<div class="sk-pads">',
       '  <div class="sk-stick" data-sb-left-stick aria-label="Lenken, Schuss und Bremse"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>',
@@ -2523,6 +2586,10 @@ export class SnowboardRide {
     this.againEl?.addEventListener("click", () => this.takeLift());
     this.towBtnEl = el.querySelector("[data-sb-tow]");
     this.towPillEl = el.querySelector("[data-sb-towpill]");
+    this.towGoalEl = el.querySelector("[data-sb-goals]");
+    this.towShown = "";
+    this.towAsk = false;
+    for (const button of this.towGoalEl!.querySelectorAll<HTMLElement>("[data-goal]")) button.addEventListener("click", () => this.pickTowGoal(button.dataset.goal as TowGoal));
     this.towText = "";
     for (const button of [this.towBtnEl, this.towPillEl]) button?.addEventListener("click", () => this.toggleTow());
     this.liftBarEl?.querySelectorAll<HTMLElement>("[data-view]").forEach((btn) => btn.addEventListener("click", () => this.pickView(btn.dataset.view!)));
@@ -2665,6 +2732,7 @@ export class SnowboardRide {
       const left = "Gipfel in " + Math.max(1, Math.round((1 - k) * this.route.length)) + " m" + (this.liftMates.length > 0 ? " · mit " + this.liftMates.map((mate) => mate.name).join(", ") : "");
       if (this.liftLeftEl.textContent !== left) this.liftLeftEl.textContent = left;
     }
+    this.showTowGoals();
     if ((this.towScan += 1) % 12 === 0 || this.tow.on !== (this.towText === "Seil loslassen")) {
       const mate = this.ridingLift || this.crashTimer > 0 ? null : this.tow.friend(this.x, this.z);
       const text = this.tow.on ? "Seil loslassen" : mate ? "Von " + mate.name + " ziehen lassen" : "";
@@ -2676,11 +2744,11 @@ export class SnowboardRide {
       if (this.towBtnEl) this.towBtnEl.hidden = this.ridingLift || this.tow.on || mate !== null;
       setRideButton(this.towBtnEl, this.tow.called ? "Kommt gleich" : "Schneemobil");
     }
-    if (this.againEl) this.againEl.hidden = !this.canTakeLift || this.towText !== "";
+    if (this.againEl) this.againEl.hidden = !this.canTakeLift || this.towText !== "" || this.towAsk;
     if (this.noSnowEl) {
       const low = !this.ridingLift && !this.airborne && !this.grinding && this.sinkTimer <= 0 && this.crashTimer <= 0 && this.snowDepthCm < 15;
       const off = this.canDismount;
-      this.noSnowEl.hidden = (!low && !off) || this.tow.on;
+      this.noSnowEl.hidden = (!low && !off) || this.tow.on || this.towGoals;
       this.noSnowEl.dataset.level = !low ? "ok" : this.snowDepthCm < 3 ? "none" : "thin";
       const text = !low ? "Du stehst" : this.snowDepthCm < 3 ? "Kein Schnee" : "Wenig Schnee";
       if (this.noSnowTextEl && this.noSnowTextEl.textContent !== text) this.noSnowTextEl.textContent = text;
@@ -2691,7 +2759,7 @@ export class SnowboardRide {
   }
 
   private unmountHud(): void {
-    this.marker.clear();
+    this.marker.rest();
     this.pose = null;
     sportGoals.end();
     if (this.hudEl) {

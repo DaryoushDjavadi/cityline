@@ -1,5 +1,6 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_KINDS, WAKE_SHAPES } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, HOME_KINDS, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_KINDS, WAKE_SHAPES } from "../../../shared/src/index.ts";
+import { wallet } from "../game/wallet.ts";
 import type { ToolId } from "./hud.ts";
 
 export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate" | "wake";
@@ -12,6 +13,8 @@ export interface BuildItem {
   cost: number;
   /** Bauholz-Kosten (0 oder leer = holzfrei). */
   woodCost?: number;
+  /** Paid with the player's own money: the thing in the shop (wallet.ts). */
+  own?: string;
   /** "pro Feld" for drag tools. */
   per?: string;
   group?: string;
@@ -158,6 +161,10 @@ export const BUILD_MENU: BuildCategory[] = [
       { ...service("fire", ServiceKind.Fire, "Feuerwehr", CIVIC_NEEDS, undefined, "Sicherheit"), fromRank: 2 },
       service("construction", ServiceKind.Construction, "Baufirma", ["Straße direkt daneben", "Bauarbeiter einstellen für Haus-Upgrades"], undefined, "Stadtbau"),
       { ...service("cityhall", ServiceKind.CityHall, "Rathaus", ["Rang Stadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 4 },
+      ...HOME_KINDS.map((kind): BuildItem => ({
+        tool: `own_${kind.id}` as ToolId, own: `b_${kind.id}`, label: kind.name, name: kind.name, cost: kind.price, group: "Dein Zuhause",
+        blurb: `${kind.blurb} Nur für dich: hineingehen, einrichten, Freunde einladen.`, needs: ["Freies Feld", "Keine Straße nötig", "Deine Taler"],
+      })),
     ],
   },
   {
@@ -392,14 +399,24 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
 
   /** Card price: money first, the wood it needs on its own line. */
   const paintCost = (host: Element, item: BuildItem) => {
+    if (item.own) {
+      const mine = wallet.owns(item.own);
+      host.innerHTML = mine ? "<b>gehört dir</b>" : `<b><span class="coins">${money.format(item.cost)}</span></b>`;
+      return;
+    }
     const euro = item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos";
     host.innerHTML = `<b>${euro}</b>${item.woodCost ? `<small>${item.woodCost} Holz</small>` : item.per ? `<small>${escapeHtml(item.per)}</small>` : ""}`;
   };
 
   const costText = (item: BuildItem) => {
+    if (item.own) return wallet.owns(item.own) ? "Gehört dir schon, Aufstellen ist frei" : `${money.format(item.cost)} Taler, du hast ${money.format(wallet.coins)}`;
     const euro = item.cost > 0 ? `${money.format(item.cost)} €${item.per ? ` ${item.per}` : ""}` : "kostenlos";
     return item.woodCost && item.woodCost > 0 ? `${euro} · ${item.woodCost} Holz` : euro;
   };
+  // Bought or earned: the prices in Taler follow
+  wallet.watch(() => {
+    for (const { item, button } of itemByTool.values()) if (item.own && !button.hasAttribute("data-rank")) paintCost(button.querySelector(".build-item-cost")!, item);
+  });
   const showTip = (tool: ToolId) => {
     const entry = itemByTool.get(tool);
     if (!entry) return;
@@ -455,7 +472,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
           if (keySlot) keySlot.textContent = key ? key.toUpperCase() : "";
           entry.button.setAttribute(
             "aria-label",
-            `${item.name}, ${item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`,
+            `${item.name}, ${item.own ? costText(item) : item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`,
           );
         }
       }
@@ -546,7 +563,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
       button.dataset.tool = item.tool;
       if (item.group) button.dataset.group = item.group;
       const key = PALETTE_KEYS[itemIndex];
-      button.setAttribute("aria-label", `${item.name}, ${item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
+      button.setAttribute("aria-label", `${item.name}, ${item.own ? costText(item) : item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
       button.innerHTML = `<img class="build-item-bild" src="${BASE_URL}karten/${item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
       button.querySelector(".build-item-label")!.textContent = cardName(item.name);
       paintCost(button.querySelector(".build-item-cost")!, item);

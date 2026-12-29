@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import { movePoints, turnNormals } from "./fastGeometry.ts";
 import { blobPositions, facetShade, tierPositions } from "./facets.ts";
-import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, SKATE_PLANS, Zone } from "../../../shared/src/index.ts";
+import { farmModelKey, lumberModelKey, mineModelKey, ServiceKind, SKATE_PLANS, Zone, isOwnHome } from "../../../shared/src/index.ts";
 import { styleParts } from "./modelStyle.ts";
 import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
 import { buildingVariants, variantKey } from "./buildingVariants.ts";
+import { OWN_HOME_KEYS, ownHomeModels } from "./ownHomeModels.ts";
 
 export interface BuiltModel {
   key: string;
@@ -1800,7 +1801,7 @@ export function buildRockModels(): BuiltModel[] {
 }
 
 export function buildModels(): BuiltModel[] {
-  const built = Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
+  const built = Object.entries({ ...CATALOG, ...buildingVariants({ box, pitch, win: WIN }), ...ownHomeModels({ box, pitch, win: WIN }) }).map(([key, entry]) => ({
     key,
     height: entry.height,
     geometry: compose(styleParts(key, entry.parts, WIN)),
@@ -2378,6 +2379,7 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.Wheel) return { key: "wheel", height: CATALOG.wheel.height };
   if (kind === ServiceKind.CityHall) return { key: "cityhall", height: CATALOG.cityhall.height };
   if (kind === ServiceKind.Tower) return { key: "tvtower", height: CATALOG.tvtower.height };
+  if (isOwnHome(kind)) return { key: OWN_HOME_KEYS[kind - ServiceKind.OwnBungalow]!, height: [5.4, 6.2, 7.8, 10.2][kind - ServiceKind.OwnBungalow]! };
   if (kind === ServiceKind.Seaworld) return { key: "seaworld", height: CATALOG.seaworld.height };
   if (kind === ServiceKind.Tierpark) return { key: "tierpark", height: CATALOG.tierpark.height };
   if (kind === ServiceKind.Logistics) return { key: "logistics", height: CATALOG.logistics.height };
