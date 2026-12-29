@@ -64,6 +64,8 @@ export interface RiderRigOptions {
   stance: number;
   /** World size of one avatar unit. */
   scale: number;
+  /** Two skis instead of a board: the body faces the nose, both feet point forward. */
+  skis?: boolean;
 }
 
 /** Critically damped spring that stays stable for any time step. */
@@ -259,6 +261,10 @@ export class RiderAnimator {
       this.poseSeated(h);
       return;
     }
+    if (this.opt.skis) {
+      this.updateSkis(h, s);
+      return;
+    }
     const stand = s.stand ?? 1;
     const lean = clamp(s.lean, -1, 1);
     const spin = s.spinRate ?? 0;
@@ -316,6 +322,108 @@ export class RiderAnimator {
     this.solveLegs(s, stand, L);
     this.solveArms(h, s, stand, { swing, stride: W, lean, spin, flip, crouch, grab, crash, vy, noise });
     this.updateFace(h, s, crash);
+  }
+
+  /** 0..1 tips together to brake. */
+  private readonly plow = new Spring(0, 9);
+  private readonly pushing = new Spring(0, 8);
+
+  /** On skis: hips move into the turn, the upper body stays upright and looks down the slope, the poles swing along. */
+  private updateSkis(h: number, s: RiderSignals): void {
+    const J = RIDER_JOINTS;
+    const lean = clamp(s.lean, -1, 1);
+    const spin = s.spinRate ?? 0;
+    const flip = (s.flip ?? 0) > 0;
+    const crash = s.mode === "crash";
+    const grab = !!s.grab && s.grab !== "none" && s.airborne;
+    const throttle = s.throttle ?? 0;
+    const across = s.across ?? 0;
+    this.stepHips(h, s);
+    const crouch = clamp((this.standHeight() - this.hipWorld) / 0.24, -0.2, 1.25);
+    const noise = Math.sin(this.time * 2.1 + this.seed) * 0.5 + Math.sin(this.time * 3.7 + this.seed * 2) * 0.5;
+    const braking = !s.airborne && !s.grinding && !s.switchStance && throttle < 0 ? -throttle : 0;
+    const tuck = !s.airborne && throttle > 0 ? throttle * clamp(s.speed * 1.6, 0, 1) : 0;
+    const P = clamp(this.plow.step(braking, h), 0, 1);
+    const poling = clamp(this.pushing.step(!s.airborne && !s.grinding && !crash && throttle > 0.2 && s.speed < 0.22 ? 1 : 0, h), 0, 1);
+    const stroke = Math.sin(this.time * 6.2);
+    const L = this.loose.step(crash ? 1 : 0, h);
+    const T = this.time;
+
+    this.hipSide.step(lean * 0.12 + noise * 0.008, h);
+    this.hipFwd.step(-0.03 - crouch * 0.1 + throttle * 0.03, h);
+    this.bend.step(0.26 + crouch * 0.5 + tuck * 0.34 + (grab ? 0.4 : 0) + (flip ? 0.45 : 0) + poling * (0.18 + stroke * 0.16), h);
+    this.tilt.step(lean * 0.4 + (grab ? -0.35 : 0) + noise * 0.02, h);
+    this.twist.step(clamp(spin * 0.085, -0.75, 0.75) - lean * 0.2 - clamp(across * 0.6, -0.95, 0.95) + (s.switchStance ? 0.5 : 0), h, Math.abs(spin) > 0.5 ? 15 : 9);
+    this.look.step(clamp(lean * 0.3 + clamp(spin * 0.06, -0.6, 0.6) - across * 0.7 + (s.switchStance ? 1.35 : 0), -1.5, 1.5), h);
+    this.nod.step(-this.bend.x * 0.78 + (s.airborne && (s.vy ?? 0) < -2 ? 0.28 : 0) + (flip ? -0.5 : 0), h);
+    this.hips.position.set(this.hipSide.x, this.opt.footY + this.hipWorld, this.hipFwd.x);
+    this.hips.rotation.set(this.bend.x * 0.34 + L * Math.sin(T * 9) * 0.5, this.twist.x * 0.3, L * Math.sin(T * 7.3) * 0.4);
+    this.spine.rotation.set(this.bend.x * 0.76 + L * Math.sin(T * 8.1 + 1) * 0.4, this.twist.x * 0.7, this.tilt.x + L * Math.sin(T * 6.7) * 0.4);
+    this.head.rotation.set(this.nod.x + L * Math.sin(T * 9.7) * 0.4, clamp(this.look.x - this.twist.x, -1.25, 1.25), -this.tilt.x * 0.7);
+
+    const skis = this.avatar.userData.skis as THREE.Object3D[] | undefined;
+    for (const leg of this.legs) {
+      const x = leg.side * (this.opt.stance + P * 0.13 + L * 0.1);
+      // The ski inside the turn runs a little ahead
+      const z = s.airborne ? 0 : leg.side * lean * 0.08;
+      const yaw = -leg.side * P * 0.3 + leg.side * L * 0.3;
+      const ski = skis?.[leg.side === -1 ? 0 : 1];
+      ski?.position.set(x, 0, z);
+      ski?.rotation.set(0, yaw, 0);
+      const q = this.q1.copy(this.hips.quaternion).invert();
+      const foot = this.t1.set(x, this.opt.footY + J.ankleY, z).sub(this.hips.position).applyQuaternion(q);
+      const origin = this.t2.set(leg.side * J.hipX, J.hipY - J.hipsY, 0);
+      this.pole.set(lean * 0.35 + leg.side * (grab ? 0.35 : 0.08 - P * 0.12), 0.1, 1).applyQuaternion(q);
+      solveLimb(leg.hip, leg.knee, origin, foot, this.pole, J.thigh, J.shin);
+      this.q2.copy(this.hips.quaternion).multiply(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
+      leg.ankle.quaternion.copy(this.q2).multiply(this.q1.setFromEuler(this.e1.set(0, yaw, 0, "YXZ")));
+    }
+
+    this.q1.copy(this.hips.quaternion).multiply(this.spine.quaternion).invert();
+    const pivot = this.t3.set(0, J.spineY - J.hipsY, 0).applyQuaternion(this.hips.quaternion).add(this.hips.position);
+    const spinPull = clamp(Math.abs(spin) / 9, 0, 1);
+    const low = this.hipWorld - this.standHeight();
+    for (const arm of this.arms) {
+      const want = this.t1;
+      let freq = 10;
+      if (grab && arm.side === 1) {
+        // Down to the outer edge right under the boot
+        want.set(this.opt.stance + 0.09, this.opt.footY + 0.07, -0.02);
+        freq = 17;
+      } else {
+        // Hands in front where one can see them, the outer one a little higher in a turn
+        want.set(arm.side * (0.35 + (s.airborne ? 0.1 : 0)), 0.84 + low * 0.7 + lean * arm.side * -0.05 + Math.sin(T * 2.6 + arm.side) * 0.01 + (s.airborne ? 0.1 : 0), 0.27);
+        want.x = mix(want.x, arm.side * 0.14, tuck);
+        want.y = mix(want.y, 0.8 + low * 0.7, tuck);
+        want.z = mix(want.z, 0.42, tuck);
+        want.y = mix(want.y, 0.8 + stroke * 0.1, poling);
+        want.z = mix(want.z, 0.1 + stroke * 0.32, poling);
+        if (spinPull > 0.02) {
+          want.x = mix(want.x, arm.side * (Math.sign(spin) === -arm.side ? 0.3 : 0.12), spinPull);
+          want.z = mix(want.z, 0.24, spinPull);
+        }
+        if (grab) want.set(arm.side * 0.45, 1.2, -0.1);
+        if (flip) want.set(arm.side * 0.24, 0.7, 0.28);
+        if (crash) want.set(arm.side * (0.3 + 0.16 * Math.sin(T * 13 + arm.side)), 1.1 + 0.3 * Math.sin(T * 11 + arm.side * 2), 0.16 * Math.cos(T * 12));
+      }
+      want.sub(pivot).applyQuaternion(this.q1);
+      want.y += J.spineY;
+      arm.pos.step(want, h, freq);
+      this.pole.set(arm.side * 0.6, -0.6, -0.6);
+      solveLimb(arm.shoulder, arm.elbow, this.t2.set(arm.side * J.shoulderX, J.shoulderY, 0), arm.pos.p, this.pole, J.upperArm, J.forearm);
+      // Tips behind the boots, never through the snow
+      this.aimPole(arm.side, arm.side * (0.16 + (s.airborne ? 0.12 : 0)), -1 + tuck * 0.75 + clamp(-low, 0, 0.3) * 0.8, -0.62 - tuck * 0.5 + poling * stroke * 0.3);
+    }
+    this.updateFace(h, s, crash);
+  }
+
+  /** Ski pole in the hand along a direction in avatar space, whatever the arm does. */
+  private aimPole(side: -1 | 1, x: number, y: number, z: number): void {
+    const stick = (this.avatar.userData.poles as THREE.Object3D[] | undefined)?.[side === -1 ? 0 : 1];
+    if (!stick) return;
+    const arm = this.arms[side === -1 ? 0 : 1]!;
+    this.q2.copy(this.hips.quaternion).multiply(this.spine.quaternion).multiply(arm.shoulder.quaternion).multiply(arm.elbow.quaternion).multiply(arm.hand.quaternion).invert();
+    stick.quaternion.setFromUnitVectors(vK.set(0, -1, 0), vD.set(x, y, z).normalize()).premultiply(this.q2);
   }
 
   private standHeight(): number {
@@ -526,6 +634,7 @@ export class RiderAnimator {
     this.spine.rotation.x += sway * 0.015;
     this.spine.rotation.y = sway * 0.04;
     this.head.rotation.set(-0.05, Math.sin(this.time * 0.6 + this.seed) * 0.45, 0);
+    if (this.opt.skis) for (const side of [-1, 1] as const) this.aimPole(side, side * 0.1, -1, 0.35);
     this.updateFace(dt, null, false);
   }
 
@@ -562,12 +671,17 @@ export const LIFT_SEAT: SittingPose = { foot: [0.23, 0.19, 0.27], hand: [0.2, 0.
 export const LIFT_BOARD_Y = 0.08;
 export const LIFT_BOARD_Z = 0.3;
 
-/** Player on the bench: facing uphill, hips on the seat, the board hangs crosswise from both boots. */
+/** Player on the bench: facing uphill, hips on the seat, the board hangs crosswise from both boots, skis straight ahead. */
 export function seatOnLift(rig: THREE.Object3D, board: THREE.Object3D | null): void {
   rig.rotation.set(0, 0, 0);
   rig.position.set(0, -0.06, 0.12);
   board?.position.set(0, -0.06 + LIFT_BOARD_Y, 0.12 + LIFT_BOARD_Z);
-  board?.rotation.set(0, Math.PI * 0.5, 0);
+  const skis = board?.userData.skis as THREE.Object3D[] | undefined;
+  board?.rotation.set(0, skis ? 0 : Math.PI * 0.5, 0);
+  skis?.forEach((ski, i) => {
+    ski.position.set((i === 0 ? -1 : 1) * LIFT_SEAT.foot[0], 0, 0);
+    ski.rotation.set(0, 0, 0);
+  });
 }
 
 /** One-time IK pose for people on a seat (chairlift, boat helm, pitbike). */

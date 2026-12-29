@@ -42,11 +42,13 @@ import {
   type LiftSeat,
   type CityState,
   type FunparkObstacle,
+  SNOW_KITS,
   type SkiRunRoute,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
-import { SNOW_RIDER, SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
+import { SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig, snowRider, standOnKit } from "../render/skiResortLayer.ts";
+import { kitIndex, myKit, pickKit } from "./snowKit.ts";
 import { GROOMER_SIZE, groomerSpot } from "../render/skiPiste.ts";
 import { LIFT_ROPE_ABOVE, RopeLine, liftPaint, playerChair, playerSeat } from "../render/skiLiftModels.ts";
 import { RiderAnimator, seatOnLift } from "../render/riderRig.ts";
@@ -268,6 +270,10 @@ export class SnowboardRide {
   /** Gates in a row without a miss. */
   private gateRow = 0;
   private track: SnowTrack | null = null;
+  /** The second ski leaves its own line. */
+  private track2: SnowTrack | null = null;
+  private kit = myKit();
+  private look: AvatarConfig | null = null;
   /** How fast the ground carries the rider up or down. */
   private groundVy = 0;
   private turnSide = 0;
@@ -550,13 +556,8 @@ export class SnowboardRide {
     this.lookSeed = (baseAvatar.skin + baseAvatar.shirtColor * 7 + baseAvatar.hairColor * 13) | 1;
 
     this.boardPivot = new THREE.Group();
-    const avatarRig = buildAvatarRig(baseAvatar, { articulated: true });
-    this.avatarRig = avatarRig;
-    this.riderGroup = addWinterGearToRig(avatarRig, 0xd9452c, true);
-    this.boardMeshGroup = (this.riderGroup.children[0] as THREE.Group) ?? null;
-    this.riderGroup.scale.setScalar(SNOW_RIDER_SCALE);
-    this.rider = new RiderAnimator(avatarRig, SNOW_RIDER);
-    this.boardPivot.add(this.riderGroup);
+    this.look = baseAvatar;
+    this.dressRider();
 
     // 0.211: Detailed chairlift seat around the seated player during uphill lift rides
     const chairGrp = new THREE.Group();
@@ -571,7 +572,8 @@ export class SnowboardRide {
     this.powder = new PowderCloud(scene);
     this.dressRun(city, this.route);
     this.track = new SnowTrack();
-    scene.add(this.jumpGroup!, this.track.mesh);
+    this.track2 = new SnowTrack();
+    scene.add(this.jumpGroup!, this.track.mesh, this.track2.mesh);
     const geo = new THREE.IcosahedronGeometry(0.15, 1);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -599,7 +601,13 @@ export class SnowboardRide {
 
     document.body.classList.add("snowboard-active");
     this.mountHud();
-    sportGoals.begin("snow", (design) => this.riderGroup && wearBoard(this.riderGroup, design));
+    sportGoals.begin("snow", (design) => this.riderGroup && wearBoard(this.riderGroup, design), {
+      label: "Ausrüstung",
+      names: SNOW_KITS.map((kit) => kit.name),
+      notes: SNOW_KITS.map((kit) => kit.does),
+      worn: kitIndex,
+      pick: (index) => this.wearKit(index),
+    });
     if (opts.rideLift) this.takeLift();
     else this.resetToSummit();
     this.views.attach();
@@ -607,6 +615,35 @@ export class SnowboardRide {
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onBlur);
     playSfx("click");
+  }
+
+  /** Figure with the board or skis of the moment. */
+  private dressRider(): void {
+    this.kit = myKit();
+    if (this.riderGroup) {
+      this.boardPivot.remove(this.riderGroup);
+      disposeObject3D(this.riderGroup);
+    }
+    const rig = buildAvatarRig(this.look!, { articulated: true });
+    this.avatarRig = rig;
+    this.riderGroup = addWinterGearToRig(rig, 0xd9452c, this.kit);
+    this.boardMeshGroup = (this.riderGroup.children[0] as THREE.Group) ?? null;
+    this.riderGroup.scale.setScalar(SNOW_RIDER_SCALE);
+    this.rider = new RiderAnimator(rig, snowRider(this.kit));
+    this.boardPivot.add(this.riderGroup);
+  }
+
+  /** Something else under the feet, right where the rider is. */
+  wearKit(index: number): void {
+    if (index === kitIndex()) return;
+    pickKit(index);
+    if (!this.active) return;
+    this.dressRider();
+    if (sportGoals.worn > 0) wearBoard(this.riderGroup!, sportGoals.worn);
+    if (this.ridingLift) this.applySeatedLiftPose(true);
+    this.track?.clear();
+    this.track2?.clear();
+    this.showView();
   }
 
   private get views(): RideViews<BoardView> | RideViews<LiftView> {
@@ -629,6 +666,7 @@ export class SnowboardRide {
     if (!this.route || !this.active) return;
     this.letGo();
     this.track?.clear();
+    this.track2?.clear();
     this.setOnLift(true);
     this.boardLift();
     this.applySeatedLiftPose(true);
@@ -690,7 +728,7 @@ export class SnowboardRide {
     this.opts.onPose({
       playerId: this.opts.playerId ?? "", name: this.opts.playerName ?? "Spieler",
       x: this.x, y: this.y, z: this.z, yaw: this.yaw, pitch: 0, roll: 0, speed: this.liftPace,
-      trick: "", grinding: false, airborne: false, lookSeed: this.lookSeed, active: true,
+      trick: "", grinding: false, airborne: false, lookSeed: this.lookSeed, kit: kitIndex(), active: true,
       gear: "lift", lift: { cell: this.route!.liftCell, along: this.liftProgress * this.rope!.length, seat: this.liftSeat },
     });
   }
@@ -796,6 +834,7 @@ export class SnowboardRide {
     this.score = 0;
     this.letGo();
     this.track?.clear();
+    this.track2?.clear();
     this.carveRoll = 0;
     this.camInit = false;
     this.showCallout("LOS GEHT'S!");
@@ -810,13 +849,7 @@ export class SnowboardRide {
     if (seated) {
       seatOnLift(rig, board);
     } else {
-      // Restore authentic sideways snowboarding stance
-      rig.rotation.set(0, Math.PI * 0.5, 0);
-      rig.position.set(0, 0.06, 0);
-      if (board) {
-        board.position.set(0, 0, 0);
-        board.rotation.set(0, 0, 0);
-      }
+      standOnKit(rig, board);
     }
   }
 
@@ -928,7 +961,7 @@ export class SnowboardRide {
 
   /** The board leaves the snow. Tricks whose button is already held start right here. */
   private takeOff(vy: number): void {
-    this.vy = this.opts.treat === "schmarrn" ? vy * 1.14 : vy;
+    this.vy = vy * this.kit.pop * (this.opts.treat === "schmarrn" ? 1.14 : 1);
     if (this.pipeRide) {
       // High on the wall every jump goes straight up along it
       if (pipePose(this.pipeRide).angle > 0.6) {
@@ -989,7 +1022,7 @@ export class SnowboardRide {
     this.trickKind = "grab";
     this.trickTimer = 0;
     this.combo += 1;
-    this.trickLabel = "INDY GRAB";
+    this.trickLabel = this.kit.kind === "board" ? "INDY GRAB" : "SAFETY GRAB";
     sportGoals.tried("Indy Grab");
     this.pendingPoints += 90;
     playSfx("click");
@@ -1099,6 +1132,7 @@ export class SnowboardRide {
     this.camInit = false;
     this.rider?.reset();
     this.track?.clear();
+    this.track2?.clear();
     this.showCallout("ZURÜCK AUF DEM SCHNEE");
   }
 
@@ -1734,7 +1768,7 @@ export class SnowboardRide {
       const gradZ = (hD - hU) / (eps * 2);
 
       // Carving turn rate
-      const turnRate = (this.airborne ? (this.stickSpin ? 0 : 1.55) : 2.35 * snowFactor) * steer;
+      const turnRate = (this.airborne ? (this.stickSpin ? 0 : 1.55) : 2.35 * snowFactor * this.kit.turn) * steer;
       this.yaw += turnRate * safeDt;
 
       const fwdX = Math.sin(this.yaw);
@@ -1750,23 +1784,25 @@ export class SnowboardRide {
         const tuckAccel = throttle > 0 ? throttle * (onBareGround ? 1.2 : onThinSnow ? 4 : 5) : 0;
         const brakeDecel = throttle < 0 ? Math.abs(throttle) * 19 : 0;
         const carveDrag = Math.abs(steer) * (1.9 + (1 - Math.min(1, snowFactor)) * 2.6);
+        const fast = this.kit.speed * (snowMeters > 0.55 ? this.kit.powder : 1);
+        const glide = fast * fast;
         const surfaceDrag = onBareGround
           ? 10.5 + this.speed * 1.45
           : onThinSnow
             ? 4.4 + this.speed * 0.36
             // The air holds back more the faster it gets: a run lasts, crouching pays off
-            : 0.06 * this.speed + 0.028 * this.speed * this.speed;
+            : (0.06 * this.speed + 0.028 * this.speed * this.speed) / glide;
 
         this.speed += (gravAccel + tuckAccel - brakeDecel - carveDrag - surfaceDrag) * safeDt;
         // On snow the board starts gliding by itself, braking brings it to a stop
         const minSpeed = onBareGround || throttle < -0.3 ? 0 : Math.min(onThinSnow ? 1.2 : 4.2, this.speed + 7 * safeDt);
         this.topSpeed = Math.max(this.topSpeed, this.speed);
         this.linkTurns(steer, safeDt);
-        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 24, this.speed));
+        this.speed = this.crashTimer > 0 ? Math.min(this.speed, 14) : Math.max(minSpeed, Math.min(onBareGround ? 14 : 24 * fast, this.speed));
         if (onBareGround && this.speed < 0.35 && throttle <= 0.2) this.speed = 0;
 
         if (this.noSnowHintCooldown <= 0 && (onBareGround || onThinSnow) && this.speed > 5) {
-          this.showCallout(onBareGround ? "KEIN SCHNEE – DAS BOARD BREMST" : "WENIG SCHNEE – DAS BOARD WIRD LANGSAM");
+          this.showCallout(onBareGround ? "KEIN SCHNEE – DU WIRST LANGSAM" : "WENIG SCHNEE – DU WIRST LANGSAM");
           this.noSnowHintCooldown = 5;
         }
 
@@ -1805,8 +1841,8 @@ export class SnowboardRide {
         this.carveRoll *= 1 - Math.min(1, safeDt * 4);
         this.bankRoll *= 1 - Math.min(1, safeDt * 3);
         const before = this.spin.halfTurns;
-        this.spin.step(safeDt);
-        this.flip.step(safeDt);
+        this.spin.step(safeDt * this.kit.spin);
+        this.flip.step(safeDt * this.kit.spin);
         if (this.spin.halfTurns > before && this.spin.halfTurns > 0) {
           this.trickLabel = spinLabel(this.spin.halfTurns);
           this.showCallout(this.trickLabel);
@@ -1911,7 +1947,7 @@ export class SnowboardRide {
     if (this.grinding) {
       const change = this.moves.step(safeDt, grindName(this.turn.angle, lean, this.grindSide * this.turn.angle > 0, false));
       if (change) {
-        this.trickLabel = change.name.toUpperCase();
+        this.trickLabel = (this.kit.kind === "board" ? change.name : change.name.replace(/(board|lip)slide/i, "Railslide")).toUpperCase();
         if (change.fresh) {
           this.combo += 1;
           this.pendingPoints += 90;
@@ -1985,7 +2021,14 @@ export class SnowboardRide {
 
     this.updateSpray(safeDt);
     const press = this.airborne || this.grinding || this.sinkTimer > 0 ? 0 : Math.min(1, 0.45 + Math.abs(this.carveRoll) * 0.9) * Math.min(1, this.snowDepthCm / 30);
-    this.track?.update(this.x, this.y, this.z, press, 0.24 + Math.abs(this.carveRoll) * 0.22, this.heightAt);
+    if (this.kit.kind === "board") this.track?.update(this.x, this.y, this.z, press, 0.24 + Math.abs(this.carveRoll) * 0.22, this.heightAt);
+    else {
+      const sx = Math.cos(this.yaw) * 0.17;
+      const sz = -Math.sin(this.yaw) * 0.17;
+      const wide = 0.1 + Math.abs(this.carveRoll) * 0.09;
+      this.track?.update(this.x - sx, this.y, this.z - sz, press, wide, this.heightAt);
+      this.track2?.update(this.x + sx, this.y, this.z + sz, press, wide, this.heightAt);
+    }
     this.checkRunDone();
     this.updateCamera(safeDt);
 
@@ -2019,6 +2062,7 @@ export class SnowboardRide {
       grinding: this.grinding,
       airborne: this.airborne,
       lookSeed: this.lookSeed,
+      kit: kitIndex(),
     };
     // 10. Broadcast live pose for Multiplayer Runs (~15 Hz)
     const now = performance.now();
@@ -2370,7 +2414,7 @@ export class SnowboardRide {
       '    <div class="sk-stick sk-tricks" data-sb-right-stick aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div>',
       '  </div>',
       '</div>',
-      '<div class="sk-keys"><span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>N</kbd> Nollie</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Salto</span><span><kbd>J L</kbd> Brett quer</span><span><kbd>E</kbd> Grab</span></div>',
+      '<div class="sk-keys"><span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>N</kbd> Nollie</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Salto</span><span><kbd>J L</kbd> quer</span><span><kbd>E</kbd> Grab</span></div>',
     ].join("");
     document.body.appendChild(el);
     this.hudEl = el;
@@ -2597,6 +2641,11 @@ export class SnowboardRide {
         this.scene.remove(this.track.mesh);
         this.track.dispose();
         this.track = null;
+      }
+      if (this.track2) {
+        this.scene.remove(this.track2.mesh);
+        this.track2.dispose();
+        this.track2 = null;
       }
       this.jumps = [];
       if (this.sprayMesh) {

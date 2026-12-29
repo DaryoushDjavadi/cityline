@@ -127,6 +127,8 @@ export interface SnowboardPosePayload {
   gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air" | "jetski" | "dolphin" | "kite" | "sail";
   /** Design on the board or bike, index in BOARD_STYLES, 0 if missing. */
   board?: number;
+  /** Index in SNOW_KITS, 0 if missing. */
+  kit?: number;
   /** On the chairlift: which lift, metres from the valley, place on the bench. */
   lift?: { cell: number; along: number; seat: number };
   active: boolean;

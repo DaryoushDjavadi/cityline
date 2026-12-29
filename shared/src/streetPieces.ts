@@ -69,6 +69,9 @@ function cellAt(city: CityState, x: number, z: number): number {
 
 export const streetPieces = (city: CityState): readonly SkatePiece[] => streetSet(city).pieces;
 
+/** Cells with a piece on them: nothing grows there. */
+export const streetCells = (city: CityState): number[] => [...streetSet(city).cells.keys()];
+
 const NOTHING: readonly SkatePiece[] = [];
 export const streetPiecesOn = (city: CityState, x: number, z: number): readonly SkatePiece[] => {
   const set = streetSet(city);

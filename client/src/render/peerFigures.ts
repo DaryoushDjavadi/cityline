@@ -1,4 +1,5 @@
 /** The other players in the room as real figures: on foot, on a board, on the pitbike, each with their own look and a name sign. */
+import { snowKit } from "../../../shared/src/snowKits.ts";
 import { gestureOf, gesturePose } from "../walk/gestures.ts";
 import * as THREE from "three";
 import type { MatePlace } from "../walk/mateCam.ts";
@@ -19,7 +20,7 @@ import { LIFT_ROPE_ABOVE, friendSeats, playerChair, playerSeat, type RopeLine } 
 import { buildSkateboard, buildSkater, SKATE_RIDER, SKATE_SCALE } from "./skateRider.ts";
 import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import { BOARD_STYLES, wearBike, wearBoard } from "../walk/boardStyles.ts";
-import { addWinterGearToRig, SNOW_RIDER, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
+import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
 type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | WaterKind;
 const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top };
@@ -169,7 +170,7 @@ export class PeerFigures {
     const config = avatar ?? defaultAvatarForSeed(pose.playerId);
     const look = avatarKey(config);
     let peer = this.peers.get(pose.playerId);
-    if (peer && (peer.gear !== gear || (gear === "air" && peer.pose.trick !== pose.trick) || peer.look !== look || peer.name !== pose.name || peer.pose.lift?.cell !== pose.lift?.cell)) {
+    if (peer && (peer.gear !== gear || (gear === "air" && peer.pose.trick !== pose.trick) || peer.look !== look || peer.name !== pose.name || peer.pose.lift?.cell !== pose.lift?.cell || (peer.pose.kit ?? 0) !== (pose.kit ?? 0))) {
       this.remove(pose.playerId);
       peer = undefined;
     }
@@ -271,7 +272,7 @@ export class PeerFigures {
       const rig = skate
         ? buildSkater(config, 0.8)
         : buildAvatarRig({ ...config, shirtStyle: "jacket", accessory: config.accessory === "none" ? "beanie" : config.accessory }, { articulated: true });
-      const figure = skate ? new THREE.Group() : addWinterGearToRig(rig, 0xd9452c, true);
+      const figure = skate ? new THREE.Group() : addWinterGearToRig(rig, 0xd9452c, snowKit(pose.kit));
       if (skate) figure.add(rig, buildSkateboard());
       if (gear === "lift") {
         seatOnLift(rig, figure.children[0] ?? null);
@@ -280,7 +281,7 @@ export class PeerFigures {
       }
       figure.scale.setScalar(skate ? SKATE_SCALE : SNOW_RIDER_SCALE);
       root.add(figure);
-      animator = new RiderAnimator(rig, skate ? SKATE_RIDER : SNOW_RIDER);
+      animator = new RiderAnimator(rig, skate ? SKATE_RIDER : snowRider(snowKit(pose.kit)));
     }
     const sign = this.sign(pose.name);
     sign.position.y = TOP[gear];

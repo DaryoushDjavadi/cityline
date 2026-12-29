@@ -86,6 +86,7 @@ import {
   terrainNoise,
   vertexHeight,
   cityGroundY,
+  streetCells,
   streetTop,
   scatterHash as scatter,
   vertexSand,
@@ -7883,7 +7884,9 @@ uniform float uRoadDeckSplit;`)
     let posts = 0;
     for (let index = 0; index < city.posts.length; index += 1) posts = (Math.imul(posts, 31) + city.posts[index]) | 0;
     const fests = (city.progress?.fests ?? []).flatMap((fest) => festCells(city, fest));
-    this.clearing = new Set(fests);
+    // No trees and grass through a party or through skate ramps
+    const ramps = streetCells(city);
+    this.clearing = new Set([...fests, ...ramps]);
     const con = city.progress?.construction;
     const conSig = con ? `${con.totalCompleted}:${con.jobs.map((j) => `${j.houseCell}-${j.upgrade}`).join(",")}` : "";
     const rotMap = city.progress?.buildingRot;
@@ -7895,7 +7898,7 @@ uniform float uRoadDeckSplit;`)
         rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
       }
     }
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}`;
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}:${ramps.join()}`;
   }
 
   private birthScale(index: number): number {

@@ -93,6 +93,7 @@ import { WaterRide, openWaterNear } from "../walk/waterRide.ts";
 import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
+import { pickSort } from "../walk/snowKit.ts";
 import { sportGoals } from "../walk/sportGoals.ts";
 import { liftStyleView } from "../ui/liftStylePanel.ts";
 import { knobAt } from "../render/runEditLayer.ts";
@@ -3230,7 +3231,7 @@ export class Game {
         this.camera.lookAt(x, z);
         // Walk yaw 0 looks along -Z, the board counts from +Z
         if (this.commitWalkStart(x, z, yaw + Math.PI)) this.hud.setMenuOpen(false);
-        if (swam) this.flash("Ans Ufer geschwommen. Das Board ist weg, du läufst an der Küste weiter.");
+        if (swam) this.flash("Ans Ufer geschwommen. Du läufst an der Küste weiter.");
       },
       onStop: () => {
         const s = this.snowboardRide.state;
@@ -5214,7 +5215,11 @@ export class Game {
       { id: "pitbike", label: "Pitbike", image: "pitbike", note: "Hier Gas geben", off, onPick: () => { if (start) this.startCityPitbike(start); } },
     ];
     if (localSnowDepthMeters(this.city, at.x, at.z) >= 0.15) {
-      items.splice(1, 0, { id: "snow", label: "Snowboard", image: "snow", note: "Hier abfahren", onPick: () => this.startSnowboarding(cellIndex(this.city, cell.x, cell.y), false, at) });
+      const ride = (ski: boolean) => (): void => {
+        pickSort(ski);
+        this.startSnowboarding(cellIndex(this.city, cell.x, cell.y), false, at);
+      };
+      items.splice(1, 0, { id: "snow", label: "Snowboard", image: "snow", note: "Hier abfahren", onPick: ride(false) }, { id: "ski", label: "Ski", image: "ski", note: "Hier abfahren", onPick: ride(true) });
     }
     return items;
   }
@@ -5761,7 +5766,7 @@ export class Game {
       { title: "Ansicht aus", also: "Overlay Zonen ausblenden normal", note: "Stadt ohne Farben", run: view("off") },
     ];
     const lift = services.indexOf(ServiceKind.SkiLift);
-    if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Ski Abfahrt Berg", note: "Oben am Gipfel starten", run: () => this.startSnowboarding(lift) }, { title: "Lift fahren", also: "Sessellift Gondel", note: "Im Sessel nach oben", run: () => this.startSnowboarding(lift, true) });
+    if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Abfahrt Berg", note: "Oben am Gipfel starten", run: () => { pickSort(false); this.startSnowboarding(lift); } }, { title: "Ski fahren", also: "Piste Abfahrt Berg Snowblades", note: "Oben am Gipfel starten", run: () => { pickSort(true); this.startSnowboarding(lift); } }, { title: "Lift fahren", also: "Sessellift Gondel", note: "Im Sessel nach oben", run: () => this.startSnowboarding(lift, true) });
     const skate = services.indexOf(ServiceKind.Skatepark);
     if (skate >= 0) list.push({ title: "Skateboard fahren", also: "Skatepark", note: "Im Skatepark", run: () => this.skateAt(skate) });
     if (services.indexOf(ServiceKind.Tierpark) >= 0) list.push({ title: "Erlebnispark betreten", also: "Achterbahn Zoo Freizeitpark", note: "Drinnen bauen und fahren", run: () => { this.showCell(cellCoords(this.city, services.indexOf(ServiceKind.Tierpark))); } });
@@ -9517,7 +9522,7 @@ export class Game {
         ],
         families: [],
         hires: [],
-        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}) },
+        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,

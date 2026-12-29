@@ -510,6 +510,7 @@ export function attachCityServer(io: Server): {
         ...(body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" || body.gear === "dive" || body.gear === "air" || body.gear === "jetski" || body.gear === "dolphin" || body.gear === "kite" || body.gear === "sail" ? { gear: body.gear } : {}),
         ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
         ...(Number.isInteger(body.board) && (body.board as number) > 0 && (body.board as number) < 16 ? { board: body.board as number } : {}),
+        ...(Number.isInteger(body.kit) && (body.kit as number) > 0 && (body.kit as number) < 16 ? { kit: body.kit as number } : {}),
         active: true,
       };
       for (const player of joined.room.players) {

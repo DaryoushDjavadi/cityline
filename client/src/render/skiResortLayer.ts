@@ -28,10 +28,13 @@ import {
   localSnowDepthMeters,
   sampleLiveTerrainHeight,
   withStillTerrain,
+  SNOW_KITS,
   type CityState,
   type LiftModel,
+  type SnowKit,
 } from "../../../shared/src/index.ts";
 import { compose } from "./models.ts";
+import { Sculptor, pillow, strand } from "./figureShapes.ts";
 import { PisteLayer } from "./skiPiste.ts";
 import { PisteLights } from "./pisteLights.ts";
 import { SnowPlumes } from "./snowPlume.ts";
@@ -68,13 +71,74 @@ export function makeWinterAvatarConfig(seed: number): AvatarConfig {
 /** Rider scale and stance on the snowboard built by addWinterGearToRig. */
 export const SNOW_RIDER_SCALE = 1.38;
 export const SNOW_RIDER: RiderRigOptions = { front: -1, footY: 0.07, stance: 0.31, scale: SNOW_RIDER_SCALE };
+const SKI_RIDER: RiderRigOptions = { front: -1, footY: 0.055, stance: 0.115, scale: SNOW_RIDER_SCALE, skis: true };
+export const snowRider = (kit: SnowKit): RiderRigOptions => (kit.kind === "board" ? SNOW_RIDER : SKI_RIDER);
+/** How the figure stands on it: sideways on a board, facing the tips on skis. */
+export function standOnKit(rig: THREE.Object3D, gear: THREE.Object3D | null): void {
+  rig.rotation.set(0, gear?.userData.skis ? 0 : Math.PI * 0.5, 0);
+  rig.position.set(0, 0.06, 0);
+  gear?.position.set(0, 0, 0);
+  gear?.rotation.set(0, 0, 0);
+}
+
+/** A pair of skis or snowblades along +Z, left one first. */
+export function buildSkis(kit: SnowKit, accentColor: number): THREE.Group {
+  const pair = new THREE.Group();
+  const short = kit.kind === "blades";
+  pair.userData.skis = [-1, 1].map((side) => {
+    const ski = new THREE.Group();
+    const deck = buildBoardModel({
+      length: kit.length, width: kit.width, thickness: 0.03, rocker: short ? 0.08 : 0.13, flat: 1, sidecut: kit.id === "racer" ? 0.2 : 0.14, print: "peaks",
+      colors: { base: "#f4e7c9", a: "#" + accentColor.toString(16).padStart(6, "0"), b: "#f2b33d", ink: "#1b2024" },
+    });
+    deck.position.y = 0.036;
+    ski.add(deck);
+    const s = new Sculptor(ski);
+    s.add(pillow(0.085, 0.035, 0.36, 0.4, 14), 0x3a343d, { at: [0, 0.076, 0.02] });
+    s.add(pillow(0.1, 0.06, 0.07, 0.5, 14), accentColor, { at: [0, 0.1, 0.17] });
+    s.add(pillow(0.1, 0.1, 0.06, 0.5, 14), accentColor, { at: [0, 0.12, -0.12] });
+    s.close();
+    ski.position.x = side * SKI_RIDER.stance;
+    pair.add(ski);
+    return ski;
+  });
+  return pair;
+}
+
+/** Ski pole hanging down from the grip. */
+function buildPole(accentColor: number): THREE.Group {
+  const pole = new THREE.Group();
+  const s = new Sculptor(pole);
+  s.add(strand([[0, 0.05, 0], [0, -0.06, 0]], [0.018, 0.016], { seg: 8, rows: 3 }), 0x3a343d);
+  s.add(strand([[0, -0.05, 0], [0, -0.5, 0], [0, -0.9, 0]], [0.0095, 0.0085, 0.005], { seg: 7, rows: 4 }), accentColor);
+  s.add(pillow(0.085, 0.014, 0.085, 1, 12), 0xf4e7c9, { at: [0, -0.82, 0] });
+  s.close();
+  return pole;
+}
+
+/** Board or skis of a kit; skiers get their poles into the hands. */
+export function buildSnowGear(kit: SnowKit, accentColor: number, rig?: THREE.Group): THREE.Group {
+  if (kit.kind === "board") return buildSnowboard(accentColor, kit);
+  if (rig && kit.kind === "ski") {
+    rig.userData.poles = ["leftHand", "rightHand"].flatMap((name) => {
+      const hand = rig.userData[name] as THREE.Object3D | undefined;
+      if (!hand) return [];
+      const pole = buildPole(accentColor);
+      hand.add(pole);
+      return [pole];
+    });
+  }
+  const skis = buildSkis(kit, accentColor);
+  if (rig) rig.userData.skis = skis.userData.skis;
+  return skis;
+}
 
 /** Snowboard along +Z with both bindings. */
-export function buildSnowboard(accentColor: number): THREE.Group {
+export function buildSnowboard(accentColor: number, kit = SNOW_KITS[0]!): THREE.Group {
   const boardGroup = new THREE.Group();
   // Twin-tip along +Z with side cut and turned-up nose and tail (rider stands sideways)
   const deck = buildBoardModel({
-    length: 2.16, width: 0.5, thickness: 0.035, rocker: 0.17, flat: 1, sidecut: 0.13, print: "peaks",
+    length: kit.length, width: kit.width, thickness: 0.035, rocker: 0.17, flat: 1, sidecut: 0.13, print: "peaks",
     colors: { base: "#f4e7c9", a: "#" + accentColor.toString(16).padStart(6, "0"), b: "#f2b33d", ink: "#1b2024" },
   });
   deck.position.y = 0.036;
@@ -89,7 +153,7 @@ export function buildSnowboard(accentColor: number): THREE.Group {
 }
 
 /** Attach 3D ski goggles & optional winter helmet band directly onto a buildAvatarRig character. */
-export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, withBoard = false): THREE.Group {
+export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, kit: SnowKit | null = null): THREE.Group {
   const goggles = buildGoggles(accentColor === 0xd9452c ? 0xf2952b : 0x4fb8dc, accentColor);
   const head = rig.userData.head as THREE.Group | undefined;
   if (head) {
@@ -99,10 +163,9 @@ export function addWinterGearToRig(rig: THREE.Group, accentColor = 0xd9452c, wit
     rig.add(goggles);
   }
 
-  if (withBoard) {
-    const boardGroup = buildSnowboard(accentColor);
-    rig.rotation.y = Math.PI * 0.5; // Sideways snowboarding stance, feet on the bindings
-    rig.position.y = 0.06;
+  if (kit) {
+    const boardGroup = buildSnowGear(kit, accentColor, rig);
+    standOnKit(rig, boardGroup);
 
     const wrapper = new THREE.Group();
     wrapper.add(boardGroup, rig);
@@ -188,12 +251,14 @@ function liftRider(look: number): THREE.BufferGeometry {
     const accent = look % 2 === 0 ? 0xd9482c : 0x2f9c9c;
     const rider = buildAvatarRig(makeWinterAvatarConfig(look * 5 + 1), { articulated: true, detail: 0.35 });
     poseSitting(rider, LIFT_SEAT);
-    addWinterGearToRig(rider, accent, false);
+    addWinterGearToRig(rider, accent);
     rider.scale.setScalar(0.86);
-    const board = buildSnowboard(accent);
+    // Every other guest is a skier
+    const board = look < 2 ? buildSnowboard(accent) : buildSkis(SNOW_KITS[2]!, accent);
+    for (const [i, ski] of ((board.userData.skis as THREE.Object3D[] | undefined) ?? []).entries()) ski.position.x = (i === 0 ? -1 : 1) * (LIFT_SEAT.foot[0] / 0.74);
     board.scale.setScalar(0.74);
     board.position.set(0, LIFT_BOARD_Y, LIFT_BOARD_Z);
-    board.rotation.y = Math.PI * 0.5;
+    board.rotation.y = look < 2 ? Math.PI * 0.5 : 0;
     rider.add(board);
     const shape = bakeFigure(rider);
     disposeObject3D(rider);
@@ -209,9 +274,10 @@ function pisteRider(look: number): THREE.BufferGeometry {
   pisteShapes[look] ??= (() => {
     const accent = [0xd9482c, 0x2f9c9c, 0xf5b83a][look % 3]!;
     const rig = buildAvatarRig(makeWinterAvatarConfig(look * 7 + 2), { articulated: true, detail: 0.35 });
-    const rider = addWinterGearToRig(rig, accent, true);
+    const kit = SNOW_KITS[look === 1 ? 2 : 0]!;
+    const rider = addWinterGearToRig(rig, accent, kit);
     rider.scale.setScalar(SNOW_RIDER_SCALE * 0.9);
-    const pose = new RiderAnimator(rig, SNOW_RIDER);
+    const pose = new RiderAnimator(rig, snowRider(kit));
     for (let i = 0; i < 40; i += 1) pose.update(1 / 30, { mode: "ride", boardY: 0, lean: look === 1 ? -0.35 : 0.35, roll: 0, speed: 0.6, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: "none", grinding: false });
     const shape = bakeFigure(rider);
     disposeObject3D(rider);
@@ -390,7 +456,7 @@ export class SkiResortLayer {
       const sy = sampleLiveTerrainHeight(city, sx, sz);
 
       const rig = buildAvatarRig(makeWinterAvatarConfig(entry.cell * 7 + idx + 3), { detail: 0.5 });
-      addWinterGearToRig(rig, entry.kind === ServiceKind.SkiLodge ? 0xd9452c : 0x2e86c1, false);
+      addWinterGearToRig(rig, entry.kind === ServiceKind.SkiLodge ? 0xd9452c : 0x2e86c1);
       rig.scale.setScalar(1.35);
       rig.position.set(sx, sy + 0.25, sz);
       rig.rotation.y = yaw;

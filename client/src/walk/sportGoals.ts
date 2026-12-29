@@ -228,6 +228,15 @@ const ownsDesign = (design: number): boolean => wallet.owns(SHOP_BOARDS[design -
 
 const MARK_IDS = new Set(MARK_KINDS.map((kind) => kind.id));
 
+/** What one rides on, to change in the star card. */
+export interface GearChoice {
+  label: string;
+  names: readonly string[];
+  notes: readonly string[];
+  worn: () => number;
+  pick: (index: number) => void;
+}
+
 class SportGoals {
   /** Set by the game: opens the shop. */
   onShop: (() => void) | null = null;
@@ -243,6 +252,7 @@ class SportGoals {
   private lastPoints = 0;
   private wear: ((design: number) => void) | null = null;
   private design = 0;
+  private gear: GearChoice | null = null;
   private readonly open = new Set<string>();
   private card: HTMLElement | null = null;
   /** Opened by hand: goals and designs are shown. */
@@ -254,8 +264,9 @@ class SportGoals {
   }
 
   /** `wear` puts a design (index in BOARD_STYLES) on the board of this ride. */
-  begin(sport: Sport, wear: (design: number) => void): void {
+  begin(sport: Sport, wear: (design: number) => void, gear: GearChoice | null = null): void {
     this.end();
+    this.gear = gear;
     sportLevel.load();
     this.book = new GoalBook(sport, read(KEY + sport));
     this.wear = wear;
@@ -416,20 +427,24 @@ class SportGoals {
 
   /** How easily one falls: beginner, normal, pro. */
   private levelRow(): HTMLElement {
+    return this.choice({ label: "Schwierigkeit", names: LEVELS.map((level) => level.name), notes: ["Stürze sind selten", "Wie bisher", "Sauber landen, dafür mehr Taler"], worn: () => sportLevel.index, pick: (index) => sportLevel.save(index) });
+  }
+
+  private choice(from: GearChoice): HTMLElement {
     const row = document.createElement("span");
-    row.className = "sg-level";
+    row.className = from.names.length > 3 ? "sg-level sg-many" : "sg-level";
     row.setAttribute("role", "group");
-    row.setAttribute("aria-label", "Schwierigkeit");
-    LEVELS.forEach((level, index) => {
+    row.setAttribute("aria-label", from.label);
+    from.names.forEach((name, index) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = level.name;
-      button.title = ["Stürze sind selten", "Wie bisher", "Sauber landen, dafür mehr Taler"][index]!;
-      button.setAttribute("aria-pressed", String(index === sportLevel.index));
+      button.textContent = name;
+      button.title = from.notes[index] ?? "";
+      button.setAttribute("aria-pressed", String(index === from.worn()));
       button.addEventListener("click", (event) => {
         event.stopPropagation();
         button.blur();
-        sportLevel.save(index);
+        from.pick(index);
         playSfx("click");
         this.show("list");
         this.later(4000);
@@ -557,7 +572,7 @@ class SportGoals {
       if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
       return row;
     });
-    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [this.levelRow(), this.tricksButton(book), this.designs(book, all), this.shopButton()] : []));
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [...(this.gear ? [this.choice(this.gear)] : []), this.levelRow(), this.tricksButton(book), this.designs(book, all), this.shopButton()] : []));
   }
 }
 
