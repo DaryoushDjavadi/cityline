@@ -554,7 +554,7 @@ export function attachCityServer(io: Server): {
         joined.room.dev = isPlainTune(next) ? undefined : next;
         const gift = money === true && !joined.room.level;
         if (gift) {
-          joined.room.city.funds += 50_000;
+          joined.room.city.funds = Math.min(50_000_000, joined.room.city.funds + 50_000);
           joined.room.pristine = false;
           emitState(joined.room);
         }

@@ -36,23 +36,54 @@ export function reefFloor(spot: SurfBreakSpot, x: number, z: number): { shelf: n
   const depth = dx * spot.shoreDirX + dz * spot.shoreDirZ;
   const { zoneLength: L, zoneDepth: D } = spot;
   const over = Math.max(0, Math.abs(along) - L * 0.42);
-  if (over > ARM || depth < -D * 0.6 || depth > D * 0.5 + 170) return { shelf: 0, coral: 0 };
+  if (over > ARM || depth < -D * 0.6 - 30 || depth > D * 0.5 + 170) return { shelf: 0, coral: 0 };
   // Same edge as the waves break on, beside the break it swings round to the land
   const ride = clamp01((along + L * 0.36) / (L * 0.76));
   const edge = -D * 0.3 + D * 0.56 * ride + (over * over) / 270 + (noise(x * 0.035 + 11, z * 0.035) - 0.5) * 22 + (noise(x * 0.11, z * 0.11 + 5) - 0.5) * 9;
   const inside = depth - edge;
-  if (inside < -16) return { shelf: 0, coral: 0 };
+  if (inside < -46) return { shelf: 0, coral: 0 };
   const rise = smooth((inside + 16) / 26);
-  const tail = 1 - smooth((over - ARM * 0.72) / (ARM * 0.28));
+  // In front of the crest the bottom comes up slowly out of the blue, and a wide bay gets deep again
+  const slope = 0.34 * smooth((inside + 46) / 44) + 0.66 * smooth((inside + 18) / 34);
+  const tail = (1 - smooth((over - ARM * 0.55) / (ARM * 0.45))) * (1 - smooth((depth - D * 0.5 - 60) / 110));
   // Behind the crest lies the lagoon: light sand, a little deeper, with single heads of coral
   const lagoon = smooth((inside - 20) / 34);
   // The crest has gaps where the water of the lagoon runs out again, but never under the breaking wave
   const gap = over > 14 ? smooth((noise(along * 0.021 + spot.originX, spot.originZ * 0.01) - 0.66) / 0.1) : 0;
   const heads = smooth((noise(x * 0.055 + 40, z * 0.055 + 9) - 0.6) / 0.16);
   return {
-    shelf: rise * (1 - 0.26 * lagoon) * (1 - 0.55 * gap * (1 - lagoon)) * tail,
+    shelf: slope * (1 - 0.26 * lagoon) * (1 - 0.55 * gap * (1 - lagoon)) * tail,
     coral: rise * Math.max((1 - lagoon) * (0.72 + 0.28 * noise(x * 0.08, z * 0.08)) * (1 - gap), lagoon * heads * 0.85) * tail,
   };
+}
+
+/** Metres to the nearest land for every corner of the grid (chamfer distance, two passes). */
+function shoreDistance(nx: number, nz: number, wet: (gx: number, gz: number) => boolean): Float32Array {
+  const d = new Float32Array(nx * nz).fill(1e6);
+  for (let gz = 0; gz < nz - 1; gz += 1) {
+    for (let gx = 0; gx < nx - 1; gx += 1) {
+      if (wet(gx, gz)) continue;
+      const i = gz * nx + gx;
+      d[i] = d[i + 1] = d[i + nx] = d[i + nx + 1] = 0;
+    }
+  }
+  const near = (i: number, j: number, step: number): void => {
+    if (d[j]! + step < d[i]!) d[i] = d[j]! + step;
+  };
+  const slant = STEP * Math.SQRT2;
+  for (let i = nx + 1; i < nx * nz - 1; i += 1) {
+    near(i, i - 1, STEP);
+    near(i, i - nx, STEP);
+    near(i, i - nx - 1, slant);
+    near(i, i - nx + 1, slant);
+  }
+  for (let i = nx * nz - nx - 2; i > 0; i -= 1) {
+    near(i, i + 1, STEP);
+    near(i, i + nx, STEP);
+    near(i, i + nx + 1, slant);
+    near(i, i + nx - 1, slant);
+  }
+  return d;
 }
 
 /** Water that is open to the sea; lakes have no corals. */
@@ -78,7 +109,10 @@ function seaCells(city: CityState): Uint8Array {
   return sea;
 }
 
-/** One quiet sheet just below the surface for all reefs of the island. Built once per map. */
+/**
+ * One quiet sheet just below the surface: the sand that slopes down from every shore, and the reefs on it.
+ * aShelf: 0 open sea, 1 on top of the reef, up to 1.3 where one could stand. Built once per map.
+ */
 export function buildCoastReef(city: CityState, spots: readonly SurfBreakSpot[], y: number, material: THREE.Material): THREE.Mesh {
   const { width: w, height: h } = city;
   const sea = seaCells(city);
@@ -95,27 +129,34 @@ export function buildCoastReef(city: CityState, spots: readonly SurfBreakSpot[],
     const cz = Math.floor(gz / 2) - margin;
     return cx < 0 || cz < 0 || cx >= w || cz >= h || sea[cz * w + cx] === 1;
   };
+  const wet = (gx: number, gz: number): boolean => {
+    const cx = Math.floor(gx / 2) - margin;
+    const cz = Math.floor(gz / 2) - margin;
+    return cx < 0 || cz < 0 || cx >= w || cz >= h || city.terrain[cz * w + cx] === 1;
+  };
+  const toLand = shoreDistance(nx, nz, wet);
   for (let gz = 0; gz < nz; gz += 1) {
     const z = z0 + gz * STEP;
     for (let gx = 0; gx < nx; gx += 1) {
       const i = gz * nx + gx;
-      if (!water(gx, gz) && !water(Math.max(0, gx - 1), Math.max(0, gz - 1))) continue;
       const x = x0 + gx * STEP;
-      for (const spot of spots) {
+      // Sand along the shore: wide in some places, narrow in others
+      const reach = 15 + 20 * noise(x * 0.028 + 3, z * 0.028 + 8);
+      const m = toLand[i]!;
+      const sand = m >= reach ? 0 : 0.8 * smooth(1 - m / reach) + 0.5 * smooth(1 - m / 5);
+      const sea = water(gx, gz) || water(Math.max(0, gx - 1), Math.max(0, gz - 1));
+      if (sea) for (const spot of spots) {
         const f = reefFloor(spot, x, z);
         if (f.shelf > shelf[i]!) shelf[i] = f.shelf;
         if (f.coral > coral[i]!) coral[i] = f.coral;
       }
-      if (shelf[i]! <= 0) continue;
-      let open = 1;
-      for (const r of [1, 2, 3]) {
-        for (const [ax, az] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, r], [r, -r], [-r, -r]] as const) {
-          if (!water(Math.max(0, Math.min(nx - 2, gx + ax)), Math.max(0, Math.min(nz - 2, gz + az)))) open = Math.min(open, r / 3.4);
-        }
-      }
+      // The sheet ends in the open sea without an edge
+      const rim = smooth(Math.min(gx, gz, nx - 1 - gx, nz - 1 - gz) / 20);
       // No coral dry on the sand
-      coral[i] = coral[i]! * smooth(open * 1.3 - 0.3);
-      shelf[i] = shelf[i]! * (0.78 + 0.22 * smooth(open));
+      coral[i] = coral[i]! * smooth((m - 1.5) / 5) * rim;
+      const a = shelf[i]!;
+      // Reef and beach flow into each other
+      shelf[i] = (Math.max(a, sand) + 0.18 * Math.min(a, sand) * (1 - Math.max(a, sand) / 1.3)) * rim;
     }
   }
   const at = new Int32Array(nx * nz).fill(-1);

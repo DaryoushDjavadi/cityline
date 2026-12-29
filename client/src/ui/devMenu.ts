@@ -113,7 +113,7 @@ export function mountDevMenu(hooks: DevHooks): void {
     <nav class="dev-tabs" role="tablist">${TABS.map(([id, name]) => `<button type="button" role="tab" data-tab="${id}">${name}</button>`).join("")}</nav>
     <div class="dev-body">
       <section data-page="wave">
-        <button type="button" class="dev-btn dev-main" data-dev="go">Nächste Welle jetzt</button>
+        <button type="button" class="dev-btn dev-main primary" data-dev="go">Nächste Welle jetzt</button>
         ${WAVES.map(({ key, label, low, high }) => `
         <label class="dev-slider"><span>${label}</span>
           <input type="range" min="${WAVE_LIMITS[key][0]}" max="${WAVE_LIMITS[key][1]}" step="0.05" data-wave="${key}" aria-label="${label}, von ${low} bis ${high}" />
@@ -134,7 +134,7 @@ export function mountDevMenu(hooks: DevHooks): void {
         <p class="dev-note" data-dev="cam"></p>
       </section>
       <section data-page="test">
-        <button type="button" class="dev-btn dev-main" data-dev="money">+50.000 €</button>
+        <button type="button" class="dev-btn dev-main primary" data-dev="money">+50.000 €</button>
         <label class="dev-check"><input type="checkbox" data-dev="stats" /> Bildrate und Zahlen anzeigen</label>
       </section>
       <p class="dev-note" data-dev="note" role="status"></p>
