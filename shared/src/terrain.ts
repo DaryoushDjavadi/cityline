@@ -1195,12 +1195,12 @@ function dryBankReady(city: CityState, x: number, y: number): boolean {
 function rusticBridgePrimaryCheck(city: CityState, x: number, y: number): { horizontal: boolean; span: 1 | 2; otherIndex?: number } | null {
   if (!inBounds(city, x, y)) return null;
   const idx = cellIndex(city, x, y);
-  if (city.terrain[idx] !== TERRAIN_WATER || !cellFreeForNature(city, idx)) return null;
+  if (city.terrain[idx] !== TERRAIN_WATER) return null;
   const seed = city.gen?.seed ?? 1;
   // Deterministic spacing: at most one candidate per 6x6 region so rustic bridges stay charming and well-spaced.
   const h = natureHash(x, y, seed + 503);
   // 0.199.1: rustic footbridges are rare (about a quarter of the former candidates).
-  if ((h % 100) >= 9) return null;
+  if ((h % 100) >= 9 || !cellFreeForNature(city, idx)) return null;
   // Keep clear of nearby player roads/bridges/harbors
   for (let dy = -1; dy <= 1; dy += 1) {
     for (let dx = -1; dx <= 1; dx += 1) {
@@ -1253,9 +1253,13 @@ export interface RusticBridgeInfo {
 /** 0.175: Deterministic natural rustic wooden footbridge over narrow 1–2 tile streams (bulldozable via SCULPT_CLEARED). */
 export function hasRusticBridgeAt(city: CityState, index: number, checkSecondary = true): RusticBridgeInfo | null {
   if (index < 0 || index >= city.terrain.length) return null;
-  if (city.terrain[index] !== TERRAIN_WATER || !cellFreeForNature(city, index)) return null;
+  if (city.terrain[index] !== TERRAIN_WATER) return null;
   const x = index % city.width;
   const y = (index / city.width) | 0;
+  // Asked for every water cell on every build: most of them can never carry a bridge
+  const seed = (city.gen?.seed ?? 1) + 503;
+  if (natureHash(x, y, seed) % 100 >= 9 && (!checkSecondary || (natureHash(x - 1, y, seed) % 100 >= 9 && natureHash(x, y - 1, seed) % 100 >= 9))) return null;
+  if (!cellFreeForNature(city, index)) return null;
   const own = rusticBridgePrimaryCheck(city, x, y);
   if (own) {
     // Reject if a nearby cell with lower index also has a primary rustic bridge (prevents clustering)

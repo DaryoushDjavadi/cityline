@@ -1699,9 +1699,29 @@ gl_Position = projectionMatrix * mvPosition;`,
   sync(city: CityState, overlays: Overlays): void {
     this.shadowAt.dirty = true;
     withStillTerrain(city, () => this.syncAll(city, overlays));
+    this.laterCity = city;
+  }
+
+  /** What a click does not need in the same frame: one job per frame, the newest of its kind. */
+  private readonly later = new Map<string, () => void>();
+  private laterCity: CityState | null = null;
+
+  private soon(kind: string, job: () => void): void {
+    if (this.laterCity !== this.shown) job(); // the first picture is complete at once
+    else this.later.set(kind, job);
+  }
+
+  private doLater(): void {
+    const city = this.shown;
+    for (const [kind, job] of this.later) {
+      this.later.delete(kind);
+      if (city && this.laterCity === city) withStillTerrain(city, job);
+      return;
+    }
   }
 
   private syncAll(city: CityState, overlays: Overlays): void {
+    if (this.laterCity !== city) this.later.clear();
     this.shown = city;
     this.terrainChunks.setContourOverlay(!!overlays.contour, snowLineOf(city.gen));
     const revChanged = city.revision !== this.syncRev;
@@ -1710,8 +1730,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.traffic = computeTraffic(city).load;
       this.population = populationOf(city);
       if (this.roadsChanged(city)) this.rebuildGraph(city);
-      this.beachCrowd = beachVisitors(city, this.quality.level === "low" ? 10 : this.quality.level === "medium" ? 22 : 36);
-      this.tourists = tradeTourists(city, this.quality.level === "low" ? 4 : this.quality.level === "medium" ? 8 : 12);
+      this.soon("guests", () => {
+        this.beachCrowd = beachVisitors(city, this.quality.level === "low" ? 10 : this.quality.level === "medium" ? 22 : 36);
+        this.tourists = tradeTourists(city, this.quality.level === "low" ? 4 : this.quality.level === "medium" ? 8 : 12);
+      });
     }
     this.syncCars(city);
     this.trucks.sync(city);
@@ -1724,16 +1746,15 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.paintCafes(built);
     this.greens.sync(city, built);
     this.syncFlights(city);
-    this.syncBoats(city);
     this.syncNoticeBoard(city);
     // 0.196: Monorail & Haltestelle vorerst pausiert.
     if (city.rail.some((v) => v !== 0)) this.monorail.show(city);
     this.rebuildGround(city);
+    this.syncBoats(city);
     const stamp = this.staticSignature(city, overlays);
     this.syncAmbient(city, stamp);
+    // Cars and people are painted by update() in every frame
     if (stamp === this.staticStamp) {
-      this.paintCars();
-      this.paintPedestrians();
       this.paintPlanes();
       this.paintBoats();
       return;
@@ -2716,7 +2737,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.farmWorkers.setSpots(this.farmSpots);
     this.finish(this.roofDetails, roofDetailCount);
     this.finish(this.roofMasts, roofMastCount);
-    this.rebuildBuildingOutlines();
+    this.soon("outlines", () => this.rebuildBuildingOutlines());
     this.finish(this.buildings, homes);
     this.finish(this.roofs, roofs);
     this.finish(this.services, plants);
@@ -2754,12 +2775,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.placeBadges(this.utilityBadges, this.utilityMaterial, mixedOut ? utilityOutageBadges(city) : [], city, 5.4);
     this.placeBadges(this.powerOutBadges, this.powerOutMaterial, overlays.power ? powerOutageBadges(city) : [], city, 8.2);
     this.placeBadges(this.waterOutBadges, this.waterOutMaterial, overlays.water ? waterOutageBadges(city) : [], city, 8.2);
-    this.paintCars();
-    this.paintPedestrians();
     this.paintPlanes();
     this.paintBoats();
     this.paintCranes();
-    this.paintLocalLights();
+    this.soon("lights", () => this.paintLocalLights());
   }
 
   setPreview(city: CityState, cells: number[], legal: boolean[], radius = 0, supplied: boolean[] = [], decks: boolean[] = []): void {
@@ -3196,6 +3215,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);
     this.updateRain(dt, target, climate);
     if (this.shown) this.terrainChunks.paintSnow(this.shown);
+    this.doLater();
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
     if (this.shown) this.refreshDestinations(this.shown);
     this.planBudget = 24;
@@ -6164,7 +6184,14 @@ gl_Position = projectionMatrix * mvPosition;`,
 
 
   /** 0.181: pick a few open-sea spots near the map edge, well away from land, for distant sailboats. */
+  private sailsKey = "";
+  private sailsLanes: unknown = null;
+
   private syncOffshoreSails(city: CityState): void {
+    const key = `${this.islandStamp}:${this.quality.level}`;
+    if (key === this.sailsKey && this.sailsLanes === this.seaLanes) return;
+    this.sailsKey = key;
+    this.sailsLanes = this.seaLanes;
     this.offshore = [];
     if (this.quality.level === "low") {
       this.finish(this.offshoreSails, 0);
