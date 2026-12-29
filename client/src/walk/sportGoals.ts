@@ -5,7 +5,7 @@
 import { playSfx } from "../audio/sfx.ts";
 import { BOARD_STYLES, styleCanvas } from "./boardStyles.ts";
 
-export type Sport = "snow" | "wake" | "surf" | "skate" | "bike";
+export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water";
 
 export interface Goal {
   id: string;
@@ -96,6 +96,20 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
     once("wheelie5", "5 Sekunden Wheelie", "wheelie", 5),
     once("p2", "8.000 Style in einer Fahrt", "points", 8000),
     once("double", "Einen doppelten Backflip landen", "flips", 2),
+  ],
+  water: [
+    sum("jump", "Einen Sprung landen", "jump"),
+    sum("spin", "Im Sprung drehen und landen", "spin"),
+    once("c1", "Kombo mit 500 Punkten", "combo", 500),
+    sum("wave", "Eine Welle reiten", "wave"),
+    sum("tack", "Mit dem Segel dreimal wenden", "tack", 3),
+    sum("flip", "Einen Salto landen", "flip"),
+    sum("grab", "Einen Grab landen", "grab"),
+    once("high", "5 Meter hoch springen", "height", 5),
+    once("c2", "Kombo mit 3.000 Punkten", "combo", 3000),
+    sum("rush", "Mit vollem Wind fahren", "rush"),
+    sum("flip10", "10 Saltos landen", "flip", 10),
+    once("p1", "15.000 Punkte sammeln", "points", 15000),
   ],
 };
 
@@ -272,9 +286,9 @@ class SportGoals {
       button.setAttribute("aria-pressed", String(index === this.design));
       button.setAttribute("aria-label", locked ? `Design ${style.name}, noch ${left} Ziele` : `Design ${style.name}`);
       button.title = style.name;
-      const canvas = book.sport === "bike" ? null : styleCanvas(index);
+      const canvas = book.sport === "bike" || book.sport === "water" ? null : styleCanvas(index);
       if (canvas) button.style.backgroundImage = `url(${canvas.toDataURL("image/webp")})`;
-      else button.style.backgroundColor = index === 0 && book.sport !== "bike" ? FIRST[book.sport] : `#${style.bike.toString(16).padStart(6, "0")}`;
+      else button.style.backgroundColor = index === 0 && book.sport !== "bike" && book.sport !== "water" ? FIRST[book.sport] : `#${style.bike.toString(16).padStart(6, "0")}`;
       if (locked) {
         const count = document.createElement("b");
         count.textContent = `noch ${left}`;

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.261.0",
+    at: "29. Dez 2026, 07:17 Uhr",
+    title: "Jetski, Delfinritt, Kite und Segelboot",
+    items: [
+      "Lange aufs Wasser drücken: Jetski, Kitesurfen und Segelboot fahren. Ist ein Delfin in der Nähe, kannst du auf ihm reiten.",
+      "Freund in die Riesenwelle ziehen: Einer fährt Jetski, der andere drückt beim Surfen „Leine nehmen“ (Taste T).",
+      "Kite und Segelboot fahren mit dem Wind der Stadt. Der Pfeil oben links zeigt, wohin er weht.",
+      "Leertaste oder gelber Knopf: halten und loslassen für einen Sprung, der Delfin taucht vorher ab. In der Luft drehen und Saltos schlagen.",
+      "12 neue Ziele auf dem Wasser schalten Farben für Jetski, Kite und Boot frei.",
+    ],
+  },
+  {
     version: "0.260.0",
     at: "29. Dez 2026, 06:58 Uhr",
     title: "Delfine, Wale und Seekühe",
