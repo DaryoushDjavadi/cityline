@@ -1538,7 +1538,7 @@ body:is(.wakeboard-mode, .surf-mode, .snowboard-active, .skate-mode, .skate-buil
 /* Nie zwei Dinge übereinander: Menü vor Ereigniskarte, Ereignis erst nach der Ankunft, Legende weicht der Karte */
 body:has(#top-menu[aria-expanded="true"]) :is(#event-card, #life-toast) { visibility: hidden; }
 @media (max-width: 720px) {
-  body:has(#event-card:not([hidden])):not(:has(#top-menu[aria-expanded="true"])) #overlay-legend { visibility: hidden; }
+  body:has(#event-card:not([hidden]):not(.folded)):not(:has(#top-menu[aria-expanded="true"])) #overlay-legend { visibility: hidden; }
 }
 body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
 #arrival .ar-title { color: var(--ls-tinte); font-size: 22px; }
@@ -1925,3 +1925,48 @@ body[data-home="on"] #mini-map { display: none; }
 #walk-hud-home .walk-gesture-btn { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 58px); bottom: auto; transform: none; }
 #walk-hud-home .walk-gestures { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 112px); bottom: auto; transform: none; }
 body[data-mine="on"] .hud-btn[data-tool="bulldoze"] { display: none !important; }
+
+/* ---------- Handy hochkant: zwei feste Zeilen oben, Fenster beginnen darunter ---------- */
+#flaggen .flagge:nth-child(n + 3) { display: none; }
+@media (max-width: 760px) and (min-height: 521px) {
+  #topbar .top-right { order: 2; }
+  #flaggen, #quest[data-collapsed="on"] { order: 1; }
+  #quest:not([data-collapsed="on"]) { order: 3; flex: 1 0 100%; }
+  #city-stats, .top-actions { top: 112px; max-height: calc(100dvh - 200px); }
+}
+@media (max-width: 480px) and (min-height: 521px) {
+  #topbar { column-gap: 5px; }
+  .top-right { gap: 4px; }
+  #dial, #top-menu, #topbar #bell { width: 44px; height: 44px; margin: 0; }
+  #mark-power { padding: 0 9px 0 5px; gap: 3px; }
+  #quest[data-collapsed="on"] .quest-main { width: 44px; padding: 0; justify-content: center; }
+  #quest[data-collapsed="on"] .quest-mini { display: none; }
+}
+@media (max-width: 760px), (max-height: 520px) {
+  /* Warnungen: nur das Zeichen. Strom meldet schon die Marke daneben */
+  #topbar #flaggen { flex: none; flex-wrap: nowrap; gap: 4px; }
+  #topbar .flagge { display: grid; place-items: center; width: 40px; min-height: 44px; padding: 0; border-radius: 12px; clip-path: none; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+  #topbar .flagge b { display: none; }
+  #topbar .flagge svg { width: 24px; height: 24px; }
+  #topbar .flagge[data-werte="power"] { display: none; }
+  #mark-power[data-tone="bad"] { background: var(--ls-rot); }
+  #mark-power[data-tone="bad"] b, #mark-power[data-tone="bad"] :is(#power-made, #power-need) { color: #fff; }
+}
+@media (max-height: 520px) { body[data-menu="open"] #dock #open-search { display: none; } }
+#demand .dev-open { min-height: 44px; }
+/* Das × ist überall gleich groß */
+body:not(#x) :is(#life-close, #orders-close, #demand-close, #roster-close, #chat-close, #insp-close, #notes-close, #werte-close, #brief-close, .fd-close, .event-later, .ov-leg-close) { font-size: 34px; line-height: 1; padding: 0 0 4px; }
+/* Haus-Karte: Knöpfe groß genug, Schrift lesbar */
+#inspector :is(.insp-upg-alert-btn, .insp-upg-btn, #insp-gift) { min-height: 44px; padding: 6px 13px; border: 0; border-radius: 10px; font: 700 15px/1.1 var(--cl-text); letter-spacing: 0; text-transform: none; }
+#inspector .insp-upg-alert-btn { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+#inspector .insp-upg-btn:not(:disabled, .is-locked) { background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+#inspector .insp-upg-alert strong { font-size: 15px; }
+#inspector .insp-upg-reason { font-size: 14px; }
+/* Neuigkeiten: lesbar groß */
+#notes .eyebrow, #notes #notes-version { font-size: 14px; }
+#notes .note-card h3 { font-size: 16px; letter-spacing: 0.02em; }
+#notes .note-card li { font-size: 15px; line-height: 1.35; }
+/* Zweizeilige Namen brauchen im Baumenü Luft zum Preis */
+/* PC: Einstellungen breit genug für Titel und ×, die Eilmeldung lässt dem Tempo-Knopf seinen Platz */
+@media (min-width: 761px) { body #demand { width: 340px; box-sizing: border-box; } #feed-ticker { left: calc(max(16px, env(safe-area-inset-left)) + 48px); } }
+@media (max-width: 760px) and (min-height: 521px) { #build-grids .build-item { height: 144px; } }

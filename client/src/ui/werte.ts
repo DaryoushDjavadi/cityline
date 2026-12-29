@@ -30,7 +30,7 @@ const ICON = {
 /** Versorgung gilt ab hier als knapp. */
 const TIGHT = 0.95;
 
-/** Was der Stadt gerade fehlt, das Dringendste zuerst, höchstens zwei. */
+/** Was der Stadt gerade fehlt, das Dringendste zuerst. Wie viele zu sehen sind, regelt leisten.css. */
 export function cityFlags(meta: SimMeta, hungry: boolean): Flag[] {
   const { funds, powerUsed, powerCapacity, waterUsed, waterCapacity } = meta.stats;
   const flags: Flag[] = [];
@@ -40,7 +40,7 @@ export function cityFlags(meta: SimMeta, hungry: boolean): Flag[] {
   else if (powerCapacity > 0 && powerUsed >= powerCapacity * TIGHT) flags.push({ key: "power", icon: ICON.power, text: "Strom knapp" });
   if (waterUsed > waterCapacity) flags.push({ key: "water", icon: ICON.water, text: "Wasser fehlt" });
   else if (waterCapacity > 0 && waterUsed >= waterCapacity * TIGHT) flags.push({ key: "water", icon: ICON.water, text: "Wasser knapp" });
-  return flags.slice(0, 2);
+  return flags;
 }
 
 export interface Werte {
@@ -167,6 +167,8 @@ export function mountWerte(): Werte {
         node.type = "button";
         node.className = "flagge";
         node.dataset.werte = flag.key;
+        node.title = flag.text;
+        node.setAttribute("aria-label", flag.text);
         node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${flag.icon}</svg><b>${flag.text}</b>`;
         return node;
       }));

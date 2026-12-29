@@ -263,11 +263,10 @@ body:has(#lobby:not([hidden]) #lobby-back[hidden]) :is(#topbar, #zoom-rail, #doc
   color: var(--ls-tinte);
 }
 :is(.walk-pick) {
-  background: var(--cl-tex), linear-gradient(180deg, var(--cl-ink-2), var(--cl-ink) 90px);
-  border: 2px solid var(--cl-line);
-  border-radius: var(--cl-r-lg);
-  box-shadow: inset 0 0 0 1px rgba(243, 233, 210, 0.07), 0 4px 0 var(--cl-edge), 0 14px 32px rgba(0, 0, 0, 0.32);
-  color: var(--cl-paper);
+  border-radius: 18px;
+  background: var(--ls-karte);
+  box-shadow: 0 -2px 0 var(--ls-kante), 0 5px 0 var(--ls-kante);
+  color: var(--ls-tinte);
 }
 /* Park-Kopfleiste: eine Schilderleiste */
 .pk-top, #park-view .pk-top {
@@ -923,7 +922,7 @@ body:has(#lobby:not([hidden]) #lobby-profiles:not([hidden])) #poster { display: 
   border-radius: var(--cl-r-lg) !important;
   box-shadow: inset 0 0 0 2px var(--ls-karte), inset 0 0 0 3px rgba(91, 76, 88, 0.1), 0 4px 0 var(--ls-kante), 0 12px 24px rgba(60, 42, 30, 0.21) !important;
 }
-.walk-pick, .hu-card, .lobby-loading-card {
+.hu-card, .lobby-loading-card {
   background: var(--cl-tex), var(--cl-ink) !important;
   color: var(--cl-paper);
   border: 2px solid var(--cl-line) !important;

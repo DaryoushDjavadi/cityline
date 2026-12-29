@@ -78,6 +78,8 @@ interface Toast {
   tone: "gold" | "event" | "teal";
 }
 
+const PHONE = matchMedia("(max-width: 760px), (max-height: 520px)");
+
 export class CityLife {
   private readonly panel: HTMLElement;
   private readonly body: HTMLElement;
@@ -156,6 +158,15 @@ export class CityLife {
       this.hooks.choose(id, Number(target.dataset.option));
       this.card.hidden = true;
     });
+
+    // Other windows need the room: the open card steps back to its small button
+    document.addEventListener("click", (event) => {
+      if (this.card.hidden || !(event.target instanceof Element) || this.card.contains(event.target)) return;
+      // On a wide screen only the windows of the menu open in its place
+      if (!event.target.closest(PHONE.matches ? "button" : "#top-actions button")) return;
+      this.card.classList.remove("unfolded");
+      this.card.classList.add("folded");
+    }, true);
 
     this.toastEl = document.createElement("div");
     this.toastEl.id = "life-toast";
@@ -354,7 +365,11 @@ export class CityLife {
       const last = def.options.length - 1;
       const fresh = this.card.dataset.event !== `${event.id}:${event.at}`;
       this.card.dataset.event = `${event.id}:${event.at}`;
-      if (fresh) this.card.classList.remove("unfolded", "folded");
+      if (fresh) {
+        // On a phone the card would cover half the city: there it arrives as a small button
+        this.card.classList.remove("unfolded");
+        this.card.classList.toggle("folded", PHONE.matches);
+      }
       this.card.innerHTML = `<button type="button" class="event-chip"><b>${esc(def.title)}</b>Entscheiden</button><div class="event-head"><small>Ereignis · Entscheidung</small><strong>${esc(def.title)}</strong><button type="button" class="event-later" aria-label="Später entscheiden">×</button></div><p class="event-text">${esc(def.text)}</p><div class="event-options">${def.options
         .map((option, index) => {
           const poor = option.cost > meta.funds;

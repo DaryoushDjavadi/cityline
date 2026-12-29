@@ -779,7 +779,7 @@ export function createHud(events: HudControls): Hud {
     // With a tool in hand the big button puts it away, otherwise it folds the cards in and out
     const building = activeTool !== "inspect";
     document.body.dataset.building = building ? "on" : "off";
-    toggleLabel.textContent = building ? "Fertig" : menuOpen ? "Zuklappen" : "Bauen";
+    toggleLabel.textContent = building || menuOpen ? "Fertig" : "Bauen";
     toggleRail.setAttribute("aria-expanded", String(menuOpen));
     toggleRail.setAttribute("aria-pressed", String(menuOpen));
     const label = building ? "Bauen beenden (Esc)" : menuOpen ? "Baumenü zuklappen" : "Baumenü aufklappen";
