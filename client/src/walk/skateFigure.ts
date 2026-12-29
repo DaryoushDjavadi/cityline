@@ -27,6 +27,7 @@ export class SkateFigure {
   private popTime = 9;
   private lean = 0;
   private nose = 0;
+  private slid = 0;
 
   constructor(look: AvatarConfig, yaw: number, detail?: number) {
     this.yaw = yaw;
@@ -59,7 +60,7 @@ export class SkateFigure {
   }
 
   private target(b: SkateBody): number {
-    return b.yaw + (b.fakie ? Math.PI : 0) + b.spin.angle + (b.grind?.turn ?? 0);
+    return b.yaw + (b.fakie ? Math.PI : 0) + b.spin.angle + b.turn.angle;
   }
 
   /** loaded: knees bent for the next jump. */
@@ -93,7 +94,13 @@ export class SkateFigure {
     // Nose up: at the pop, on two wheels, on the back axle
     const back = b.fakie ? -1 : 1;
     const pop = this.popTime < 0.34 ? Math.sin((this.popTime / 0.34) * Math.PI) * 0.5 : 0;
-    const manual = b.manual ? 0.3 - b.balance * 0.14 : b.grind?.name === "5-0 Grind" ? 0.24 : b.grind?.name === "Tail Stall" ? 0.3 : b.grind?.name === "Blunt Stall" ? 0.5 : b.grind?.name === "Nosegrind" ? -0.24 : 0;
+    const grind = b.grind && !b.grind.stall ? b.grind.name : "";
+    const tail = grind === "5-0 Grind" || grind === "Smith Grind";
+    const onNose = grind === "Nosegrind" || grind === "Crooked Grind";
+    // Nose- and tailslide: the edge is under one end of the board
+    const end = grind === "Noseslide" ? -0.3 : grind === "Tailslide" ? 0.3 : 0;
+    this.slid += (end * back - this.slid) * Math.min(1, dt * 12);
+    const manual = b.manual ? 0.3 - b.balance * 0.14 : tail ? 0.24 : b.grind?.name === "Tail Stall" ? 0.3 : b.grind?.name === "Blunt Stall" ? 0.5 : onNose ? -0.24 : 0;
     this.nose += (manual * back + pop - this.nose) * Math.min(1, dt * 18);
     const flip = b.flip;
     const p = flip ? Math.min(1, flip.at) : 0;
@@ -102,9 +109,9 @@ export class SkateFigure {
     const board = this.boardHold;
     if (crash) this.tumble(b);
     else {
-      board.position.set(0, (b.mode === "grind" ? (b.grind!.turn ? -0.06 : -0.03) : 0) - free * 0.04, b.manual ? 0 : 0);
+      board.position.set(0, (b.mode === "grind" ? -0.03 - 0.03 * Math.abs(Math.sin(b.turn.angle)) : 0) - free * 0.04, this.slid);
       board.rotation.set(-this.nose * (1 - free), (flip ? flip.trick.shove * Math.PI * ease : 0), (flip ? flip.trick.roll * Math.PI * 2 * ease : 0) + this.lean * 0.1, "YXZ");
-      this.figure.position.set(0, free * 0.2 + (b.mode === "grind" ? -0.03 : 0), b.manual ? -0.06 * back : 0);
+      this.figure.position.set(0, free * 0.2 + (b.mode === "grind" ? -0.03 : 0), (b.manual ? -0.06 * back : 0) + this.slid);
       const sway = b.mode === "grind" || b.manual ? b.balance : 0;
       this.figure.rotation.set(b.manual ? -0.1 * back - sway * 0.2 : 0, 0, b.mode === "grind" ? sway * 0.5 : this.lean * 0.16);
     }
@@ -132,6 +139,7 @@ export class SkateFigure {
       load: Math.max(loaded && b.mode !== "air" ? 1 : 0, input.crouch && Math.abs(b.rise) > 0.25 && b.mode === "ground" ? 0.6 : 0),
       grab: b.grabbing ? "indy" : "none",
       grinding: b.mode === "grind",
+      across: b.turn.angle,
       switchStance: b.fakie,
       ...(this.push > 0 ? { push: this.push } : {}),
     });

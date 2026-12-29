@@ -7,7 +7,8 @@
  * - Preload/Jump. In the air the stick turns the bike: sideways = whip, back/forward = flip. The player brings it round himself.
  * - Landing across or upside down is a fall (see pitbikeAir.ts)
  */
-import { keepTouch } from "./padStick.ts";
+import { FlickStick } from "./flickStick.ts";
+import { PadStick } from "./padStick.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
@@ -88,9 +89,15 @@ export class PitbikeRide {
   private crashTimer = 0;
   private crashBack = false;
   private crashSide = 1;
-  private joyX = 0;
-  private joyY = 0;
-  private joyPointerId: number | null = null;
+  /** Left: bars, gas and brake. Right: the rider's weight, forward, back and to the sides. */
+  private bars: PadStick | null = null;
+  private body: PadStick | null = null;
+  private readonly pad = { on: false, x: 0, y: 0, rx: 0, ry: 0, gas: false, brake: false, turbo: false };
+  private padWas = 0;
+  /** Weight back and then forward: springs loaded and let go. */
+  private readonly preload = new FlickStick();
+  private poppedAt = -9;
+  private bodySide = 0;
   private comp = 0; // suspension compression
   private compVel = 0;
   private airborne = false;
@@ -121,7 +128,7 @@ export class PitbikeRide {
 
   // Input state
   private readonly keys = new Set<string>();
-  private readonly touch = { gas: false, brake: false, left: false, right: false, jump: false, flip: false, turbo: false };
+  private readonly touch = { turbo: false };
 
   // DOM HUD
   private hud: HTMLDivElement | null = null;
@@ -234,7 +241,10 @@ export class PitbikeRide {
     this.popupTimer = 0;
     this.dust.length = 0;
     this.keys.clear();
-    this.touch.gas = this.touch.brake = this.touch.left = this.touch.right = this.touch.jump = this.touch.flip = this.touch.turbo = false;
+    this.touch.turbo = false;
+    this.preload.reset();
+    this.poppedAt = -9;
+    this.bodySide = 0;
 
     const accent = host.accentColor ?? 0xd94b26;
     this.bikeRig = buildPitbikeGroup(accent, { withRider: true, riderConfig: host.riderConfig, riderSeed: 85 });
@@ -298,6 +308,7 @@ export class PitbikeRide {
       this.hud.remove();
       sportGoals.end();
       this.hud = null;
+      this.bars = this.body = null;
     }
     if (!silent) {
       // Convert bike yaw (+Z forward) back to walk camera yaw (-Z forward)
@@ -411,24 +422,31 @@ export class PitbikeRide {
       this.crashTimer = Math.max(0, this.crashTimer - dt);
       if (this.crashTimer === 0) this.showPopup("WEITER GEHT'S!");
     }
-    const gas = !down && (this.touch.gas || this.keys.has("KeyW") || this.keys.has("ArrowUp"));
-    const brake = this.touch.brake || this.keys.has("KeyS") || this.keys.has("ArrowDown");
-    const left = this.touch.left || this.keys.has("KeyA") || this.keys.has("ArrowLeft");
-    const right = this.touch.right || this.keys.has("KeyD") || this.keys.has("ArrowRight");
-    const jumpHeld = this.touch.jump || this.keys.has("Space");
+    this.readPad();
+    const { pad } = this;
+    const bars = this.bars;
+    const body = this.body;
+    // With the thumb on the stick the bike drives; pulled back it brakes
+    const riding = Boolean(bars && (bars.x !== 0 || bars.y !== 0));
+    const brake = this.keys.has("KeyS") || this.keys.has("ArrowDown") || pad.brake || Boolean(bars && bars.y < -0.55);
+    const gas = !down && !brake && (this.keys.has("KeyW") || this.keys.has("ArrowUp") || pad.gas || riding);
+    const jumpHeld = this.keys.has("Space") || this.clock - this.poppedAt < 0.3 || this.preload.knees;
 
-    const keySteer = (left ? 1 : 0) - (right ? 1 : 0);
-    const steerIn = down ? 0 : Math.abs(this.joyX) > 0.04 ? -this.joyX : keySteer;
+    const keySteer = (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0);
+    const barsX = pad.x || (bars && Math.abs(bars.x) > 0.08 ? bars.x : 0);
+    const steerIn = down ? 0 : barsX ? -barsX : keySteer;
     this.steer += (steerIn - this.steer) * Math.min(1, dt * 11);
     // In the air S/↓ and W/↑ lean back and forward as well: gas and brake do nothing up there
-    const back = this.touch.flip || this.keys.has("KeyQ") || this.keys.has("KeyF") || (this.airborne && brake);
-    const forth = this.keys.has("KeyZ") || this.keys.has("KeyY") || (this.airborne && (this.keys.has("KeyW") || this.keys.has("ArrowUp")));
-    const keyWeight = (back ? 1 : 0) - (forth ? 1 : 0);
-    const weightIn = down ? 0 : Math.abs(this.joyY) > 0.04 ? this.joyY : keyWeight;
+    const back = this.keys.has("KeyQ") || this.keys.has("KeyF") || this.keys.has("KeyK") || (this.airborne && (this.keys.has("KeyS") || this.keys.has("ArrowDown")));
+    const forth = this.keys.has("KeyZ") || this.keys.has("KeyY") || this.keys.has("KeyI") || (this.airborne && (this.keys.has("KeyW") || this.keys.has("ArrowUp")));
+    const leanY = -(pad.ry || body?.y || 0);
+    const leanX = pad.rx || body?.x || (this.keys.has("KeyL") ? 1 : 0) - (this.keys.has("KeyJ") ? 1 : 0);
+    const weightIn = down ? 0 : Math.abs(leanY) > 0.06 ? leanY : (back ? 1 : 0) - (forth ? 1 : 0);
     this.riderWeight += (weightIn - this.riderWeight) * Math.min(1, dt * 10);
+    this.bodySide += ((down ? 0 : -leanX) - this.bodySide) * Math.min(1, dt * 11);
 
     // 2. Snappy 85cc 2-stroke longitudinal physics
-    const wantTurbo = !down && (this.touch.turbo || this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"));
+    const wantTurbo = !down && (this.touch.turbo || pad.turbo || this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"));
     this.turboOn = wantTurbo && this.tank > 0 && (this.turboOn || this.tank > 0.12);
     if (this.turboOn) this.tank = Math.max(0, this.tank - dt / TURBO_SEC);
     this.chain.step(dt, this.airborne || this.wheelie.time > 0);
@@ -451,7 +469,10 @@ export class PitbikeRide {
       // Leaning forward (riderWeight < 0) sharpens front-end turn-in; leaning back slightly widens arc for wheelies
       const weightTurnMult = 1 - this.riderWeight * 0.16;
       const turnRate = (2.65 - Math.min(0.95, Math.abs(this.speed) / 22)) * weightTurnMult;
-      this.yaw += this.steer * turnRate * turnFactor * dt;
+      // The body into the turn as well: a tighter line. Against it the bike runs wide. Alone it only drifts a little.
+      const into = this.steer * this.bodySide;
+      const turn = this.steer * (1 + 0.34 * Math.max(0, into) - 0.22 * Math.max(0, -into)) + this.bodySide * 0.12;
+      this.yaw += turn * turnRate * turnFactor * dt;
     } else {
       // The stick turns the bike, not the flight path
       this.speed *= Math.max(0, 1 - dt * 0.25);
@@ -502,7 +523,9 @@ export class PitbikeRide {
       this.vy -= 13.8 * dt;
       this.y += this.vy * dt;
 
-      this.air.step(dt, this.steer, this.riderWeight, -g.slopePitch);
+      // Body to a side = whip; the bars alone swing it out less
+      const swing = Math.abs(this.bodySide) > 0.12 ? this.bodySide : barsX ? this.steer * 0.5 : this.steer;
+      this.air.step(dt, swing, this.riderWeight, -g.slopePitch);
       const flips = Math.abs(this.air.flips);
       if (flips > this.flipsShown) {
         this.flipsShown = flips;
@@ -581,7 +604,7 @@ export class PitbikeRide {
     this.comp = Math.max(-0.04, Math.min(0.28, this.comp + this.compVel * dt));
 
     // Lean into turns
-    const targetLean = -this.steer * Math.min(0.46, Math.abs(this.speed) * 0.032);
+    const targetLean = -(this.steer + this.bodySide * 0.35) * Math.min(0.46, Math.abs(this.speed) * 0.032);
     this.lean += (targetLean - this.lean) * Math.min(1, dt * 10);
 
     // 4. Update 3D Pitbike rig (Third-Person)
@@ -603,6 +626,12 @@ export class PitbikeRide {
     // Turning on the rear wheel, not around the middle of the bike
     const up = this.airborne ? 0 : this.crashBack && fallen > 0 ? fallen * 1.05 : Math.sin(this.wheelie.angle) * REAR_WHEEL;
     this.bikeRig.root.position.y += up;
+    // The rider moves on the bike: hips back or over the bars, shoulders into the turn
+    if (this.bikeRig.rider) {
+      const w = this.riderWeight;
+      this.bikeRig.rider.position.set(this.bodySide * 0.1, 0.37 + Math.abs(w) * 0.03, -0.04 - w * 0.1);
+      this.bikeRig.rider.rotation.set(-w * 0.2, 0, -this.bodySide * 0.24);
+    }
     this.bikeRig.bars.rotation.y = this.steer * 0.36 - whip * 0.62;
     this.bikeRig.frontWheel.rotation.x += this.speed * dt * 3.1;
     this.bikeRig.rearWheel.rotation.x += (gas ? Math.max(this.speed, 6) : this.speed) * dt * 3.4;
@@ -811,26 +840,13 @@ export class PitbikeRide {
         '</div>' +
       '</div>' +
       '<div class="pb-popup" aria-live="polite"></div>' +
-      '<div class="sk-keys pb-tasten"><span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> Sprung</span><span><kbd>Umschalt</kbd> Turbo</span><span><kbd>Q</kbd> Wheelie</span><span>in der Luft:</span><span><kbd>A D</kbd> Whip</span><span><kbd>S W</kbd> Flip</span></div>' +
-      '<div class="pb-ctrl-left">' +
-        '<div class="pb-joy-pad" data-pb-joy="1" role="slider" aria-label="Lenken &amp; Lehnen (Joystick)">' +
-          '<span class="pb-joy-hint pb-joy-up">Vor</span>' +
-          '<span class="pb-joy-hint pb-joy-dn">Zurück</span>' +
-          '<span class="pb-joy-hint pb-joy-lt">Links</span>' +
-          '<span class="pb-joy-hint pb-joy-rt">Rechts</span>' +
-          '<div class="pb-joy-knob"></div>' +
-        '</div>' +
+      '<div class="sk-keys pb-tasten"><span><kbd>W A S D</kbd> fahren</span><span><kbd>I J K L</kbd> lehnen, zurück: Wheelie</span><span><kbd>Leertaste</kbd> Sprung</span><span><kbd>Umschalt</kbd> Turbo</span><span>in der Luft:</span><span><kbd>J L</kbd> Whip</span><span><kbd>I K</kbd> Flip</span></div>' +
+      '<div class="sk-pads">' +
+        '<div class="sk-stick" data-pb-stick="bars" aria-label="Lenken, Gas und Bremse"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>' +
+        '<div class="sk-stick sk-tricks" data-pb-stick="body" aria-label="Gewicht verlagern: zurück Wheelie, in der Luft zur Seite Whip, vor und zurück Flip"><i></i><span class="t">Vor</span><span class="l">Whip</span><span class="r">Whip</span><span class="b">Zurück</span></div>' +
       '</div>' +
       '<div class="pb-ctrl-right">' +
-        '<div class="pb-trick-row">' +
-          '<button type="button" class="pb-pad pb-trick" data-pb="jump" aria-label="Sprung">Springen</button>' +
-          '<button type="button" class="pb-pad pb-trick pb-flip" data-pb="flip" aria-label="Rückwärts drehen, halten">Flip halten</button>' +
-        '</div>' +
-        '<div class="pb-drive-row">' +
-          '<button type="button" class="pb-pad pb-turbo" data-pb="turbo" aria-label="Turbo, wird durch Tricks voll">Turbo</button>' +
-          '<button type="button" class="pb-pad pb-brake" data-pb="brake" aria-label="Bremse">Bremse</button>' +
-          '<button type="button" class="pb-pad pb-gas" data-pb="gas" aria-label="Gas">Gas</button>' +
-        '</div>' +
+        '<button type="button" class="pb-pad pb-turbo" data-pb="turbo" aria-label="Turbo, wird durch Tricks voll">Turbo</button>' +
       '</div>';
 
     document.body.appendChild(el);
@@ -851,75 +867,55 @@ export class PitbikeRide {
     this.camBtn?.addEventListener("click", () => this.toggleCamera());
     el.querySelector(".pb-exit")?.addEventListener("click", () => this.stop());
 
-    const bindHold = (attr: "left" | "right" | "gas" | "brake" | "jump" | "flip" | "turbo") => {
-      const btn = el.querySelector('[data-pb="' + attr + '"]') as HTMLElement | null;
-      if (!btn) return;
-      const on = (e: PointerEvent) => {
-        e.preventDefault();
-        btn.setPointerCapture(e.pointerId);
-        this.touch[attr] = true;
-        btn.classList.add("on");
-        if (attr === "jump" && !this.airborne) this.triggerPreloadHop();
-      };
-      const off = () => {
-        this.touch[attr] = false;
-        btn.classList.remove("on");
-      };
-      btn.addEventListener("pointerdown", on);
-      btn.addEventListener("pointerup", off);
-      btn.addEventListener("pointercancel", off);
-      btn.addEventListener("lostpointercapture", off);
+    const turbo = this.turboEl;
+    const hold = (on: boolean): void => {
+      this.touch.turbo = on;
+      turbo?.classList.toggle("on", on);
     };
-    // Bind 2D Virtual Joystick (Touch & Mouse drag: X = steer/lean, Y = forward/back rider weight)
-    const joyPad = el.querySelector<HTMLElement>("[data-pb-joy]");
-    const joyKnob = el.querySelector<HTMLElement>(".pb-joy-knob");
-    if (joyPad && joyKnob) {
-      const updateJoy = (clientX: number, clientY: number) => {
-        const rect = joyPad.getBoundingClientRect();
-        const cx = rect.left + rect.width / 2;
-        const cy = rect.top + rect.height / 2;
-        const maxR = Math.max(24, rect.width * 0.36);
-        let dx = clientX - cx;
-        let dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxR) {
-          dx = (dx / dist) * maxR;
-          dy = (dy / dist) * maxR;
-        }
-        this.joyX = Math.max(-1, Math.min(1, dx / maxR));
-        this.joyY = Math.max(-1, Math.min(1, dy / maxR));
-        joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-      };
-      const resetJoy = () => {
-        this.joyPointerId = null;
-        this.joyX = 0;
-        this.joyY = 0;
-        joyPad.classList.remove("on");
-        joyKnob.style.transform = "translate(0px, 0px)";
-      };
-      joyPad.addEventListener("pointerdown", (e: PointerEvent) => {
-        e.preventDefault();
-        this.joyPointerId = e.pointerId;
-        joyPad.setPointerCapture(e.pointerId);
-        joyPad.classList.add("on");
-        updateJoy(e.clientX, e.clientY);
-      });
-      joyPad.addEventListener("pointermove", (e: PointerEvent) => {
-        if (this.joyPointerId !== e.pointerId) return;
-        e.preventDefault();
-        updateJoy(e.clientX, e.clientY);
-      });
-      joyPad.addEventListener("pointerup", (e: PointerEvent) => {
-        if (this.joyPointerId === e.pointerId) resetJoy();
-      });
-      joyPad.addEventListener("pointercancel", resetJoy);
-      keepTouch(joyPad);
-      joyPad.addEventListener("lostpointercapture", resetJoy);
+    turbo?.addEventListener("pointerdown", (e: PointerEvent) => {
+      e.preventDefault();
+      turbo.setPointerCapture(e.pointerId);
+      hold(true);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) turbo?.addEventListener(type, () => hold(false));
+    this.bars = new PadStick(el.querySelector<HTMLElement>('[data-pb-stick="bars"]')!, () => {});
+    this.body = new PadStick(el.querySelector<HTMLElement>('[data-pb-stick="body"]')!, () => this.weightFlick(this.body?.x ?? 0, this.body?.y ?? 0));
+  }
+
+  /** Back and then quickly forward: the springs let go. Right before a ramp the jump gets higher, on the flat it is a hop. */
+  private weightFlick(x: number, y: number): void {
+    if (x === 0 && y === 0) {
+      this.preload.reset();
+      return;
     }
-    bindHold("gas");
-    bindHold("brake");
-    bindHold("jump");
-    bindHold("flip");
-    bindHold("turbo");
+    if (this.preload.move(y, performance.now() / 1000) !== 1) return;
+    this.poppedAt = this.clock;
+    if (!this.airborne && this.wheelie.angle < 0.25) this.triggerPreloadHop();
+  }
+
+  /** Game controller like in the big motocross games: left stick bars, right stick body, triggers gas and brake. */
+  private readPad(): void {
+    const { pad } = this;
+    const p = (navigator.getGamepads?.() ?? []).find((g) => g?.connected && g.axes.length >= 4);
+    if (!p) {
+      if (pad.on) Object.assign(pad, { on: false, x: 0, y: 0, rx: 0, ry: 0, gas: false, brake: false, turbo: false });
+      return;
+    }
+    const axis = (i: number): number => (Math.abs(p.axes[i]!) > 0.14 ? p.axes[i]! : 0);
+    const on = (i: number): boolean => Boolean(p.buttons[i]?.pressed);
+    pad.on = true;
+    pad.x = axis(0);
+    pad.rx = axis(2);
+    pad.ry = -axis(3);
+    pad.gas = on(7);
+    pad.brake = on(6);
+    pad.turbo = on(5) || on(2);
+    this.weightFlick(pad.rx, pad.ry);
+    const now = (on(0) ? 1 : 0) | (on(8) || on(3) ? 2 : 0) | (on(1) ? 4 : 0);
+    const fresh = now & ~this.padWas;
+    this.padWas = now;
+    if (fresh & 1 && !this.airborne) this.triggerPreloadHop();
+    if (fresh & 2) this.toggleCamera();
+    if (fresh & 4) this.stop();
   }
 }

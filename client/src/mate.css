@@ -18,29 +18,27 @@ body.mate-cam :is(#peer-doing, #topbar, #rail, #dock, #demand, #zoom-rail, #time
 
 #toggle-overlay-hud .ov-surf { display: none; }
 #toggle-overlay-hud[data-overlay="surf"] .ov-surf { display: block !important; }
-#overlay-legend[data-kind="surf"] { width: 320px; max-width: calc(100vw - 28px); box-sizing: border-box; }
+#overlay-legend[data-kind="surf"] { width: 270px; max-width: calc(100vw - 28px); box-sizing: border-box; padding: 6px 8px 8px; }
+#overlay-legend[data-kind="surf"] .ov-leg-head { justify-content: flex-start; gap: 10px; margin: 0 0 4px; min-height: 32px; }
+#overlay-legend[data-kind="surf"] .ov-leg-close { margin: -6px -8px -6px auto; }
 .sf-none { margin: 0; font-size: 15px; }
-.sf-sea { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: 15px; line-height: 1.3; }
-.sf-sea svg { width: 46px; height: 46px; flex: none; }
+.sf-sea { display: flex; align-items: center; gap: 5px; font-size: 15px; line-height: 1.2; white-space: nowrap; }
+.sf-sea svg { width: 26px; height: 26px; flex: none; margin-right: 2px; }
 .sf-sea circle { fill: var(--ls-petrol, #2f9c9c); }
-.sf-sea text { fill: #fff; font: 700 9px var(--cl-text); text-anchor: middle; }
-.sf-sea path { fill: none; stroke: var(--ls-gelb); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
-.sf-list { display: grid; gap: 6px; }
-.sf-list button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--ls-karte); color: var(--ls-tinte); font: 500 14px/1.3 var(--cl-text); text-align: left; }
-.sf-list b { font-size: 16px; }
-.sf-list strong { font: 400 18px/1.2 var(--cl-sign); text-align: right; }
-.sf-list small { font: 700 15px/1 var(--cl-text); }
-.sf-list i { font-style: normal; font-weight: 700; text-align: right; }
+.sf-sea path { fill: none; stroke: var(--ls-gelb); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.sf-list { display: grid; gap: 5px; }
+.sf-list button { display: grid; grid-template-columns: 1fr auto 14px; align-items: center; gap: 0 6px; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 9px; background: var(--ls-karte); color: var(--ls-tinte); font: 500 14px/1.25 var(--cl-text); text-align: left; touch-action: manipulation; }
+.sf-list b { font-size: 15px; white-space: nowrap; }
+.sf-list strong { font: 400 16px/1.2 var(--cl-sign); white-space: nowrap; }
+.sf-list small { font: 700 14px/1 var(--cl-text); }
+.sf-list i { font: 700 16px/1 var(--cl-text); text-align: center; }
+.sf-list span { grid-column: 1 / -1; }
 .sf-list .sf-up { color: #1f7474; }
 .sf-list .sf-down { color: #b0371f; }
-@media (max-width: 720px) {
-  #overlay-legend[data-kind="surf"] .sf-list { grid-auto-flow: column; grid-auto-columns: minmax(200px, 78%); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; }
-  .sf-list button { scroll-snap-align: start; }
-  .sf-list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sf-sea { margin-bottom: 6px; }
-  .sf-sea svg { width: 36px; height: 36px; }
-  .sf-sea br, .sf-sea em { display: none; }
+/* Phone and flat windows: one line, the sea stays in view */
+@media (max-width: 720px), (max-height: 480px) {
+  #overlay-legend[data-kind="surf"] { width: auto; max-width: min(430px, calc(100vw - 28px)); }
+  #overlay-legend[data-kind="surf"] .sf-list { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .sf-list span { display: none; }
   body:has(#overlay-legend[data-kind="surf"]:not([hidden])) #peer-doing { display: none; }
 }
-.sf-sea em { font-style: normal; }
-@media (max-width: 720px) { .sf-sea em { display: none; } }

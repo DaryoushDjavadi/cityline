@@ -49,6 +49,8 @@ export interface RiderSignals {
   /** Crawl stroke phase while lying. Surf only. */
   paddle?: number;
   paddling?: boolean;
+  /** Board turned across under the feet, radians: the shoulders stay open against it. */
+  across?: number;
   /** Skateboard: phase 0..1 of a push with the rear foot, undefined = both feet on the board. */
   push?: number;
 }
@@ -286,8 +288,8 @@ export class RiderAnimator {
     this.bend.step(0.14 + crouch * 0.5 + counter + (grab ? 0.5 : 0) + (flip > 0 ? 0.45 : 0) - (s.handle ? 0.2 : 0) + W * 0.2, h);
     this.tilt.step(grab ? -nose * 0.42 : -nose * throttle * 0.06 + noise * 0.025, h);
     const lead = clamp(spin * 0.085, -0.75, 0.75);
-    this.twist.step(nose * (s.handle ? 0.62 : mix(0.42, 0.1, W)) + swing * 0.22 + lead + lean * 0.22, h, Math.abs(spin) > 0.5 ? 15 : 9);
-    const lookTurn = nose * mix(0.72, 0.1, W) + clamp(spin * 0.06, -0.6, 0.6) + lean * 0.28;
+    this.twist.step(nose * (s.handle ? 0.62 : mix(0.42, 0.1, W)) + swing * 0.22 + lead + lean * 0.22 - clamp((s.across ?? 0) * 0.5, -0.8, 0.8), h, Math.abs(spin) > 0.5 ? 15 : 9);
+    const lookTurn = nose * mix(0.72, 0.1, W) + clamp(spin * 0.06, -0.6, 0.6) + lean * 0.28 - (s.across ?? 0) * 0.35;
     this.look.step(clamp(lookTurn, -1.15, 1.15), h);
     // The head stays level: undo the fold of the spine
     this.nod.step(-this.bend.x * 0.72 + (s.airborne && vy < -2 ? 0.28 : 0) + (flip > 0 ? -0.5 : 0), h);

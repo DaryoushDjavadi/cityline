@@ -275,9 +275,28 @@ export function readThumb(value: unknown): string | undefined {
   return value;
 }
 
+/** Deleted cities: a device that still has a copy must not put them back by itself. No .json name, so it is never listed as a city. */
+const GONE_FILE = "deleted-cities.list";
+
+function goneCities(): string[] {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(directory, GONE_FILE), "utf8")) as unknown;
+    return Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function cityWasDeleted(code: string): boolean {
+  return goneCities().includes(code);
+}
+
 export function deleteCity(code: string): boolean {
   const safe = cleanRoom(code);
   if (!safe) return false;
+  try {
+    writeFileSync(path.join(directory, GONE_FILE), JSON.stringify([safe, ...goneCities().filter((entry) => entry !== safe)].slice(0, 400)));
+  } catch { /* the city itself still goes */ }
   let removed = false;
   try {
     rmSync(fileFor(safe));

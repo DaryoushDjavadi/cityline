@@ -51,7 +51,7 @@ import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, plan
 import { builtPipes, dropIn, enterPipe, pipeAt, pipeFace, pipeHeight, pipePose, stepPipe, type PipeRide } from "./snowPipe.ts";
 import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { RideViews } from "./rideViews.ts";
-import { FlickStick } from "./flickStick.ts";
+import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { PadStick } from "./padStick.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -354,9 +354,15 @@ export class SnowboardRide {
   private againEl: HTMLElement | null = null;
   private left: PadStick | null = null;
   private right: PadStick | null = null;
-  private readonly flick = new FlickStick();
-  private trickX = 0;
-  private trickY = 0;
+  /** Right stick: only the board. */
+  private readonly board = new BoardStick();
+  private readonly turn = new BoardTurn();
+  private readonly moves = new GrindMoves();
+  /** Side the rider came from onto the rail: 1 left, -1 right. */
+  private grindSide = 0;
+  private weight = 0;
+  /** Seconds the board has been turned right across in this jump. */
+  private shifty = 0;
   private stickFree = false;
   private stickSpin = false;
   private stickFlip = false;
@@ -400,6 +406,7 @@ export class SnowboardRide {
     if (k === "KeyL") {
       e.preventDefault();
       if (!e.repeat && this.canTakeLift) this.takeLift();
+      else this.keys.add(k);
       return;
     }
     const pick = /^Digit([1-9])$/.exec(k);
@@ -411,6 +418,11 @@ export class SnowboardRide {
     if (e.key === "+" || e.key === "-" || k === "NumpadAdd" || k === "NumpadSubtract") {
       e.preventDefault();
       this.views.cam.zoomBy(e.key === "-" || k === "NumpadSubtract" ? 1.12 : 1 / 1.12);
+      return;
+    }
+    if (k === "KeyN") {
+      e.preventDefault();
+      if (!e.repeat) this.triggerJump(0.55, true);
       return;
     }
     if (k === "KeyQ") {
@@ -502,9 +514,11 @@ export class SnowboardRide {
     this.scriptThrottle = null;
     this.stickSteer = 0;
     this.stickThrottle = 0;
-    this.trickX = this.trickY = 0;
     this.stickFree = this.leanFree = this.stickSpin = this.stickFlip = false;
-    this.flick.reset();
+    this.board.reset();
+    this.turn.reset();
+    this.weight = 0;
+    this.boardPivot.position.set(0, 0, 0);
     this.keys.clear();
 
     // Build player snowboarder rig using the polished resident buildAvatarRig!
@@ -815,14 +829,23 @@ export class SnowboardRide {
     this.setGrabHeld(false);
   }
 
-  triggerJump(power = 0.55): boolean {
+  triggerJump(power = 0.55, nollie = false): boolean {
     if (this.busy) return false;
     if (this.grinding) {
       const board = this.grindBoard;
       // Pop off rail/box with bonus!
       this.finishGrind(true);
-      this.takeOff(8.6 + power * 3.4);
+      this.takeOff(7 + power * 3.4);
       if (board) this.leaveBoard(board);
+      else {
+        // Leaning to a side jumps off that way
+        const side = this.steerInput();
+        if (Math.abs(side) > 0.3) {
+          this.vx += Math.cos(this.yaw) * side * 5.2;
+          this.vz -= Math.sin(this.yaw) * side * 5.2;
+          this.grindCooldown = 0.9;
+        }
+      }
       return true;
     }
     if (this.airborne) return false;
@@ -831,7 +854,10 @@ export class SnowboardRide {
     this.popped = true;
     this.reachBoard();
     this.pendingPoints += Math.round(30 + power * 50);
-    if (power > 0.9) this.showCallout("HOHER OLLIE!");
+    if (nollie) {
+      this.pendingPoints += 40;
+      this.showCallout("NOLLIE!");
+    } else if (power > 0.9) this.showCallout("HOHER OLLIE!");
     return true;
   }
 
@@ -849,6 +875,7 @@ export class SnowboardRide {
     }
     this.airborne = true;
     this.airTime = 0;
+    this.shifty = 0;
     this.popped = false;
     this.overGroomer = false;
     this.combo = Math.max(1, this.combo);
@@ -856,6 +883,11 @@ export class SnowboardRide {
     if (this.spinArmed) this.startSpin(null);
     if (this.flipArmed) this.startFlip(false);
     if (this.grabHeld) this.startGrab();
+  }
+
+  /** To the left counts positive. */
+  private steerInput(): number {
+    return this.scriptSteer ?? (this.stickSteer || (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0));
   }
 
   /** Free spin: turns as long as it is held. On the snow the button only winds up, the turn starts with the jump. */
@@ -899,7 +931,7 @@ export class SnowboardRide {
 
   private startSpin(autoStop: number | null, way = 0): void {
     if (Math.abs(this.spin.angle) < 0.05) this.combo += 1;
-    const steer = way || (this.scriptSteer ?? (this.stickSteer || (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0)));
+    const steer = way || this.steerInput();
     this.spin.press(Math.abs(steer) > 0.15 ? steer : 0, autoStop);
     this.trickLabel = "SPIN";
     playSfx("click");
@@ -1075,7 +1107,8 @@ export class SnowboardRide {
       this.crash();
       return;
     }
-    const shaky = result.grade === "shaky" || (flipped && flip.grade === "shaky") || late;
+    // Still across when the snow comes: the edge catches
+    const shaky = Math.abs(this.turn.angle) > 1.1 || result.grade === "shaky" || (flipped && flip.grade === "shaky") || late;
     if (flipped) this.pendingPoints += flip.turns * 320 + Math.max(0, flip.turns - 1) * 180;
     this.flip.reset();
     if (spun) {
@@ -1083,6 +1116,8 @@ export class SnowboardRide {
       this.settleYaw = result.rest;
       this.pendingPoints += spinPoints(result.halfTurns);
     }
+    if (this.shifty > 0.25) this.pendingPoints += Math.round(80 + Math.min(1, this.shifty) * 90);
+    this.shifty = 0;
     if (shaky) {
       this.pendingPoints = Math.round(this.pendingPoints * 0.5);
       this.speed *= 0.7;
@@ -1233,6 +1268,8 @@ export class SnowboardRide {
       this.combo += 1;
       this.trickLabel = "BANDEN-GRIND";
       this.showCallout(this.trickLabel);
+      this.moves.start("50-50");
+      this.grindSide = -way * this.grindBoard.dir;
       playSfx("click");
       return true;
     }
@@ -1583,7 +1620,7 @@ export class SnowboardRide {
       const gradZ = (hD - hU) / (eps * 2);
 
       // Carving turn rate
-      const turnRate = (this.airborne ? 1.55 : 2.35 * snowFactor) * steer;
+      const turnRate = (this.airborne ? (this.stickSpin ? 0 : 1.55) : 2.35 * snowFactor) * steer;
       this.yaw += turnRate * safeDt;
 
       const fwdX = Math.sin(this.yaw);
@@ -1712,10 +1749,10 @@ export class SnowboardRide {
         const fallY = this.y + this.groundVy * look - GRAVITY * 0.5 * look * look;
         if (this.crashTimer <= 0 && this.speed > 9 && fallY - aheadY > 0.5 && rest.y < this.y + this.groundVy * safeDt + 0.02) {
           // Crouched on the lip: stretching at the right moment gives a much higher jump
-          const pop = this.charge >= 0 ? 0.35 + Math.min(1, this.charge / 0.5) * 0.65 : 0;
+          const pop = this.charge >= 0 ? 0.35 + Math.min(1, this.charge / 0.5) * 0.65 : this.board.knees ? 0.35 : 0;
           this.charge = -1;
           this.takeOff(Math.min(13, this.groundVy + 1.2 + this.speed * 0.05) + pop * 4.2);
-          this.popped = pop > 0;
+          this.popped = pop > 0.35;
           const park = this.obstacles.some((o) => o.kind === ServiceKind.FunparkKicker && Math.hypot(o.x - this.x, o.z - this.z) < 6);
           if (park) {
             this.combo += 1;
@@ -1748,9 +1785,29 @@ export class SnowboardRide {
     // 7. Update 3D snowboarder transform & particles
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.set(0, this.yaw, 0);
-    const boardslideYaw = this.grinding ? 0.65 : 0;
+    // The right stick turns the board under the feet: in the air and on rails
+    const push = (this.keys.has("KeyL") ? 1 : 0) - (this.keys.has("KeyJ") ? 1 : 0) || this.board.x;
+    this.turn.step(safeDt, this.airborne || this.grinding ? push : 0);
+    if (this.airborne && Math.abs(this.turn.angle) > 0.9) {
+      if (this.shifty <= 0.25 && this.shifty + safeDt > 0.25) this.showCallout("SHIFTY");
+      this.shifty += safeDt;
+    }
+    const lean = this.grinding ? this.rideStick() : 0;
+    this.weight += (lean - this.weight) * Math.min(1, safeDt * 10);
+    if (this.grinding) {
+      const change = this.moves.step(safeDt, grindName(this.turn.angle, lean, this.grindSide * this.turn.angle > 0, false));
+      if (change) {
+        this.trickLabel = change.name.toUpperCase();
+        if (change.fresh) {
+          this.combo += 1;
+          this.pendingPoints += 90;
+        }
+        this.showCallout(this.trickLabel + (change.fresh ? " +90" : ""));
+        playSfx("click");
+      }
+    }
     this.settleYaw *= Math.exp(-safeDt * 9);
-    const turned = this.stanceYaw + this.settleYaw + this.spin.angle + boardslideYaw;
+    const turned = this.stanceYaw + this.settleYaw + this.spin.angle + this.turn.angle;
     // The roll belongs to the world edge, so it flips sign when the rider stands the other way round
     const facing = Math.cos(turned);
     const roll = (this.carveRoll + this.bankRoll) * facing;
@@ -1784,7 +1841,10 @@ export class SnowboardRide {
       const dip = Math.max(0, dipNose, dipTail);
       this.root.position.y += Math.min(0.9, dip) + Math.abs(Math.sin(roll)) * 0.1 + 0.03;
     }
-    this.boardPivot.rotation.set(pitch, turned + tumble * 0.35, roll + tumble);
+    // On a rail the weight goes onto nose or tail: pressed when straight, slid on it when across
+    const straight = Math.abs(facing);
+    this.boardPivot.position.set(-this.weight * 0.42 * Math.sin(turned), Math.abs(this.weight) * 0.1 * straight, 0);
+    this.boardPivot.rotation.set(pitch + this.weight * 0.2 * straight, turned + tumble * 0.35, roll + tumble);
     const eps2 = 2.2 + this.speed * 0.1;
     const aheadY = this.heightAt(this.x + Math.sin(this.yaw) * eps2, this.z + Math.cos(this.yaw) * eps2);
     const hereY = this.heightAt(this.x, this.z);
@@ -1802,9 +1862,10 @@ export class SnowboardRide {
       vy: this.vy,
       spinRate: this.airborne ? this.spin.rate : 0,
       flip: this.flip.active ? Math.max(0.01, this.flip.part) : 0,
-      load: this.charge >= 0 ? Math.min(1, this.charge / 0.5) : this.flick.knees && !this.airborne ? 1 : 0,
+      load: this.charge >= 0 ? Math.min(1, this.charge / 0.5) : this.board.knees && !this.airborne ? 1 : 0,
       grab: this.trickKind === "grab" ? "indy" : "none",
       grinding: this.grinding,
+      across: this.turn.angle,
       switchStance: this.stanceYaw > 0.1,
     });
 
@@ -1969,8 +2030,11 @@ export class SnowboardRide {
         this.airborne = false;
         this.vy = 0;
         this.combo += 1;
-        this.trickLabel = obs.kind === ServiceKind.FunparkRail ? "50-50 RAIL GRIND" : "BOARDSLIDE FUNBOX";
-        this.showCallout(this.trickLabel);
+        const from = (dx * axisZ - dz * axisX) * this.grindDir;
+        this.grindSide = Math.abs(from) < 0.4 ? 0 : Math.sign(from);
+        this.trickLabel = "50-50";
+        this.moves.start(this.trickLabel);
+        this.showCallout(obs.kind === ServiceKind.FunparkRail ? "50-50 AUF DEM RAIL" : "50-50 AUF DER BOX");
         playSfx("click");
         return;
       }
@@ -2179,13 +2243,13 @@ export class SnowboardRide {
       '<button type="button" class="sb-again" data-sb-again hidden>Mit dem Lift hoch <kbd>L</kbd></button>',
       '<div class="sb-nosnow" data-sb-nosnow hidden><i></i><span data-sb-nosnow-text></span><button type="button" data-sb-off>Absteigen <kbd>F</kbd></button></div>',
       '<div class="sk-pads">',
-      '  <div class="sk-stick" data-sb-left-stick aria-label="Lenken, Schuss und Bremse"><i></i><span class="t">Schuss</span><span class="b">Bremse</span></div>',
+      '  <div class="sk-stick" data-sb-left-stick aria-label="Lenken, Schuss und Bremse"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>',
       '  <div class="sk-right">',
       '    <div class="sk-holds"><button type="button" class="sk-hold" data-sb-grab>Grab</button></div>',
-      '    <div class="sk-stick sk-tricks" data-sb-right-stick aria-label="Tricks: nach unten ziehen, dann nach oben schnippen"><i></i><span class="t">Ollie</span><span class="b">Knie</span></div>',
+      '    <div class="sk-stick sk-tricks" data-sb-right-stick aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div>',
       '  </div>',
       '</div>',
-      '<div class="sk-keys"><span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span>in der Luft:</span><span><kbd>Q</kbd> Spin</span><span><kbd>S</kbd> nach hinten lehnen: Backflip</span><span><kbd>E</kbd> Grab</span></div>',
+      '<div class="sk-keys"><span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>N</kbd> Nollie</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Salto</span><span><kbd>J L</kbd> Brett quer</span><span><kbd>E</kbd> Grab</span></div>',
     ].join("");
     document.body.appendChild(el);
     this.hudEl = el;
@@ -2240,30 +2304,28 @@ export class SnowboardRide {
     el.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
-  /** Right stick, same as on the skateboard: down into the knees, flick up = ollie. */
+  /** Right stick, only the board: down and up = ollie, up and down = nollie, to a side = across. */
   private trickStick(x: number, y: number): void {
-    this.trickX = x;
-    this.trickY = y;
     if (x === 0 && y === 0) {
-      this.flick.reset();
+      this.board.reset();
       return;
     }
-    const pop = this.flick.move(y, performance.now() / 1000);
-    if (pop === null || this.busy) return;
+    const move = this.board.move(x, y, performance.now() / 1000);
+    if (!move || this.busy) return;
+    const pop = move.power;
     if (this.airborne) {
       // A moment late on the lip still counts
-      if (this.airTime > 0.16 || this.popped) return;
+      if (this.airTime > 0.2 || this.popped) return;
       this.popped = true;
       this.vy += 1.4 + pop * 2.8;
       if (pop > 0.9) this.showCallout("PERFEKTER ABSPRUNG!");
-    } else if (!this.triggerJump(pop)) return;
-    // Flicked up to a side: the turn begins with the jump
-    if (Math.abs(x) > 0.45) this.stickSpins(true, -x);
+    } else this.triggerJump(pop, move.nollie);
   }
 
   /**
-   * In the air the rider leans into the turns: right stick to a side = spin, either stick (or S) back = backflip,
-   * forward (or W) = frontflip. Whatever was pressed for the ride before the jump has to come back to the middle first.
+   * In the air the rider leans into the turns: left stick (or A and D) to a side = spin, back (S) = backflip,
+   * forward (W) = frontflip. Whatever was pressed for the ride before the jump has to come back to the middle first,
+   * for each direction on its own.
    */
   private stickInAir(): void {
     if (!this.airborne || this.busy) {
@@ -2272,18 +2334,16 @@ export class SnowboardRide {
       this.stickFlips(0);
       return;
     }
-    const { trickX: x, trickY: y } = this;
-    const side = Math.abs(x);
-    if (Math.max(side, Math.abs(y)) < 0.35) this.stickFree = true;
+    const steer = this.scriptSteer === null ? this.steerInput() : 0;
+    const side = Math.abs(steer);
     const ride = this.rideStick();
+    if (side < 0.35) this.stickFree = true;
     if (Math.abs(ride) < 0.35) this.leanFree = true;
-    const right = this.stickFree && Math.abs(y) > side * 0.8 ? y : 0;
-    const left = this.leanFree ? ride : 0;
-    const lean = Math.abs(right) > Math.abs(left) ? right : left;
+    const lean = this.leanFree ? ride : 0;
     if (this.stickSpin && side < 0.35) this.stickSpins(false);
-    else if (!this.stickSpin && this.stickFree && side > 0.6 && side > Math.abs(y) * 0.8) this.stickSpins(true, -x);
+    else if (!this.stickSpin && this.stickFree && side > 0.55 && side > Math.abs(ride) * 0.8) this.stickSpins(true, steer);
     if (this.stickFlip && Math.abs(lean) < 0.35) this.stickFlips(0);
-    else if (!this.stickFlip && Math.abs(lean) > 0.6) this.stickFlips(lean < 0 ? 1 : -1);
+    else if (!this.stickFlip && Math.abs(lean) > 0.55 && Math.abs(lean) > side * 0.8) this.stickFlips(lean < 0 ? 1 : -1);
   }
 
   /** Forward and back of the riding stick or keys. */

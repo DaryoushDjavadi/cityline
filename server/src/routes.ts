@@ -11,7 +11,7 @@ import { storageInfo } from "./persist.ts";
 import { attachProfiles } from "./profiles.ts";
 import type { attachCityServer } from "./rooms.ts";
 
-const REJECT_STATUS = { in_use: 409, stale: 409, forbidden: 403, bad_city: 400 } as const;
+const REJECT_STATUS = { in_use: 409, stale: 409, forbidden: 403, bad_city: 400, deleted: 410 } as const;
 
 // 0.200 / 0.202: Shared persistent test-checklist feedback status + optional signed webhook forwarding.
 interface FeedbackStatusItem {
@@ -38,7 +38,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
   });
 
   app.post("/api/cities", (request, response) => {
-    const body = request.body as { name?: unknown; id?: unknown; ownerKey?: unknown; rev?: unknown; thumb?: unknown } | undefined;
+    const body = request.body as { name?: unknown; id?: unknown; ownerKey?: unknown; rev?: unknown; thumb?: unknown; shared?: unknown } | undefined;
     const loaded = saveToCity(request.body);
     const code = cleanRoom(body?.id) ?? cleanRoom(body?.name);
     if (!code || !loaded || isLevelRoom(code)) {
@@ -50,6 +50,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
       key: typeof body?.ownerKey === "string" ? body.ownerKey.slice(0, 128) : undefined,
       rev: typeof body?.rev === "string" ? body.rev.slice(0, 64) : undefined,
       thumb: typeof body?.thumb === "string" ? body.thumb : undefined,
+      shared: body?.shared === true,
     });
     if (!result.ok) {
       response.status(REJECT_STATUS[result.reason]).json({ ok: false, reason: result.reason, code });

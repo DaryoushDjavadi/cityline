@@ -24,8 +24,14 @@ export class AvatarPreviewStage {
   private turning = false;
   private dragging: number | null = null;
   private lastX = 0;
+  private lastY = 0;
+  /** Two fingers or the mouse wheel: 1 = the distance of the topic. */
+  private zoom = 1;
+  private lift = 0;
+  private readonly fingers = new Map<number, { x: number; y: number }>();
+  private spread = 0;
   private goal: AvatarView = { y: 0.82, d: 3.6, yaw: 0.32 };
-  private readonly now = { y: 0.82, d: 3.6 };
+  private readonly now = { y: 0.82, d: 3.6, zoom: 1, lift: 0 };
   private move: { kind: AvatarMove; at: number } | null = null;
   private blinkIn = 2;
   private glanceIn = 3;
@@ -84,18 +90,39 @@ export class AvatarPreviewStage {
     host.addEventListener("pointermove", this.onDrag);
     host.addEventListener("pointerup", this.onUp);
     host.addEventListener("pointercancel", this.onUp);
+    host.addEventListener("wheel", this.onWheel, { passive: false });
     if (renderer) this.raf = requestAnimationFrame(this.tick);
   }
 
   private readonly onDown = (ev: PointerEvent): void => {
-    this.dragging = ev.pointerId;
+    // A first finger starts over, so one whose end got lost does not count any more
+    if (ev.isPrimary) this.fingers.clear();
+    this.fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    this.spread = this.gap();
+    this.dragging = this.fingers.size > 1 ? null : ev.pointerId;
     this.lastX = ev.clientX;
+    this.lastY = ev.clientY;
+    this.spinSpeed = 0;
     this.turning = false;
     this.host.setPointerCapture?.(ev.pointerId);
   };
 
   private readonly onDrag = (ev: PointerEvent): void => {
+    const finger = this.fingers.get(ev.pointerId);
+    if (finger) {
+      finger.x = ev.clientX;
+      finger.y = ev.clientY;
+    }
+    if (this.fingers.size > 1) {
+      const now = this.gap();
+      if (this.spread > 10 && now > 10) this.setZoom((this.zoom * this.spread) / now);
+      this.spread = now;
+      return;
+    }
     if (this.dragging !== ev.pointerId) return;
+    // Close up a finger also moves the picture up and down
+    if (this.zoom < 0.98) this.slide(((ev.clientY - this.lastY) / Math.max(1, this.host.clientHeight)) * this.goal.d * this.zoom * 0.54);
+    this.lastY = ev.clientY;
     const turn = (ev.clientX - this.lastX) * 0.012;
     this.lastX = ev.clientX;
     this.yaw += turn;
@@ -103,13 +130,44 @@ export class AvatarPreviewStage {
   };
 
   private readonly onUp = (ev: PointerEvent): void => {
+    this.fingers.delete(ev.pointerId);
     if (this.dragging === ev.pointerId) this.dragging = null;
+    const [left] = this.fingers;
+    if (this.fingers.size !== 1 || !left) return;
+    // One of two lifted: the other one goes on turning the figure
+    this.dragging = left[0];
+    this.lastX = left[1].x;
+    this.lastY = left[1].y;
   };
+
+  private readonly onWheel = (ev: WheelEvent): void => {
+    ev.preventDefault();
+    this.setZoom(this.zoom * Math.exp(Math.max(-60, Math.min(60, ev.deltaY)) * 0.003));
+  };
+
+  private gap(): number {
+    const [a, b] = [...this.fingers.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  }
+
+  /** Never into the face, never further off than a bit more than the whole figure. */
+  private setZoom(zoom: number): void {
+    this.zoom = Math.max(0.62 / this.goal.d, Math.min(Math.max(1, 4.6 / this.goal.d), zoom));
+    this.slide(0);
+  }
+
+  private slide(by: number): void {
+    this.lift = Math.max(0.05 - this.goal.y, Math.min(1.5 - this.goal.y, this.lift + by));
+    // Zoomed out the whole figure is in the picture anyway
+    if (this.zoom > 1) this.lift *= Math.max(0, 1 - (this.zoom - 1) * 3);
+  }
 
   /** Move the camera to a part of the body and turn the figure to the side that shows it. */
   look(view: AvatarView): void {
     if (this.goal === view) return;
     this.goal = view;
+    this.zoom = 1;
+    this.lift = 0;
     this.spinSpeed = 0;
     this.turning = true;
     // The shortest way to the wanted side
@@ -146,10 +204,13 @@ export class AvatarPreviewStage {
     const ease = 1 - Math.exp(-dt * 7);
     this.now.y += (this.goal.y - this.now.y) * ease;
     this.now.d += (this.goal.d - this.now.d) * ease;
+    this.now.zoom += (this.zoom - this.now.zoom) * Math.min(1, ease * 2.2);
+    this.now.lift += (this.lift - this.now.lift) * Math.min(1, ease * 2.2);
     // In a narrow picture the camera steps back, so the shoulders still fit
-    const d = this.now.d * Math.max(1, 0.85 / this.camera.aspect);
-    this.camera.position.set(0, this.now.y + d * 0.05, d);
-    this.camera.lookAt(0, this.now.y, 0);
+    const y = this.now.y + this.now.lift;
+    const d = this.now.d * this.now.zoom * Math.max(1, 0.85 / this.camera.aspect);
+    this.camera.position.set(0, y + d * 0.05, d);
+    this.camera.lookAt(0, y, 0);
     if (this.dragging === null) {
       this.yaw += this.spinSpeed * dt;
       this.spinSpeed *= Math.exp(-dt * 4);
@@ -278,6 +339,7 @@ export class AvatarPreviewStage {
     this.host.removeEventListener("pointermove", this.onDrag);
     this.host.removeEventListener("pointerup", this.onUp);
     this.host.removeEventListener("pointercancel", this.onUp);
+    this.host.removeEventListener("wheel", this.onWheel);
     disposeObjectTree(this.turntable);
     this.renderer?.dispose();
     this.renderer?.forceContextLoss();

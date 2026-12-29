@@ -280,6 +280,7 @@ export class SkateRide {
       steer: clamp(steer),
       push: clamp(push),
       crouch: this.keys.has("Space") || this.tricks.loaded || push > 0.4,
+      turn: (this.body.mode === "grind" ? k("KeyL") - k("KeyJ") : 0) || this.board.x,
       grab: this.keys.has("KeyE") || this.held.has("grab") || (this.padButtons & 1) !== 0,
       hold: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.held.has("hold") || (this.padButtons & 2) !== 0,
     };
@@ -313,9 +314,15 @@ export class SkateRide {
   }
 
   private flick(x: number, y: number): void {
+    this.board.x = Math.abs(x) > Math.abs(y) * 0.7 ? x : 0;
     const f = this.tricks.move(x, y, performance.now() / 1000);
+    // Off the ground a push straight to a side turns the board, it is no flick
+    if (f && this.body.mode !== "ground" && Math.abs(x) > Math.abs(y) * 1.6) return;
     if (f) this.pop(f.trick?.id as SkateTrickId | undefined ?? null, f.power, f.nollie);
   }
+
+  /** Right stick to a side: the board across. */
+  private readonly board = { x: 0 };
 
   private pop(id: SkateTrickId | null, power: number, nollie = false): void {
     this.body.pop(power, id ? SKATE_TRICKS[id] : null, nollie);
@@ -323,14 +330,16 @@ export class SkateRide {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
-    if (/^(Arrow|Space|Shift|Key[WASDEJKLIUOCRF]$|Escape|Digit[1-5]$)/.test(e.code)) {
+    if (/^(Arrow|Space|Shift|Key[WASDEJKLIUOCRFN]$|Escape|Digit[1-5]$)/.test(e.code)) {
       e.preventDefault();
       e.stopPropagation();
     }
     if (e.repeat) return;
     this.keys.add(e.code);
     const trick = KEYS[e.code];
+    if (trick && this.body.mode === "grind" && (e.code === "KeyJ" || e.code === "KeyL")) return;
     if (trick) this.pop(trick, 1);
+    else if (e.code === "KeyN") this.pop(null, 1, true);
     else if (e.code === "KeyC") this.nextView();
     else if (e.code === "KeyR") this.reset();
     else if (e.code === "KeyF") this.dismount();
@@ -384,8 +393,9 @@ export class SkateRide {
       if (e.name === "Ollie" || e.name === "Nollie") sportGoals.hit("ollie");
       else if (FLIPS.has(e.name)) sportGoals.hit("fliptrick");
     } else if (e.type === "grind") {
-      this.combo.add(e.name, 150);
-      sportGoals.hit("grind");
+      if (e.change === "again") return;
+      this.combo.add(e.name, e.change ? 120 : 150);
+      if (!e.change) sportGoals.hit("grind");
       playSfx("skatePop");
       this.buzz(20);
     } else if (e.type === "manual") {
@@ -533,11 +543,11 @@ export class SkateRide {
             <button type="button" class="sk-hold" data-h="grab">Grab</button>
             <button type="button" class="sk-hold" data-h="hold">Manual</button>
           </div>
-          <div class="sk-stick sk-tricks" data-r="stickR" aria-label="Tricks: nach unten ziehen, dann schnippen"><i></i><span class="t">Ollie</span><span class="l">Kick</span><span class="r">Heel</span><span class="b">Knie</span></div>
+          <div class="sk-stick sk-tricks" data-r="stickR" aria-label="Tricks: nach unten ziehen, dann schnippen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div>
         </div>
       </div>
       <div class="sk-keys">
-        <span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>J</kbd> Kickflip</span><span><kbd>L</kbd> Heelflip</span><span><kbd>K</kbd> Shove-it</span><span><kbd>I</kbd> 360 Flip</span><span><kbd>E</kbd> Grab</span><span><kbd>Umschalt</kbd> Manual</span>
+        <span><kbd>W A S D</kbd> fahren</span><span><kbd>Leertaste</kbd> halten, loslassen: Ollie</span><span><kbd>J</kbd> Kickflip</span><span><kbd>L</kbd> Heelflip</span><span><kbd>K</kbd> Shove-it</span><span><kbd>I</kbd> 360 Flip</span><span><kbd>J L</kbd> im Grind: Brett drehen</span><span><kbd>E</kbd> Grab</span><span><kbd>Umschalt</kbd> Manual</span>
       </div>`;
     document.body.append(hud);
     sportGoals.begin("skate", (design) => this.figure && wearBoard(this.figure.root, design));

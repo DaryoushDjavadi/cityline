@@ -163,7 +163,7 @@ export function surfGuideText(g: SurfGuide): { title: string; note: string } {
     wait: `Welle in ${s} s`,
     paddle: "Zum Strand, die Welle ist gleich da",
     up: "Die Welle trägt dich",
-    dive: g.eta > 0.4 ? `Weißwasser in ${s} s` : "Weißwasser ist da",
+    dive: window.matchMedia?.("(pointer: coarse)").matches ? "Rechten Stick nach unten halten" : "Umschalt halten",
   }[g.phase];
   return { title: GUIDE_TEXT[g.phase], note };
 }

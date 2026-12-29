@@ -4,7 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
-import { FlickStick } from "./flickStick.ts";
+import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { keepTouch, PadStick } from "./padStick.ts";
 import { coastName } from "../render/surfForecast.ts";
 import { sportGoals } from "./sportGoals.ts";
@@ -104,6 +104,8 @@ export interface SurfPhysicsInput {
   aim?: { along: number; up: number };
   /** Bent knees 0..1: the board turns tighter and gets more out of every pump. */
   crouch?: number;
+  /** How far the board lies across under the feet, 0..1: a grind like that is worth more. */
+  across?: number;
   /** Ollie in this step, 0..1 strong. */
   pop?: number;
   /** In the air: hand on the board. */
@@ -896,7 +898,11 @@ function stepGrind(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
     }
     // Nose back along the wave, then down onto the face
     st.yaw = wrapAngle(Math.atan2(spot.alongDirX * spot.peelDir * 0.85 + spot.shoreDirX * 0.53, spot.alongDirZ * spot.peelDir * 0.85 + spot.shoreDirZ * 0.53));
+    // Leaning to a side jumps off that way
+    st.yaw = wrapAngle(st.yaw - steer * 0.6);
     leap(st, sample, spot, input.pop ? 3.4 + 1.9 * input.pop : 1.1);
+    st.vx -= Math.sin(st.yaw + Math.PI / 2) * steer * 2.2;
+    st.vz -= Math.cos(st.yaw + Math.PI / 2) * steer * 2.2;
     return;
   }
   st.grindTime += dt;
@@ -918,13 +924,13 @@ function stepGrind(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   st.speed = Math.hypot(st.vx, st.vz);
   const top = SURF_WATER_Y + sim.lipHeight(wave, along);
   st.y = lerp(st.y, top, Math.min(1, dt * 16));
-  // Straight on, or the whole board across the lip
+  // The board itself turns under the feet (right stick), the way goes on along the lip
   const line = Math.atan2(st.vx - spot.shoreDirX * sample.waveSpeed, st.vz - spot.shoreDirZ * sample.waveSpeed);
-  const off = wrapAngle(line - steer * 1.35 - st.yaw);
+  const off = wrapAngle(line - steer * 0.25 - st.yaw);
   st.yawRate = clamp(off * 9, -9, 9);
   st.yaw = wrapAngle(st.yaw + st.yawRate * dt);
   st.carveLean = lerp(st.carveLean, 0.12 * Math.sin(st.grindTime * 5), Math.min(1, dt * 8));
-  st.rideScore += (30 + 25 * Math.abs(steer)) * dt;
+  st.rideScore += (30 + 25 * (input.across ?? 0)) * dt;
 }
 
 /** Flight off the lip: the stick turns the board, it must point along the wave again before it touches the water. */
@@ -1147,7 +1153,13 @@ export class SurfRide {
   private takeoffPressed = false;
   /** Right stick: knees, ollie, grabs. The same as on skateboard and snowboard. */
   private board: PadStick | null = null;
-  private readonly flick = new FlickStick();
+  /** Right stick: only the board. */
+  private readonly boardMove = new BoardStick();
+  private readonly turn = new BoardTurn();
+  private readonly moves = new GrindMoves();
+  private grabBtn = false;
+  /** Seconds the stick has been held down for the current dive: coming up again is no take-off. */
+  private stickDive = 0;
   private popNow = 0;
   /** Seconds the space bar bends the knees, -1 = not pressed. */
   private kneesAt = -1;
@@ -1165,7 +1177,9 @@ export class SurfRide {
   private camBtnEl: HTMLButtonElement | null = null;
   private takeoffBtnEl: HTMLButtonElement | null = null;
   private takeoffAt = -1;
-  private diveBtnEl: HTMLButtonElement | null = null;
+  private grabBtnEl: HTMLButtonElement | null = null;
+  /** What the right stick is labelled for right now. */
+  private boardFor = "";
   private underEl: HTMLElement | null = null;
   private spotEl: HTMLElement | null = null;
   private actionBtnEl: HTMLButtonElement | null = null;
@@ -1408,12 +1422,18 @@ export class SurfRide {
     }
     if (this.kneesAt >= 0) this.kneesAt += cdt;
     const surfing = p.mode === "surfing";
-    const crouch = surfing && (this.flick.knees || this.kneesAt >= 0) ? 1 : 0;
+    const crouch = surfing && (this.boardMove.knees || this.kneesAt >= 0) ? 1 : 0;
     const grab = p.air ? this.grabKey || this.stickGrab() : "";
     const pop = surfing ? this.popNow : 0;
     this.popNow = 0;
     // Weight on the tail: slow down and let the tube catch up
     if (this.diveHeld && p.mode === "surfing" && !p.air) throttle = -1;
+    // Paddling: the right stick pushes the nose under
+    const under = p.mode === "paddling" && this.boardMove.y < -0.45;
+    if (under) this.stickDive += cdt;
+    else if (this.boardMove.y === 0) this.stickDive = 0;
+    const push = p.air || p.grind ? (this.keys.has("KeyL") ? 1 : 0) - (this.keys.has("KeyJ") ? 1 : 0) || this.boardMove.x : 0;
+    this.turn.step(cdt, push);
 
     const isWaterAt = (wx: number, wz: number): boolean => {
       const c = worldToCell(host.city, wx, wz);
@@ -1430,7 +1450,8 @@ export class SurfRide {
         throttle,
         actionHeld: this.actionHeld,
         actionPressed: this.actionPressed,
-        diveHeld: this.diveHeld,
+        diveHeld: this.diveHeld || under,
+        across: Math.abs(Math.sin(this.turn.angle)),
         takeoff: this.takeoffPressed,
         crouch,
         pop,
@@ -1490,6 +1511,7 @@ export class SurfRide {
       playSfx("whoosh");
     } else if (p.event === "grind") {
       this.showCallout("GRIND AUF DER LIPPE!");
+      this.moves.start("50-50");
       this.burstSpray(p.x, p.y + 0.1, p.z, 18, 3);
       playSfx("whoosh");
     } else if (p.event === "grind_end") {
@@ -1515,6 +1537,13 @@ export class SurfRide {
       this.showCallout("WELLE BEENDET — PADDLE WIEDER RAUS!");
     }
 
+    if (p.grind) {
+      const change = this.moves.step(cdt, grindName(this.turn.angle, throttle, host.sim.spot.peelDir > 0, false));
+      if (change) {
+        if (change.fresh) p.rideScore += 60;
+        this.showCallout(change.name.toUpperCase() + (change.fresh ? " +60" : ""));
+      }
+    }
     if (p.grind) this.burstSpray(p.x - Math.sin(p.yaw) * 0.5, p.y + 0.05, p.z - Math.cos(p.yaw) * 0.5, 3, 2.2);
 
     // Continuous carve spray when turning sharply at speed
@@ -1580,7 +1609,7 @@ export class SurfRide {
     const wipeSpin = p.mode === "wipeout" ? Math.sin(p.wipeoutTimer * 10) * 0.85 : 0;
     rig.boardPivot.rotation.set(
       p.air ? clamp(-p.vy * 0.09, -0.5, 0.5) - p.flip : p.grind ? 0.03 : clamp(surfPitch, -0.68, 0.68) + (p.mode === "paddling" ? -0.06 + Math.sin(p.dive * Math.PI) * 0.5 : 0.04),
-      0,
+      this.turn.angle,
       p.air ? -p.carveLean * 0.4 : p.grind ? p.carveLean : clamp(surfRoll - p.carveLean * 0.55 + wipeSpin, -0.95, 0.95),
     );
 
@@ -1614,6 +1643,7 @@ export class SurfRide {
       grab: p.air ? p.grab || "none" : "none",
       grinding: p.grind,
       spinRate: p.air ? p.yawRate : 0,
+      across: this.turn.angle,
       vy: p.vy,
       aheadRise: p.inBarrel ? 0.9 : 0,
       airborne: p.air,
@@ -1947,9 +1977,13 @@ export class SurfRide {
     }
     // White water rolls at the paddler: now is the moment to go under
     const incoming = p.mode === "paddling" && this.guide.phase === "dive" && this.guide.eta < 2.2;
-    if (this.diveBtnEl) {
-      this.diveBtnEl.hidden = p.mode !== "paddling";
-      this.diveBtnEl.dataset.now = incoming ? "on" : "off";
+    const use = p.mode === "surfing" ? "surf" : incoming ? "dive" : "paddle";
+    if (this.boardEl && this.boardFor !== use) {
+      this.boardFor = use;
+      this.boardEl.dataset.use = use;
+      this.boardEl.querySelector(".t")!.textContent = use === "surf" ? "Ollie" : "Take-off";
+      this.boardEl.querySelector(".b")!.textContent = use === "surf" ? "Knie" : "Duckdive";
+      if (this.grabBtnEl) this.grabBtnEl.hidden = use !== "surf";
     }
     if (this.underEl) this.underEl.style.opacity = this.view === "ich" ? String(Math.round(p.dive * 80) / 100) : "0";
     if (this.spotEl && this.host) {
@@ -1962,7 +1996,6 @@ export class SurfRide {
       const label = p.mode === "surfing" ? "Kick-out" : "Paddel-Boost";
       if (this.actionBtnEl.textContent !== label) this.actionBtnEl.textContent = label;
     }
-    if (this.boardEl && this.boardEl.hidden !== (p.mode !== "surfing")) this.boardEl.hidden = p.mode !== "surfing";
     const up = this.takeoffBtnEl;
     if (up) {
       up.hidden = p.mode !== "paddling";
@@ -2008,7 +2041,7 @@ export class SurfRide {
       '  <span class="surf-guide-dial"><i class="surf-guide-from"></i><b data-role="gsec"></b></span>',
       '  <span class="surf-guide-text"><strong data-role="gtitle"></strong><small data-role="gnote"></small></span>',
       '</div>',
-      '<div class="sk-keys"><span><kbd>W A S D</kbd> lenken</span><span><kbd>Leertaste</kbd> Take-off, auf der Welle halten: Knie, loslassen: Ollie</span><span><kbd>Umschalt</kbd> Duckdive</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Flip</span><span><kbd>E</kbd> Grab</span><span><kbd>X</kbd> Kick-out</span><span><kbd>C</kbd> Kamera</span></div>',
+      '<div class="sk-keys"><span><kbd>W A S D</kbd> lenken</span><span><kbd>Leertaste</kbd> Take-off, auf der Welle halten: Knie, loslassen: Ollie</span><span><kbd>Umschalt</kbd> Duckdive</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Flip</span><span><kbd>E I K</kbd> Grab</span><span><kbd>J L</kbd> Brett quer</span><span><kbd>X</kbd> Kick-out</span><span><kbd>C</kbd> Kamera</span></div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
       '    <div class="wb-stick-base" data-role="stick" aria-label="Paddeln & Carven Joystick">',
@@ -2018,9 +2051,9 @@ export class SurfRide {
       '    </div>',
       '  </div>',
       '  <div class="wb-trick-pad">',
-      '    <button type="button" class="wb-trick-btn surf-dive-btn" data-act="dive">Duckdive</button>',
+      '    <button type="button" class="wb-trick-btn surf-grab-btn" data-act="grab" hidden>Grab</button>',
       '    <button type="button" class="wb-trick-btn surf-action-btn" data-act="action">Paddel-Boost</button>',
-      '    <div class="sk-stick sk-tricks surf-board-stick" data-role="board" hidden aria-label="Tricks: nach unten ziehen für Knie, nach oben schnippen für Ollie"><i></i><span class="t">Ollie</span><span class="l">Melon</span><span class="r">Indy</span><span class="b">Knie</span></div>',
+      '    <div class="sk-stick sk-tricks surf-board-stick" data-role="board" aria-label="Das Brett: beim Paddeln runter für Duckdive, auf der Welle runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Take-off</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Duckdive</span></div>',
       '    <button type="button" class="wb-trick-btn wb-jump-btn surf-takeoff-btn" data-act="takeoff"><b>Take-off</b><i></i></button>',
       '  </div>',
       '</div>',
@@ -2044,14 +2077,14 @@ export class SurfRide {
     this.stickMarkEl = hud.querySelector('[data-role="mark"]');
     this.labelEls = [...hud.querySelectorAll<HTMLElement>(".wb-stick-lbl")];
     this.labelTurn = "";
-    this.diveBtnEl = hud.querySelector('[data-act="dive"]');
+    this.grabBtnEl = hud.querySelector('[data-act="grab"]');
     this.underEl = hud.querySelector('[data-role="under"]');
     this.spotEl = hud.querySelector('[data-role="spot"]');
-    this.diveBtnEl?.addEventListener("pointerdown", (e) => {
+    this.grabBtnEl?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      this.diveHeld = true;
+      this.grabBtn = true;
     });
-    for (const up of ["pointerup", "pointercancel", "pointerleave"]) this.diveBtnEl?.addEventListener(up, () => { this.diveHeld = false; });
+    for (const up of ["pointerup", "pointercancel", "pointerleave"]) this.grabBtnEl?.addEventListener(up, () => { this.grabBtn = false; });
     hud.querySelector('[data-act="near"]')?.addEventListener("click", () => this.camFor()?.zoomBy(1 / 1.22));
     hud.querySelector('[data-act="far"]')?.addEventListener("click", () => this.camFor()?.zoomBy(1.22));
     hud.querySelector('[data-act="exit"]')?.addEventListener("click", () => this.stop(true));
@@ -2063,11 +2096,15 @@ export class SurfRide {
       const pad = this.board;
       if (!pad) return;
       if (pad.x === 0 && pad.y === 0) {
-        this.flick.reset();
+        this.boardMove.reset();
         return;
       }
-      const pop = this.flick.move(pad.y, performance.now() / 1000);
-      if (pop !== null) this.popNow = pop;
+      const pop = this.boardMove.move(pad.x, pad.y, performance.now() / 1000);
+      if (!pop) return;
+      if (this.phys?.mode === "paddling") {
+        // Flicking up stands up; coming up from a dive does not
+        if (this.stickDive < 0.25 && !pop.nollie) this.takeoffPressed = true;
+      } else this.popNow = pop.power;
     });
     this.takeoffBtnEl = hud.querySelector('[data-act="takeoff"]');
     this.takeoffAt = -1;
@@ -2111,10 +2148,14 @@ export class SurfRide {
     this.modeChipEl = null;
     this.calloutEl = null;
     this.camBtnEl = null;
-    this.diveBtnEl = null;
+    this.grabBtnEl = null;
+    this.grabBtn = false;
+    this.stickDive = 0;
+    this.boardFor = "";
     this.board = null;
     this.boardEl = null;
-    this.flick.reset();
+    this.boardMove.reset();
+    this.turn.reset();
     this.popNow = 0;
     this.kneesAt = -1;
     this.grabKey = "";
@@ -2153,10 +2194,11 @@ export class SurfRide {
     }
   };
 
-  /** In the air the side the right stick points to is where the hand goes. */
+  /** Grab button: the way the right stick points picks the grab, without it an indy. */
   private stickGrab(): SurfGrab {
+    if (!this.grabBtn) return "";
     const pad = this.board;
-    if (!pad || Math.hypot(pad.x, pad.y) < 0.6) return "";
+    if (!pad || Math.hypot(pad.x, pad.y) < 0.5) return "indy";
     return Math.abs(pad.x) > Math.abs(pad.y) ? (pad.x > 0 ? "indy" : "melon") : pad.y > 0 ? "nose" : "tail";
   }
 
@@ -2205,7 +2247,7 @@ export class SurfRide {
       this.actionHeld = true;
       return;
     }
-    const hand = ({ KeyE: "indy", KeyL: "indy", KeyJ: "melon", KeyI: "nose", KeyK: "tail" } as Record<string, SurfGrab>)[e.code];
+    const hand = ({ KeyE: "indy", KeyI: "nose", KeyK: "tail" } as Record<string, SurfGrab>)[e.code];
     if (hand && this.phys?.mode === "surfing") {
       e.preventDefault();
       this.grabKey = hand;
@@ -2236,7 +2278,7 @@ export class SurfRide {
       this.kneesAt = -1;
       return;
     }
-    if (["KeyE", "KeyL", "KeyJ", "KeyI", "KeyK"].includes(e.code)) this.grabKey = "";
+    if (["KeyE", "KeyI", "KeyK"].includes(e.code)) this.grabKey = "";
     if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyE") {
       this.diveHeld = false;
       return;
