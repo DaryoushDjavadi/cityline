@@ -51,6 +51,7 @@ Eine Farbfamilie für alles. Neue Farben kommen aus `STYLE` und `WALL_PAINTS` in
 - Eine Meldung bringt ihre Lösung mit: Wo ein Problem steht, steht auch der Knopf dagegen.
 - Beim Bauen gilt: Vorschau = Ergebnis (gleiche Höhe, Richtung und Neigung).
 - Auf dem Handy: Finger-Ziele ab 44 px, Hauptknopf immer sichtbar, kein seitliches Scrollen.
+- Zu jedem Update mit etwas Sichtbarem gehört eine Karte in `client/src/ui/newsList.ts`: ein Bild aus dem Spiel (960 × 540, `client/public/news`), ein kurzer Titel, ein Satz.
 - Die Wasserröhre heißt „Tube“, hinter dem Boot heißt es „Wakeboarden“.
 
 ## 7. Leistung gehört zum Stil

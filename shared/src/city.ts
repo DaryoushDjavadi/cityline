@@ -35,6 +35,7 @@ import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyTrain, isRail } from "./monorail.ts";
 import { changePlaces } from "./places.ts";
 import type { BuildLook } from "./looks.ts";
+import { addTag, type WallTag } from "./tags.ts";
 import { changeHomes } from "./home.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 
@@ -1070,6 +1071,7 @@ function clearBuildingRot(city: CityState, index: number): void {
     if (Object.keys(map).length === 0) delete city.progress!.buildingRot;
   }
   setLook(city, index, null);
+  if (city.progress?.tags) setTags(city, city.progress.tags.filter((tag) => tag.cell !== index));
   const tuned = city.progress?.funpark;
   if (tuned && index in tuned) {
     delete tuned[index];
@@ -1088,6 +1090,11 @@ export function canLook(city: CityState, index: number): boolean {
   if (isOwnHome(city.services[index])) return true;
   const zone = city.zones[index];
   return city.levels[index] > 0 && (zone === Zone.Residential || zone === Zone.Commercial || zone === Zone.Industrial);
+}
+
+function setTags(city: CityState, tags: WallTag[]): void {
+  if (tags.length > 0) ensureProgress(city).tags = tags;
+  else if (city.progress) delete city.progress.tags;
 }
 
 function setLook(city: CityState, index: number, look: BuildLook | null): void {
@@ -1546,6 +1553,20 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     const progress = ensureProgress(city);
     if (command.art) progress.flag = command.art;
     else delete progress.flag;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "tag") {
+    const tags = city.progress?.tags ?? [];
+    if ("drop" in command) {
+      if (!tags.some((tag) => tag.id === command.drop)) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+      setTags(city, tags.filter((tag) => tag.id !== command.drop));
+    } else {
+      const { cell } = command.tag;
+      if (cell >= city.roads.length || (city.services[cell] === ServiceKind.None && city.levels[cell] === 0)) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [cell] };
+      setTags(city, addTag(tags, command.tag));
+    }
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }

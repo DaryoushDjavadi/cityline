@@ -207,11 +207,14 @@ export function attachCityServer(io: Server): {
   thumbOf: (code: string) => string | null;
   donate: (code: string, euros: number) => boolean;
   listPlayers: () => OnlinePlayerListing[];
+  /** Tells everybody, and whoever joins meanwhile, that this version is being installed. Returns how many heard it. */
+  announce: (version: string, ms: number) => number;
   importCity: (code: string, city: CityState, name?: string, auth?: ImportAuth) => ImportResult;
   removeCity: (code: string, ownerKey?: string) => "ok" | "missing" | "in_use" | "forbidden";
   saveAll: () => number;
 } {
   const rooms = new Map<string, Room>();
+  let coming: { version: string; until: number } | null = null;
 
   const timer = setInterval(() => {
     const now = Date.now();
@@ -297,6 +300,7 @@ export function attachCityServer(io: Server): {
       broadcastPlayers(room);
       if (room.wake) sendWakeSeats(room);
       if (room.dev) socket.emit("peer", { k: "d", tune: room.dev });
+      if (coming && coming.until > Date.now()) socket.emit("update", { version: coming.version, ms: coming.until - Date.now() });
     });
 
     // A client whose local save is bigger than this (empty) room hands it over. Only an empty
@@ -534,6 +538,7 @@ export function attachCityServer(io: Server): {
     let peerBellAt = 0;
     let peerWaveAt = 0;
     let peerStreetAt = 0;
+    let peerCopAt = 0;
     let peerSkateAt = 0;
     let peerDevAt = 0;
     let peerSignalAt = 0;
@@ -616,6 +621,16 @@ export function attachCityServer(io: Server): {
           emitState(joined.room);
         }
         out = { k: "d", tune: next, ...(gift ? { money: true } : {}), ...(Number.isInteger(go) && (go as number) >= 0 && (go as number) < 16 ? { go } : {}) };
+      } else if (body.k === "c") {
+        // The policeman who is after somebody: the others see him too
+        const { x, z, yaw, act } = body as Record<string, unknown>;
+        if (now - peerCopAt < 140 && act !== "off") return;
+        if (act === "off") out = { k: "c", act };
+        else {
+          if ((act !== "walk" && act !== "run" && act !== "stand") || ![x, z, yaw].every((value) => typeof value === "number" && Math.abs(value) < 5000)) return;
+          peerCopAt = now;
+          out = { k: "c", act, x: Math.round((x as number) * 100) / 100, z: Math.round((z as number) * 100) / 100, yaw: Math.round((yaw as number) * 100) / 100 };
+        }
       } else if (body.k === "p") {
         // Who parks where and where it crashed: one player tells, the others show the same
         if (now - peerStreetAt < 900) return;
@@ -946,6 +961,18 @@ export function attachCityServer(io: Server): {
       }
       return listed.sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
     },
+    announce(version, ms) {
+      coming = { version, until: Date.now() + ms };
+      let heard = 0;
+      for (const room of rooms.values()) {
+        for (const player of room.players) {
+          player.socket.emit("update", { version, ms });
+          heard += 1;
+        }
+        if (room.players.length > 0 && !room.level && !room.pristine) saveCity(room.code, room.city, room.name, { keepRev: true, thumb: room.thumb });
+      }
+      return heard;
+    },
     listPlayers() {
       const byName = new Map<string, OnlinePlayerListing>();
       for (const room of rooms.values()) {
@@ -1162,7 +1189,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "flag" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {

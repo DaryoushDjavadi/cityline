@@ -1,6 +1,7 @@
 /** Serializable progress state (no runtime imports, so types.ts can use it without cycles). */
 import { isArtId } from "./art.ts";
 import { cleanLooks, type BuildLook } from "./looks.ts";
+import { cleanTags, type WallTag } from "./tags.ts";
 import type { CityState } from "./types.ts";
 import { cleanTrainLines, type TrainLine } from "./monorail.ts";
 import { cleanPlaces, type Place } from "./places.ts";
@@ -138,6 +139,8 @@ export interface CityProgress {
   looks?: Record<number, BuildLook>;
   /** Picture on the flags of the city (art.ts). */
   flag?: string;
+  /** Graffiti on the walls (tags.ts). */
+  tags?: WallTag[];
   /** Fine-tuned snow park pieces: direction, tilt, height, length, paint (funpark.ts). */
   funpark?: Record<number, FunparkTune>;
   /** What stands in each skate park, keyed by its anchor cell (skatePieces.ts). */
@@ -282,6 +285,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.mines ? (() => { const mines = cloneMineExploration(p.mines); return mines ? { mines } : {}; })() : {}),
     ...(p.buildingRot ? (() => { const buildingRot = cloneBuildingRot(p.buildingRot); return buildingRot ? { buildingRot } : {}; })() : {}),
     ...(isArtId(p.flag) ? { flag: p.flag } : {}),
+    ...(p.tags?.length ? { tags: cleanTags(p.tags) } : {}),
     ...(p.looks ? (() => { const looks = cleanLooks(p.looks); return looks ? { looks } : {}; })() : {}),
     ...(p.funpark ? (() => { const funpark = cloneFunpark(p.funpark); return funpark ? { funpark } : {}; })() : {}),
     ...(p.skateparks ? (() => { const skateparks = cloneSkateparks(p.skateparks); return skateparks ? { skateparks } : {}; })() : {}),

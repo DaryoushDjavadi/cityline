@@ -29,6 +29,7 @@ const LOOPS: Record<LoopSound, { bands: readonly (readonly [number, number, numb
   motorSled: { bands: [[1300, 0.7, 0.3]], tones: [[74, 0.3, "sawtooth"], [149.2, 0.14, "square"]], top: 1.6, loud: 0.07 },
   screech: { bands: [[1150, 9, 0.8], [1720, 12, 0.5], [800, 2, 0.25]], top: 0.25, loud: 0.13 },
   flutter: { bands: [[520, 1.1, 1]], top: 0.8, loud: 0.09, trill: 9 },
+  spray: { bands: [[5200, 0.8, 1], [7900, 1, 0.5], [2600, 1.4, 0.15]], top: 0.15, loud: 0.07 },
   water: { bands: [[760, 0.8, 0.8], [1900, 0.9, 0.3]], top: 0.6, loud: 0.09 },
 };
 
@@ -308,6 +309,16 @@ export class Foley {
       case "horn": {
         const o = this.place(near, level, pan);
         for (const [f, loud] of [[392, 0.05], [494, 0.045]] as const) this.tone(o, t, [[0, f], [0.32, f]], loud, 0.34, "square", 0.012);
+        break;
+      }
+      case "whistle": {
+        const o = this.place(near, level, pan);
+        // The pea makes it rattle: two blows
+        for (const [d, len] of [[0, 0.22], [0.32, 0.62]] as const) for (let i = 0; i * 0.034 < len; i += 1) {
+          const f = i % 2 ? 2820 : 3060;
+          this.tone(o, t + d + i * 0.034, [[0, f], [0.03, f * 0.985]], 0.11, 0.05, "triangle", 0.004);
+        }
+        this.hit(o, t, 3000, 4, 0.04, 0.9);
         break;
       }
       case "bikeBell": {

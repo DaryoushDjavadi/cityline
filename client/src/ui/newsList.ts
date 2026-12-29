@@ -1,0 +1,25 @@
+/** What the "Neu im Update" card shows. */
+import { newer, VERSION } from "../version.ts";
+
+export interface News {
+  version: string;
+  /** client/public/news/<shot>.webp, 960 × 540, taken in the game itself. */
+  shot: string;
+  title: string;
+  text: string;
+}
+
+/** Newest first. Every release with something to look at gets one or two entries. */
+export const NEWS: readonly News[] = [
+  { version: "0.278.0", shot: "graffiti", title: "Graffiti sprühen", text: "Geh nah an eine Hauswand und sprüh dein eigenes Bild. Aber lass dich nicht erwischen!" },
+  { version: "0.277.0", shot: "malen", title: "Selbst malen", text: "Bretter, Shirts und die Stadtflagge gestaltest du jetzt im Atelier." },
+  { version: "0.276.0", shot: "gestalten", title: "Gebäude gestalten", text: "Farben, Dächer, Balkone und Schilder. Einfach ein Haus antippen." },
+  { version: "0.275.0", shot: "bmx", title: "BMX mit Tricks", text: "Tailwhip, Barspin und Grinds, mit zwei Sticks wie bei den Brettern." },
+  { version: "0.274.0", shot: "zuhause", title: "Dein eigenes Haus", text: "Bau es mitten in die Stadt, richte es ein und lass Freunde klingeln." },
+];
+
+export const NEWS_MAX = 5;
+/** What somebody has not seen yet. Without a memory: the latest few. */
+export function unseen(seen: string | null, list: readonly News[] = NEWS, now: string = VERSION): News[] {
+  return list.filter((one) => !newer(one.version, now) && (!seen || newer(one.version, seen))).slice(0, NEWS_MAX);
+}

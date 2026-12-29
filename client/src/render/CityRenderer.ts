@@ -1,4 +1,5 @@
 import type { SolidMesh } from "../walk/citySolids.ts";
+import { WallTags } from "./wallTags.ts";
 import { CoastDecor, WASH_GLSL } from "./coastDecor.ts";
 import { paintCurrents } from "./currents.ts";
 import { buildBoatGeometry, type BoatKind } from "./boatModels.ts";
@@ -642,6 +643,7 @@ export class CityRenderer {
   private climateStamp = "";
   private streetActivity = 0.4;
   private nightLit = false;
+  get isNight(): boolean { return this.nightLit; }
   private rainyPace = 1;
   private readonly buildings: THREE.InstancedMesh;
   private readonly services: THREE.InstancedMesh;
@@ -1544,7 +1546,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       new THREE.Vector3(0.5, 0, 0.5),
       new THREE.Vector3(-0.5, 0, 0.5),
     ]);
-    this.scene.add(this.peerFigures.group, this.surfForecast.group);
+    this.scene.add(this.peerFigures.group, this.surfForecast.group, this.wallTags.group);
     this.hover = new THREE.LineLoop(loop, new THREE.LineBasicMaterial({ color: 0xf3e2b0 }));
     this.hover.scale.set(CELL_SIZE * 0.96, 1, CELL_SIZE * 0.96);
     this.hover.visible = false;
@@ -1804,6 +1806,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   sync(city: CityState, overlays: Overlays): void {
     this.shadowAt.dirty = true;
     this.buildingAnim.setFlag(city.progress?.flag ?? "");
+    this.wallTags.sync(city.progress?.tags);
     withStillTerrain(city, () => this.syncAll(city, overlays));
     this.laterCity = city;
   }
@@ -7329,6 +7332,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.solids;
   }
   private readonly solids: SolidMesh[] = [];
+  /** Graffiti on the walls. */
+  readonly wallTags = new WallTags();
 
   /** The city on screen, the one the drawn models belong to. */
   shownCity(): CityState | null {

@@ -6426,3 +6426,9 @@ body[data-inspect="on"] .walk-offer { display: none; }
 .cl-note.small { left: auto; right: calc(env(safe-area-inset-right) + 12px); padding: 2px; border-radius: 50%; background: var(--ls-gelb); transform: none; }
 .cl-note.small > * { display: none; }
 .cl-note.small .ci-small { display: block; }
+
+/* Kurz vor einem Update */
+#update-banner.ub-soon { background: var(--ls-gelb); padding-bottom: 14px; overflow: hidden; }
+#update-banner .ub-wait { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: repeating-linear-gradient(115deg, var(--cl-red) 0 10px, var(--cl-paper) 10px 20px); background-size: 22px 100%; animation: ub-wait 0.9s linear infinite; }
+@keyframes ub-wait { to { background-position-x: 22px; } }
+@media (prefers-reduced-motion: reduce) { #update-banner .ub-wait { animation: none; } }

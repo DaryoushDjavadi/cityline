@@ -9,11 +9,12 @@ export const GESTURES = [
   { id: "point", name: "Zeigen", time: 3 },
   { id: "sit", name: "Hinsetzen", time: Infinity },
 ] as const;
-export type GestureId = (typeof GESTURES)[number]["id"];
+/** "spray" has no button: the graffiti sets it. */
+export type GestureId = (typeof GESTURES)[number]["id"] | "spray";
 
 /** In the pose that travels to the friends, `trick` starts with this. */
 export const GESTURE_TAG = "@";
-export const gestureOf = (trick: string): GestureId | null => (trick.startsWith(GESTURE_TAG) ? GESTURES.find((entry) => entry.id === trick.slice(1))?.id ?? null : null);
+export const gestureOf = (trick: string): GestureId | null => (trick === `${GESTURE_TAG}spray` ? "spray" : trick.startsWith(GESTURE_TAG) ? GESTURES.find((entry) => entry.id === trick.slice(1))?.id ?? null : null);
 
 export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: number): void {
   const joints = rig.userData as Record<string, THREE.Object3D | undefined>;
@@ -70,6 +71,12 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     both("Elbow", -0.25);
     both("Leg", -0.2 * (1 - hop), 0.08);
     both("Knee", 0.4 * (1 - hop));
+  } else if (id === "spray") {
+    set("spine", 0.04, Math.sin(time * 2.6) * 0.05);
+    set("rightArm", -1.95 + Math.sin(time * 5.2) * 0.3, 0.1 + Math.sin(time * 2.6) * 0.42);
+    set("rightElbow", -0.18);
+    set("leftArm", 0.1, -0.16);
+    set("leftElbow", -0.35);
   } else if (id === "point") {
     set("spine", 0.06, 0, 0.1);
     set("rightArm", -1.75 + Math.sin(time * 5) * 0.06, 0.55);
