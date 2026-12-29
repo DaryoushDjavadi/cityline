@@ -7,7 +7,7 @@ import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
-import { checkForUpdate } from "../ui/updateBanner.ts";
+import { checkForUpdate, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
 import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
 import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
@@ -34,7 +34,7 @@ import {
   saveDemoBuddyPref,
 } from "./demoBuddy.ts";
 import { avatarShirtNum, avatarSkinNumber, defaultAvatarForSeed, sanitizeAvatarConfig, type AvatarConfig } from "../ui/avatarConfig.ts";
-import { createHud, type LobbyPlayerCard, type ToolId } from "../ui/hud.ts";
+import { createHud, type LobbyPlayerCard, type RoomCard, type ToolId } from "../ui/hud.ts";
 import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
@@ -1551,6 +1551,7 @@ export class Game {
     };
     window.setInterval(pollLobby, isDevServer ? 4000 : 12_000);
     document.addEventListener("visibilitychange", pollLobby);
+    watchForUpdate();
     // Leaving the tab: hand over the last minute too. Coming back: look what other devices did.
     document.addEventListener("visibilitychange", () => {
       if (!this.profileId || this.playKind === "level") return;
@@ -2490,6 +2491,7 @@ export class Game {
     if (this.surfRide.active) {
       this.surfRide.step(dt);
     }
+    this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active);
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
@@ -6277,7 +6279,7 @@ export class Game {
     this.lastPublish = { meta, city: this.city, tick: this.city.tick, revision: this.city.revision };
     this.noticeArrivals();
     const live = this.liveOverlays();
-    this.view.surfForecast.on = live.surf;
+    this.view.surfForecast.wanted = live.surf;
     document.body.dataset.powerNet = live.power ? "on" : "off";
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
@@ -7052,20 +7054,20 @@ export class Game {
   }
 
   /** `code` on success; `reason` when the server refused; neither when it was unreachable. */
-  private pushCityToServer(save: CitySave): Promise<{ code: string | null; reason?: string }> {
-    const run = this.pushQueue.then(() => this.sendCityToServer(save));
+  private pushCityToServer(save: CitySave, shared = false): Promise<{ code: string | null; reason?: string }> {
+    const run = this.pushQueue.then(() => this.sendCityToServer(save, shared));
     this.pushQueue = run.catch(() => undefined);
     return run;
   }
 
-  private async sendCityToServer(save: CitySave): Promise<{ code: string | null; reason?: string }> {
+  private async sendCityToServer(save: CitySave, shared: boolean): Promise<{ code: string | null; reason?: string }> {
     const id = save.id ?? "";
     const auth = id ? loadCityAuth(id, localStorage) : null;
     try {
       const response = await fetch(apiUrl("/api/cities"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(this.cityPushBody(save, auth)),
+        body: JSON.stringify(shared ? { ...this.cityPushBody(save, auth), shared } : this.cityPushBody(save, auth)),
       });
       const body = (await response.json()) as CityPushReply;
       if (!response.ok || !body.ok || !body.code) {
@@ -7686,7 +7688,8 @@ export class Game {
         if (this.lastRoomCodes.includes(slot.id) || this.sharedCities.has(slot.id) || !this.mayAutoPush(slot.id)) continue;
         this.sharedCities.add(slot.id);
         const save = loadCitySlot(slot.id, localStorage);
-        if (save) await this.pushCityToServer(save);
+        // Deleted by somebody: the copy on this device stays, but does not come back for all
+        if (save) await this.pushCityToServer(save, true);
       }
     }
   }
@@ -8105,13 +8108,14 @@ export class Game {
     } catch {
       this.hud.setHost(isDevServer ? "Der Koop-Server antwortet nicht. Eine lokale Stadt geht trotzdem. Koop braucht den Server auf diesem Rechner, Port 8787." : "Der Koop-Server antwortet gerade nicht. Eine lokale Stadt geht trotzdem.");
     }
-    const mergedRooms = mergeRoomLists(local, remote);
+    this.lobbyRooms = mergeRoomLists(local, remote).map((room) => ({ ...room, hosts: online.filter((entry) => entry.code === room.code).map((entry) => entry.name) }));
+    const mergedRooms = this.lobbyRooms.filter((room) => !this.goneCities.has(room.code));
     this.lobbyRoomMeta.clear();
     for (const room of mergedRooms) {
       this.lobbyRoomMeta.set(room.code, { population: room.population, funds: room.funds });
     }
     // Auf der Karte „Jetzt online“ steht, wer gerade in der Stadt spielt.
-    this.hud.setRooms(mergedRooms.map((room) => ({ ...room, hosts: online.filter((entry) => entry.code === room.code).map((entry) => entry.name) })));
+    this.hud.setRooms(mergedRooms);
     this.hud.setLobbyPlayers(this.buildLobbyPlayers(online));
     this.hud.setContinueVisible(local.length > 0);
     this.refreshProfileStats();
@@ -8166,43 +8170,59 @@ export class Game {
     });
   }
 
+  /** The list as it was last shown, and cities on their way out: their cards go at once, not only when the server has answered. */
+  private lobbyRooms: RoomCard[] = [];
+  private readonly goneCities = new Set<string>();
+
+  /** The city behind the menu is about to be deleted: get out of it first, or the server says it is still in use. */
+  private quitCity(code: string): void {
+    if (this.activeCityId !== code && !(this.mode === "multi" && this.room === code)) return;
+    this.playing = false;
+    if (this.mode === "multi") this.leave();
+    this.activeCityId = null;
+    this.rememberWorker(false);
+    this.hud.setLobbyBackVisible(false);
+  }
+
+  private async requestCityDelete(code: string, key: string | undefined): Promise<string> {
+    // Leaving takes the server a moment
+    for (let turn = 0; ; turn += 1) {
+      const response = await fetch(apiUrl(`/api/cities/${encodeURIComponent(code)}`), { method: "DELETE", headers: key ? { "X-Owner-Key": key } : {} });
+      const body = (await response.json()) as { ok?: boolean; reason?: string };
+      if (response.ok && body.ok) return "ok";
+      if (body.reason !== "in_use" || turn >= 3) return body.reason ?? "rejected";
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
+
   private async deleteSavedCity(code: string, question = `Stadt „${code}“ wirklich löschen? Das gilt lokal und auf dem Server.`, done = `„${code}“ ist gelöscht.`): Promise<void> {
     // Test phase: anyone may delete any city; only ask so clicks are intentional.
     if (!window.confirm(question)) return;
     // Stop autosave from recreating the slot before the server delete finishes (B5).
-    if (this.activeCityId === code) this.activeCityId = null;
+    this.quitCity(code);
     const authBeforeDelete = loadCityAuth(code, localStorage);
     deleteCitySlot(code, localStorage, this.profileId ?? undefined);
     if (this.profileId) this.cloud.cityDeleted(this.profileId, code);
     deleteCityAuth(code, localStorage);
     forgetCoopJoined(code, localStorage);
     this.serverSyncBlocked.delete(code);
+    this.goneCities.add(code);
+    this.hud.setRooms(this.lobbyRooms.filter((room) => !this.goneCities.has(room.code)));
+    this.hud.setSaveNote(`„${code}“ wird gelöscht …`);
+    let result = "offline";
     try {
-      const headers: Record<string, string> = {};
-      if (authBeforeDelete?.key) headers["X-Owner-Key"] = authBeforeDelete.key;
-      const response = await fetch(apiUrl(`/api/cities/${encodeURIComponent(code)}`), { method: "DELETE", headers });
-      const body = (await response.json()) as { ok?: boolean; reason?: string };
-      if (!response.ok || !body.ok) {
-        if (body.reason === "in_use") {
-          this.hud.setSaveNote("Die Stadt ist gerade im Koop offen. Lokal ist sie gelöscht; der laufende Raum bleibt bis alle raus sind.");
-          await this.refreshLobby();
-          return;
-        }
-        if (body.reason === "missing") {
-          this.hud.setSaveNote(done);
-          await this.refreshLobby();
-          return;
-        }
-        this.hud.setSaveNote("Die Stadt ließ sich nicht vollständig löschen.");
-        await this.refreshLobby();
-        return;
-      }
-      this.hud.setSaveNote(done);
-      await this.refreshLobby();
+      result = await this.requestCityDelete(code, authBeforeDelete?.key);
     } catch {
-      this.hud.setSaveNote(`„${code}“ ist lokal gelöscht. Der Server war nicht erreichbar.`);
-      await this.refreshLobby();
+      /* said below */
     }
+    this.goneCities.delete(code);
+    await this.refreshLobby();
+    this.hud.setSaveNote(
+      result === "ok" || result === "missing" ? done
+        : result === "in_use" ? `In „${code}“ spielt gerade noch jemand. Löschen geht, sobald alle raus sind.`
+          : result === "offline" ? `„${code}“ ist auf diesem Gerät gelöscht. Der Server war nicht erreichbar.`
+            : `„${code}“ ließ sich nicht vom Server löschen.`,
+    );
   }
 
   private async saveCurrentCity(): Promise<void> {

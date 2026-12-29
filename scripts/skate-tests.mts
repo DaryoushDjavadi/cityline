@@ -98,6 +98,24 @@ for (const [name, wanted, steer, from] of [["Rock to Fakie", (s: SkateBody) => s
   const bail = ride(flat, 3, (t, s) => { if (!late && t > 1) { s.pop(0.2, null, false); late = true; } if (late && s.mode === "air" && s.vy < -1.5) s.pop(1, SKATE_TRICKS.tre, false); return {}; });
   assert.equal(bail.bails.length, 1, "a flip started just above the ground does not land");
 }
+// Turn the board on the rail, then jump off to the side the stick points to and stay off it
+for (const side of [-1, 1]) {
+  const b = new SkateBody(world(plan("plaza")));
+  b.place(-5.5, -13, 0);
+  let popped = false;
+  let on = 0;
+  let railX = 0;
+  let out = false;
+  const log = ride(b, 4, (_, s) => {
+    if (!popped && s.z > -5) popped = s.pop(1, null, false);
+    if (s.mode === "grind") { on += 1 / 60; railX = s.x; }
+    if (s.mode === "grind" && on > 0.35 && !out) out = s.pop(1, null, false);
+    return { steer: out ? 0 : on > 0.33 ? side : s.mode === "grind" ? s.balance : 0, turn: s.mode === "grind" ? 1 : 0 };
+  });
+  assert.ok(out && log.names.some((n) => /slide/.test(n)), `turned on the rail: ${log.names}`);
+  assert.deepEqual(log.bails, [], "side exit lands");
+  assert.ok((b.x - railX) * -side > 1, `off to the side ${side}: ${b.x - railX}`);
+}
 // Nobody gets lost with random inputs
 for (const p of SKATE_PLANS) {
   const b = new SkateBody(world(p.pieces));

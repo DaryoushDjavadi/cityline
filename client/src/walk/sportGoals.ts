@@ -64,6 +64,8 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
     sum("duck", "3 Wellen durchtauchen", "duck", 3),
     once("p2", "6.000 Punkte sammeln", "points", 6000),
     sum("tube5", "5 Mal durch die Tube", "tube", 5),
+    sum("lip", "Auf der Lippe grinden", "lip"),
+    sum("spin", "Einen Spin landen", "spin"),
     once("chain7", "7 Manöver am Stück", "chain", 7),
     once("p3", "20.000 Punkte sammeln", "points", 20000),
   ],

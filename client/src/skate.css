@@ -45,8 +45,8 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
 .sk-stick span { position: absolute; font-size: 14px; font-weight: 700; line-height: 1; color: #fff; pointer-events: none; }
 .sk-stick .t { top: 10px; left: 0; right: 0; text-align: center; }
 .sk-stick .b { bottom: 10px; left: 0; right: 0; text-align: center; }
-.sk-stick .l { left: 13px; top: 34px; }
-.sk-stick .r { right: 10px; top: 34px; }
+.sk-stick .l { left: 9px; top: 50%; transform: translateY(-50%); }
+.sk-stick .r { right: 9px; top: 50%; transform: translateY(-50%); }
 .sk-keys { position: absolute; left: 0; right: 0; bottom: 14px; display: none; justify-content: center; gap: 6px 18px; flex-wrap: wrap; padding: 0 20px; font-size: 14px; font-weight: 600; color: #fff; text-shadow: 0 1px 4px rgb(40 28 36 / 0.95); }
 .sk-keys kbd { margin-right: 4px; padding: 3px 7px; border-radius: 6px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 14px/1 var(--cl-text); text-shadow: none; }
 @media (hover: hover) and (pointer: fine) {

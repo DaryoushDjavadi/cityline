@@ -7,6 +7,23 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.252.0",
+    at: "29. Dez 2026, 02:50 Uhr",
+    title: "Zwei Joysticks für alles, längere Wellen",
+    items: [
+      "Neue Steuerung auf allen Brettern: Links fahren und lehnen, in der Luft Spin und Salto. Rechts nur Ollie, Nollie und das Brett quer drehen.",
+      "Beim Grinden das Brett drehen: Noseslide, Tailslide, Boardslide, Crooked und mehr. Mit Ollie und Lenken springst du zur Seite weg.",
+      "Surfen: Ollies, Spins, Grabs, schnellere Turns in der Hocke und Grinds auf der Lippe der Welle. Duckdive machst du mit dem rechten Stick nach unten.",
+      "Pitbike: Links lenken, Gas und Bremse. Rechts dein Gewicht: zurück für den Wheelie, in der Luft Whips und Flips, zurück und schnell vor für mehr Absprung. Gamepad geht auch.",
+      "Wellen laufen länger, brechen später und jede ist etwas anders. Neu ist die Skelettbucht mit sehr langen Tubes. Riffe ziehen sich natürlich an der Küste entlang.",
+      "Der Wellen-Kasten und die Schilder an den Wellen sind viel kleiner.",
+      "Städte löschen klappt wieder, auch ohne die Seite neu zu laden, und gelöschte Städte kommen nicht zurück.",
+      "Charakter-Editor: Mit zwei Fingern oder dem Mausrad heran- und wegzoomen.",
+      "Regen, Wind und Meeresrauschen sind leiser.",
+      "Gibt es eine neue Version, sagt dir das Spiel jetzt auch während du spielst Bescheid.",
+    ],
+  },
+  {
     version: "0.251.0",
     at: "29. Dez 2026, 01:49 Uhr",
     title: "Weniger Gestupse, flüssigeres Bauen",

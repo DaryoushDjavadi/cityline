@@ -85,3 +85,27 @@ b.close();
 await wait(500);
 const kept = await (await fetch(`${origin}/api/rooms`)).json() as { code: string; players: number }[];
 assert.ok(kept.some((room) => room.code === code && room.players === 0), "the city stays on the server when all have left");
+
+// Deleting: from any device, at once, and a leftover copy elsewhere does not bring the city back by itself
+const push = async (extra: object): Promise<{ ok: boolean; reason?: string }> => {
+  const { cityToSave, createCity } = await import("../shared/src/index.ts");
+  const city = createCity();
+  for (let i = 0; i < 30; i += 1) city.roads[64 * 128 + 40 + i] = 1;
+  const reply = await fetch(`${origin}/api/cities`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...cityToSave(city, "Weg", `${code}weg`), ...extra }) });
+  return await reply.json() as { ok: boolean; reason?: string };
+};
+assert.ok((await push({ shared: true })).ok, "a city from one device is shared");
+const gone = await (await fetch(`${origin}/api/cities/${code}weg`, { method: "DELETE" })).json() as { ok: boolean };
+assert.ok(gone.ok, "another device without the key deletes it");
+assert.equal((await push({ shared: true })).reason, "deleted", "it does not come back by itself");
+assert.ok((await push({})).ok, "saving on purpose brings it back");
+await fetch(`${origin}/api/cities/${code}weg`, { method: "DELETE" });
+const c2 = await Player.open("Cem");
+await wait(800);
+const busy = await (await fetch(`${origin}/api/cities/${code}`, { method: "DELETE" })).json() as { reason?: string };
+assert.equal(busy.reason, "in_use", "nobody loses the city under the feet");
+c2.close();
+await wait(600);
+assert.ok((await (await fetch(`${origin}/api/cities/${code}`, { method: "DELETE" })).json() as { ok: boolean }).ok, "right after leaving it can go");
+assert.ok(!(await (await fetch(`${origin}/api/rooms`)).json() as { code: string }[]).some((room) => room.code === code), "and is gone from the list");
+console.log("cloudflare-tests: deleting ok");

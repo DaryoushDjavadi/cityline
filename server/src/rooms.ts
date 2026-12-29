@@ -1,6 +1,7 @@
 import { cleanWakePose, emptyWakeSeats, leaveWakeSeat, swapWakeSeats, takeWakeSeat, type WakeSeats } from "../../shared/src/wakeCoop.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "socket.io";
+import { OPEN_PROFILES } from "../../shared/src/cloudCode.ts";
 import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { cleanDiveMessage } from "../../shared/src/diveCoop.ts";
@@ -17,7 +18,7 @@ import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { saveToCity } from "../../shared/src/save.ts";
-import { readThumb, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
+import { readThumb, cityWasDeleted, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = ROOM_MAX_PLAYERS;
 /** 2 ticks/s. CITYLINE_TICK_MS speeds the server up for automated coop tests only. */
@@ -77,11 +78,13 @@ export interface ImportAuth {
   key?: string;
   rev?: string;
   thumb?: string;
+  /** Offered by a device by itself, nobody pressed anything. */
+  shared?: boolean;
 }
 
 export type ImportResult =
   | { ok: true; rev: string; key?: string }
-  | { ok: false; reason: "in_use" | "forbidden" | "stale" | "bad_city" };
+  | { ok: false; reason: "in_use" | "forbidden" | "stale" | "bad_city" | "deleted" };
 
 export function hashKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
@@ -762,7 +765,7 @@ export function attachCityServer(io: Server): {
       if (live && live.players.length > 0) return "in_use";
       const stored = peekAuth(code);
       // Ready-made towns belong to everybody and are built anew on the next visit
-      if (!readyTown(code) && stored && !stored.legacy && stored.owner && !sameHash(ownerKey, stored.owner)) {
+      if (!OPEN_PROFILES && !readyTown(code) && stored && !stored.legacy && stored.owner && !sameHash(ownerKey, stored.owner)) {
         return "forbidden";
       }
       if (live) rooms.delete(code);
@@ -782,6 +785,7 @@ export function attachCityServer(io: Server): {
       if (isLevelRoom(code)) return { ok: false, reason: "bad_city" };
       const live = rooms.get(code);
       if (live?.level) return { ok: false, reason: "bad_city" };
+      if (auth.shared && !live && !peekAuth(code) && cityWasDeleted(code)) return { ok: false, reason: "deleted" };
       // Never replace a city while someone is playing in it; coop edits go through the socket.
       if (live && live.players.length > 0) return { ok: false, reason: "in_use" };
       const stored = peekAuth(code);

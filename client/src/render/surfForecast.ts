@@ -110,30 +110,29 @@ const star = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number): v
   ctx.fill();
 };
 
+/** Small on purpose, the wave behind it matters more: name, height, stars. The rest stands in the card on top. */
 function spotBoard(spot: SpotReport): THREE.Sprite {
-  return board(340, 156, (ctx) => {
-    plate(ctx, 340, 156, PLUM, YELLOW);
+  return board(232, 82, (ctx) => {
+    plate(ctx, 232, 82, PLUM, YELLOW);
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = CREAM;
-    ctx.font = "26px 'CL Sign', sans-serif";
-    ctx.fillText(spot.name, 18, 38, 304);
+    ctx.font = "21px 'CL Sign', sans-serif";
+    ctx.fillText(spot.reef, 15, 32, 202);
     ctx.fillStyle = YELLOW;
-    height(ctx, spot.metres, 18, 86, 42);
+    height(ctx, spot.metres, 15, 66, 30);
     for (let i = 0; i < 5; i += 1) {
       ctx.fillStyle = i < spot.stars ? YELLOW : "#7a6875";
-      star(ctx, 222 + i * 23, 72, 11);
+      star(ctx, 134 + i * 19, 56, 9);
     }
-    ctx.fillStyle = CREAM;
-    ctx.font = "600 22px 'CL Text', sans-serif";
-    ctx.fillText(`${spot.reef}, alle ${Math.round(spot.period)} s`, 18, 114, 304);
-    ctx.fillText(`Wind ${spot.wind}, ${spot.trend === "bleibt" ? "bleibt so" : spot.trend}`, 18, 140, 304);
   });
 }
 
 /** Signs and arrows; costs nothing while it is off. */
 export class SurfForecast {
   readonly group = new THREE.Group();
-  /** Everything: picked as a view of the map. */
+  /** Picked as a view of the map; hidden while somebody rides something. */
+  wanted = false;
+  /** Everything. */
   on = false;
   /** Only the staffs on the waves of this break: while somebody waits out there on the board. */
   watch: SurfWaveSim | null = null;
@@ -195,8 +194,8 @@ export class SurfForecast {
     const narrow = Math.min(1, 0.35 + ((camera as THREE.PerspectiveCamera).aspect ?? 1) * 0.5);
     for (const { sprite, sim } of this.boards) {
       const { spot } = sim;
-      const tall = sim.metres * 1.4 + 9;
-      this.scale(sprite, eye, this.p.set(spot.originX, tall, spot.originZ), 0.115 * narrow, 3.4, 30);
+      const tall = sim.metres * 1.4 + 9 + Math.min(12, eye.distanceTo(this.p.set(spot.originX, 0, spot.originZ)) * 0.045);
+      this.scale(sprite, eye, this.p.set(spot.originX, tall, spot.originZ), 0.056 * narrow, 1.7, 15);
     }
     this.paintWaves(this.on ? sims : [this.watch!], eye, 0.042 * Math.max(0.7, narrow));
     this.paintArrows(this.on ? sims : [], sea);

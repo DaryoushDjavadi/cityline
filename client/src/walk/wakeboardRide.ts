@@ -5,8 +5,8 @@
  */
 import { sportGoals } from "./sportGoals.ts";
 import { BOARD_STYLES, wearBoard } from "./boardStyles.ts";
-import { FlickStick } from "./flickStick.ts";
-import { keepTouch, PadStick } from "./padStick.ts";
+import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
+import { PadStick } from "./padStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
 import { WakeCourse, planWakeCourse, type WakeObstacle } from "./wakeCourse.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
@@ -210,10 +210,21 @@ export class WakeboardRide {
   private bestChain = 0;
   /** Free flip: turns as long as it is held, forwards or backwards. */
   private readonly flip = new BoardFlip();
-  /** Left stick: spins to the sides, flips up and down. */
-  private tricks: PadStick | null = null;
+  /** Left stick: ride, and in the air spins to the sides, flips up and down. */
+  private ride: PadStick | null = null;
   private leftSpin = false;
   private leftFlip = false;
+  /** Right stick: only the board. */
+  private right: PadStick | null = null;
+  private readonly board = new BoardStick();
+  private readonly turn = new BoardTurn();
+  private readonly moves = new GrindMoves();
+  /** How far the board was turned across in this jump, and how long. */
+  private shifty = 0;
+  private slideSide = false;
+  private weight = 0;
+  /** So long after leaving a lip or an edge a late ollie still counts. */
+  private popOpen = false;
   private announced: WakeObstacle | null = null;
   /** Side of the lip in the last frame: > 0 outside the wake, < 0 inside. */
   private lipSide = 0;
@@ -221,11 +232,9 @@ export class WakeboardRide {
   private loadTimer = 0;
   private airHintAt = -9;
   private wantSpin = false;
-  private readonly flick = new FlickStick();
-  /** Spin started by rolling the stick to the side in the air. */
-  private stickSpin = false;
   /** The stick was in the middle since take-off: carving over the wave must not start a spin. */
-  private stickFree = false;
+  private freeX = false;
+  private freeY = false;
   private lipGap = 0;
   /** Surf waves: height under the board, how fast it went up last, and the same for the boat. */
   private swellY = 0;
@@ -318,9 +327,6 @@ export class WakeboardRide {
   private airBadgeEl: HTMLElement | null = null;
   private calloutEl: HTMLElement | null = null;
   private camBtnEl: HTMLButtonElement | null = null;
-  private stickPointerId: number | null = null;
-  private stickBaseEl: HTMLElement | null = null;
-  private stickKnobEl: HTMLElement | null = null;
 
   get active(): boolean {
     return this.host !== null;
@@ -364,6 +370,8 @@ export class WakeboardRide {
     this.trickProgress = 0;
     this.spin.reset();
     this.flip.reset();
+    this.turn.reset();
+    this.board.reset();
     this.leftFlip = this.leftSpin = false;
     this.stanceYaw = 0;
     this.settleYaw = 0;
@@ -593,7 +601,7 @@ export class WakeboardRide {
         vy: this.riderVy,
         edge: this.edgeRoll,
         carveYaw: this.carveYaw,
-        turned: this.stanceYaw + this.settleYaw + this.spin.angle,
+        turned: this.stanceYaw + this.settleYaw + this.spin.angle + this.turn.angle,
         spinRate: this.spin.rate,
         pitch: this.trickFlipPitch,
         flip: this.flip.active ? Math.max(0.01, this.flip.part) : 0,
@@ -762,14 +770,30 @@ export class WakeboardRide {
     this.scriptSteer = value === null ? null : Math.max(-1, Math.min(1, value));
   }
 
-  triggerJump(): boolean {
-    this.ollie(0.35);
+  triggerJump(nollie = false): boolean {
+    this.ollie(0.35, nollie);
     return this.airborne;
   }
 
-  /** Pop off the tail, anywhere on the water. Right before the wake it waits for the lip, there it lifts far more. */
-  private ollie(load: number): void {
-    if (!this.riderIsLocal() || !this.active || this.wipedOut || this.airborne || this.jumpCooldown > 0) return;
+  /** Pop off the tail or the nose, anywhere on the water. Right before a lip it waits for the edge, there it lifts far more. */
+  private ollie(load: number, nollie = false): void {
+    if (!this.riderIsLocal() || !this.active || this.wipedOut) return;
+    if (this.airborne) {
+      // A moment late on the edge still counts
+      if (!this.popOpen || this.airTime > 0.16) return;
+      this.popOpen = false;
+      this.riderVy += 1.4 + load * 1.6;
+      return;
+    }
+    if (this.jumpCooldown > 0) {
+      this.loadTimer = Math.max(this.loadTimer, 0.3);
+      return;
+    }
+    if (this.onDeck?.kind === "kicker" && this.deckAlong < 0.72) {
+      // Early on the ramp: keep the knees bent, the pop comes at the edge
+      this.loadTimer = 0.9;
+      return;
+    }
     if (this.onDeck) {
       this.launch();
       return;
@@ -780,17 +804,38 @@ export class WakeboardRide {
     else if (this.lipIn < 0.4 && wake.crestHeight >= 0.25) this.loadTimer = 0.5;
     else if (this.boatController!.state.speed > 4) {
       this.fly(4.4 + load * 1.9, 3, false);
-      this.showCallout("OLLIE");
+      this.showCallout(nollie ? "NOLLIE" : "OLLIE");
+      if (nollie) this.airPoints += 40;
     }
+    this.popOpen = false;
   }
 
-  /** Left stick: hold to a side = spin, down = backflip, up = frontflip. It can be held before the jump already. */
-  private leftTricks(): void {
-    const x = this.tricks?.x ?? 0;
-    const y = this.tricks?.y ?? 0;
-    const can = this.airborne && !this.wipedOut && this.riderIsLocal() && this.airTime > 0.04;
-    const side = can && Math.abs(x) > (this.leftSpin ? 0.3 : 0.5);
-    const over = can && Math.abs(y) > (this.leftFlip ? 0.3 : 0.5);
+  /** Riding stick or keys: x -1 left … 1 right, y -1 back … 1 forward. */
+  private leanInput(): { x: number; y: number } {
+    const key = (a: string, b: string): number => (this.keys.has(a) || this.keys.has(b) ? 1 : 0);
+    return {
+      x: key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") || this.stickX,
+      y: key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") || this.stickY,
+    };
+  }
+
+  /**
+   * Left stick in the air: hold to a side = spin, back = backflip, forward = frontflip. Whatever it was held for on the
+   * water has to come back to the middle first, for each direction on its own.
+   */
+  private airTricks(): void {
+    if (!this.riderIsLocal()) return;
+    const { x, y } = this.leanInput();
+    const up = this.airborne && !this.wipedOut;
+    if (!up) {
+      this.freeX = this.freeY = false;
+      if (this.board.knees && !this.wipedOut) this.loadTimer = Math.max(this.loadTimer, 0.12);
+    } else {
+      if (Math.abs(x) < 0.35) this.freeX = true;
+      if (Math.abs(y) < 0.35) this.freeY = true;
+    }
+    const side = up && this.freeX && Math.abs(x) > (this.leftSpin ? 0.35 : 0.55) && (this.leftSpin || Math.abs(x) > Math.abs(y) * 0.8);
+    const over = up && this.freeY && Math.abs(y) > (this.leftFlip ? 0.35 : 0.55) && (this.leftFlip || Math.abs(y) > Math.abs(x) * 0.8);
     if (side && !this.leftSpin) {
       if (Math.abs(this.spin.angle) < 0.05) this.airCombo += 1;
       this.spin.press(x);
@@ -800,6 +845,11 @@ export class WakeboardRide {
     else if (!over && this.leftFlip) this.flip.release();
     this.leftSpin = side;
     this.leftFlip = over;
+  }
+
+  /** Right stick, J and L: the board turns under the feet, up to 90 degrees. */
+  private boardTurn(): number {
+    return (this.keys.has("KeyL") ? 1 : 0) - (this.keys.has("KeyJ") ? 1 : 0) || this.board.x;
   }
 
   /** dir 1 = backwards. */
@@ -813,40 +863,15 @@ export class WakeboardRide {
     this.flip.press(dir, once);
   }
 
-  /** In the air the stick does the tricks: to the side = spin, down = grab. */
-  private stickTricks(): void {
-    if (this.stickPointerId === null || !this.riderIsLocal()) return;
-    if (!this.airborne) {
-      this.stickFree = false;
-      if (this.flick.knees && !this.wipedOut) this.loadTimer = Math.max(this.loadTimer, 0.12);
-      if (this.stickSpin) this.endStickSpin();
-      return;
-    }
-    const side = Math.abs(this.stickX);
-    if (side < 0.35) {
-      this.stickFree = true;
-      if (this.stickSpin) this.endStickSpin();
-    } else if (this.stickFree && side > 0.62 && !this.stickSpin) {
-      this.stickSpin = true;
-      this.setSpinHeld(true);
-    }
-    if (this.stickFree && this.stickY < -0.72 && !this.activeTrick && this.airTime > 0.12) {
-      this.stickFree = false;
-      this.startTrick("grab");
-    }
-  }
-
-  private endStickSpin(): void {
-    this.stickSpin = false;
-    this.setSpinHeld(false);
-  }
-
   private launch(): boolean {
     if (!this.active || this.wipedOut || this.airborne || this.jumpCooldown > 0) return false;
     const boat = this.boatController!.state;
     if (this.onDeck) {
       // Off the slider or early off the kicker
-      this.leaveDeck(this.onDeck.kind === "kicker" ? 5 + this.deckAlong * 4.5 : 7.4, true);
+      const x = this.riderIsLocal() ? this.leanInput().x : 0;
+      this.leaveDeck(this.onDeck.kind === "kicker" ? 5 + this.deckAlong * 4.5 : 6.4, true);
+      // Leaning to a side jumps off that way
+      if (Math.abs(x) > 0.35) this.angVel += x * 0.42;
       return true;
     }
     if (this.swellPop()) return true;
@@ -896,7 +921,9 @@ export class WakeboardRide {
     this.airCombo = 0;
     this.airPoints = 0;
     this.jumpCooldown = 0.35;
+    this.popOpen = vy > 0.5 && this.loadTimer <= 0;
     this.loadTimer = 0;
+    this.shifty = 0;
     if (this.riderY < WAKE_WATER_Y + this.swellY + 0.7) this.spawnSprayBurst(this.riderX, this.riderY + 0.1, this.riderZ, 12 + Math.round(run * 1.4), 3.4 + run * 0.12);
     if (this.crew.role !== "watch") playSfx("splash");
     if (this.riderVy > 9.5) this.showCallout("RIESEN-SPRUNG!");
@@ -919,7 +946,8 @@ export class WakeboardRide {
   private startSpin(autoStop: number | null): void {
     if (!this.airborne) return this.trickNeedsAir();
     if (Math.abs(this.spin.angle) < 0.05) this.airCombo += 1;
-    this.spin.press(Math.abs(this.stickX) > 0.15 ? this.stickX : this.scriptSteer ?? 0, autoStop);
+    const { x } = this.leanInput();
+    this.spin.press(Math.abs(x) > 0.15 ? x : this.scriptSteer ?? 0, autoStop);
     playSfx("whoosh");
   }
 
@@ -975,15 +1003,10 @@ export class WakeboardRide {
     this.elapsed += clampedDt;
     if (this.jumpCooldown > 0) this.jumpCooldown = Math.max(0, this.jumpCooldown - clampedDt);
 
-    this.stickTricks();
-    this.leftTricks();
-    // On the board the stick is for riding and jumping, only at the helm it is the throttle
-    let throttleInput = this.riderIsLocal() ? 0 : this.stickY;
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) throttleInput = 1;
-    else if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) throttleInput = -1;
-    let steerInput = this.stickX;
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) steerInput = -1;
-    else if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) steerInput = 1;
+    this.airTricks();
+    const lean = this.leanInput();
+    let throttleInput = this.riderIsLocal() ? 0 : lean.y;
+    let steerInput = lean.x;
     if (this.scriptSteer !== null) steerInput = this.scriptSteer;
     if (this.boatController instanceof PlayerBoatController) this.boatController.setInput(steerInput, throttleInput);
     else this.boatController.setSpeedFactor?.(1.0 + throttleInput * 0.24);
@@ -1148,13 +1171,25 @@ export class WakeboardRide {
       if (this.onDeck !== deck.obstacle) {
         this.onDeck = deck.obstacle;
         this.slidePoints = 0;
+        this.jumpCooldown = Math.min(this.jumpCooldown, 0.08);
+        this.slideSide = Math.random() < 0.5;
+        this.moves.start("");
         if (this.crew.role !== "watch") playSfx("click");
       }
       this.deckAlong = deck.along;
       if (deck.obstacle.kind === "slider") {
         // The board finds the middle of the box by itself, the stick only leans it
         this.angVel += (-deck.beside * 0.55 - this.angVel) * Math.min(1, clampedDt * 9);
-        this.slidePoints += (deck.height > 0.4 ? 190 : 0) * clampedDt;
+        if (deck.height > 0.4) {
+          this.slidePoints += 190 * clampedDt;
+          const y = this.riderIsLocal() ? this.leanInput().y : 0;
+          const change = this.moves.step(clampedDt, grindName(this.turn.angle, y, this.slideSide, false));
+          if (change) {
+            if (this.moves.count > 2 && change.fresh) this.slidePoints += 150;
+            this.showCallout(change.name.toUpperCase());
+            if (this.moves.count > 2) playSfx("click");
+          }
+        }
         if (Math.random() < 0.5) this.spawnParticle(this.riderX, this.riderY + 0.1, this.riderZ, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, 0.3, 0.5);
       } else this.angVel *= Math.exp(-clampedDt * 6);
     } else if (!this.airborne && !this.wipedOut && this.jumpCooldown <= 0 && swell > 0.6 && this.swellVy < this.climb * 0.3 && (this.climb > 3.4 || (this.climb > 1.2 && (this.loadTimer > 0 || this.wantSpin)))) {
@@ -1247,6 +1282,13 @@ export class WakeboardRide {
         this.leftFlip = this.leftSpin = false;
         const spun = Math.abs(this.spin.angle) > 0.05;
         const landing = judgeSpinLanding(this.spin.angle);
+        const across = this.shifty;
+        // Still across when the water comes: the edge catches
+        const caught = !carried && Math.abs(this.turn.angle) > 1.1;
+        if (across > 0.25) {
+          this.airPoints += Math.round(80 + Math.min(1, across) * 90);
+          this.airCombo += 1;
+        }
         const badLanding =
           (flipped && over.grade === "crash") ||
           (spun && landing.grade === "crash");
@@ -1263,6 +1305,10 @@ export class WakeboardRide {
             this.airPoints = Math.round(this.airPoints * 0.5);
             this.angVel *= 0.4;
           }
+        }
+        if (caught && !badLanding) {
+          this.airPoints = Math.round(this.airPoints * 0.5);
+          this.angVel *= 0.4;
         }
         this.activeTrick = null;
         this.trickProgress = 0;
@@ -1317,10 +1363,14 @@ export class WakeboardRide {
 
     const targetEdge = this.wipedOut ? 1.15 : Math.max(-0.68, Math.min(0.68, -steer * 0.55 - this.angVel * 0.32));
     this.edgeRoll += (targetEdge - this.edgeRoll) * Math.min(1, clampedDt * 9);
-    // Boardslide: across the box, the stick picks the side
-    const across = this.onDeck?.kind === "slider" ? (steer < -0.1 ? -1 : 1) * 1.25 : 0;
-    const carve = this.wipedOut ? 0 : across || steer * 0.34 + this.angVel * 0.25;
-    this.carveYaw = across || Math.abs(this.carveYaw) > 0.62 ? this.carveYaw + (carve - this.carveYaw) * Math.min(1, clampedDt * 11) : carve;
+    this.carveYaw = this.wipedOut || this.onDeck ? this.carveYaw * Math.exp(-clampedDt * 11) : steer * 0.34 + this.angVel * 0.25;
+    // The right stick turns the board under the feet, in the air and on a box
+    const free = !this.wipedOut && this.riderIsLocal() && (this.airborne || this.onDeck?.kind === "slider");
+    this.turn.step(clampedDt, free ? this.boardTurn() : 0);
+    if (this.airborne && Math.abs(this.turn.angle) > 0.9) {
+      if (this.shifty <= 0.25 && this.shifty + clampedDt > 0.25) this.showCallout("SHIFTY");
+      this.shifty += clampedDt;
+    }
   }
 
   /** A chain has ended: remember the best one. */
@@ -1350,7 +1400,7 @@ export class WakeboardRide {
     this.riderRig.root.position.set(this.riderX, this.riderY, this.riderZ);
     this.riderRig.root.rotation.set(0, this.boardYaw, 0);
     this.settleYaw *= Math.exp(-clampedDt * 9);
-    const turned = this.stanceYaw + this.settleYaw + this.spin.angle;
+    const turned = this.stanceYaw + this.settleYaw + this.spin.angle + this.turn.angle;
     const facing = Math.cos(turned);
     const roll = (this.edgeRoll + this.trickGrabRoll) * facing;
     // The board always lies on the water: nose and tail are laid on the wave, never into it
@@ -1378,7 +1428,12 @@ export class WakeboardRide {
       const dip = this.airborne && this.trickFlipPitch !== 0 ? 0 : Math.max(0, heightAt(this.riderX + fx, this.riderZ + fz) - (lift - drop), heightAt(this.riderX - fx, this.riderZ - fz) - (lift + drop));
       this.riderRig.root.position.y = lift + Math.min(0.8, dip) + Math.abs(Math.sin(roll)) * 0.12;
     }
-    this.riderRig.boardPivot.rotation.set(pitch, turned, roll);
+    // On a box the weight goes onto nose or tail: pressed when straight, slid on it when across
+    const press = this.onDeck?.kind === "slider" && this.riderIsLocal() ? this.leanInput().y : 0;
+    this.weight += (press - this.weight) * Math.min(1, clampedDt * 10);
+    const slid = this.weight * 0.42 * Math.sin(turned);
+    this.riderRig.boardPivot.position.set(-slid, Math.abs(this.weight) * 0.1 * Math.abs(Math.cos(turned)), 0);
+    this.riderRig.boardPivot.rotation.set(pitch + this.weight * 0.2 * Math.abs(Math.cos(turned)), turned, roll);
     this.riderRig.avatar.visible = this.camMode === "3p" || !this.riderIsLocal();
     this.riderRig.root.updateMatrixWorld(true);
 
@@ -1404,6 +1459,8 @@ export class WakeboardRide {
       grab: this.activeTrick === "grab" ? "indy" : "none",
       handle: this.handlePos,
       switchStance: this.stanceYaw > 0.1,
+      across: this.riderIsLocal() ? this.turn.angle : 0,
+      grinding: this.onDeck?.kind === "slider",
     });
     // Bar and rope follow the hands
     rig.handleGroup.position.copy(this.handlePos).multiplyScalar(rig.avatar.scale.x).applyQuaternion(rig.avatar.quaternion).add(rig.avatar.position);
@@ -1672,7 +1729,7 @@ export class WakeboardRide {
     if (this.scoreEl) this.scoreEl.textContent = this.stylePoints + " Pkt";
     if (this.speedEl) this.speedEl.textContent = Math.round(boat.speed * 2.15) + " km/h";
     if (this.airBadgeEl) {
-      this.airBadgeEl.textContent = this.wipedOut ? "WIPEOUT" : this.onDeck?.kind === "slider" ? "SLIDE!" : this.chain.count > 1 ? "KETTE ×" + chainFactor(this.chain.count).toLocaleString("de-DE") : this.airborne ? "AIRTIME!" : "WAKE";
+      this.airBadgeEl.textContent = this.wipedOut ? "WIPEOUT" : this.onDeck?.kind === "slider" ? (this.moves.name || "Slide").toUpperCase() : this.chain.count > 1 ? "KETTE ×" + chainFactor(this.chain.count).toLocaleString("de-DE") : this.airborne ? "AIRTIME!" : "WAKE";
       this.airBadgeEl.classList.toggle("air", this.airborne);
       this.hud?.classList.toggle("wb-in-air", this.airborne);
     }
@@ -1713,26 +1770,13 @@ export class WakeboardRide {
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',
       this.crew.role === "driver"
         ? '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>W S</kbd> Gas</span><span><kbd>T</kbd> tauschen</span><span><kbd>C</kbd> Sicht</span></div>'
-        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span>in der Luft:</span><span><kbd>Q</kbd> halten: Spin</span><span><kbd>F</kbd> halten: Salto</span><span><kbd>E</kbd> Grab</span><span><kbd>Mausrad</kbd> Zoom</span></div>',
-      '<div class="wb-bottom">',
-      '  <div class="wb-stick-wrap">',
-      '    <div class="wb-stick-base" data-role="stick" aria-label="Joystick">',
-      '      <span class="wb-stick-lbl wb-lbl-l">Links</span>',
-      '      <span class="wb-stick-lbl wb-lbl-r">Rechts</span>',
-      '      <span class="wb-stick-lbl wb-lbl-u">' + (this.crew.role === "driver" ? "Gas" : "Ollie ↑") + "</span>",
-      '      <span class="wb-stick-lbl wb-lbl-d">' + (this.crew.role === "driver" ? "Bremse" : "In die Knie") + "</span>",
-      '      <div class="wb-stick-knob" data-role="knob"></div>',
-      '    </div>',
-      '  </div>',
-      '  <div class="wb-trick-pad"' + (this.crew.role === "driver" ? " hidden" : "") + '>',
-      '    <button type="button" class="wb-trick-btn wb-jump-btn" data-act="jump">Springen</button>',
-      '    <div class="sk-stick wb-left-stick" data-role="tricks" aria-label="In der Luft: seitlich Spin, hoch und runter Salto"><i></i><span class="t">Frontflip</span><span class="l">Spin</span><span class="r">Spin</span><span class="b">Backflip</span></div>',
-      '    <div class="wb-trick-row">',
-      '      <button type="button" class="wb-trick-btn" data-act="spin">Spin halten</button>',
-      '      <button type="button" class="wb-trick-btn" data-act="grab">Grab</button>',
-      '      <button type="button" class="wb-trick-btn wb-flip-btn" data-act="backflip">Backflip</button>',
-      '    </div>',
-      '  </div>',
+        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span><kbd>N</kbd> Nollie</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Salto</span><span><kbd>J L</kbd> Brett querstellen</span><span><kbd>E</kbd> Grab</span></div>',
+      '<div class="sk-pads">',
+      this.crew.role === "driver"
+        ? '  <div class="sk-stick" data-role="ride" aria-label="Boot lenken, Gas und Bremse"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>'
+        : '  <div class="sk-stick" data-role="ride" aria-label="Lenken, in der Luft Spin und Salto"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>'
+          + '<div class="sk-right"><div class="sk-holds"><button type="button" class="sk-hold" data-act="grab">Grab</button></div>'
+          + '<div class="sk-stick sk-tricks" data-role="board" aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div></div>',
       '</div>',
     ].join("");
     document.body.appendChild(hud);
@@ -1743,8 +1787,6 @@ export class WakeboardRide {
     this.airBadgeEl = hud.querySelector('[data-role="air"]');
     this.calloutEl = hud.querySelector('[data-role="callout"]');
     this.camBtnEl = hud.querySelector('[data-act="cam"]');
-    this.stickBaseEl = hud.querySelector('[data-role="stick"]');
-    this.stickKnobEl = hud.querySelector('[data-role="knob"]');
 
     this.roleBtnEl = hud.querySelector('[data-act="role"]');
     this.crewEl = hud.querySelector('[data-role="crew"]');
@@ -1756,37 +1798,21 @@ export class WakeboardRide {
     hud.querySelector('[data-act="far"]')?.addEventListener("click", () => this.zoomCamera(1.22));
     hud.querySelector('[data-act="camreset"]')?.addEventListener("click", () => this.resetCamera());
     this.rideCam.attach();
-    hud.querySelector('[data-act="jump"]')?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.triggerJump();
-    });
-    const spinBtn = hud.querySelector('[data-act="spin"]') as HTMLElement | null;
-    if (spinBtn) {
-      spinBtn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        spinBtn.setPointerCapture(e.pointerId);
-        this.setSpinHeld(true);
-      });
-      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) spinBtn.addEventListener(type, () => this.setSpinHeld(false));
-      spinBtn.addEventListener("contextmenu", (e) => e.preventDefault());
-    }
     hud.querySelector('[data-act="grab"]')?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.triggerTrick("grab");
     });
-    hud.querySelector('[data-act="backflip"]')?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.triggerTrick("backflip");
+    this.ride = new PadStick(hud.querySelector<HTMLElement>('[data-role="ride"]')!, () => {
+      this.stickX = this.ride?.x ?? 0;
+      this.stickY = this.ride?.y ?? 0;
     });
-
-    this.tricks = new PadStick(hud.querySelector<HTMLElement>('[data-role="tricks"]')!, () => {});
-    if (this.stickBaseEl) {
-      this.stickBaseEl.addEventListener("pointerdown", this.onStickDown);
-      keepTouch(this.stickBaseEl);
-      this.stickBaseEl.addEventListener("pointermove", this.onStickMove);
-      this.stickBaseEl.addEventListener("pointerup", this.onStickUp);
-      this.stickBaseEl.addEventListener("pointercancel", this.onStickUp);
-    }
+    const board = hud.querySelector<HTMLElement>('[data-role="board"]');
+    this.right = board && new PadStick(board, () => {
+      const { x, y } = this.right ?? { x: 0, y: 0 };
+      if (x === 0 && y === 0) return this.board.reset();
+      const pop = this.board.move(x, y, performance.now() / 1000);
+      if (pop) this.ollie(pop.power, pop.nollie);
+    });
   }
 
   /** Alone: switch at once. In coop: ask the partner. */
@@ -1810,12 +1836,6 @@ export class WakeboardRide {
 
   private unmountHud(): void {
     sportGoals.end();
-    if (this.stickBaseEl) {
-      this.stickBaseEl.removeEventListener("pointerdown", this.onStickDown);
-      this.stickBaseEl.removeEventListener("pointermove", this.onStickMove);
-      this.stickBaseEl.removeEventListener("pointerup", this.onStickUp);
-      this.stickBaseEl.removeEventListener("pointercancel", this.onStickUp);
-    }
     this.rideCam.detach();
     this.hud?.remove();
     this.hud = null;
@@ -1826,61 +1846,9 @@ export class WakeboardRide {
     this.camBtnEl = null;
     this.roleBtnEl = null;
     this.crewEl = null;
-    this.stickBaseEl = null;
-    this.stickKnobEl = null;
-    this.stickPointerId = null;
-    this.tricks = null;
-  }
-
-  private readonly onStickDown = (e: PointerEvent): void => {
-    if (!this.stickBaseEl) return;
-    e.preventDefault();
-    this.stickPointerId = e.pointerId;
-    this.flick.reset();
-    this.stickBaseEl.setPointerCapture(e.pointerId);
-    this.updateStickFromEvent(e);
-  };
-
-  private readonly onStickMove = (e: PointerEvent): void => {
-    if (this.stickPointerId !== e.pointerId) return;
-    e.preventDefault();
-    this.updateStickFromEvent(e);
-  };
-
-  private readonly onStickUp = (e: PointerEvent): void => {
-    if (this.stickPointerId !== e.pointerId) return;
-    this.stickPointerId = null;
-    this.stickX = 0;
-    this.stickY = 0;
-    this.flick.reset();
-    if (this.stickSpin) this.endStickSpin();
-    if (this.stickKnobEl) {
-      this.stickKnobEl.style.transform = "translate(-50%, -50%)";
-    }
-  };
-
-  private updateStickFromEvent(e: PointerEvent): void {
-    if (!this.stickBaseEl) return;
-    const rect = this.stickBaseEl.getBoundingClientRect();
-    const cx = rect.left + rect.width * 0.5;
-    const cy = rect.top + rect.height * 0.5;
-    const maxR = rect.width * 0.36;
-    let dx = e.clientX - cx;
-    let dy = e.clientY - cy;
-    // Beyond the rim too: steering hard to a side leaves room to pull up from there
-    const reach = -dy / maxR;
-    const len = Math.hypot(dx, dy);
-    if (len > maxR && len > 0.001) {
-      dx = (dx / len) * maxR;
-      dy = (dy / len) * maxR;
-    }
-    this.stickX = dx / maxR;
-    this.stickY = -dy / maxR;
-    const pop = this.flick.move(reach, performance.now() / 1000);
-    if (pop !== null) this.ollie(pop);
-    if (this.stickKnobEl) {
-      this.stickKnobEl.style.transform = "translate(calc(-50% + " + dx.toFixed(1) + "px), calc(-50% + " + dy.toFixed(1) + "px))";
-    }
+    this.ride = this.right = null;
+    this.stickX = this.stickY = 0;
+    this.board.reset();
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
@@ -1905,9 +1873,9 @@ export class WakeboardRide {
       if (!e.repeat) this.requestSwap();
       return;
     }
-    if (e.code === "Space") {
+    if (e.code === "Space" || e.code === "KeyN") {
       e.preventDefault();
-      this.triggerJump();
+      if (!e.repeat) this.triggerJump(e.code === "KeyN");
       return;
     }
     if (e.code === "KeyQ" || e.code === "Digit1") {

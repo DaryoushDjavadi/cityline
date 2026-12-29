@@ -341,11 +341,11 @@ class Engine {
     const trafficMul = this.mode === "balloon" ? 0.35 : outdoor;
     this.ramp(this.beds.traffic.gain, trafficMul * play * near * (0.05 + scene.traffic * 0.5) * (day ? 1 : 0.55), tau);
     this.beds.traffic.filter.frequency.setTargetAtTime(260 + scene.traffic * 320 + near * 120, now, 0.8);
-    this.ramp(this.beds.wind.gain, outdoor * (0.035 + clamp01(scene.zoom) * 0.11 + scene.green * 0.035) * (rain ? 1.12 : 1), tau);
-    this.ramp(this.beds.surf.gain, outdoor * play * scene.coast * (0.1 + near * 0.32), tau);
+    this.ramp(this.beds.wind.gain, outdoor * (0.018 + clamp01(scene.zoom) * 0.055 + scene.green * 0.02), tau);
+    this.ramp(this.beds.surf.gain, outdoor * play * scene.coast * (0.08 + near * 0.24), tau);
     this.beds.surf.pan.pan.setTargetAtTime(Math.max(-0.8, Math.min(0.8, scene.coastPan)), now, 1);
     // Soft rain bed — keep it as texture, not roar.
-    this.ramp(this.beds.rain.gain, outdoor * (rain ? 0.04 + near * 0.028 : 0), tau);
+    this.ramp(this.beds.rain.gain, outdoor * (rain ? 0.018 + near * 0.014 : 0), tau);
     // Music colour follows the time of day, gently warmed when underwater or underground.
     const bright = this.brightness();
     const targetTone = this.mode === "dive" ? 960 : this.mode === "mine" ? 1380 : 1500 + bright * 4200;

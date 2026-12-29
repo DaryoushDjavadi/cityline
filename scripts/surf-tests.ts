@@ -139,7 +139,7 @@ function ride(at: typeof spot, throttle: (ahead: number) => number): { seconds: 
   s.z = start.z;
   s.yaw = Math.atan2(at.shoreDirX * 0.5 + at.alongDirX * at.peelDir * 0.8, at.shoreDirZ * 0.5 + at.alongDirZ * at.peelDir * 0.8);
   const out = { seconds: 0, tube: 0, end: "", ahead: 0 };
-  for (let i = 0; i < 1100; i += 1) {
+  for (let i = 0; i < 2200; i += 1) {
     wave.step(1 / 30);
     const here = wave.worldToLocal(s.x, s.z);
     const ahead = (here.along - w.peelAlong) * at.peelDir;

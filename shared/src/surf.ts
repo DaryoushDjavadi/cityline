@@ -46,11 +46,14 @@ export const SURF_STYLES: readonly SurfSpotStyle[] = [
     ],
   },
   {
-    name: "Lange Wand",
+    // After Skeleton Bay in Namibia: a sand bank that runs along the coast for ever, tube after tube. Here it is higher
+    name: "Skelettbucht",
     sections: [
-      { kind: "takeoff", until: 0.12, hollow: 0.45, height: 0.95, pace: 0.85 },
-      { kind: "wall", until: 0.72, hollow: 0.26, height: 0.9, pace: 1.02 },
-      { kind: "bowl", until: 1, hollow: 0.72, height: 1, pace: 0.95 },
+      { kind: "takeoff", until: 0.07, hollow: 0.72, height: 1.3, pace: 0.86 },
+      { kind: "barrel", until: 0.44, hollow: 1.12, height: 1.42, pace: 1.04 },
+      { kind: "wall", until: 0.52, hollow: 0.66, height: 1.34, pace: 0.94 },
+      { kind: "barrel", until: 0.93, hollow: 1.12, height: 1.46, pace: 1.06 },
+      { kind: "bowl", until: 1, hollow: 0.6, height: 1.2, pace: 0.9 },
     ],
   },
   {
@@ -63,11 +66,11 @@ export const SURF_STYLES: readonly SurfSpotStyle[] = [
     ],
   },
   {
-    name: "Sandbank",
+    name: "Lange Wand",
     sections: [
-      { kind: "takeoff", until: 0.2, hollow: 0.3, height: 0.8, pace: 0.8 },
-      { kind: "wall", until: 0.8, hollow: 0.2, height: 0.78, pace: 0.88 },
-      { kind: "bowl", until: 1, hollow: 0.4, height: 0.72, pace: 0.85 },
+      { kind: "takeoff", until: 0.12, hollow: 0.45, height: 0.95, pace: 0.85 },
+      { kind: "wall", until: 0.72, hollow: 0.26, height: 0.9, pace: 1.02 },
+      { kind: "bowl", until: 1, hollow: 0.72, height: 1, pace: 0.95 },
     ],
   },
 ];
@@ -184,7 +187,7 @@ function makeSpot(originX: number, originZ: number, shoreDirX: number, shoreDirZ
 }
 
 /** Way of a wave over the reef: the longer, the longer the ride. Narrow waters get the short one. */
-const ZONE_DEPTHS = [96, 66];
+const ZONE_DEPTHS = [156, 124, 96, 66];
 /** Nothing of the break comes closer to the beach than this (world units = metres). Small maps fall back to less. */
 export const SURF_SHORE_DISTANCE = 100;
 
@@ -231,6 +234,18 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
   const h = city.height;
 
   const candidates: { score: number; x: number; z: number; sx: number; sz: number; length: number; deep: number }[] = [];
+  const spots: SurfBreakSpot[] = [];
+  /** Take the best of this round: room between the breaks, and not twice the same beach. */
+  const pick = (): void => {
+    candidates.sort((a, b) => b.score - a.score || a.x - b.x || a.z - b.z);
+    for (const c of candidates) {
+      if (spots.length >= limit) break;
+      if (spots.some((o) => Math.hypot(o.originX - c.x, o.originZ - c.z) < Math.max(150, (o.zoneLength + c.length) * 0.6 + 12))) continue;
+      const n = spots.length;
+      spots.push(makeSpot(c.x, c.z, c.sx, c.sz, c.length, c.deep, n % 2 === 0 ? 1 : -1, SURF_STYLES[n % SURF_STYLES.length]!));
+    }
+    candidates.length = 0;
+  };
 
   const land = landDistance(city);
   /** Metres to the next land. Outside the map: from the nearest cell of the edge. */
@@ -243,7 +258,8 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
   };
 
   for (const [keep, deep] of [SURF_SHORE_DISTANCE, 60, 24].flatMap((k) => ZONE_DEPTHS.map((d) => [k, d] as const))) {
-    if (candidates.length > 0) break;
+    // The long rides first, then shorter breaks where a bay has no room for them. Close to the land only if there is nothing else
+    if (spots.length >= limit || (keep < SURF_SHORE_DISTANCE && spots.length > 0)) break;
     // Sample every 2nd grid cell along the coastline for fast deterministic detection
     for (let gy = 3; gy < h - 3; gy += 2) {
       for (let gx = 3; gx < w - 3; gx += 2) {
@@ -290,7 +306,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
 
         const clear = (half: number): number => {
           let min = Infinity;
-          for (let a = -half; a <= half; a += half / 3) {
+          for (let a = -half; a <= half; a += half / 4) {
             for (const d of [-deep * 0.5, 0, deep * 0.5]) {
               min = Math.min(min, shoreDistance(originX + alongDirX * a + shoreDirX * d, originZ + alongDirZ * a + shoreDirZ * d));
             }
@@ -300,7 +316,8 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
         // The longest wall that fits here
         let length = 0;
         let gap = 0;
-        for (const long of [184, 156, 132, 108, 84]) {
+        for (const long of [292, 256, 220, 184, 156, 132, 108, 84]) {
+          if (long < deep * 1.25) break;
           gap = clear(long / 2);
           if (gap < keep) continue;
           length = long;
@@ -319,16 +336,7 @@ export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBrea
         candidates.push({ score, x: originX, z: originZ, sx: shoreDirX, sz: shoreDirZ, length, deep });
       }
     }
-  }
-
-  candidates.sort((a, b) => b.score - a.score || a.x - b.x || a.z - b.z);
-  const spots: SurfBreakSpot[] = [];
-  for (const c of candidates) {
-    if (spots.length >= limit) break;
-    // Room between the breaks, and not twice the same beach
-    if (spots.some((o) => Math.hypot(o.originX - c.x, o.originZ - c.z) < 150)) continue;
-    const n = spots.length;
-    spots.push(makeSpot(c.x, c.z, c.sx, c.sz, c.length, c.deep, n % 2 === 0 ? 1 : -1, SURF_STYLES[n % SURF_STYLES.length]!));
+    pick();
   }
   if (spots.length > 0) return spots;
 

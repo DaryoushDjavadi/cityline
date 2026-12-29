@@ -1,9 +1,9 @@
 /** A surfer who only follows the surf guide must catch waves at every break, from everywhere. */
 import assert from "node:assert/strict";
 import { createCity, seaState, spotSurf, islandPlace } from "../shared/src/index.ts";
-import { SurfWaveSim, findSurfSpots } from "../client/src/render/surfWaves.ts";
+import { SurfWaveSim, faceWidth, findSurfSpots } from "../client/src/render/surfWaves.ts";
 import { createSurfPhysicsState, stepSurfPhysics } from "../client/src/walk/surfRide.ts";
-import { makeSurfGuide, readSurfGuide } from "../client/src/walk/surfGuide.ts";
+import { LIFT, makeSurfGuide, readSurfGuide } from "../client/src/walk/surfGuide.ts";
 
 const dt = 1 / 30;
 let runs = 0;
@@ -30,8 +30,9 @@ for (const seed of [4242, 7]) {
         const s0 = sim.sampleSurface(st.x, st.z);
         readSurfGuide(g, sim, st.x, st.z, s0.onFace && s0.relDepth > -4.3);
         if (seen[seen.length - 1] !== g.phase) seen.push(g.phase);
-        if ((g.phase === "wait" || g.phase === "paddle") && !calls) calls = { t: i * dt, eta: g.eta, wave: g.wave };
-        if (calls && s0.onFace && s0.waveIndex === calls.wave) { etaErr.push(i * dt - calls.t - calls.eta); calls = null; }
+        if ((g.phase === "wait" || g.phase === "paddle") && !calls && !s0.onFace) calls = { t: i * dt, eta: g.eta, wave: g.wave };
+        // The countdown means the moment the water lifts the board, 4.3 m in front of the crest of a usual wave
+        if (calls && s0.waveIndex === calls.wave && s0.relDepth > -LIFT * Math.max(1, faceWidth(sim.waves[calls.wave]!.peakHeight) / 1.4)) { etaErr.push(i * dt - calls.t - calls.eta); calls = null; }
         else if (calls && g.phase !== "wait" && g.phase !== "paddle") calls = null;
         const off = Math.atan2(Math.sin(Math.atan2(g.goX, g.goZ) - st.yaw), Math.cos(Math.atan2(g.goX, g.goZ) - st.yaw));
         stepSurfPhysics(st, sim, {

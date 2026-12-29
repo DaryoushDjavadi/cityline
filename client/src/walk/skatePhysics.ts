@@ -1,6 +1,7 @@
 /** How a skateboard rolls, jumps, grinds and falls. Works on a height function and a list of edges, no drawing, no DOM. */
 import type { SkateLine } from "../../../shared/src/index.ts";
 import { BoardSpin, judgeSpinLanding } from "./boardSpin.ts";
+import { BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import type { SkateTrick } from "./skateTricks.ts";
 
 export interface SkateWorld {
@@ -20,6 +21,8 @@ export interface SkateInput {
   /** Knees bent: pumps speed in the transitions. */
   crouch: boolean;
   grab: boolean;
+  /** Right stick: the board across under the feet, -1 left … 1 right. */
+  turn?: number;
   /** Manual on the ground, coping grind above a ramp. */
   hold: boolean;
 }
@@ -29,7 +32,7 @@ export type SkateEvent =
   | { type: "pop"; nollie: boolean }
   | { type: "trick"; name: string; points: number }
   | { type: "land"; clean: boolean; hard: number }
-  | { type: "grind"; name: string }
+  | { type: "grind"; name: string; change?: "new" | "again" }
   | { type: "manual" }
   | { type: "steady" }
   | { type: "bail"; why: string };
@@ -48,7 +51,11 @@ export const CRASH_SECONDS = 1.7;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-interface Grind { line: SkateLine; dir: 1 | -1; at: number; len: number; v: number; name: string; turn: number;
+interface Grind { line: SkateLine; dir: 1 | -1; at: number; len: number; v: number; name: string;
+  /** How the board lay when it got on; it stays like that until the right stick moves it. */
+  rest: number;
+  /** Came from the left of the way (1) or the right (-1). */
+  side: number;
   /** Standing still on the coping: way back down, seconds so far. */
   stall?: { nx: number; nz: number; time: number; tail: boolean } }
 /** Longest stall; after that the board tips back into the ramp by itself. */
@@ -78,6 +85,10 @@ export class SkateBody {
   manual = false;
   /** -1..1, beyond it the rider falls. */
   balance = 0;
+  /** The board across under the feet: right stick, in the air and on edges. */
+  readonly turn = new BoardTurn();
+  private readonly moves = new GrindMoves();
+  private shifty = 0;
   private wobble = 0;
   private balanceTime = 0;
   crashTime = 0;
@@ -103,6 +114,7 @@ export class SkateBody {
     this.vx = this.vy = this.vz = 0;
     this.mode = "ground";
     this.spin.reset();
+    this.turn.reset();
     this.flip = null;
     this.vert = null;
     this.grind = null;
@@ -125,6 +137,7 @@ export class SkateBody {
     for (let i = 0; i < n; i += 1) {
       this.time += h;
       this.cool = Math.max(0, this.cool - h);
+      if (this.mode === "ground" || this.mode === "crash") this.turn.step(h, 0);
       if (this.mode === "ground") this.roll(h, input);
       else if (this.mode === "air") this.fly(h, input);
       else if (this.mode === "grind") this.slide(h, input);
@@ -152,8 +165,9 @@ export class SkateBody {
         const rz = Math.sin(this.yaw);
         const ground = (side: number): number => this.world.height(this.x + rx * side, this.z + rz * side) + (this.world.blocked(this.x + rx * side, this.z + rz * side) ? 9 : 0);
         const side = Math.abs(this.steering) > 0.25 ? Math.sign(this.steering) : ground(1) <= ground(-1) + 0.05 ? 1 : -1;
-        this.vx += rx * side * 1.5;
-        this.vz += rz * side * 1.5;
+        const away = 1.4 + 1.8 * Math.max(0, Math.abs(this.steering) - 0.25);
+        this.vx += rx * side * away;
+        this.vz += rz * side * away;
         this.speed = Math.max(from, 1);
         this.offRail = this.time + 0.75;
       }
@@ -300,6 +314,7 @@ export class SkateBody {
     this.vy = this.speed * this.rise * cp;
     this.mode = "air";
     this.airTime = 0;
+    this.shifty = 0;
     this.grabTime = 0;
     this.vert = null;
     this.manual = false;
@@ -383,6 +398,8 @@ export class SkateBody {
     if (Math.abs(input.steer) > 0.4 && this.airTime > 0.06) this.spin.press(-Math.sign(input.steer));
     else this.spin.release();
     this.spin.step(h);
+    this.turn.step(h, this.flip ? 0 : input.turn ?? 0);
+    if (Math.abs(this.turn.angle) > 0.9) this.shifty += h;
     if (this.flip) {
       const before = this.flip.at;
       this.flip.at += h / this.flip.trick.time;
@@ -419,12 +436,16 @@ export class SkateBody {
     const flat = this.vx * fx + this.vz * fz;
     const hard = Math.abs(this.vy - flat * this.rise) * cp;
     if (hard > 11.5) return this.bail("Zu hart gelandet");
+    if (this.shifty > 0.2) this.events.push({ type: "trick", name: "Shifty", points: 80 + Math.round(Math.min(1, this.shifty) * 9) * 10 });
+    this.shifty = 0;
+    // Still across: the wheels bite
+    const across = Math.abs(this.turn.angle) > 1.1;
     if (spin.halfTurns > 0) this.events.push({ type: "trick", name: `${spin.halfTurns * 180}°`, points: 100 * spin.halfTurns * (1 + (spin.halfTurns - 1) * 0.25) });
     if (this.vert?.over) this.events.push({ type: "trick", name: "Spine Transfer", points: 200 + Math.round(this.airTime * 12) * 10 });
     else if (this.vert && this.airTime > 0.5) this.events.push({ type: "trick", name: "Air", points: Math.round(this.airTime * 12) * 10 });
     // Out of a ramp and back without a turn means tail first
     if (spin.flipped !== Boolean(this.vert && !this.vert.over)) this.fakie = !this.fakie;
-    this.speed = (flat + this.vy * this.rise) * cp * (spin.grade === "shaky" ? 0.7 : 1);
+    this.speed = (flat + this.vy * this.rise) * cp * (spin.grade === "shaky" || across ? 0.7 : 1);
     if (this.speed < 0) {
       this.speed = -this.speed;
       this.yaw += Math.PI;
@@ -435,7 +456,7 @@ export class SkateBody {
     this.vert = null;
     this.flip = null;
     this.spin.reset();
-    this.events.push({ type: "land", clean: spin.grade === "clean", hard });
+    this.events.push({ type: "land", clean: spin.grade === "clean" && !across, hard });
   }
 
   // ---------------------------------------------------------------- on a rail
@@ -465,10 +486,14 @@ export class SkateBody {
       if (straight && !this.vert && !input.hold) continue;
       const dir = (straight && slides ? side : along) < 0 ? -1 : 1;
       const line3 = Math.atan2(dx * dir, dz * dir);
-      const off = Math.sin(this.yaw + this.spin.angle - line3);
-      const board = Math.abs(off) > 0.62;
-      const name = board ? "Boardslide" : input.push > 0.5 ? "Nosegrind" : input.push < -0.5 ? "5-0 Grind" : "50-50 Grind";
-      this.grind = { line, dir, at: at * span, len: span, v: Math.max(this.vert ? 2.4 : 1.8, Math.abs(along)), name, turn: board ? Math.sign(off) * (Math.PI / 2) : 0 };
+      const off = Math.sin(this.yaw + this.spin.angle + this.turn.angle - line3);
+      const rest = Math.abs(off) > 0.62 ? Math.sign(off) * (Math.PI / 2) : 0;
+      const from = (this.x - px) * Math.cos(line3) - (this.z - pz) * Math.sin(line3);
+      const came = Math.abs(from) < 0.04 ? 0 : Math.sign(from);
+      const name = grindName(rest, input.push, came * rest > 0, true);
+      this.grind = { line, dir, at: at * span, len: span, v: Math.max(this.vert ? 2.4 : 1.8, Math.abs(along)), name, rest, side: came };
+      this.moves.start(name);
+      this.turn.angle = rest;
       this.flip = null;
       this.vert = null;
       this.grabbing = false;
@@ -497,11 +522,12 @@ export class SkateBody {
       const way = Math.sin(yaw) * dx + Math.cos(yaw) * dz < 0 ? Math.PI : 0;
       this.yaw = Math.atan2(dx, dz) + way;
     } else this.yaw = Math.atan2(nx, nz) + (tail ? 0 : Math.PI);
-    this.grind = { line, dir: 1, at: at * span, len: span, v: 0, name, turn: 0, stall: { nx, nz, time: 0, tail: !tail && !along } };
+    this.grind = { line, dir: 1, at: at * span, len: span, v: 0, name, rest: 0, side: 0, stall: { nx, nz, time: 0, tail: !tail && !along } };
     this.flip = null;
     this.vert = null;
     this.grabbing = false;
     this.spin.reset();
+    this.turn.reset();
     this.mode = "grind";
     this.vx = this.vz = this.vy = 0;
     this.speed = 0;
@@ -549,6 +575,13 @@ export class SkateBody {
   private slide(h: number, input: SkateInput): void {
     const g = this.grind!;
     if (g.stall) return this.stand(h, input);
+    if (Math.abs(input.turn ?? 0) > 0.25) g.rest = 0;
+    this.turn.step(h, input.turn ?? 0, g.rest);
+    const change = this.moves.step(h, grindName(this.turn.angle, input.push, g.side * this.turn.angle > 0, true));
+    if (change) {
+      g.name = change.name;
+      this.events.push({ type: "grind", name: change.name, change: change.fresh ? "new" : "again" });
+    }
     const { line } = g;
     const fall = ((line.by - line.ay) * g.dir) / g.len;
     g.v += (-SKATE_G * fall - 0.35) * h;
@@ -597,6 +630,7 @@ export class SkateBody {
     this.y += 0.04;
     this.mode = "air";
     this.airTime = 0;
+    this.shifty = 0;
     this.grabTime = 0;
     this.spin.reset();
     this.grind = null;

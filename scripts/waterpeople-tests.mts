@@ -26,7 +26,7 @@ for (const seed of [3, 11]) {
     let jumps = 0;
     let far = 0;
     let fastest = 0;
-    for (let t = 0; t < 240; t += DT) {
+    for (let t = 0; t < 420; t += DT) {
       sim.step(DT);
       const was = crew.surfers.map((s) => ({ x: s.x, z: s.z, air: s.air }));
       crew.step(DT, null);
@@ -48,9 +48,9 @@ for (const seed of [3, 11]) {
     ok(seen[3]!.has("towIn") && seen[3]!.has("ride") && seen[3]!.has("towOut"), `${name}: der Jetski zieht in die Welle`);
     ok(seen.some((s) => s.has("crash")) && jumps > 0, `${name}: Stürze und Sprünge (${jumps})`);
     ok(fastest < 32, `${name}: niemand springt über das Wasser (${fastest.toFixed(0)} m/s)`);
-    ok(far < 130, `${name}: alle bleiben am Riff (${far.toFixed(0)} m)`);
+    ok(far < spot.zoneLength * 0.5 + spot.zoneDepth + 30, `${name}: alle bleiben am Riff (${far.toFixed(0)} m)`);
     console.log(`${name}: Ritte ${rides} (${secs.map((v) => v.toFixed(0))} s), längstes Warten ${longest.toFixed(0)} s`);
-    ok(secs.slice(0, 3).every((r) => r >= 25) && longest < 45, `${name}: alle surfen oft (${rides}, ${longest.toFixed(0)} s)`);
+    ok(secs.slice(0, 3).every((r) => r >= 40) && longest < 45, `${name}: alle surfen oft (${rides}, ${longest.toFixed(0)} s)`);
     // With the player at the take-off they take turns: some waves are free, on others somebody rides
     const shy = new SurfCrew(new SurfWaveSim(spot), 3, false);
     let taken = 0;
