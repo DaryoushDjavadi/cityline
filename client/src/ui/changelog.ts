@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.293.0",
+    at: "30. Dez 2026, 00:19 Uhr",
+    title: "Die Villa",
+    items: [
+      "Neues Haus im Baumenü unter Stadt: die Villa für 1.800 Taler, mit Wendeltreppe, drei Zimmern oben und einem Balkon über dem Pool",
+      "Das Stadthaus hat jetzt auch ein Obergeschoss mit Balkon. Deine Möbel unten bleiben stehen",
+      "Beim Einrichten kommst du mit „Oben“ und „Balkon“ direkt ins Obergeschoss",
+      "Mehr Platz: bis zu 100 Sachen im Haus",
+      "Zuhause stören keine Stadt-Hinweise mehr, und alte Hinweise verdecken keine Knöpfe",
+    ],
+  },
+  {
     version: "0.292.0",
     at: "29. Dez 2026, 23:44 Uhr",
     title: "Aufgeräumt am Handy",

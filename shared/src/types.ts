@@ -110,6 +110,7 @@ export const ServiceKind = {
   OwnBeach: 54,
   OwnChalet: 55,
   OwnTown: 56,
+  OwnVilla: 57,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -117,7 +118,7 @@ export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
 export const SPREAD_MAX = 48;
 /** Things of one square that can be put up many at a time. */
 export const isSpread = (kind: number | undefined): boolean => isDeco(kind) || kind === ServiceKind.Lamp || kind === ServiceKind.Park;
-export const isOwnHome = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.OwnBungalow && kind <= ServiceKind.OwnTown;
+export const isOwnHome = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.OwnBungalow && kind <= ServiceKind.OwnVilla;
 export const isDeco = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.DecoAllotment && kind <= ServiceKind.DecoPingPong;
 
 export interface Demand {

@@ -50,7 +50,7 @@ export class SeasonFall {
           vUv = position.xy + 0.5;
           vPick = aSeed.x;
           float away = length(at.xz - uMid.xz) / ${BOX / 2}.0;
-          vFade = (1.0 - smoothstep(0.7, 1.0, away)) * step(fract(aSeed.z * 7.31), uAmount) * smoothstep(0.6, 2.4, -mv.z);
+          vFade = (1.0 - smoothstep(0.7, 1.0, away)) * step(fract(aSeed.z * 7.31), uAmount) * smoothstep(mix(2.2, 0.6, snow), mix(6.0, 2.4, snow), -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
@@ -66,7 +66,13 @@ export class SeasonFall {
             a = 1.0 - smoothstep(-0.06, 0.06, leaf);
             col = vPick < 0.4 ? vec3(0.96, 0.66, 0.14) : vPick < 0.75 ? vec3(0.9, 0.38, 0.13) : vec3(0.78, 0.2, 0.12);
             col *= 0.86 + 0.14 * step(0.0, q.x);
-          } else { a = 1.0 - smoothstep(0.8, 1.0, length(q * vec2(1.35, 1.0))); col = vPick < 0.6 ? vec3(1.0, 0.76, 0.82) : vec3(1.0, 0.95, 0.94); }
+          } else {
+            // Petal: narrow at the stalk, wide and notched at the tip, darker towards the stalk
+            float wide = 0.72 * sqrt(max(0.0, 1.0 - q.y * q.y)) * (0.62 + 0.38 * q.y);
+            float tip = 0.92 - 0.34 * (1.0 - smoothstep(0.0, 0.3, abs(q.x)));
+            a = (1.0 - smoothstep(-0.08, 0.04, abs(q.x) - wide)) * (1.0 - smoothstep(tip - 0.08, tip, q.y));
+            col = mix(vec3(0.95, 0.52, 0.64), vPick < 0.6 ? vec3(1.0, 0.76, 0.82) : vec3(1.0, 0.9, 0.9), smoothstep(-0.9, 0.2, q.y));
+          }
           col *= 0.8 + 0.2 * abs(vTurn);
           gl_FragColor = vec4(col * uLight, a * vFade * 0.95);
           if (gl_FragColor.a < 0.02) discard;

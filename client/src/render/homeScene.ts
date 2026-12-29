@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { HomeParty, PARTY_LIGHTS } from "./homeParty.ts";
 import {
-  FIXED, HOME_WALLS, PIECE_PAINTS, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, pieceBox, roomAt, type Home, type HomePiece, type RoomId,
+  FIXED, HOME_WALLS, PIECE_PAINTS, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, hasUpper, isOpen, isUp, pieceBox, roomAt, STAIRS, UP, type Home, type HomePiece, type RoomId,
 } from "../../../shared/src/index.ts";
 import { styleCanvas, BOARD_STYLES } from "../walk/boardStyles.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -17,7 +17,9 @@ export interface Cup { place: number; text: string }
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 const H = Math.PI / 2;
 /** From outside each house keeps its own colours: walls and three tones of the roof. */
-const LOOKS = [[0xfaf0dd, HUE.brick, 0xcf4128, 0xe0553a], [0xa9dcd3, 0xf5b83a, 0xeaa92c, 0xf8c65a], [0x9a6a42, 0x5b4c58, 0x4d4550, 0x6a5a66], [0xcf6a4a, 0x2f9c9c, 0x288888, 0x3fabaa]] as const;
+const LOOKS = [[0xfaf0dd, HUE.brick, 0xcf4128, 0xe0553a], [0xa9dcd3, 0xf5b83a, 0xeaa92c, 0xf8c65a], [0x9a6a42, 0x5b4c58, 0x4d4550, 0x6a5a66], [0xcf6a4a, 0x2f9c9c, 0x288888, 0x3fabaa], [0xf6dfb0, 0xb8452f, 0xab3f2b, 0xc4553d]] as const;
+/** From floor to floor. */
+const LIFT = WALL_H + 0.36;
 const OAK = 0xd7a366;
 
 function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
@@ -100,7 +102,16 @@ export class HomeScene {
   readonly people = new THREE.Group();
   /** From above, walls cut low. */
   editing = false;
+  /** Ground floor with the garden, and what lies upstairs. The floor of the eyes stands at 0, the other one is moved below or above it. */
+  private readonly low = new THREE.Group();
+  /** Who never leaves the ground floor. */
+  readonly below = new THREE.Group();
+  private readonly high = new THREE.Group();
+  private upstairs = false;
   private readonly wallsGroup = new THREE.Group();
+  private readonly highWalls = new THREE.Group();
+  private readonly highRoof = new THREE.Group();
+  private readonly highFurniture = new THREE.Group();
   private readonly roof = new THREE.Group();
   private readonly furniture = new THREE.Group();
   private readonly decor = new THREE.Group();
@@ -130,7 +141,11 @@ export class HomeScene {
   private readonly flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
   constructor(private readonly renderer: THREE.WebGLRenderer, low: boolean, avatar: AvatarConfig) {
-    this.scene.add(this.party.group, this.people, this.wallsGroup, this.roof, this.furniture, this.decor, this.hemi, this.sun, this.sun.target);
+    this.low.add(this.wallsGroup, this.roof, this.furniture, this.decor);
+    this.high.add(this.highWalls, this.highRoof, this.highFurniture);
+    this.high.position.set(-UP, LIFT, 0);
+    this.low.add(this.party.group, this.below);
+    this.scene.add(this.people, this.low, this.high, this.hemi, this.sun, this.sun.target);
     this.sun.position.set(-13, 21, -24);
     this.sun.target.position.set(-1, 0, -5);
     this.sun.castShadow = !low;
@@ -139,9 +154,8 @@ export class HomeScene {
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.03;
-    for (const [x, y, z, far] of [[-3.5, 2.05, 0, 12], [-5.5, 2.05, 7, 9], [0.5, 2.05, 7, 8], [7.5, 2.1, 5, 12], [-3, 2.4, -6.2, 13]] as const) {
+    for (const far of [12, 9, 8, 12, 13]) {
       const lamp = new THREE.PointLight(LAMP, 0, far, 1.5);
-      lamp.position.set(x, y, z);
       this.lamps.push(lamp);
       this.scene.add(lamp);
     }
@@ -185,6 +199,7 @@ export class HomeScene {
           #include <colorspace_fragment>
         }`,
     });
+    this.hangLamps();
     const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
     this.mark = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xf5b83a, depthTest: false, transparent: true, toneMapped: false }));
     this.mark.renderOrder = 9;
@@ -193,6 +208,38 @@ export class HomeScene {
     this.buildGarden();
     this.buildGarage(avatar);
   }
+
+  private hangLamps(): void {
+    const spots = this.upstairs ? [[-5, 2.05, -0.5], [-5.5, 2.05, 6.5], [0.5, 2.05, 6], [0.8, 2.05, -0.5], [-3, 2.4, -5.4]] : [[-3.5, 2.05, 0], [-5.5, 2.05, 7], [0.5, 2.05, 7], [7.5, 2.1, 5], [-3, 2.4, -6.2]];
+    this.lamps.forEach((lamp, i) => lamp.position.set(spots[i]![0]! + (this.upstairs ? UP : 0), spots[i]![1]!, spots[i]![2]!));
+  }
+  /** Where a place of the plan is in the picture, seen from the floor of the eyes. */
+  shown(x: number, y: number): [number, number] {
+    return isUp(x) === this.upstairs ? [x, y] : this.upstairs ? [x + UP, y - LIFT] : [x - UP, y + LIFT];
+  }
+  /** Which floor the eyes are on. */
+  private stand(up: boolean): void {
+    if (up === this.upstairs) return;
+    this.upstairs = up;
+    this.low.position.set(up ? UP : 0, up ? -LIFT : 0, 0);
+    this.high.position.set(up ? 0 : -UP, up ? 0 : LIFT, 0);
+    const shift = up ? UP : 0;
+    this.sun.position.x = -13 + shift;
+    this.sun.target.position.x = -1 + shift;
+    this.hangLamps();
+    this.cut();
+  }
+  /** From above only the floor in hand is open, without a roof and with low walls. */
+  private cut(): void {
+    const { editing, upstairs } = this;
+    this.roof.visible = !editing || upstairs;
+    this.highRoof.visible = !editing;
+    this.high.visible = this.tall && (!editing || upstairs);
+    this.wallsGroup.scale.y = editing && !upstairs ? 0.3 : 1;
+    this.highWalls.scale.y = editing ? 0.3 : 1;
+    this.shadows();
+  }
+  private tall = false;
 
   // ------------------------------------------------------------ building
 
@@ -215,7 +262,7 @@ export class HomeScene {
     }
     if (key === this.houseKey) return;
     this.houseKey = key;
-    for (const group of [this.wallsGroup, this.roof]) for (const child of [...group.children]) {
+    for (const group of [this.wallsGroup, this.roof, this.highWalls, this.highRoof]) for (const child of [...group.children]) {
       group.remove(child);
       if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
     }
@@ -223,13 +270,22 @@ export class HomeScene {
     const paint = HOME_WALLS[home.wall] ?? HOME_WALLS[0];
     const colour = (x: number, z: number): number => {
       const room = roomAt(x, z);
-      return !room || room.id === "garden" ? outside : room.id === "garage" ? 0xe2d6c4 : room.id === "bed" ? shade(paint, 0.97) : paint;
+      return !room || isOpen(room) ? outside : room.id === "garage" ? 0xe2d6c4 : room.id === "bed" || room.id === "guest" ? shade(paint, 0.97) : paint;
     };
+    this.tall = hasUpper(home);
+    this.buildWalls(WALLS.filter((wall) => !isUp(wall.axis === "z" ? wall.at : wall.from)), this.wallsGroup, colour, outside);
+    if (this.tall) this.buildWalls(WALLS.filter((wall) => isUp(wall.axis === "z" ? wall.at : wall.from)), this.highWalls, colour, outside);
+    this.buildRoof(tiles, outside);
+    if (this.tall) this.buildUpper();
+    this.cut();
+  }
+
+  private buildWalls(walls: typeof WALLS, into: THREE.Group, colour: (x: number, z: number) => number, outside: number): void {
     const y = new Yard();
     const trim = new Yard();
     const panes: THREE.BufferGeometry[] = [];
     const T = WALL_T / 2;
-    for (const wall of WALLS) {
+    for (const wall of walls) {
       const put = (from: number, to: number, low: number, high: number): void => {
         if (to - from < 0.01 || high - low < 0.01) return;
         // Another colour begins where the room behind it changes
@@ -287,18 +343,24 @@ export class HomeScene {
       }
       put(from, wall.to, 0, WALL_H);
     }
-    this.mesh(y, this.wallsGroup);
-    this.mesh(trim, this.wallsGroup);
+    this.mesh(y, into);
+    this.mesh(trim, into);
     for (const pane of panes) {
       const mesh = new THREE.Mesh(pane, this.glass);
       mesh.renderOrder = 3;
-      this.wallsGroup.add(mesh);
+      into.add(mesh);
     }
-    // Ceiling, flat eaves and the tiled roof over the rooms
-    const top = new Yard();
-    top.box([-3, WALL_H + 0.1, 3], [13.2, 0.2, 15.2], HUE.white).box([7.8, WALL_H + 0.1, 4.5], [8.9, 0.2, 11.8], HUE.white);
-    top.box([-3, WALL_H + 0.26, 3], [13.3, 0.12, 15.3], HUE.woodDark).box([7.8, WALL_H + 0.26, 4.5], [9, 0.12, 11.9], HUE.woodDark);
-    const [x0, x1, z0, z1, eave, ridge] = [-9.8, 3.8, -4.8, 10.8, WALL_H + 0.32, WALL_H + 2.9];
+  }
+
+  /** Ceiling, flat eaves and the tiled roof over the rooms. */
+  private buildRoof(tiles: readonly number[], outside: number): void {
+    const flat = new Yard();
+    const top = this.tall ? new Yard() : flat;
+    const off = this.tall ? UP : 0;
+    if (this.tall) top.box([off - 3, WALL_H + 0.1, 3], [13.2, 0.2, 15.2], HUE.white).box([off - 3, WALL_H + 0.26, 3], [13.3, 0.12, 15.3], HUE.woodDark);
+    flat.box([-3, WALL_H + 0.1, 3], [13.2, 0.2, 15.2], HUE.white).box([7.8, WALL_H + 0.1, 4.5], [8.9, 0.2, 11.8], HUE.white);
+    flat.box([-3, WALL_H + 0.26, 3], [13.3, 0.12, 15.3], HUE.woodDark).box([7.8, WALL_H + 0.26, 4.5], [9, 0.12, 11.9], HUE.woodDark);
+    const [x0, x1, z0, z1, eave, ridge] = [off - 9.8, off + 3.8, -4.8, 10.8, WALL_H + 0.32, WALL_H + 2.9];
     const ROWS = 14;
     for (const s of [-1, 1]) for (let r = 0; r < ROWS; r += 1) {
       const p = (k: number, lift: number): [number, number] => [3 + s * (z1 - 3) * (1 - k / ROWS), eave + ((ridge - eave) * k) / ROWS + lift];
@@ -309,15 +371,69 @@ export class HomeScene {
       if (s > 0) top.quad(a, b, d, e, c).quad([x0, ya - 0.07, za], [x1, ya - 0.07, za], b, a, shade(c, 0.7));
       else top.quad(b, a, e, d, c).quad([x1, ya - 0.07, za], [x0, ya - 0.07, za], a, b, shade(c, 0.7));
     }
-    for (const x of [-9.12, 3.12]) top.tri([x, eave, x < 0 ? z0 + 0.7 : z1 - 0.7], [x, eave, x < 0 ? z1 - 0.7 : z0 + 0.7], [x, ridge - 0.25, 3], outside);
-    top.box([-3, ridge + 0.03, 3], [13.7, 0.12, 0.3], shade(tiles[0], 0.8)).box([-6.5, ridge - 0.3, 5.2], [0.9, 2, 0.9], HUE.cream).box([-6.5, ridge + 0.75, 5.2], [1.05, 0.14, 1.05], HUE.brick);
-    this.mesh(top, this.roof);
+    for (const [x, west] of [[off - 9.12, true], [off + 3.12, false]] as const) top.tri([x, eave, west ? z0 + 0.7 : z1 - 0.7], [x, eave, west ? z1 - 0.7 : z0 + 0.7], [x, ridge - 0.25, 3], outside);
+    top.box([off - 3, ridge + 0.03, 3], [13.7, 0.12, 0.3], shade(tiles[0]!, 0.8)).box([off - 6.5, ridge - 0.3, 5.2], [0.9, 2, 0.9], HUE.cream).box([off - 6.5, ridge + 0.75, 5.2], [1.05, 0.14, 1.05], HUE.brick);
+    this.mesh(flat, this.roof);
+    if (this.tall) this.mesh(top, this.highRoof);
     // Round lamps under the ceiling
     const lights = new Yard();
     for (const [x, z] of [[-6, 0], [-1, 0], [-5.5, 7], [0.5, 7], [5.6, 4.5], [9.4, 4.5]] as const) lights.cyl([x, WALL_H - 0.03, z], 0.24, 0.06, HUE.white, undefined, 20);
-    const bulbs = new THREE.Mesh(lights.done(), this.bulbs);
-    this.roof.add(bulbs);
-    this.shadows();
+    this.roof.add(new THREE.Mesh(lights.done(), this.bulbs));
+    if (!this.tall) return;
+    const more = new Yard();
+    for (const [x, z] of [[-6, -0.5], [-0.5, -0.5], [-5.5, 6.5], [0.5, 6]] as const) more.cyl([UP + x, WALL_H - 0.03, z], 0.24, 0.06, HUE.white, undefined, 20);
+    this.highRoof.add(new THREE.Mesh(more.done(), this.bulbs));
+  }
+
+  /** Floor, balcony and the winding stairs between the floors. */
+  private buildUpper(): void {
+    const floor = new THREE.Mesh(ground(UP - 9, -4, UP + 3, 10, 0.004), this.floorMat);
+    const deck = new Yard();
+    floor.receiveShadow = true;
+    this.highWalls.add(floor);
+    for (let i = 0; i < 8; i += 1) deck.box([UP - 3, -0.05, -6.82 + i * 0.36], [12.3, 0.1, 0.35], i % 2 ? 0xc08a54 : 0xb67f4a);
+    deck.box([UP - 3, -0.2, -5.5], [12.4, 0.2, 3.1], HUE.white);
+    // Railing with thin bars
+    const rail = (a: P3, b: P3): void => {
+      const n = Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.16);
+      for (let i = 0; i <= n; i += 1) { const [x, z] = [a[0] + ((b[0] - a[0]) * i) / n, a[2] + ((b[2] - a[2]) * i) / n]; deck.bar([x, 0, z], [x, 1, z], i % 8 ? 0.012 : 0.035, i % 8 ? HUE.plumDark : HUE.white, 6); }
+      deck.box([(a[0] + b[0]) / 2, 1.03, (a[2] + b[2]) / 2], [Math.abs(b[0] - a[0]) + 0.08, 0.07, Math.abs(b[2] - a[2]) + 0.08], OAK);
+    };
+    rail([UP - 9.02, 0, -6.92], [UP + 3.02, 0, -6.92]);
+    rail([UP - 9.02, 0, -6.92], [UP - 9.02, 0, -4.15]);
+    rail([UP + 3.02, 0, -6.92], [UP + 3.02, 0, -4.15]);
+    for (const x of [-8.9, 2.9]) deck.cyl([UP + x, -LIFT / 2 - 0.15, -6.85], 0.11, LIFT - 0.3, HUE.white, undefined, 14);
+    // Upstairs: the opening with the last steps, a railing around it, open to the room
+    const [below, above] = STAIRS;
+    const turn = (i: number): number => -0.9 + i * 0.42;
+    const step = (yard: Yard, at: HomePiece, i: number, h: number): void => void yard.geo(new THREE.BoxGeometry(0.62, 0.06, 0.34).translate(0.4, 0, 0).rotateY(-turn(i)), i % 2 ? OAK : shade(OAK, 0.92), [at.x, h, at.z]);
+    deck.cyl([above!.x, 0.012, above!.z], 0.74, 0.014, 0x4a3a40, undefined, 32).geo(new THREE.TorusGeometry(0.75, 0.035, 8, 36).rotateX(H), OAK, [above!.x, 0.02, above!.z]).cyl([above!.x, 0.5, above!.z], 0.055, 1, HUE.white, undefined, 14).ball([above!.x, 1.05, above!.z], 0.09, HUE.brick);
+    for (let i = 0; i < 3; i += 1) step(deck, above!, i + 11, 0.03 - i * 0.0005);
+    const ring = (i: number, r: number): [number, number] => { const a = 2.6 + i * 0.35; return [above!.x + Math.sin(a - 1.9) * r, above!.z + Math.cos(a - 1.9) * r]; };
+    for (let i = 0; i < 12; i += 1) {
+      const [x, z] = ring(i, 0.75);
+      deck.bar([x, 0, z], [x, 0.98, z], 0.018, HUE.plumDark, 6);
+      if (i) { const [u, v] = ring(i - 1, 0.75); deck.bar([u, 0.98, v], [x, 0.98, z], 0.03, OAK, 7); }
+    }
+    this.mesh(deck, this.highWalls);
+    // On the ground floor: a post, steps around it and the handrail
+    const well = new Yard();
+    well.cyl([below!.x, WALL_H / 2, below!.z], 0.06, WALL_H, HUE.white, undefined, 14);
+    const steps = 14;
+    let last: P3 | null = null;
+    for (let i = 0; i < steps; i += 1) {
+      const h = ((i + 1) * LIFT) / (steps + 1);
+      step(well, below!, i, Math.min(h, WALL_H - 0.08));
+      const a = -turn(i);
+      const hand: P3 = [below!.x + Math.cos(a) * 0.7, Math.min(h + 0.85, WALL_H - 0.02), below!.z - Math.sin(a) * 0.7];
+      if (h < WALL_H - 0.2) well.bar([hand[0], Math.min(h, WALL_H), hand[2]], hand, 0.014, HUE.plumDark, 6);
+      if (last && h < WALL_H - 0.7) well.bar(last, hand, 0.028, HUE.brick, 7);
+      last = hand;
+    }
+    this.mesh(well, this.wallsGroup);
+    const hole = new Yard();
+    hole.cyl([below!.x, WALL_H - 0.004, below!.z], 0.78, 0.012, 0x4a3a40, undefined, 32).geo(new THREE.TorusGeometry(0.79, 0.035, 8, 36).rotateX(H), OAK, [below!.x, WALL_H - 0.01, below!.z]);
+    this.mesh(hole, this.roof, false);
   }
 
   private buildGarden(): void {
@@ -329,7 +445,7 @@ export class HomeScene {
     });
     grass.wrapS = grass.wrapT = THREE.RepeatWrapping;
     const lawn = new THREE.MeshStandardMaterial({ map: grass, roughness: 1 });
-    const put = (geo: THREE.BufferGeometry, mat: THREE.Material, into: THREE.Object3D = this.scene): void => {
+    const put = (geo: THREE.BufferGeometry, mat: THREE.Material, into: THREE.Object3D = this.low): void => {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.receiveShadow = true;
       into.add(mesh);
@@ -387,7 +503,7 @@ export class HomeScene {
       if (i % 5 === 2) for (const k of [0, 1, 2]) y.geo(new THREE.ConeGeometry((1.7 - k * 0.42) * s, 2 * s, 8), shade(0x3f7a52, 1 + k * 0.1), [x, (2.2 + k * 1.15) * s, z]);
       else y.ball([x, 3.4 * s, z], 1.55 * s, c).ball([x + 0.9 * s, 2.9 * s, z + 0.3], 1.05 * s, shade(c, 0.93)).ball([x - 0.8 * s, 3.1 * s, z - 0.3], 1.1 * s, shade(c, 1.07));
     }
-    for (const [x, z, r, h, c] of [[-46, -62, 34, 13, 0x7fae72], [8, -78, 44, 18, 0x92b98a], [58, -56, 32, 11, 0x7da870], [-72, -20, 30, 12, 0x8ab27c], [74, -8, 30, 13, 0x8ab27c]] as const) y.geo(new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, H).scale(r, h, r), c, [x, -1, z]);
+    for (const [x, z, r, h, c] of [[-46, -62, 34, 13, 0x7fae72], [8, -90, 44, 19, 0x92b98a], [58, -56, 32, 11, 0x7da870], [-72, -20, 30, 12, 0x8ab27c], [74, -8, 30, 13, 0x8ab27c]] as const) y.geo(new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, H).scale(r, h, r), c, [x, -1, z]);
     // Neighbours
     for (const [x, z, c, roof] of [[-25, -38, 0xf2c46a, HUE.brick], [22, -41, 0x8fc4bb, HUE.orange], [-31, 6, 0xefb795, HUE.brick], [32, -12, 0xf6ebd9, HUE.teal]] as const) {
       y.box([x, 2, z], [8, 4, 7], c).prism([[z + 4, 4], [z, 6.6], [z - 4, 4]], () => 4.5, roof, x);
@@ -398,11 +514,11 @@ export class HomeScene {
       const mesh = new THREE.Mesh(yard.done(), mat);
       mesh.receiveShadow = true;
       mesh.castShadow = yard === y;
-      this.scene.add(mesh);
+      this.low.add(mesh);
     }
     const water = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0, 1, 1).rotateX(-H).translate((x0 + x1) / 2, POOL.water, (z0 + z1) / 2), this.water);
     water.renderOrder = 2;
-    this.scene.add(water);
+    this.low.add(water);
   }
 
   private buildGarage(avatar: AvatarConfig): void {
@@ -414,12 +530,12 @@ export class HomeScene {
       craft.root.position.set(x, 0, z);
       craft.root.rotation.y = turn;
       this.crafts.push(craft);
-      this.scene.add(craft.root);
+      this.low.add(craft.root);
     }
     const pit = buildPitbikeGroup(0xd94b26, { withRider: false }).root;
     pit.position.set(bike[0], 0, bike[1]);
     pit.rotation.y = -0.25;
-    this.scene.add(pit);
+    this.low.add(pit);
     const y = new Yard();
     // Workbench and tools on the wall to the garden
     y.box([4.3, 2.05, -0.86], [1.5, 0.9, 0.04], OAK);
@@ -433,7 +549,7 @@ export class HomeScene {
     for (const h of [0.5, 1.05, 1.6]) y.box([-8.66, h, mid], [0.42, 0.05, 2.2], OAK);
     for (const z of [shelf.z0 + 0.03, shelf.z1 - 0.03]) y.box([-8.66, 0.82, z], [0.4, 1.6, 0.05], shade(OAK, 0.82));
     y.box([-8.86, 0.82, mid], [0.02, 1.6, 2.2], shade(OAK, 0.7));
-    this.mesh(y, this.scene);
+    this.mesh(y, this.low);
   }
 
   /** Cups for the records of the city and the boards on the wall. */
@@ -558,14 +674,14 @@ export class HomeScene {
       group.add(mesh);
       move = { mesh, how: model.move.how, at: model.move.at };
     }
-    this.furniture.add(group);
+    (isUp(piece.x) ? this.highFurniture : this.furniture).add(group);
     const one: Standing = { piece, key, group, glow, glowMat, move, on: true, kick: 0 };
     return one;
   }
 
   private drop(one: Standing): void {
     this.standing.delete(one.piece);
-    this.furniture.remove(one.group);
+    one.group.removeFromParent();
     one.group.traverse((node) => (node as THREE.Mesh).geometry?.dispose());
     one.glowMat?.dispose();
   }
@@ -614,12 +730,9 @@ export class HomeScene {
 
   setEditing(on: boolean): void {
     this.editing = on;
-    this.roof.visible = !on;
-    this.wallsGroup.scale.y = on ? 0.3 : 1;
-    this.decor.visible = true;
     if (on) Object.assign(this.eased, this.orbit);
     else this.mark.visible = false;
-    this.shadows();
+    this.cut();
   }
 
   private aimRay(clientX: number, clientY: number, rect: DOMRect): void {
@@ -669,6 +782,8 @@ export class HomeScene {
       lamp.color.setHex(PARTY_LIGHTS[(Math.floor(beat / 2) + i * 2) % PARTY_LIGHTS.length]!);
       lamp.intensity = (i === 0 ? 26 : 13) * pulse;
     });
+    const floor = ball && isUp(ball.x) ? this.high : this.low;
+    if (this.party.group.parent !== floor) floor.add(this.party.group);
     this.party.update(dt, time, bpm, ball);
   }
 
@@ -678,7 +793,7 @@ export class HomeScene {
     if (!at) {
       if (!ball) return;
       this.balls.delete(id);
-      this.scene.remove(ball);
+      ball.removeFromParent();
       return disposeObject3D(ball);
     }
     if (!ball) {
@@ -693,7 +808,7 @@ export class HomeScene {
         ball.add(ring);
       }
       this.balls.set(id, ball);
-      this.scene.add(ball);
+      this.low.add(ball);
     }
     ball.position.set(at.x, at.y, at.z);
     ball.rotation.set(-roll, roll * 0.3, 0);
@@ -750,7 +865,8 @@ export class HomeScene {
     }
     // Eyes get used to the light: brighter indoors by day
     const eye = this.want.eye;
-    const inside = !this.editing && eye.z > -4 && eye.x < 12;
+    this.stand(isUp(this.editing ? this.orbit.x : eye.x));
+    const inside = !this.editing && eye.z > -4 && (this.upstairs || eye.x < 12);
     if (inside !== this.indoors) {
       this.indoors = inside;
       if (this.dancing) this.night = -1;
@@ -762,6 +878,7 @@ export class HomeScene {
       const k = 1 - Math.exp(-dt * 10);
       const e = this.eased;
       const o = this.orbit;
+      if (isUp(e.x) !== isUp(o.x)) Object.assign(e, o);
       e.x += (o.x - e.x) * k; e.z += (o.z - e.z) * k; e.far += (o.far - e.far) * k; e.turn += (o.turn - e.turn) * k; e.tilt += (o.tilt - e.tilt) * k;
       this.camera.position.set(e.x - Math.sin(e.turn) * Math.cos(e.tilt) * e.far, Math.sin(e.tilt) * e.far, e.z + Math.cos(e.turn) * Math.cos(e.tilt) * e.far);
       this.camera.lookAt(e.x, 0, e.z);
@@ -775,8 +892,9 @@ export class HomeScene {
   steer(dx: number, dz: number, zoom = 1, turn = 0, tilt = 0): void {
     const o = this.orbit;
     const [s, c] = [Math.sin(o.turn), Math.cos(o.turn)];
-    o.x = clamp(o.x + dx * c - dz * s, -13, 13);
-    o.z = clamp(o.z + dx * s + dz * c, -23, 9);
+    const up = isUp(o.x);
+    o.x = clamp(o.x + dx * c - dz * s, up ? UP - 9 : -13, up ? UP + 3 : 13);
+    o.z = clamp(o.z + dx * s + dz * c, up ? -7 : -23, 9);
     o.far = clamp(o.far * zoom, 5, 40);
     o.turn += turn;
     o.tilt = clamp(o.tilt + tilt, 0.55, 1.45);

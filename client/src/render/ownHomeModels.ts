@@ -4,7 +4,7 @@ import type { Part } from "./models.ts";
 
 const CREAM = 0xf6ebd9, WHITE = 0xfbf5ea, BRICK = 0xd9482c, ORANGE = 0xe8652d, YELLOW = 0xf5b83a, TEAL = 0x2f9c9c, PLUM = 0x5b4c58, OAK = 0xc08a54, DARK = 0x6a4532, STONE = 0x9b9082, LEAF = 0x5c9a42, WATER = 0x46bcc6;
 
-export const OWN_HOME_KEYS = ["ownBungalow", "ownBeach", "ownChalet", "ownTown"] as const;
+export const OWN_HOME_KEYS = ["ownBungalow", "ownBeach", "ownChalet", "ownTown", "ownVilla"] as const;
 
 export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
   const { box, pitch, win } = kit;
@@ -106,5 +106,30 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     ...pool(-1.2, -3.5, 3.6, 1.2), ...lounger(1.7, -3.3, TEAL), ...bushes([[-4.3, -4.2, 0.42], [-4.3, -3.2, 0.36], [3, -4.2, 0.45], [4, -4.1, 0.5], [4.2, -3, 0.42], [-3.9, 4, 0.4], [-3.8, 3, 0.34]]),
   ];
 
-  return { ownBungalow: { height: 5.4, parts: bungalow }, ownBeach: { height: 6.2, parts: beach }, ownChalet: { height: 7.8, parts: chalet }, ownTown: { height: 10.2, parts: town } };
+  const SAND = 0xf6dfb0;
+  const villa: Part[] = [
+    box(-1.2, 0.18, 1.1, 6.2, 0.36, 5.3, STONE),
+    box(-1.2, 1.75, 1.1, 5.8, 2.9, 4.9, SAND), box(-1.2, 3.25, 1.1, 6, 0.22, 5.1, WHITE), box(-1.2, 4.65, 1.1, 5.8, 2.7, 4.9, SAND),
+    ...[-4.02, 1.62].flatMap((x) => [-1.28, 3.48].map((z): Part => box(x, 3.1, z, 0.3, 5.7, 0.3, WHITE))),
+    ...pitch(0xb8452f, { width: 6.7, half: 2.45, wallTop: 5.98, eave: 0.55, angle: 0.4, x: -1.2, z: 1.1, ridgeColor: 0x8f3322, gableColor: SAND, gableWidth: 5.75 }),
+    box(-3, 7.1, 0.4, 0.7, 1.5, 0.7, WHITE), box(-3, 7.9, 0.4, 0.9, 0.16, 0.9, PLUM),
+    // Entrance with columns and a small balcony above
+    box(-1.2, 1.5, 3.6, 1.2, 2.2, 0.12, TEAL), box(-0.8, 1.45, 3.68, 0.08, 0.26, 0.06, YELLOW), box(-1.2, 2.85, 4.05, 2.4, 0.2, 1, WHITE), ...[-2.2, -0.2].map((x): Part => cyl(x, 1.5, 4.35, 0.13, 2.6, WHITE)),
+    box(-1.2, 0.2, 4.15, 2.2, 0.3, 0.9, 0xdccfb8), ...[-2.2, -1.7, -1.2, -0.7, -0.2].map((x): Part => box(x, 3.22, 4.46, 0.08, 0.55, 0.08, WHITE)), box(-1.2, 3.52, 4.46, 2.4, 0.1, 0.12, WHITE),
+    ...[-3.05, 0.65].flatMap((x) => [1.85, 4.75].flatMap((y) => [...pane(x, y, 3.58, 1.1, 1.35), box(x - 0.86, y, 3.6, 0.34, 1.6, 0.1, TEAL), box(x + 0.86, y, 3.6, 0.34, 1.6, 0.1, TEAL)])), ...pane(-1.2, 4.6, 3.58, 1.1, 1.75),
+    ...[1.85, 4.75].flatMap((y) => [-0.1, 2.2].flatMap((z) => pane(-4.13, y, z, 1.1, 1.3, WHITE, true))), ...pane(1.73, 4.75, 1.1, 1.8, 1.3, WHITE, true),
+    ...[-3.05, 0.65].map((x): Part => box(x, 0.98, 3.74, 1.3, 0.24, 0.28, OAK)), ...[-3.4, -3.05, -2.7, 0.3, 0.65, 1].map((x, i): Part => ball(x, 1.18, 3.76, 0.17, i % 2 ? YELLOW : BRICK)),
+    // Garden side: glass on both floors, the long balcony over the terrace
+    ...[1.75, 4.65].flatMap((y): Part[] => [box(-2.5, y, -1.38, 2.6, 2.1, 0.1, win), box(0.3, y, -1.38, 1.6, 2.1, 0.1, win)]),
+    box(-1.2, 3.3, -2.05, 5.8, 0.18, 1.4, OAK), ...[-4, -1.2, 1.6].map((x): Part => cyl(x, 1.65, -2.6, 0.12, 3.2, WHITE)), box(-1.2, 4.08, -2.68, 5.8, 0.1, 0.1, WHITE), ...Array.from({ length: 13 }, (_, i): Part => box(-4 + i * 0.467, 3.7, -2.68, 0.06, 0.7, 0.06, WHITE)),
+    box(-1.2, 0.14, -2, 5.8, 0.2, 1.4, OAK), ...lounger(-3.2, -2.1, YELLOW, 3.35),
+    // Double garage with a roof terrace
+    box(3.15, 1.4, 1.6, 2.7, 2.5, 3.9, SAND), box(3.15, 2.72, 1.6, 2.95, 0.2, 4.15, WHITE), box(3.15, 1.2, 3.58, 2.1, 2, 0.08, WHITE), ...[0.7, 1.2, 1.7].map((y): Part => box(3.15, y, 3.63, 2, 0.06, 0.05, 0xd8c8ae)), box(3.15, 0.06, 4.2, 2.3, 0.1, 1.1, 0xcdbfae),
+    ...shade(3.3, 0.9, BRICK, 2.8), ...lounger(2.6, 2.3, TEAL, 2.8), box(3.15, 3.2, 3.6, 2.95, 0.1, 0.1, WHITE), ...[1.75, 2.45, 3.15, 3.85, 4.55].map((x): Part => box(x, 2.98, 3.6, 0.07, 0.46, 0.07, WHITE)),
+    ...pool(-1.7, -3.75, 4.2, 1.1), ...lounger(1.5, -3.6, BRICK), ...shade(2.4, -3.5, YELLOW),
+    ...bushes([[-4.4, 4.3, 0.42], [-3.6, 4.4, 0.34], [1.1, 4.3, 0.38], [-4.4, -4.3, 0.42], [3.6, -4.2, 0.46], [4.3, -3.4, 0.42], [4.3, -2.2, 0.4]]),
+    cyl(3.9, 0.9, -1.4, 0.15, 1.8, DARK), { shape: "blob", x: 3.9, y: 2.5, z: -1.4, sx: 0.9, sy: 1.1, sz: 0.9, color: 0x6fae4c },
+  ];
+
+  return { ownVilla: { height: 7.9, parts: villa }, ownBungalow: { height: 5.4, parts: bungalow }, ownBeach: { height: 6.2, parts: beach }, ownChalet: { height: 7.8, parts: chalet }, ownTown: { height: 10.2, parts: town } };
 }

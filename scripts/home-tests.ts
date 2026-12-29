@@ -1,4 +1,4 @@
-import { applyCommand, createShowTown, canPlace, cityBuildingRot, cloneProgress, homeStands, mayFurnish, movableCell, parseCommand, ServiceKind, FIXED, HOME_DOOR, PIECES, POOL, ROOMS, changeHomes, cleanHome, cleanHomes, freshHome, freshPieces, homeBlocked, homeGround, inPool, homeProblem, snapHome, type Home, type HomePiece } from "../shared/src/index.ts";
+import { applyCommand, createShowTown, canPlace, cityBuildingRot, cloneProgress, homeStands, mayFurnish, movableCell, parseCommand, ServiceKind, FIXED, HOME_DOOR, PIECES, POOL, ROOMS, freshUpper, hasUpper, isUp, LANDINGS, solids, STAIRS, UP, HOME_KINDS, changeHomes, cleanHome, cleanHomes, freshHome, freshPieces, homeBlocked, homeGround, inPool, homeProblem, snapHome, type Home, type HomePiece } from "../shared/src/index.ts";
 let count = 0;
 let bad = 0;
 const ok = (yes: boolean, what: string): void => { count += 1; if (!yes) { bad += 1; console.error("FEHLER:", what); } };
@@ -8,9 +8,9 @@ for (const piece of start) ok(homeProblem(piece, start.filter((other) => other !
 
 const S = 0.2;
 /** Everything one gets to from the front door, in steps of 0.2. */
-function reach(pieces: readonly HomePiece[]): Set<string> {
+function reach(pieces: readonly HomePiece[], from: { x: number; z: number } = HOME_DOOR): Set<string> {
   const seen = new Set<string>();
-  const open = [[Math.round(HOME_DOOR.x / S), Math.round(HOME_DOOR.z / S)]] as [number, number][];
+  const open = [[Math.round(from.x / S), Math.round(from.z / S)]] as [number, number][];
   while (open.length) {
     const [i, j] = open.pop()!;
     if (seen.has(`${i},${j}`) || homeBlocked(i * S, j * S, pieces)) continue;
@@ -54,6 +54,22 @@ const one = changeHomes([], home)!;
 ok(changeHomes(one, { ...home, owner: "p-xyz" }) === null && changeHomes(one, { ...home, owner: "p-xyz", cell: 41 })!.length === 2, "auf einem Feld nur eins");
 ok(mayFurnish(home, "p-abc", "") && !mayFurnish(home, "p-xyz", "Lu") && mayFurnish({ ...home, helpers: ["Lu"] }, "p-xyz", "Lu"), "wer einrichten darf");
 
+// Upstairs
+const villa = freshHome("p-abc", "Kim", 42, HOME_KINDS.findIndex((kind) => kind.id === "villa"));
+ok(hasUpper(villa) && !hasUpper(home) && JSON.stringify(cleanHome(villa)) === JSON.stringify(villa), "Villa bleibt beim Putzen gleich");
+ok(villa.pieces.filter((piece) => isUp(piece.x)).length === freshUpper().length && villa.pieces.length < 70, "oben eingerichtet");
+ok(cleanHome({ ...villa, kind: 0 })!.pieces.every((piece) => !isUp(piece.x)), "im Bungalow steht oben nichts");
+ok(cleanHome({ ...villa, pieces: [...villa.pieces, { k: "treppe", x: UP - 5, z: 0, r: 0, c: 0 }] })!.pieces.length === villa.pieces.length, "keine zweite Treppe");
+for (const spot of LANDINGS) ok(!homeBlocked(spot.x, spot.z, solids(villa)), "vor der Treppe ist frei");
+for (const pieces of [[...STAIRS], solids(villa)]) {
+  const down = reach(pieces);
+  const up = reach(pieces, LANDINGS[1]);
+  ok(at(down, LANDINGS[0].x, LANDINGS[0].z) && at(down, 0, 2) && at(down, -4, 6.8) && at(down, 5.6, 8.8), "unten kommt man trotz Treppe überall hin");
+  for (const [room, x, z] of [["Wohnzimmer oben", 0, 0], ["Zimmer oben", -4, 6], ["Balkon", -1, -5.6]] as const) ok(at(up, UP + x, z), `${room} ist erreichbar`);
+  ok(![...up].some((key) => { const [x, z] = key.split(",").map((n) => Number(n) * S); return x! < UP - 9 || x! > UP + 3 || z! < -7 || z! > 10; }), "niemand fällt vom Balkon");
+}
+ok(homeProblem({ k: "sofa", x: UP + 2, z: 9, r: 0, c: 0 }, STAIRS) !== null && homeProblem({ k: "liege", x: UP - 5, z: -5.5, r: 1, c: 0 }, []) === null && homeProblem({ k: "sofa", x: UP - 5, z: -5.5, r: 0, c: 0 }, []) !== null, "oben gelten dieselben Regeln");
+
 // In a city
 const city = createShowTown("schau-lindenau");
 const spots = [...city.services.keys()].filter((i) => canPlace(city, i, "service", { kind: ServiceKind.OwnBungalow }));
@@ -70,6 +86,6 @@ ok(put({ ...home, cell: c }, { place: true }).ok && city.services[a] === 0 && ci
 ok(put({ ...home, cell: -1 }, { place: true }).ok && city.services[c] === 0 && city.progress!.homes![0]!.pieces.length === home.pieces.length, "abgebaut, Möbel bleiben");
 ok(!applyCommand(city, { type: "service", index: a, kind: ServiceKind.OwnBungalow }).ok, "nicht am Laden vorbei");
 ok(cloneProgress(JSON.parse(JSON.stringify(city.progress)))!.homes!.length === 2, "gespeichert");
-ok(snapHome(1.13) === 1.25 && ROOMS.length === 5, "Raster");
+ok(snapHome(1.13) === 1.25 && ROOMS.length === 9, "Raster");
 console.log(`${count - bad} ok, ${bad} Fehler`);
 if (bad) process.exit(1);

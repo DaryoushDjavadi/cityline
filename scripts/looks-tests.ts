@@ -48,7 +48,7 @@ for (const base of ["cottage", "apartments", "tower", "shop", "office", "mall", 
     }
   }
 }
-for (const key of ["ownBungalow", "ownBeach", "ownChalet", "ownTown"]) {
+for (const key of ["ownBungalow", "ownBeach", "ownChalet", "ownTown", "ownVilla"]) {
   const plain = buildLookedModel(key).geometry.getAttribute("color").array as Float32Array;
   const painted = buildLookedModel(lookKey(key, { wall: 11 })).geometry.getAttribute("color").array as Float32Array;
   let changed = 0;

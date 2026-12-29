@@ -643,6 +643,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   own_strand: "Dein Strandhaus: auf ein freies Feld tippen, gern direkt am Meer. Bezahlt wird mit deinen Talern.",
   own_berg: "Deine Berghütte: auf ein freies Feld tippen, gern oben am Hang. Bezahlt wird mit deinen Talern.",
   own_stadt: "Dein Stadthaus: auf ein freies Feld tippen. Bezahlt wird mit deinen Talern.",
+  own_villa: "Deine Villa: auf ein freies Feld tippen. Bezahlt wird mit deinen Talern.",
   lamp: `Laterne für die Nacht. Auf Straße oder Leitung; leitet Strom weiter. ${COST.lamp} €.`,
   bulldoze: "Ziehen reißt Felder in einer Linie ab. Bei Leitungen reicht auch Rechtsklick auf die Leitung.",
 };
@@ -686,6 +687,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   own_strand: ServiceKind.OwnBeach,
   own_berg: ServiceKind.OwnChalet,
   own_stadt: ServiceKind.OwnTown,
+  own_villa: ServiceKind.OwnVilla,
   seaworld: ServiceKind.Seaworld,
   deco_allotment: ServiceKind.DecoAllotment,
   deco_picnic: ServiceKind.DecoPicnic,
@@ -7329,7 +7331,7 @@ export class Game {
       title: own ? homeTitle(own, this.profileId) : zone === Zone.Residential ? "Wohnhaus" : zone === Zone.Commercial ? "Laden" : "Betrieb",
       forms: model ? Array.from({ length: variantCount(base) }, (_, i) => formName(base, i)) : [],
       form: model ? Number(model.key.split("~")[1] ?? 0) : 0,
-      roof: own ? canPaintRoof(["ownBungalow", "ownBeach", "ownChalet", "ownTown"][own.kind]!) : true,
+      roof: own ? canPaintRoof(["ownBungalow", "ownBeach", "ownChalet", "ownTown", "ownVilla"][own.kind]!) : true,
     });
     if (this.camera.walking) return;
     const at = cellCoords(this.city, cell);

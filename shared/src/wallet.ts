@@ -38,6 +38,7 @@ export const SHOP: readonly ShopItem[] = [
   { id: "b_strand", kind: "house", name: "Strandhaus", price: 600 },
   { id: "b_berg", kind: "house", name: "Berghütte", price: 600 },
   { id: "b_stadt", kind: "house", name: "Stadthaus", price: 900 },
+  { id: "b_villa", kind: "house", name: "Villa", price: 1800 },
   // For the own home (home.ts), bought once and put up as often as one likes
   { id: "h_kaktus", kind: "home", name: "Kaktus", price: 60 },
   { id: "h_zwerg", kind: "home", name: "Gartenzwerg", price: 60 },
