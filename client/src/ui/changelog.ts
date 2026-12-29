@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.288.0",
+    at: "29. Dez 2026, 21:28 Uhr",
+    title: "Billard, Kicker, Spielautomat",
+    items: [
+      "Billard zuhause: zielen, Stärke stoppen, versenken. Gegen die Nachbarn oder einen Freund.",
+      "Kicker: Stangen schieben und im richtigen Moment schießen. Fünf Tore gewinnen.",
+      "Spielautomat „Möwenalarm“: Rette die Pommes vor den Möwen. Dein Rekord bleibt stehen.",
+      "Freunde steigen ein, indem sie am selben Tisch auf Spielen tippen.",
+      "Siege und gute Punkte bringen Taler.",
+      "Neu im Update: Die Bilder kannst du in den Einstellungen jederzeit noch mal ansehen.",
+    ],
+  },
+  {
     version: "0.287.0",
     at: "29. Dez 2026, 21:09 Uhr",
     title: "Party zuhause",

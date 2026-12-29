@@ -12,12 +12,21 @@ export interface HomeRoom {
   off: number[];
 }
 /** What a message about a home can say, and the shortest time between two of them (ms). */
-export const HOME_ACTS: ReadonlyMap<string, number> = new Map([["ring", 800], ["open", 800], ["room", 120], ["ball", 350], ["party", 15_000]]);
+export const HOME_ACTS: ReadonlyMap<string, number> = new Map([["ring", 800], ["open", 800], ["room", 120], ["ball", 350], ["party", 15_000], ["game", 0]]);
 
 export function cleanHomeRoom(raw: unknown): HomeRoom | null {
   const { at, song, pos, party, off } = (raw ?? {}) as Record<string, unknown>;
   if (typeof at !== "number" || !Number.isFinite(at) || at < 0 || !Number.isInteger(song) || (song as number) < -1 || (song as number) > 40 || typeof pos !== "number" || !Number.isFinite(pos)) return null;
   return { at, song: song as number, pos: Math.max(0, Math.min(1e6, pos)), party: party === true, off: (Array.isArray(off) ? off : []).filter((n): n is number => Number.isInteger(n) && n >= 0 && n < PIECES_MAX).slice(0, PIECES_MAX) };
+}
+
+/** At the pool table, the table football and the arcade machine: a word and numbers, see homeGames.ts. */
+export interface HomeGameMessage { piece: number; t: string; d: number[] }
+export function cleanHomeGame(raw: unknown): HomeGameMessage | null {
+  const { piece, t, d } = (raw ?? {}) as Record<string, unknown>;
+  if (!Number.isInteger(piece) || (piece as number) < 0 || (piece as number) >= PIECES_MAX || typeof t !== "string" || !/^[a-z]{1,8}$/.test(t)) return null;
+  if (!Array.isArray(d) || d.length > 48 || !d.every((n) => typeof n === "number" && Math.abs(n) <= 1e7)) return null;
+  return { piece: piece as number, t, d: d as number[] };
 }
 
 /** Start and speed of a ball, in metres. */

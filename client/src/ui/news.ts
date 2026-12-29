@@ -17,6 +17,9 @@ function seenVersion(): string | null {
 
 const picture = (one: News): string => `/news/${one.shot}.webp`;
 
+/** The full patch notes. */
+export const allNews = (): void => document.querySelector<HTMLButtonElement>("#open-notes")?.click();
+
 /** True when there was something to show. `more` opens the full patch notes. */
 export function showNews(more: () => void, list = unseen(seenVersion())): boolean {
   try {

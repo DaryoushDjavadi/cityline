@@ -5,7 +5,7 @@ import { fishGeometry } from "./diveScene.ts";
 import { HUE, Yard, spread, type P3 } from "./shipyard.ts";
 
 /** `glow` shines by itself and goes out when the thing is switched off; `move` is stirred by the scene. */
-export interface HomeModel { solid: Yard; glow: Yard; move?: { solid: Yard; at: P3; how: "flame" | "spin" | "fish" | "tail" | "sway" } }
+export interface HomeModel { solid: Yard; glow: Yard; move?: { solid: Yard; at: P3; how: "flame" | "spin" | "fish" | "tail" | "sway" | "rest" } }
 
 const tint = new THREE.Color();
 export const shade = (hex: number, k: number): number => tint.setHex(hex).multiplyScalar(k).getHex();
@@ -210,29 +210,35 @@ const BUILD: Record<string, (y: Yard, c: number, m: HomeModel) => void> = {
     y.box([0, 0.98, 0.03], [0.5, 0.3, 0.015], HUE.cream, [-0.15, 0, 0]);
     for (const h of [0.9, 0.97, 1.04]) y.box([0, h, 0.05 - (h - 0.98) * 0.15], [0.4, 0.008, 0.005], HUE.plum, [-0.15, 0, 0]);
   },
-  billard(y, c) {
+  billard(y, c, m) {
     y.block([0, 0.5, 0], [2.65, 0.3, 1.45], shade(OAK, 0.8), 0.05).box([0, 0.805, 0], [2.4, 0.012, 1.2], c === PIECE_PAINTS[0] ? 0x2f8a63 : c);
     for (const z of [-0.65, 0.65]) y.box([0, 0.825, z], [2.6, 0.06, 0.12], shade(OAK, 0.95));
     for (const x of [-1.25, 1.25]) y.box([x, 0.825, 0], [0.12, 0.06, 1.42], shade(OAK, 0.95));
     for (const x of [-1.16, 0, 1.16]) for (const z of [-0.57, 0.57]) y.cyl([x, 0.835, z], 0.065, 0.05, 0x1f191d, undefined, 12);
     legs(y, 1.05, 0.5, 0.5, 0.08, shade(OAK, 0.7));
     const balls = [HUE.yellow, HUE.brick, HUE.teal, HUE.plum, HUE.orange, LEAF, DARK, HUE.cream, HUE.brick, HUE.yellow];
+    // Put away while somebody plays
+    const loose = new Yard();
     let i = 0;
-    for (let r = 0; r < 4; r += 1) for (let k = 0; k <= r; k += 1) y.ball([0.5 + r * 0.065, 0.845, (k - r / 2) * 0.075], 0.036, balls[i++]!);
-    y.ball([-0.7, 0.845, 0.05], 0.036, HUE.white).bar([-0.8, 0.86, 0.06], [-1.6 + 0.3, 1.0, 0.13], 0.012, OAK, 6);
+    for (let r = 0; r < 4; r += 1) for (let k = 0; k <= r; k += 1) loose.ball([0.5 + r * 0.065, 0.845, (k - r / 2) * 0.075], 0.036, balls[i++]!);
+    loose.ball([-0.7, 0.845, 0.05], 0.036, HUE.white).bar([-0.8, 0.86, 0.06], [-1.6 + 0.3, 1.0, 0.13], 0.012, OAK, 6);
+    m.move = { solid: loose, at: [0, 0, 0], how: "rest" };
   },
-  kicker(y, c) {
-    y.block([0, 0.5, 0], [1.2, 0.36, 0.72], shade(OAK, 0.85), 0.03).box([0, 0.77, 0], [1.08, 0.01, 0.58], LEAF).box([0, 0.776, 0], [0.012, 0.006, 0.58], HUE.white);
+  kicker(y, c, m) {
+    const loose = new Yard();
+    for (const x of [-0.553, 0.553]) y.box([x, 0.812, 0], [0.006, 0.075, 0.2], 0x2a1f26);
+    y.block([0, 0.5, 0], [1.2, 0.265, 0.72], shade(OAK, 0.85), 0.03).box([0, 0.77, 0], [1.08, 0.01, 0.58], LEAF).box([0, 0.776, 0], [0.012, 0.006, 0.58], HUE.white);
     for (const z of [-0.33, 0.33]) y.box([0, 0.84, z], [1.2, 0.18, 0.05], shade(OAK, 0.95));
     for (const x of [-0.58, 0.58]) y.box([x, 0.84, 0], [0.05, 0.18, 0.7], shade(OAK, 0.95));
     legs(y, 0.5, 0.28, 0.5, 0.045, shade(OAK, 0.7));
     for (const [i, x] of spread(-0.46, 0.46, 6).entries()) {
       const mine = i % 2 === 0;
-      y.bar([x, 0.92, -0.5], [x, 0.92, 0.5], 0.01, HUE.steel, 6).cyl([x, 0.92, mine ? 0.54 : -0.54], 0.024, 0.12, DARK, [H, 0, 0], 8);
+      loose.bar([x, 0.92, -0.5], [x, 0.92, 0.5], 0.01, HUE.steel, 6).cyl([x, 0.92, mine ? 0.54 : -0.54], 0.024, 0.12, DARK, [H, 0, 0], 8);
       const men = i === 0 || i === 5 ? 1 : 3;
-      for (let k = 0; k < men; k += 1) y.box([x, 0.86, (k - (men - 1) / 2) * 0.17], [0.03, 0.13, 0.045], mine ? c : HUE.teal).ball([x, 0.95, (k - (men - 1) / 2) * 0.17], 0.024, 0xf0c39a);
+      for (let k = 0; k < men; k += 1) loose.box([x, 0.86, (k - (men - 1) / 2) * 0.17], [0.03, 0.13, 0.045], mine ? c : HUE.teal).ball([x, 0.95, (k - (men - 1) / 2) * 0.17], 0.024, 0xf0c39a);
     }
-    y.ball([0.05, 0.79, 0.08], 0.018, HUE.white);
+    loose.ball([0.05, 0.79, 0.08], 0.018, HUE.white);
+    m.move = { solid: loose, at: [0, 0, 0], how: "rest" };
   },
   automat(y, c, m) {
     y.prism([[0.33, 0], [0.33, 0.85], [0.2, 0.98], [0.1, 1.5], [0.26, 1.6], [0.26, 1.85], [-0.33, 1.85], [-0.33, 0]], () => 0.34, c);

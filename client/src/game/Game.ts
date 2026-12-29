@@ -24,7 +24,7 @@ import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
-import { showNews } from "../ui/news.ts";
+import { allNews, showNews } from "../ui/news.ts";
 import { checkForUpdate, updateComing, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
 import { RaceDirector } from "../race/raceDirector.ts";
@@ -6364,6 +6364,7 @@ export class Game {
       { title: "Einstellungen", also: "Menü Optionen Settings", note: "Ton, Grafik und mehr", run: () => this.hud.setDemandOpen(true) },
       { title: "Lautstärke ändern", also: "Ton Musik Sound leiser lauter Regen Rauschen stumm", note: "Musik, Umgebung, Effekte", run: settings("#snd-master") },
       { title: "Grafik ändern", also: "Qualität ruckelt Leistung schneller schön", note: "Schöner oder schneller", run: settings("#gfx-quality") },
+      { title: "Neu im Update", also: "Was ist neu Bilder Karten Meldung", note: "Die Bilder zum letzten Update noch mal", run: press("#open-news") },
       { title: "Neuigkeiten", also: "Patchnotes Update Version Änderungen", note: "Was sich geändert hat", run: press("#open-notes") },
       { title: "Fehler melden", also: "Bug Problem kaputt", note: "Mit Bild verschicken", run: press("#open-bug") },
       { title: "Dev-Menü", also: "Wellen Uhrzeit Wetter Regen Nacht einstellen Entwickler", note: "Wellen, Uhrzeit, Wetter", run: () => openDevMenu() },
@@ -9333,7 +9334,7 @@ export class Game {
     } else if (body.k === "h") {
       const { act, cell } = body as { act?: unknown; cell?: unknown };
       if (!Number.isInteger(cell)) return;
-      if (act === "room" || act === "ball") {
+      if (act === "room" || act === "ball" || act === "game") {
         if (this.homeView?.active && this.homeView.home.cell === cell) this.homeView.receive(playerId, name, act, body);
       } else if (act === "party") {
         this.partyCall = { name, cell: cell as number, at: performance.now() };
@@ -10006,7 +10007,7 @@ export class Game {
 
   /** Once per version, after logging in. Test runs stay undisturbed. */
   private tellNews(): void {
-    if (!new URLSearchParams(location.search).has("e2e")) showNews(() => document.querySelector<HTMLButtonElement>("#open-notes")?.click());
+    if (!new URLSearchParams(location.search).has("e2e")) showNews(allNews);
   }
 
   private closeLobby(): void {
