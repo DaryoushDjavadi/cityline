@@ -11,6 +11,7 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.294.0", shot: "hochformat", title: "Schöner im Hochformat", text: "Editor, Lobby, Park und Zuhause sind am Handy übersichtlicher und nichts ist verdeckt." },
   { version: "0.293.0", shot: "villa", title: "Neu: die Villa", text: "Wendeltreppe, drei Zimmer oben und ein Balkon über dem Pool. Das Stadthaus hat jetzt auch oben." },
   { version: "0.292.0", shot: "handy", title: "Aufgeräumt am Handy", text: "Zwei feste Zeilen oben, kleine Warnzeichen, und nichts verdeckt mehr das Baumenü." },
   { version: "0.291.0", shot: "lieder", title: "Mehr Musik", text: "Acht neue Lieder für Sport, Auto und Meer. Dazu ein Reiter „Sport“ und dein Strom oben." },

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.294.0",
+    at: "30. Dez 2026, 00:43 Uhr",
+    title: "Schöner im Hochformat",
+    items: [
+      "Charakter-Editor: Der Titel verdeckt am Handy nicht mehr das Gesicht",
+      "Lobby: Die Stadt, in der gerade jemand spielt, nimmt die ganze Breite ein",
+      "Querformat: Möbel-Menü und Park-Menü sind flacher, du siehst mehr vom Haus und vom Park",
+      "Park: Hinweise in größerer Schrift, Texte beim Personal nicht mehr abgeschnitten",
+      "Die Taler-Meldung legt sich beim Einrichten nicht mehr über die Möbel",
+    ],
+  },
+  {
     version: "0.293.0",
     at: "30. Dez 2026, 00:19 Uhr",
     title: "Die Villa",

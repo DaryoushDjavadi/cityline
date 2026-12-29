@@ -212,7 +212,7 @@ export class StaffPanel {
           <span>${parkDockIcon("mechanic", 18)}</span><b>Mechaniker</b><small>${mechFull ? `${mechCount}/${MECH.max}` : `${euro.format(MECH.cost)} € · ${mechCount}/${MECH.max}`}</small>
         </button>
         <button type="button" class="stf-hire-btn stf-ranger-row${ranger.enabled ? "" : " poor"}" data-act="stf-hire-ranger" ${ranger.enabled ? "" : "disabled"} title="${ranger.title}">
-          <span>${parkDockIcon("ranger", 18)}</span><b>Ranger</b><small>Demnächst im Park · Res. ${reserve.ranger}</small>
+          <span>${parkDockIcon("ranger", 18)}</span><b>Ranger</b><small>Demnächst im Park</small>
         </button>
       </div>
       ${place}
