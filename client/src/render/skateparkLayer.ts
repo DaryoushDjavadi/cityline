@@ -1,8 +1,9 @@
 /** Skate parks of the city: one mesh each, built anew only when its pieces or the ground change. */
 import * as THREE from "three";
-import { cellsWith, SKATE_GROW, SKATE_SHAPES, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
+import { cellsWith, SKATE_GROW, SKATE_SHAPES, streetPieces, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
 import { SkateCrowd } from "./skateCrowd.ts";
-import { skateparkGeometry } from "./skateModels.ts";
+import { streetGround } from "./roadTiles.ts";
+import { skateparkGeometry, streetGeometry } from "./skateModels.ts";
 
 export class SkateparkLayer {
   readonly group = new THREE.Group();
@@ -12,7 +13,10 @@ export class SkateparkLayer {
   private readonly crowd = new SkateCrowd();
   private readonly pulls = new THREE.Group();
   private held: { cell: number; pieces: readonly SkatePiece[]; ext: SkateExt } | null = null;
-  private seen = { services: null as unknown, revision: -1, terrain: -1, parks: null as unknown };
+  private seen = { services: null as unknown, revision: -1, terrain: -1, parks: null as unknown, street: null as unknown };
+  /** Free pieces of the city; the one in the hand apart, so that dragging draws only that one. */
+  private readonly street = [0, 1].map(() => ({ mesh: null as THREE.Mesh | null, sign: "" }));
+  private heldStreet: { rest: readonly SkatePiece[]; hand: SkatePiece | null } | null = null;
 
   constructor() {
     this.mark.visible = false;
@@ -45,6 +49,38 @@ export class SkateparkLayer {
     return this.sync(city);
   }
 
+  /** While somebody builds in the street. */
+  holdStreet(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null): boolean {
+    this.heldStreet = pieces ? { rest: pieces.filter((p) => p !== hand), hand } : null;
+    if (hand) this.placeMark(hand, hand.x, streetGround(city, hand.x, hand.z) + 0.08, hand.z);
+    else this.mark.visible = false;
+    return this.syncStreet(city, this.seen.terrain);
+  }
+
+  private syncStreet(city: CityState, terrain: number): boolean {
+    const held = this.heldStreet;
+    const lists = held ? [held.rest, held.hand ? [held.hand] : []] : [streetPieces(city), []];
+    let changed = false;
+    this.street.forEach((part, i) => {
+      const pieces = lists[i]!;
+      // Roads change the ground as well, so its height at each piece belongs to the sign
+      const sign = pieces.length ? `${terrain};` + pieces.map((p) => `${p.k}${p.x},${p.z},${p.r},${p.c},${streetGround(city, p.x, p.z).toFixed(2)}`).join(";") : "";
+      if (sign === part.sign) return;
+      part.sign = sign;
+      changed = true;
+      part.mesh?.geometry.dispose();
+      if (!part.mesh) {
+        part.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+        part.mesh.castShadow = part.mesh.receiveShadow = true;
+        this.group.add(part.mesh);
+      }
+      part.mesh.visible = pieces.length > 0;
+      part.mesh.geometry = pieces.length ? streetGeometry(pieces, (x, z) => streetGround(city, x, z)) : new THREE.BufferGeometry();
+      if (pieces.length) part.mesh.geometry.computeBoundingSphere();
+    });
+    return changed;
+  }
+
   /** Arrows for growing, null = away. Order as in SkateExt: west, north, east, south. */
   setPulls(city: CityState, cell: number, ext: SkateExt | null): void {
     this.pulls.visible = ext !== null;
@@ -64,7 +100,12 @@ export class SkateparkLayer {
     this.mark.visible = piece !== null;
     if (!piece) return;
     const site = skateSite(city, cell);
-    this.mark.position.set(site.x + piece.x, site.y + 0.06, site.z + piece.z);
+    this.placeMark(piece, site.x + piece.x, site.y + 0.06, site.z + piece.z);
+  }
+
+  private placeMark(piece: SkatePiece, x: number, y: number, z: number): void {
+    this.mark.visible = true;
+    this.mark.position.set(x, y, z);
     this.mark.rotation.y = (piece.r * Math.PI) / 4;
     const shape = SKATE_SHAPES[piece.k];
     const [w, d] = [shape.w / 2 + 0.25, shape.d / 2 + 0.25];
@@ -88,9 +129,9 @@ export class SkateparkLayer {
   sync(city: CityState): boolean {
     const terrain = city.terrainDeltas?.rev ?? 0;
     const parks = city.progress?.skateparks;
-    if (this.seen.services === city.services && this.seen.revision === city.revision && this.seen.terrain === terrain && this.seen.parks === parks) return false;
-    this.seen = { services: city.services, revision: city.revision, terrain, parks };
-    let changed = false;
+    if (this.seen.services === city.services && this.seen.revision === city.revision && this.seen.terrain === terrain && this.seen.parks === parks && this.seen.street === city.progress?.street) return false;
+    this.seen = { services: city.services, revision: city.revision, terrain, parks, street: city.progress?.street };
+    let changed = this.syncStreet(city, terrain);
     const cells = new Set(cellsWith(city.services, ServiceKind.Skatepark));
     for (const [cell, park] of this.parks) {
       if (cells.has(cell)) continue;

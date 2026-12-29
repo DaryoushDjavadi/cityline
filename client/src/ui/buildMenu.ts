@@ -1,8 +1,8 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski";
+export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate";
 
 export interface BuildItem {
   tool: ToolId;
@@ -218,7 +218,6 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Parks, Deko, Erlebnispark, Tourismus, Wahrzeichen sowie Gelände- & Abriss-Werkzeuge.",
     items: [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
-      service("skatepark", ServiceKind.Skatepark, "Skatepark", ["4×4 freie Felder", "Nicht zu steil"], "Selbst mit dem Skateboard fahren und den Park Teil für Teil umbauen: Rampen, Bowl, Rails, Curbs, Treppe.", "Freizeit"),
       { ...service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"), fromRank: 2 },
       service("seaworld", ServiceKind.Seaworld, "Meereswelt", ["4 Fischarten gefangen", "3×3 Felder", "Straße an einer Seite"], undefined, "Freizeit"),
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
@@ -263,6 +262,24 @@ export const BUILD_MENU: BuildCategory[] = [
       service("fp_rail", ServiceKind.FunparkRail, "Rail", ["Auf der Piste drehbar (R)"], "Stahl-Rail für 50-50- und Boardslide-Grinds mit Kombo-Punkten.", "Funpark"),
       service("fp_box", ServiceKind.FunparkBox, "Funbox", ["Auf der Piste drehbar (R)"], "Breite Snowpark-Box für geschmeidige Grinds und Trick-Kombos.", "Funpark"),
       service("fp_pipe", ServiceKind.FunparkPipe, "Halfpipe", ["Auf der Piste drehbar (R)"], "Geschwungene Schnee-Pipe für gewaltige Airs und Backflips.", "Funpark"),
+    ],
+  },
+  {
+    id: "skate",
+    label: "Skaten",
+    icon: "skatepark",
+    blurb: "Ein ganzer Skatepark oder einzelne Rampen, Rails und Kanten überall in der Stadt.",
+    items: [
+      service("skatepark", ServiceKind.Skatepark, "Skatepark", ["4×4 freie Felder", "Nicht zu steil"], "Selbst mit dem Skateboard fahren und den Park Teil für Teil umbauen: Rampen, Bowl, Rails, Curbs, Treppe.", "Skatepark"),
+      ...STREET_KINDS.map((kind): BuildItem => ({
+        tool: `skate_${kind}`,
+        label: SKATE_SHAPES[kind].name,
+        name: SKATE_SHAPES[kind].name,
+        cost: SKATE_SHAPES[kind].cost,
+        group: "In der Stadt",
+        blurb: SKATE_SHAPES[kind].blurb,
+        needs: ["Straße, Parkplatz oder Wiese"],
+      })),
     ],
   },
 ];

@@ -310,6 +310,14 @@ function slabSolid(depth: number, { x0, z0, x1, z1 }: SkateBounds): Solid {
   return s;
 }
 
+/** Pieces standing free in the city, in metres of the world: every corner follows the ground below it. */
+export function streetGeometry(pieces: readonly SkatePiece[], ground: (x: number, z: number) => number): THREE.BufferGeometry {
+  const geometry = join(pieces.map((p) => ({ s: pieceSolid(p.k), color: SKATE_PAINTS[p.c]!.hex, ...pieceTurn(p), x: p.x, y: 0.02, z: p.z })));
+  const at = geometry.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < at.count; i += 1) at.setY(i, at.getY(i) + ground(at.getX(i), at.getZ(i)));
+  return geometry;
+}
+
 /** The whole park as one shape around its middle. */
 export function skateparkGeometry(pieces: readonly SkatePiece[], depth: number, x = 0, z = 0, bounds: SkateBounds = skateBounds()): THREE.BufferGeometry {
   return join([

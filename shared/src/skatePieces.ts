@@ -437,3 +437,34 @@ export const SKATE_PLANS: { id: string; name: string; blurb: string; pieces: Ska
   },
   { id: "leer", name: "Leere Platte", blurb: "Selbst alles aufstellen.", pieces: [] },
 ];
+
+/** The bowl needs a level slab, everything else stands on any street. */
+export const STREET_KINDS: readonly SkateKind[] = SKATE_KINDS.filter((k) => k !== "bowl");
+export const STREET_MAX = 120;
+
+export function cleanStreetPieces(raw: unknown): SkatePiece[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SkatePiece[] = [];
+  for (const entry of raw.slice(0, STREET_MAX)) {
+    const p = entry as Partial<SkatePiece> | null;
+    if (!p || typeof p !== "object" || !STREET_KINDS.includes(p.k as SkateKind)) continue;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || Math.abs(p.x!) > 2000 || Math.abs(p.z!) > 2000) continue;
+    out.push({
+      k: p.k as SkateKind,
+      x: Math.round(p.x! * 100) / 100 || 0,
+      z: Math.round(p.z! * 100) / 100 || 0,
+      r: Number.isInteger(p.r) ? ((p.r! % 8) + 8) % 8 : 0,
+      c: Number.isInteger(p.c) && p.c! >= 0 && p.c! < SKATE_PAINTS.length ? p.c! : 0,
+    });
+  }
+  return out;
+}
+
+/** Is this spot on the piece? Thin rails are hard to hit with a finger, so there is some room around. */
+export function overPiece(p: SkatePiece, x: number, z: number): boolean {
+  const s = SKATE_SHAPES[p.k];
+  const { sin, cos } = pieceTurn(p);
+  const u = (x - p.x) * cos - (z - p.z) * sin;
+  const v = (x - p.x) * sin + (z - p.z) * cos;
+  return Math.abs(u) <= Math.max(0.8, s.w / 2 + 0.2) && Math.abs(v) <= s.d / 2 + 0.4;
+}

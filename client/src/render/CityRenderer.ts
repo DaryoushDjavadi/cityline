@@ -80,6 +80,7 @@ import {
   terrainNoise,
   vertexHeight,
   cityGroundY,
+  streetTop,
   scatterHash as scatter,
   vertexSand,
   waterDir,
@@ -328,6 +329,8 @@ interface Walker {
   vx?: number;
   vz?: number;
   vyaw?: number;
+  /** Height drawn last: behind a ramp the car comes down in a small hop. */
+  vy?: number;
   /** 0.209.1: dropped from the street roster; drives home instead of popping away mid-road. */
   leaving?: boolean;
   /** Wheel spin angle in radians, advanced by travelled distance. */
@@ -4232,7 +4235,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       const between = this.driveHeight(walker.from) + (this.driveHeight(walker.to) - this.driveHeight(walker.from)) * walker.t;
       const front = this.roadTop(cx + reachX, cz + reachZ, false) ?? this.roadTop(cx, cz, false) ?? between;
       const back = this.roadTop(cx - reachX, cz - reachZ, false) ?? this.roadTop(cx, cz, false) ?? between;
-      const y = Math.max(this.roadTop(cx, cz, false) ?? between, (front + back) / 2) + 0.01;
+      let y = Math.max(this.roadTop(cx, cz, false) ?? between, (front + back) / 2) + 0.01;
+      if (this.shown?.progress?.street) {
+        if (walker.vy !== undefined && walker.vy > y && walker.vy < y + 3) y = Math.max(y, walker.vy - Math.min(0.1, this.frameDt) * 5);
+        walker.vy = y;
+      }
       const lean = (front - back) / Math.hypot(2.6, front - back);
       const kind = this.carMeshes.has(walker.kind) ? walker.kind : "sedan";
       const mesh = this.carMeshes.get(kind);
@@ -6437,7 +6444,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!corners) this.roadCorners.set(index, (corners = roadCellCorners(city, cx, cy)));
     const dx = x - (cx + 0.5 - city.width / 2) * CELL_SIZE;
     const dz = z - (cy + 0.5 - city.height / 2) * CELL_SIZE;
-    return roadSurfaceAt(corners, dx, dz) + (pavement ? pavementAt(city, cx, cy, dx, dz) : 0);
+    return roadSurfaceAt(corners, dx, dz) + (pavement ? pavementAt(city, cx, cy, dx, dz) : 0) + streetTop(city, x, z);
   }
 
   private heightOf(index: number): number {
@@ -7774,6 +7781,11 @@ uniform float uRoadDeckSplit;`)
   private funpark!: FunparkLayer;
   readonly skateparks = new SkateparkLayer();
   readonly runEdit = new RunEditLayer();
+
+  /** Free ramps while somebody builds; null shows the saved ones again. */
+  showStreetDraft(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null): void {
+    if (this.skateparks.holdStreet(city, pieces, hand)) this.renderer.shadowMap.needsUpdate = true;
+  }
 
   /** The park as it would look after saving; null shows the saved one again. */
   showSkateDraft(city: CityState, cell: number, pieces: readonly SkatePiece[] | null, ext?: SkateExt): void {

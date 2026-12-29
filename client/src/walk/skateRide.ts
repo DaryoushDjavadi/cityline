@@ -2,11 +2,11 @@
  * Skateboarding: a ride through the skate park and the streets around it.
  * skatePhysics.ts moves the board, skateTricks.ts reads the trick stick, skateCombo.ts counts; here is the figure, the camera and the display.
  */
-import { streetY } from "../render/roadTiles.ts";
+import { streetGround, streetY } from "../render/roadTiles.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
-import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, worldToCell, type CityState, type SkateLine, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
+import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
 import { makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
 import { SKATE_SCALE } from "../render/skateRider.ts";
@@ -51,6 +51,7 @@ export class CitySkateWorld implements SkateWorld {
   private sites: SkateSite[] = [];
   private near: SkateSite | null = null;
   private stamp = "";
+  private free: readonly SkatePiece[] = [];
 
   private parkLines: SkateLine[] = [];
   private around: SkateLine[] = [];
@@ -70,14 +71,17 @@ export class CitySkateWorld implements SkateWorld {
 
   refresh(city: CityState): void {
     const parks = skateSites(city);
-    if (city === this.city && parks.length === this.sites.length && parks.every((p, i) => p === this.sites[i])) return;
-    const stamp = parks.map((p) => `${p.cell}:${p.y}:${JSON.stringify(p.pieces)}`).join("|");
+    const free = streetPieces(city);
+    if (city === this.city && free === this.free && parks.length === this.sites.length && parks.every((p, i) => p === this.sites[i])) return;
+    const stamp = parks.map((p) => `${p.cell}:${p.y}:${JSON.stringify(p.pieces)}`).join("|") + JSON.stringify(free);
     this.city = city;
     this.sites = parks;
+    this.free = free;
     this.near = null;
     if (stamp === this.stamp) return;
     this.stamp = stamp;
     this.parkLines = parks.flatMap((s) => skateLines(s.pieces).map((l) => ({ ax: l.ax + s.x, ay: l.ay + s.y, az: l.az + s.z, bx: l.bx + s.x, by: l.by + s.y, bz: l.bz + s.z })));
+    this.parkLines.push(...streetLines(city, (x, z) => streetGround(city, x, z)));
     this.lines = [...this.parkLines, ...this.around];
   }
 
@@ -112,7 +116,7 @@ export class CitySkateWorld implements SkateWorld {
 
   rough(x: number, z: number): boolean {
     const site = this.site(x, z, 1.2);
-    return !(site !== null) && !this.paved(x, z);
+    return !(site !== null) && !this.paved(x, z) && streetTop(this.city, x, z) === 0;
   }
 
   blocked(x: number, z: number): boolean {
