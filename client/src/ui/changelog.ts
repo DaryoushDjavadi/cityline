@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.268.0",
+    at: "29. Dez 2026, 10:14 Uhr",
+    title: "Feste, Gesten und Gewitter",
+    items: [
+      "Feste feiern: Strandparty, Stadtfest mit Feuerwerk, Weihnachtsmarkt, Konzert, Skate- und Surf-Contest. Du startest sie im Auswahl-Rad oder über die Suche, alle in der Stadt sehen sie.",
+      "Contest: Fahr eine Runde mit. Deine Punkte zählen gegen vier Leute aus der Stadt.",
+      "Lagerfeuer am Strand, kostenlos. Setz dich mit deinen Freunden dazu.",
+      "Gesten zu Fuß: winken, klatschen, tanzen, jubeln, zeigen, hinsetzen. Mit G oder dem Knopf „Geste“.",
+      "Neues Wetter: Gewitter mit Blitz und Donner und dichter Nebel am Morgen.",
+      "Deko, Laternen und Parks: Zieh eine Fläche auf und baue viele auf einmal.",
+    ],
+  },
+  {
     version: "0.267.0",
     at: "29. Dez 2026, 09:38 Uhr",
     title: "Rekorde, Startmarker und Zeitlupe",

@@ -27,7 +27,8 @@ import { personPoseKey as personKey } from "./personKey.ts";
 import { CityFountains } from "./cityFountains.ts";
 import { CityParking, type ParkingNews } from "./cityParking.ts";
 import { buildParkingModel, modelForParking } from "./parkingModel.ts";
-import { viewClimate } from "../game/devPrefs.ts";
+import { viewClimate, withSky } from "../game/devPrefs.ts";
+import type { SkyKind } from "../../../shared/src/climate.ts";
 import {
   CELL_SIZE,
   DIRS,
@@ -50,6 +51,7 @@ import {
   powerOutageBadges,
   utilityOutageBadges,
   waterOutageBadges,
+  festCells,
   isDeco,
   isBeach,
   isBridge,
@@ -111,6 +113,8 @@ import {
   type Climate,
   type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
+import { FestLayer } from "./festLayer.ts";
+import { StormLayer } from "./stormLayer.ts";
 import { CityGreens, buildGreenModels, greenKey } from "./cityGreens.ts";
 import { StreetCrowd, bikeGeometry, cafeGeometry } from "./streetCrowd.ts";
 import { beachVisitors, carsById, streetCars, streetPedestrians, tradeTourists, type PedPurpose, type BeachVisitor, type StreetCar, type StreetPedestrian, type TradeTourist } from "../../../shared/src/people.ts";
@@ -480,7 +484,14 @@ export class CityRenderer {
   /** 0.138.1: one soft light map for the whole city at night (lamps, windows, hubs). */
   private readonly glow = new GlowMap();
   private glowSig = 0;
-  private weatherOverride: Climate["weather"] | null = null;
+  private weatherOverride: SkyKind | null = null;
+  /** Thunderstorm or fog right now. */
+  skyExtra: Climate["extra"] = null;
+  readonly storm = new StormLayer();
+  readonly fests = new FestLayer();
+  private dayExposure = 1;
+  /** Squares kept free of trees for a feast. */
+  private clearing = new Set<number>();
   private frameIndex = 0;
   lastFrameMs = 16;
   private readonly resolution = new AdaptiveResolution();
@@ -1652,7 +1663,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.quality;
   }
 
-  setWeatherOverride(weather: Climate["weather"] | null): void {
+  setWeatherOverride(weather: SkyKind | null): void {
     this.weatherOverride = weather;
     this.climateStamp = "";
   }
@@ -2390,6 +2401,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (service === ServiceKind.SkiLift || service === ServiceKind.Skatepark || isFunparkService(service)) { /* see SkiResortLayer, FunparkLayer and SkateparkLayer */ }
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, isWater(city, index) ? BOAT_SEA_Y : this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
+        if (this.clearing.has(index)) continue;
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
         const kept = this.greenery.recall(index, crowded);
         if (kept) {
@@ -3176,6 +3188,12 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.wobbleMove();
     const climate = viewClimate(this.shown?.tick ?? 0);
     this.applyClimate(climate, target);
+    const tick = this.shown?.tick ?? 0;
+    const flashed = this.storm.flash;
+    this.storm.update(dt, this.skyExtra === "storm", tick, target, this.camPos);
+    if (flashed > 0 || this.storm.flash > 0) this.renderer.toneMappingExposure = this.dayExposure * (1 + this.storm.flash * 0.85);
+    if (this.shown) this.fests.show(this.shown);
+    this.fests.update(dt, this.atmosphere.skyMaterial.uniforms.uNight.value as number, tick, this.camPos);
     this.frameDt = dt;
     this.seaTime += dt;
     this.cityWind.value = this.seaTime;
@@ -3532,9 +3550,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (near < 130) this.treeFade.value.set(near * 0.42, near * 0.68);
     else this.treeFade.value.set(0, 0);
     // 0.166: Subtle atmospheric distance haze that softens the far horizon without washing out near/mid city.
-    this.fog.near = Math.max(210, near * 1.48);
-    this.fog.far = Math.max(780, near * 3.85);
-    if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: [1.8, 7], hazeAmount: 0.42 * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
+    const foggy = this.skyExtra === "fog";
+    this.fog.near = foggy ? (near < 40 ? 4 : near * 0.55) : Math.max(210, near * 1.48);
+    this.fog.far = foggy ? Math.max(100, near * 2.3) : Math.max(780, near * 3.85);
+    if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: foggy ? [near < 40 ? 3 : near * 0.6, Math.max(85, near * 2.5)] : [1.8, 7], hazeWorld: foggy, skyHaze: foggy ? 0.88 : this.skyExtra === "storm" ? 0.45 : 0, hazeAmount: (foggy ? 1.15 : 0.42) * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
       // stylised frame done
     } else if (this.composer && this.renderPass) {
       this.renderPass.camera = camera;
@@ -5533,8 +5552,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private applyClimate(climate: Climate, target: THREE.Vector3): void {
-    const weather = this.weatherOverride ?? climate.weather;
-    const lookClimate = weather === climate.weather ? climate : { ...climate, weather, weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar" };
+    const lookClimate = this.weatherOverride ? withSky(climate, this.weatherOverride) : climate;
+    this.skyExtra = lookClimate.extra;
     this.streetActivity = lookClimate.streetActivity;
     this.bustle = lifeActivity(lookClimate);
     this.rainyWalk = lookClimate.weather === "rain";
@@ -5550,7 +5569,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.atmosphere.sky.position.copy(target);
     this.atmosphere.stars.position.copy(target);
     const biome = this.shown?.gen?.biome ?? "temperate";
-    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${day.toFixed(2)}:${this.quality.level}:${biome}`;
+    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}`;
     if (stamp === this.climateStamp) return;
     this.climateStamp = stamp;
     const stamped = applyLook(
@@ -5588,7 +5607,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     lakeMat.color.setHex(0xffffff).lerp(new THREE.Color(0x284672), nightAmt);
     this.outlineMat.opacity = 0.34 * (1 - nightAmt) + 0.15 * nightAmt;
     this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
-    this.renderer.toneMappingExposure = stamped.exposure;
+    this.dayExposure = this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
     this.rain.visible = lookClimate.weather === "rain";
     this.snowFlakes.visible = lookClimate.weather === "rain";
@@ -7856,6 +7875,8 @@ uniform float uRoadDeckSplit;`)
     }
     let posts = 0;
     for (let index = 0; index < city.posts.length; index += 1) posts = (Math.imul(posts, 31) + city.posts[index]) | 0;
+    const fests = (city.progress?.fests ?? []).flatMap((fest) => festCells(city, fest));
+    this.clearing = new Set(fests);
     const con = city.progress?.construction;
     const conSig = con ? `${con.totalCompleted}:${con.jobs.map((j) => `${j.houseCell}-${j.upgrade}`).join(",")}` : "";
     const rotMap = city.progress?.buildingRot;
@@ -7867,7 +7888,7 @@ uniform float uRoadDeckSplit;`)
         rotSig = rotKeys.map((k) => `${k}:${rotMap[Number(k)]}`).join(",");
       }
     }
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}`;
+    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}`;
   }
 
   private birthScale(index: number): number {

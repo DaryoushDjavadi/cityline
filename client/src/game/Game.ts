@@ -20,6 +20,7 @@ import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
 import { TrainCard } from "../train/trainCard.ts";
 import { TrainRide } from "../train/trainRide.ts";
 import { RaceLayer } from "../render/raceLayer.ts";
+import { FestCard } from "../ui/festCard.ts";
 import { MateArrows, type ArrowMate } from "../ui/mateArrows.ts";
 import { RideReplay, type RidePose } from "../walk/rideReplay.ts";
 import { GHOST_ID, REPLAY_ID } from "../render/peerFigures.ts";
@@ -341,6 +342,13 @@ import {
   mineAutoSmeltRate,
   mineDiscoveredVeinTotal,
   isDeco,
+  bigFest,
+  contestRivals,
+  FEST_INFO,
+  festProblem,
+  type Fest,
+  isSpread,
+  SPREAD_MAX,
   isBeach,
   isFarmAction,
   isHub,
@@ -973,6 +981,22 @@ export class Game {
       this.camera.focusNear(x, z, 150, 0.8, 0);
     },
   });
+  private readonly festCard = new FestCard({
+    city: () => this.city,
+    start: (kind, x, z) => {
+      const result = this.applyLocal({ type: "fest", kind, x, z });
+      if (!result.ok) {
+        this.flash(festProblem(this.city, kind, x, z) ?? "Das geht gerade nicht.");
+        return false;
+      }
+      const fest = this.city.progress?.fests?.at(-1);
+      if (fest && this.looksFromAbove) this.flyToFest(fest);
+      this.flash(kind === "fire" ? "Das Lagerfeuer brennt. Setz dich dazu!" : `${FEST_INFO[kind].name}: Es geht los!`);
+      return true;
+    },
+    stop: (id) => { this.applyLocal({ type: "festEnd", id }); },
+    fly: (fest) => this.flyToFest(fest),
+  });
   private readonly mateArrows = new MateArrows();
   /** Models of the ride that hide during a replay, and what they were before. */
   private readonly curtained = new Map<THREE.Object3D, boolean>();
@@ -1497,6 +1521,7 @@ export class Game {
       onCallPitbike: () => this.startCityPitbike(),
       onCallExcavator: () => this.startCityExcavator(),
       body: () => ({ parent: this.view.stage, avatar: this.ownAvatar() ?? defaultAvatarForSeed(this.myName()) }),
+      gestures: true,
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
       ended: () => {
@@ -1597,6 +1622,15 @@ export class Game {
     this.view.attach(this.raceLayer.group);
     this.placeSigns.groundAt = (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
     this.view.attach(this.placeSigns.group);
+    this.view.attach(this.view.fests.group);
+    this.view.attach(this.view.storm.group);
+    this.view.fests.groundAt = (x, z) => cityGroundY(this.city, x, z);
+    this.view.fests.waterAt = (x, z) => {
+      const at = worldToCell(this.city, x, z);
+      return at !== null && isWater(this.city, cellIndex(this.city, at.x, at.y));
+    };
+    this.view.fests.bang = (distance) => { if (distance < 520 && !this.parkView.isOpen) playSfx("firework"); };
+    this.view.storm.thunder = (delay, near) => { if (!this.parkView.isOpen) window.setTimeout(() => playSfx(near > 0.55 ? "thunder" : "thunderFar"), delay * 1000); };
     this.view.trains.groundAt = (x, z) => cityGroundY(this.city, x, z);
     this.view.trains.roofAt = (x, z) => this.solids.roofAt(x, z);
     this.races = this.makeRaces();
@@ -1727,7 +1761,10 @@ export class Game {
       say: (text) => this.flash(text),
     });
     mountCoinNote(() => this.shop.open());
-    sportGoals.onRide = (values) => void this.races.rode(values);
+    sportGoals.onRide = (values) => {
+      this.rodeContest(values);
+      void this.races.rode(values);
+    };
     sportGoals.onShop = () => this.shop.open("board");
     document.querySelector("#lobby-shop")?.addEventListener("click", () => this.shop.open());
     mountEyeSetting();
@@ -4807,7 +4844,7 @@ export class Game {
       this.seaTap(event);
       return;
     }
-    if (isCityConfirmTool(this.tool)) {
+    if (isCityConfirmTool(this.tool) && !(isSpread(SERVICES[this.tool]) && this.stroke.length > 1)) {
       const target = this.pick(event, "ground") ?? this.anchor;
       if (target) this.placeCityPreview(target);
       return;
@@ -5116,6 +5153,7 @@ export class Game {
         const road = cell && !water && this.city.roads[cellIndex(this.city, cell.x, cell.y)];
         this.placesCard.name({ x: at.x, z: at.z, kind: road ? 2 : 0 });
       } },
+      ...(water ? [] : [{ id: "fest", label: "Feste", image: "fest", note: "Party, Konzert, Lagerfeuer", onPick: () => this.festCard.show(at.x, at.z) }]),
       { id: "photo", label: "Foto", image: "photo", note: "Ohne Anzeigen, mit Album", onPick: () => this.openPhoto() },
       { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
     );
@@ -5148,6 +5186,22 @@ export class Game {
       items.splice(1, 0, { id: "snow", label: "Snowboard", image: "snow", note: "Hier abfahren", onPick: () => this.startSnowboarding(cellIndex(this.city, cell.x, cell.y), false, at) });
     }
     return items;
+  }
+
+  private flyToFest(fest: Fest): void {
+    if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
+    this.camera.focusNear(fest.x, fest.z, fest.kind === "fire" ? 40 : 62, 1, 0);
+  }
+
+  /** In a contest every ride counts against the people of the city. */
+  private rodeContest(values: Readonly<Record<string, number>>): void {
+    const fest = bigFest(this.city);
+    const score = fest && (fest.kind === "skate" || fest.kind === "surf") ? values[`${fest.kind}-points`] ?? 0 : 0;
+    if (!fest || score <= 0) return;
+    const rivals = contestRivals(fest);
+    const place = rivals.filter((rival) => rival.score > score).length + 1;
+    this.flash(place === 1 ? `Contest gewonnen! ${score.toLocaleString("de-DE")} Punkte, ${rivals[0]!.name} holt Platz 2.` : `Contest: Platz ${place} von ${rivals.length + 1} mit ${score.toLocaleString("de-DE")} Punkten. Vor dir: ${rivals[place - 2]!.name} mit ${rivals[place - 2]!.score.toLocaleString("de-DE")}.`);
+    if (place === 1) playSfx("achievement");
   }
 
   /** What the own figure does on a board, bike or the water, as friends see it. Surf and wakeboard need their wave and boat. */
@@ -5571,6 +5625,7 @@ export class Game {
       { title: "Fotoalbum", also: "Bilder Fotos Erinnerung Album", note: "Fotos aus dieser Stadt", run: () => this.album.show() },
       { title: "Orte", also: "Lieblingsort Viertel Straße Name benennen merken Schild", note: "Hinspringen und Namen geben", run: () => this.placesCard.show() },
       { title: "Rennen", also: "Strecke Tore Herausforderung Duell Wette SKATE Punkte Bestzeit Geist", note: "Strecken bauen und gegen Freunde fahren", run: () => this.races.show() },
+      { title: "Feste", also: "Fest Party Strandparty Stadtfest Konzert Weihnachtsmarkt Contest Feuerwerk Lagerfeuer feiern", note: "Etwas feiern", run: () => this.festCard.show(this.camera.target.x, this.camera.target.z) },
       { title: "Rekorde der Stadt", also: "Rekord Bestenliste Highscore beste Punkte Rangliste", note: "Wer am besten fährt", run: () => this.races.showMarks() },
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
@@ -5667,6 +5722,8 @@ export class Game {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
       this.stroke = stroke.cells;
       this.strokeComplete = stroke.complete;
+    } else if (isSpread(SERVICES[this.tool])) {
+      this.stroke = this.rectStroke(this.anchor.x, this.anchor.y, cell.x, cell.y).slice(0, SPREAD_MAX);
     } else if (SERVICES[this.tool]) {
       this.stroke = [cellIndex(this.city, this.anchor.x, this.anchor.y)];
     } else if (BUILDINGS[this.tool as keyof typeof BUILDINGS]) {
@@ -6104,6 +6161,7 @@ export class Game {
     const index = cells[0] ?? 0;
     const kind = SERVICES[this.tool];
     if (kind && isFunparkService(kind)) return { type: "service", index, kind, tune: this.funparkDraft(index, kind).tune };
+    if (kind && cells.length > 1 && isSpread(kind)) return { type: "service", index, kind, cells };
     if (kind) return { type: "service", index, kind, ...(typeof rot === "number" ? { rot } : {}) };
     return { type: "zone", cells, zone: Zone.Residential };
   }
@@ -6449,7 +6507,7 @@ export class Game {
       size,
       name: this.toolLabel(),
       confirmLabel: "Bauen" + costSuffix + woodSuffix,
-      line: reason || hint || ("Passt" + dirNote + ". Woanders tippen verschiebt die Vorschau."),
+      line: reason || hint || ("Passt" + dirNote + (isSpread(sKind) ? ". Ziehen baut mehrere auf einmal." : ". Woanders tippen verschiebt die Vorschau.")),
       tone: reason ? "bad" : hint ? "warn" : "good",
       canRotate: this.cityPlacement.rotatable,
       ...(park && sKind !== ServiceKind.FunparkPipe ? { parts: [{ id: "snap", name: this.funparkSnap ? "Einrasten: an" : "Einrasten: aus", active: this.funparkSnap }] } : {}),
@@ -7374,6 +7432,7 @@ export class Game {
     this.photo?.close();
     this.album?.close();
     this.placesCard?.close();
+    this.festCard?.close();
     if (this.pitbikeRide?.active) {
       this.pitbikeRide.stop(true);
       this.view.setWalking(false);

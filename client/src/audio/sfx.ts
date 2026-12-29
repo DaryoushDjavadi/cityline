@@ -30,7 +30,9 @@ export type Cue =
   /** Sonar of the research boat: the long ping and the short answer of a find. */
   | "sonarPing" | "sonarBlip"
   /** Rocket of a signal bursting in the sky. */
-  | "firework";
+  | "firework"
+  | "thunder"
+  | "thunderFar";
 
 /** Small sounds with a loudness and a side, see foley.ts. */
 export type Sound =

@@ -16,6 +16,14 @@ export const HEAT_DRINK_FACTOR = 1.7;
 
 export type WeatherKind = "clear" | "cloud" | "rain";
 
+export type WeatherExtra = "storm" | "fog";
+/** What the dev menu can order. */
+export type SkyKind = WeatherKind | WeatherExtra;
+
+export const SKY_NAMES: Readonly<Record<SkyKind, string>> = { clear: "Klar", cloud: "Bewölkt", rain: "Regen", storm: "Gewitter", fog: "Nebel" };
+/** The weather that belongs to it. */
+export const skyWeather = (sky: SkyKind): WeatherKind => (sky === "storm" ? "rain" : sky === "fog" ? "cloud" : sky);
+
 export interface Climate {
   tick: number;
   phase: number;
@@ -25,6 +33,8 @@ export interface Climate {
   /** Day-shift window roughly 7–19. */
   isDayShift: boolean;
   weather: WeatherKind;
+  /** Thunder on top of the rain, or fog under the clouds. Only to see and hear. */
+  extra: WeatherExtra | null;
   clock: string;
   weatherLabel: string;
   /** Celsius, same tick as weather and the clock (no second clock). */
@@ -48,6 +58,7 @@ export function climateAt(tick: number): Climate {
   const isNight = hourFloat < 6.5 || hourFloat >= 20.5;
   const isDayShift = hourFloat >= 7 && hourFloat < 19;
   const weather = weatherAt(safe);
+  const extra = extraAt(safe, weather);
   const daylight = daylightCurve(hourFloat);
   const streetActivity = streetActivityAt(hourFloat);
   const rushHour = streetActivity >= 0.85;
@@ -61,7 +72,8 @@ export function climateAt(tick: number): Climate {
     isDayShift,
     weather,
     clock: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
-    weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar",
+    extra,
+    weatherLabel: SKY_NAMES[extra ?? weather],
     tempC,
     hot: tempC >= HOT_C,
     daylight,
@@ -128,6 +140,14 @@ function weatherAt(tick: number): WeatherKind {
   if (roll >= 8) return "rain";
   if (roll >= 5) return "cloud";
   return "clear";
+}
+
+/** Every third rain is a thunderstorm; clouds in the morning are fog now and then. */
+function extraAt(tick: number, weather: WeatherKind): WeatherExtra | null {
+  const period = DAY_TICKS / 4;
+  const bucket = Math.floor(tick / period);
+  if (weather === "rain") return climateHash(bucket * 4099 + 5) % 3 === 0 ? "storm" : null;
+  return weather === "cloud" && bucket % 4 <= 1 && climateHash(bucket * 6151 + 3) % 5 < 2 ? "fog" : null;
 }
 
 /**

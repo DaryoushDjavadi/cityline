@@ -1,4 +1,5 @@
 /** The other players in the room as real figures: on foot, on a board, on the pitbike, each with their own look and a name sign. */
+import { gestureOf, gesturePose } from "../walk/gestures.ts";
 import * as THREE from "three";
 import type { MatePlace } from "../walk/mateCam.ts";
 import { LIFT_PLAYER_SEATS, onSameChair, type LiftModel, type LiftSeat, type SnowboardPosePayload } from "../../../shared/src/index.ts";
@@ -306,7 +307,7 @@ export class PeerFigures {
   update(): void {
     friendSeats.length = 0;
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.lastUpdate) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - this.lastUpdate) / 1000));
     this.lastUpdate = now;
     if (this.peers.size === 0) return;
     const blend = 1 - Math.exp(-dt * 11);
@@ -380,9 +381,14 @@ export class PeerFigures {
       }
       if (peer.walker) {
         const mode = PARKOUR.find((m) => m === pose.trick);
-        if (mode !== peer.doing) peer.stride = 0;
-        peer.doing = mode ?? "";
-        if (mode) {
+        const gesture = mode ? null : gestureOf(pose.trick);
+        const doing = mode ?? gesture ?? "";
+        if (doing !== peer.doing) peer.stride = 0;
+        peer.doing = doing;
+        if (gesture) {
+          peer.stride += dt;
+          gesturePose(peer.walker, gesture, peer.stride, dt);
+        } else if (mode) {
           peer.stride += dt;
           parkourPose(peer.walker, { mode, flip: peer.pitch, time: peer.stride, vy: (pos.y - fromY) / Math.max(dt, 0.001), side: 1, quick: false }, dt);
         } else {

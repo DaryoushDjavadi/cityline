@@ -8,13 +8,14 @@ import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
 import { cleanTrainLine } from "./monorail.ts";
 import { cleanPlace } from "./places.ts";
+import { isFestKind } from "./festState.ts";
 import { cleanLiftName, MORE_RUNS } from "./progressState.ts";
 import { FUNPARK_COLORS } from "./funparkTune.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
 import type { SeaOp } from "./sea.ts";
 import { SEA_ANIMALS, type SeaAnimalKind } from "./seaAnimals.ts";
-import { Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
+import { isSpread, SPREAD_MAX, Zone, type Command, type PublicPlayer, type ServiceId, type SimMeta, type ZoneId } from "./types.ts";
 
 export interface JoinPayload {
   room: string;
@@ -366,6 +367,7 @@ export function parseCommand(raw: unknown): Command | null {
       ...(typeof summitCell === "number" ? { summitCell } : {}),
       ...(typeof liftModel === "number" ? { liftModel } : {}),
       ...(tune ? { tune } : {}),
+      ...(isSpread(command.kind as number) && Array.isArray((raw as { cells?: unknown }).cells) ? { cells: ((raw as { cells: unknown[] }).cells).filter((cell): cell is number => Number.isInteger(cell) && (cell as number) >= 0).slice(0, SPREAD_MAX) } : {}),
     };
   }
   if (command.type === "budget") {
@@ -444,6 +446,11 @@ export function parseCommand(raw: unknown): Command | null {
     if ((command.option as number) < 0 || (command.option as number) > 3) return null;
     return { type: "choose", event: command.event, option: command.option as number };
   }
+  if (command.type === "fest") {
+    const { kind, x, z } = command as { kind?: unknown; x?: unknown; z?: unknown };
+    return isFestKind(kind) && typeof x === "number" && typeof z === "number" && Math.abs(x) <= 1500 && Math.abs(z) <= 1500 ? { type: "fest", kind, x, z } : null;
+  }
+  if (command.type === "festEnd") return Number.isInteger(command.id) ? { type: "festEnd", id: command.id as number } : null;
   if (command.type === "relaxed") {
     if (typeof command.on !== "boolean") return null;
     return { type: "relaxed", on: command.on };
@@ -522,8 +529,9 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "street" || command.type === "train" || command.type === "place") return [];
+  if (command.type === "terraform" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "fest" || command.type === "festEnd") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
+  if (command.type === "service" && command.cells?.length) return command.cells;
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];

@@ -408,6 +408,8 @@ class Engine {
       case "mineStep": this.mineStep(now); break;
       case "sonarPing": this.sonarPing(now); break;
       case "firework": this.firework(now); break;
+      case "thunder": this.thunder(now, 1); break;
+      case "thunderFar": this.thunder(now, 0.45); break;
       case "sonarBlip": this.sonarTone(now, 1890, 0.05, 0.16); break;
       case "skatePop": this.skateKnock(now, 1500, 0.2, 0.045); break;
       case "skateLand": this.skateKnock(now, 720, 0.26, 0.09); break;
@@ -2055,6 +2057,26 @@ class Engine {
     src.connect(filter).connect(amp).connect(this.fxBus);
     src.start(at);
     src.stop(at + 1.35);
+  }
+
+  /** A crack when it is near, then rolling that comes back twice. */
+  private thunder(at: number, near: number): void {
+    const { ctx } = this;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const low = ctx.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.setValueAtTime(near > 0.7 ? 1500 : 260, at);
+    low.frequency.exponentialRampToValueAtTime(near > 0.7 ? 190 : 120, at + 0.4);
+    low.frequency.exponentialRampToValueAtTime(70, at + 4.2);
+    const amp = ctx.createGain();
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.exponentialRampToValueAtTime(0.34 * near, at + (near > 0.7 ? 0.02 : 0.35));
+    for (const [t, v] of [[0.6, 0.12], [1.1, 0.26], [1.8, 0.08], [2.4, 0.15], [4.3, 0.0004]] as const) amp.gain.exponentialRampToValueAtTime(v * near, at + t);
+    src.connect(low).connect(amp).connect(this.fxBus);
+    src.start(at);
+    src.stop(at + 4.4);
   }
 
   /** Soft thump, then crackling that dies away. */

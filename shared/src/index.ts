@@ -72,4 +72,5 @@ export * from "./cloudCode.ts";
 export * from "./wallet.ts";
 export * from "./race.ts";
 export * from "./places.ts";
+export * from "./fests.ts";
 export * from "./marks.ts";
