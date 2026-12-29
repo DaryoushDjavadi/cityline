@@ -139,6 +139,8 @@ interface EngineApi {
   snowboard: (sample: SnowboardAudio | null) => void;
   sound: (sound: Sound, level: number, pan: number) => void;
   loop: (sound: LoopSound, level: number, speed: number) => void;
+  song: (song: number, since: number) => void;
+  songLevel: (loud: number, clear: number) => void;
   mode: (mode: AudioMode) => void;
   apply: (settings: AudioSettings) => void;
   cue: (cue: Cue) => void;
@@ -167,6 +169,7 @@ function ensureEngine(): void {
       engine = mod.createAudioEngine(settings);
       if (lastScene) engine?.scene(lastScene);
       if (lastMode !== "normal") engine?.mode(lastMode);
+      if (record.song >= 0) engine?.song(record.song, (Date.now() - record.start) / 1000);
       if (pendingCue && engine) engine.cue(pendingCue);
       pendingCue = null;
     })
@@ -270,6 +273,18 @@ export function setAudioMode(mode: AudioMode): void {
   if (mode === lastMode) return;
   lastMode = mode;
   engine?.mode(mode);
+}
+
+/** What lies on the record player, and when (Date.now) it was put on: friends hear the same bar. */
+let record = { song: -1, start: 0 };
+export function playRecord(song: number, start = Date.now()): void {
+  if (song === record.song && start === record.start) return;
+  record = { song, start };
+  engine?.song(song, (Date.now() - start) / 1000);
+}
+/** `loud` 0–1, `clear` 0 (next room, only the bass) – 1. */
+export function recordLevel(loud: number, clear: number): void {
+  if (record.song >= 0) engine?.songLevel(loud, clear);
 }
 
 export function updateAudioScene(scene: AudioScene): void {

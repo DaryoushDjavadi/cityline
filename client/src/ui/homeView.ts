@@ -1,14 +1,18 @@
 /** The own home from inside: walking through it, visiting friends and furnishing it from above. */
 import type * as THREE from "three";
 import {
-  FIXED, HELPERS_MAX, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, inPool, roomAt, snapHome,
-  type Home, type HomeKind, type HomePiece, type RoomId, type SnowboardPosePayload,
+  FIXED, HELPERS_MAX, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
+  cleanHomeBall, cleanHomeRoom, type Home, type HomeKind, type HomePiece, type HomeRoom, type RoomId, type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
-import { playSfx, playSound } from "../audio/sfx.ts";
+import { getAudioSettings, playRecord, playSfx, playSound, recordLevel } from "../audio/sfx.ts";
+import { SONGS, songSeconds } from "../audio/songs.ts";
 import { wallet } from "../game/wallet.ts";
 import { hasPaint } from "../render/homeModels.ts";
 import { HomePictures, HomeScene, paintHex, type Cup } from "../render/homeScene.ts";
+import { HomeParty } from "../render/homeParty.ts";
 import { PeerFigures } from "../render/peerFigures.ts";
+import { Ball, barAt, barPower, barWidth, hoopOf, SWEET, throwSpeed, type V3 } from "../walk/hoop.ts";
+import { seatText, seatsOf } from "../walk/homeSeats.ts";
 import { WalkMode } from "./walkMode.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
 
@@ -26,6 +30,8 @@ export interface HomeHost {
   /** Off with something from the garage. */
   ride(kind: HomeRide): void;
   left(): void;
+  /** To the friends in the same home. */
+  tell(act: "room" | "ball" | "party", more?: object): void;
 }
 
 /** In a relayed figure: it walks in the home of this dwelling and not in the city. */
@@ -35,6 +41,8 @@ const RIDES: readonly [HomeRide, string][] = [["car", "Auto fahren"], ["pitbike"
 const TABS: readonly [HomeKind["group"] | "farben" | "freunde", string][] = [["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["garten", "Garten"], ["farben", "Farben"], ["freunde", "Freunde"]];
 const PLACES: readonly [RoomId, string][] = [["living", "Wohnen"], ["bed", "Schlafen"], ["hall", "Flur"], ["garden", "Garten"]];
 const WORDS: Record<string, [on: string, off: string]> = { light: ["Licht aus", "Licht an"], screen: ["Ausschalten", "Einschalten"], fire: ["Feuer aus", "Feuer an"], music: ["Musik aus", "Musik an"], piano: ["Klavier spielen", "Klavier spielen"], punch: ["Boxen", "Boxen"], cat: ["Katze streicheln", "Katze streicheln"] };
+const SWITCHES = new Set(["light", "screen", "fire"]);
+const HOOP_REACH = 11;
 const FLOOR_LOOK = ["#d2a05c", "#6d4534", "#c4644a", "#dcc6a6"];
 const taler = (n: number): string => `<span class="coins">${n.toLocaleString("de-DE")}</span>`;
 const coarse = (): boolean => window.matchMedia("(pointer: coarse)").matches;
@@ -59,9 +67,16 @@ export class HomeView {
   private seen: unknown = null;
   private switching = false;
   private offerWait = 0;
-  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true } | null = null;
+  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; throw?: true } | null = null;
   private wet = false;
-  private song = 0;
+  /** What plays and which lamps are off: the same for everybody in here. */
+  private room = { at: 0, song: -1, start: 0, party: false };
+  private greetAt = 0;
+  private readonly known = new Set<string>();
+  private levelWait = 0;
+  /** Throwing at a basket: the bar runs, then the ball flies. */
+  private hoop: { piece: HomePiece; bar: number | null; streak: number; hits: number; best: number; wait: number } | null = null;
+  private readonly flying = new Map<string, { ball: Ball; name: string }>();
   private saveAt = 0;
   private dirty = false;
   private noteLeft = 0;
@@ -82,6 +97,7 @@ export class HomeView {
       pose: (x, y, z, yaw, pitch) => this.scene?.pose(x, y, z, yaw, pitch),
       rescue: (x, z) => this.freeSpot(x, z),
       pick: (x, y) => this.tapped(x, y),
+      solid: (x, z, y) => (y > WALL_H - 0.2 && roomAt(x, z)?.id !== "garden") || homeBlocked(x, z, this.home.pieces.filter((piece) => homeKind(piece.k)!.h > y - 0.15 && piece.k !== "korb"), 0.12),
       body: () => (this.scene ? { parent: this.scene.people, avatar: host.avatar() } : null),
       gestures: true,
       onOffer: () => this.takeOffer(),
@@ -94,6 +110,8 @@ export class HomeView {
       <div class="hm-places" role="group" aria-label="Ansicht">${PLACES.map(([id, name]) => `<button type="button" data-room="${id}">${name}</button>`).join("")}</div>
       <p class="hm-say" role="status"></p>
       <div class="hm-ring" role="alert" hidden><b></b><button type="button" data-act="let">Aufmachen</button><button type="button" data-act="later">Gerade nicht</button></div>
+      <div class="hm-music" role="dialog" aria-label="Musik" hidden></div>
+      <div class="hm-throw" hidden><b></b><div class="hm-bar"><i></i><u></u></div></div>
       <div class="hm-tools" hidden><b></b><div class="hm-paints"></div><button type="button" data-act="turn">Drehen</button><button type="button" data-act="away">Weg</button></div>
       <div class="hm-shop"><div class="hm-tabs" role="tablist">${TABS.map(([id, name]) => `<button type="button" role="tab" data-tab="${id}">${name}</button>`).join("")}</div>
         <span class="hm-coins"></span><button type="button" class="hm-undo" data-act="undo">Zurück</button><button type="button" class="hm-done" data-act="edit">Fertig</button>
@@ -120,7 +138,12 @@ export class HomeView {
     this.scene = new HomeScene(this.host.renderer, this.host.low(), this.host.avatar());
     this.scene.setNight(this.host.night());
     this.scene.sync(this.home);
-    for (const piece of this.home.pieces) if (homeKind(piece.k)?.use === "music") this.scene.setOn(piece, false);
+    this.room = { at: 0, song: -1, start: 0, party: false };
+    this.known.clear();
+    this.hoop = null;
+    this.flying.clear();
+    this.applyRoom([]);
+    this.paintMusic(false);
     this.scene.decorate(cups, this.home.boards);
     this.peers = new PeerFigures((name) => this.host.sign(name), () => null);
     this.scene.people.add(this.peers.group);
@@ -146,8 +169,11 @@ export class HomeView {
     if (this.editing || this.dirty) return;
     const before = JSON.stringify(this.home);
     if (before === JSON.stringify(home)) return;
+    const name = (piece: HomePiece): string => `${piece.k}|${piece.x}|${piece.z}`;
+    const off = new Set(this.offList().map((i) => name(this.home.pieces[i]!)));
     this.home = structuredClone(home);
     this.scene.sync(this.home);
+    this.applyRoom(this.home.pieces.flatMap((piece, i) => (off.has(name(piece)) ? [i] : [])));
   }
 
   cups(cups: readonly Cup[]): void { this.scene?.decorate(cups, this.home.boards); }
@@ -178,6 +204,14 @@ export class HomeView {
     const { x, z, yaw } = this.walk;
     let best = 1.5;
     this.offered = null;
+    if (this.walk.seat) {
+      this.offered = { rise: true };
+      return this.walk.offer(this.walk.seat.pose === "chair" ? "Aufstehen" : "Hochkommen");
+    }
+    if (this.hoop) {
+      this.offered = { throw: true };
+      return this.walk.offer(this.hoop.bar === null ? "Werfen" : "Loslassen");
+    }
     let text: string | null = null;
     /** Distance to the edge; what lies behind the back counts as farther away. */
     const near = (box: { x0: number; z0: number; x1: number; z1: number }): number => {
@@ -194,10 +228,16 @@ export class HomeView {
     for (const piece of this.home.pieces) {
       const kind = homeKind(piece.k);
       const words = kind?.use && WORDS[kind.use];
-      if (!words) continue;
+      const seat = kind && seatText(kind.id);
+      if (!kind || (!words && !seat && piece.k !== "korb")) continue;
       const half = Math.max(kind.w, kind.d) / 2;
       const d = near({ x0: piece.x - half, x1: piece.x + half, z0: piece.z - half, z1: piece.z + half });
-      if (d < best) { best = d; this.offered = { piece }; text = words[this.scene!.isOn(piece) ? 0 : 1]; }
+      if (d < best) {
+        if (seat && !this.freeSeat(piece)) continue;
+        best = d;
+        this.offered = { piece };
+        text = kind.use === "music" ? "Musik" : words ? words[this.scene!.isOn(piece) ? 0 : 1] : seat ?? "Körbe werfen";
+      }
     }
     if (z > 8.7 && x > -0.4 && x < 1.7 && Math.cos(yaw) < 0) { this.offered = { out: true }; text = "Rausgehen"; }
     if (this.guest) { this.offered = { let: true }; text = `${this.guest.name} hereinlassen`; }
@@ -206,7 +246,9 @@ export class HomeView {
 
   private takeOffer(): void {
     const offer = this.offered;
-    if (offer?.piece) this.use(offer.piece);
+    if (offer?.rise) this.walk.rise();
+    else if (offer?.throw) this.throwBall();
+    else if (offer?.piece) this.use(offer.piece);
     else if (offer?.ride) this.leaveFor(offer.ride);
     else if (offer?.out) this.exit();
     else if (offer?.let) this.letIn();
@@ -240,23 +282,276 @@ export class HomeView {
 
   private use(piece: HomePiece): void {
     const use = homeKind(piece.k)?.use;
-    if (!use || !this.scene) return;
+    if (!this.scene) return;
+    if (seatText(piece.k)) {
+      const seat = this.freeSeat(piece);
+      if (!seat || Math.hypot(seat.x - this.walk.x, seat.z - this.walk.z) > 4) return;
+      this.hoop = null;
+      this.walk.sit(seat);
+      if (piece.k === "whirlpool") playSfx("splash");
+      else playSound("tap");
+      this.offerWait = 0;
+      return;
+    }
+    if (piece.k === "korb") return this.startHoop(piece);
+    if (!use) return;
+    if (use === "music") {
+      if (document.pointerLockElement) document.exitPointerLock();
+      playSound("tap");
+      return this.paintMusic(true);
+    }
     const on = this.scene.use(piece);
+    if (SWITCHES.has(use)) this.shareRoom();
+    if (use === "light" && piece.k === "disco") this.say(on ? "Die Discokugel dreht sich." : "", 2);
     if (use === "piano") playSound("piano");
     else if (use === "punch") playSfx("punch");
     else if (use === "cat") playSound("meow");
     else playSound("tap");
-    if (use === "music") {
-      this.song = 0;
-      // One tune is enough
-      if (on) for (const other of this.home.pieces) if (other !== piece && homeKind(other.k)?.use === "music") this.scene.setOn(other, false);
+  }
+
+  /** The nearest place on it where nobody sits. */
+  private freeSeat(piece: HomePiece): ReturnType<typeof seatsOf>[number] | null {
+    const { x, z } = this.walk;
+    return seatsOf(piece).filter((seat) => !this.peers?.near(seat.x, seat.z, 0.4).length).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0] ?? null;
+  }
+
+  // ------------------------------------------------------------ music and party
+
+  private offList(): number[] {
+    return this.home.pieces.flatMap((piece, i) => (SWITCHES.has(homeKind(piece.k)?.use ?? "") && !this.scene!.isOn(piece) ? [i] : []));
+  }
+
+  private applyRoom(off: readonly number[]): void {
+    const scene = this.scene;
+    if (!scene) return;
+    const { song, start, party } = this.room;
+    let turns = song >= 0;
+    this.home.pieces.forEach((piece, i) => {
+      const use = homeKind(piece.k)?.use ?? "";
+      if (SWITCHES.has(use)) scene.setOn(piece, !off.includes(i));
+      if (use === "music") { scene.setOn(piece, turns); turns = false; }
+    });
+    playRecord(song, start);
+    this.levelWait = 0;
+    const on = party && song >= 0;
+    scene.setParty(on ? SONGS[song]! : null);
+    if (on) scene.party.start(this.home.cell + 1, this.host.low() ? 3 : 5, (x, z) => !homeBlocked(x, z, this.home.pieces, 0.45));
+    else scene.party.stop();
+  }
+
+  /** Own change: for everybody in the home. */
+  private shareRoom(): void {
+    this.room.at = Math.max(this.room.at + 1, Date.now());
+    this.sendRoom();
+  }
+  private sendRoom(): void {
+    const { at, song, start, party } = this.room;
+    this.host.tell("room", { at, song, pos: Math.round(Date.now() - start) / 1000, party, off: this.offList() } satisfies HomeRoom);
+  }
+
+  /** From a friend in the same home. */
+  receive(id: string, name: string, act: string, body: unknown): void {
+    if (!this.scene) return;
+    if (act === "room") {
+      const room = cleanHomeRoom(body);
+      if (!room || room.at <= this.room.at) return;
+      const news = room.party && !this.room.party ? `${name} macht Party!` : room.song >= 0 && room.song !== this.room.song ? `${name} legt „${SONGS[room.song]?.name ?? "Musik"}“ auf.` : "";
+      this.room = { at: room.at, song: SONGS[room.song] ? room.song : -1, start: Date.now() - room.pos * 1000, party: room.party };
+      this.applyRoom(room.off);
+      if (news) this.say(news);
+      this.paintMusic(!this.el(".hm-music").hidden);
+    } else if (act === "ball") {
+      const shot = cleanHomeBall(body);
+      const piece = shot && this.home.pieces[shot.hoop];
+      if (!shot || piece?.k !== "korb") return;
+      const [x, y, z, vx, vy, vz] = shot.ball as [number, number, number, number, number, number];
+      this.flying.set(id, { ball: new Ball({ x, y, z }, { x: vx, y: vy, z: vz }, hoopOf(piece), this.hard), name });
     }
   }
 
+  private play(song: number): void {
+    if (!this.scene) return;
+    this.room.song = song;
+    this.room.start = Date.now();
+    if (song < 0) this.room.party = false;
+    this.applyRoom(this.offList());
+    this.shareRoom();
+    this.paintMusic(true);
+  }
+
+  private setParty(on: boolean): void {
+    this.room.party = on;
+    if (on && this.room.song < 0) {
+      this.room.song = 0;
+      this.room.start = Date.now();
+    }
+    // The mirror ball belongs to it
+    if (on) for (const piece of this.home.pieces) if (piece.k === "disco") this.scene!.setOn(piece, true);
+    this.applyRoom(this.offList());
+    this.shareRoom();
+    if (on) playSfx("achievement");
+    this.paintMusic(true);
+    if (on && !this.home.pieces.some((piece) => piece.k === "disco")) this.say("Mit einer Discokugel wird es noch bunter.", 6);
+  }
+
+  private paintMusic(open: boolean): void {
+    const box = this.el(".hm-music");
+    box.hidden = !open;
+    if (!open) return;
+    const { song, party } = this.room;
+    const others = this.host.friends().length > 0;
+    box.innerHTML = `<header><b>Musik</b><button type="button" data-act="shut" aria-label="Schließen">×</button></header>
+      <div class="hm-songs">${SONGS.map((entry, i) => `<button type="button" data-song="${i}" aria-pressed="${i === song}">${entry.name}</button>`).join("")}</div>
+      <div class="hm-row"><button type="button" class="hm-party" data-act="party" aria-pressed="${party}">${party ? "Party beenden" : "Party machen"}</button>${party && others ? '<button type="button" data-act="invite">Freunde einladen</button>' : ""}${song >= 0 ? '<button type="button" data-act="silence">Musik aus</button>' : ""}</div>
+      ${getAudioSettings().musicOn && !getAudioSettings().muted ? "" : "<p>Musik ist in den Einstellungen ausgeschaltet.</p>"}`;
+  }
+
+  /** Louder close by; from other rooms mostly the bass. One record follows the other. */
+  private frameMusic(dt: number): void {
+    const { room } = this;
+    if (room.song < 0) return;
+    let time = (Date.now() - room.start) / 1000;
+    if (time > songSeconds(room.song) * 2) {
+      room.start += songSeconds(room.song) * 2000;
+      room.song = (room.song + 1) % SONGS.length;
+      time = (Date.now() - room.start) / 1000;
+      this.applyRoom(this.offList());
+      if (!this.el(".hm-music").hidden) this.paintMusic(true);
+    }
+    this.levelWait -= dt;
+    if (this.levelWait <= 0) {
+      this.levelWait = 0.25;
+      const player = this.home.pieces.find((piece) => homeKind(piece.k)?.use === "music");
+      if (!player) return this.play(-1);
+      const { x, z } = this.walk;
+      const far = this.walk.active ? Math.hypot(player.x - x, player.z - z) : 6;
+      const [here, there] = [roomAt(x, z)?.id, roomAt(player.x, player.z)?.id];
+      recordLevel(Math.max(0.16, 0.95 - far / 26), !this.walk.active || here === there ? 1 : here === "garden" ? 0.42 : 0.55);
+    }
+    if (room.party) this.scene!.frameParty(dt, time, HomeParty.ball(this.home.pieces, (piece) => this.scene!.isOn(piece)));
+  }
+
+  // ------------------------------------------------------------ basketball
+
+  private readonly hard = (x: number, z: number): boolean => homeBlocked(x, z, this.home.pieces.filter((piece) => piece.k !== "korb"), 0.12);
+
+  private startHoop(piece: HomePiece): void {
+    const at = hoopOf(piece);
+    this.hoop = { piece, bar: null, streak: 0, hits: 0, best: Number(localStorage.getItem("cityline-korb")) || 0, wait: 0 };
+    // Two steps back if one stands right under it
+    const { walk } = this;
+    if (Math.hypot(walk.x - at.x, walk.z - at.z) < 2.2) {
+      const spot = this.freeSpot(at.x + Math.sin(at.yaw) * 3.6, at.z + Math.cos(at.yaw) * 3.6);
+      if (spot) Object.assign(walk, spot);
+    }
+    walk.yaw = Math.atan2(walk.x - at.x, walk.z - at.z);
+    walk.pitch = 0.2;
+    playSound("tap");
+    this.say(coarse() ? "„Werfen“ antippen, im grünen Feld loslassen. Weggehen beendet." : "E drücken, im grünen Feld noch einmal E. Weggehen beendet.", 6);
+    this.offerWait = 0;
+  }
+
+  /** In front of the chest, a little to the right. */
+  private hand(): V3 {
+    const { x, z, yaw } = this.walk;
+    return { x: x - Math.sin(yaw) * 0.72 + Math.cos(yaw) * 0.26, y: 1.32, z: z - Math.cos(yaw) * 0.72 - Math.sin(yaw) * 0.26 };
+  }
+
+  private throwBall(): void {
+    const { hoop, walk } = this;
+    if (!hoop || hoop.wait > 0) return;
+    if (hoop.bar === null) {
+      hoop.bar = 0;
+      return;
+    }
+    const at = hoopOf(hoop.piece);
+    const from = this.hand();
+    from.y = 1.95;
+    const far = Math.hypot(at.x - from.x, at.z - from.z);
+    const power = barPower(barAt(hoop.bar, hoop.streak), barWidth(far, hoop.streak));
+    // Looking roughly at it is enough
+    const off = Math.atan2(from.x - at.x, from.z - at.z) - walk.yaw;
+    const aside = Math.atan2(Math.sin(off), Math.cos(off));
+    const side = Math.abs(aside) < 0.16 ? 0 : -aside;
+    const speed = throwSpeed(from, at, power, side + (power ? (Math.random() - 0.5) * 0.05 : 0));
+    hoop.bar = null;
+    hoop.wait = 1.1;
+    this.flying.set("", { ball: new Ball(from, speed, at, this.hard), name: "" });
+    walk.gesture("throw");
+    playSfx("whoosh");
+    const index = this.home.pieces.indexOf(hoop.piece);
+    this.host.tell("ball", { hoop: index, ball: [from.x, from.y, from.z, speed.x, speed.y, speed.z].map((n) => Math.round(n * 1000) / 1000) });
+  }
+
+  private frameHoop(dt: number): void {
+    const scene = this.scene!;
+    for (const [id, one] of this.flying) {
+      one.ball.step(dt);
+      scene.ball(id, one.ball.pos, one.ball.time * 7);
+      for (const event of one.ball.events.splice(0)) {
+        if (event === "score") {
+          playSfx("goal");
+          if (id) this.say(`${one.name} trifft!`, 2);
+        } else playSfx("land");
+      }
+      const mine = id === "" ? this.hoop : null;
+      if (mine && one.ball.scored) this.scored(one.ball, mine);
+      if (one.ball.done) {
+        if (mine && !one.ball.scored) mine.streak = 0;
+        this.flying.delete(id);
+        scene.ball(id, null);
+      }
+    }
+    const { hoop } = this;
+    const box = this.el(".hm-throw");
+    if (box.hidden !== !hoop) box.hidden = !hoop;
+    if (!hoop) return scene.ball("hand", null);
+    const at = hoopOf(hoop.piece);
+    const far = Math.hypot(at.x - this.walk.x, at.z - this.walk.z);
+    if (far > HOOP_REACH || !this.home.pieces.includes(hoop.piece) || roomAt(this.walk.x, this.walk.z)?.id !== "garden") {
+      this.hoop = null;
+      return;
+    }
+    hoop.wait = Math.max(0, hoop.wait - dt);
+    if (hoop.bar !== null) hoop.bar += dt;
+    scene.ball("hand", hoop.wait > 0 ? null : this.hand());
+    const wide = barWidth(far, hoop.streak);
+    const bar = box.querySelector<HTMLElement>(".hm-bar")!;
+    bar.style.setProperty("--from", `${(SWEET - wide) * 100}%`);
+    bar.style.setProperty("--wide", `${wide * 200}%`);
+    bar.style.setProperty("--at", `${(hoop.bar === null ? 0 : barAt(hoop.bar, hoop.streak)) * 100}%`);
+    const text = `Treffer ${hoop.hits} · Serie ${hoop.streak} · Rekord ${hoop.best}`;
+    const word = box.querySelector("b")!;
+    if (word.textContent !== text) word.textContent = text;
+  }
+
+  private scored(ball: Ball, hoop: NonNullable<HomeView["hoop"]>): void {
+    if (this.counted === ball) return;
+    this.counted = ball;
+    hoop.hits += 1;
+    hoop.streak += 1;
+    if (hoop.streak > hoop.best) {
+      hoop.best = hoop.streak;
+      localStorage.setItem("cityline-korb", String(hoop.best));
+    }
+    // Every fifth hit in a row pays
+    if (hoop.streak % 5 === 0) {
+      const got = wallet.earn("trick", Math.min(10, hoop.streak));
+      playSfx("achievement");
+      this.say(got > 0 ? `${hoop.streak} am Stück! +${got} Taler` : `${hoop.streak} am Stück!`, 3);
+    } else this.say(ball.touched ? "Drin!" : "Glatt durchs Netz!", 1.6);
+  }
+  private counted: Ball | null = null;
+
   private tapped(x: number, y: number): boolean {
+    if (this.hoop) {
+      this.throwBall();
+      return false;
+    }
+    if (!this.el(".hm-music").hidden) this.paintMusic(false);
     const piece = this.scene?.pick(x, y, this.host.canvas.getBoundingClientRect(), this.home.pieces, 7);
     if (piece) this.use(piece);
-    return false;
+    return homeKind(piece?.k ?? "")?.use === "music";
   }
 
   // ------------------------------------------------------------ furnishing
@@ -266,6 +561,9 @@ export class HomeView {
     if (!scene || on === scene.editing || (on && !this.may)) return;
     this.sure = "";
     this.choose(null);
+    this.hoop = null;
+    this.paintMusic(false);
+    const off = this.offList();
     if (on) {
       const { x, z, yaw } = this.walk;
       this.switching = true;
@@ -278,6 +576,7 @@ export class HomeView {
       this.say(coarse() ? "Möbel antippen und schieben · zwei Finger drehen und zoomen" : "Möbel ziehen · R drehen · Entf weg · rechte Maustaste dreht die Ansicht");
     }
     scene.setEditing(on);
+    this.applyRoom(off);
     if (!on) {
       this.flushSave();
       this.toWalk(this.back.x, this.back.z, this.back.yaw);
@@ -391,11 +690,19 @@ export class HomeView {
 
   private click(button: HTMLButtonElement | null): void {
     if (!button) return;
-    const { act, tab, room, piece, paint, wall, floor, friend } = button.dataset;
+    const { act, tab, room, piece, paint, wall, floor, friend, song } = button.dataset;
     if (act === "edit") this.setEditing(!this.editing);
     else if (act === "out") this.exit();
     else if (act === "let") this.letIn();
     else if (act === "later") { this.guest = null; this.paintGuest(); }
+    else if (act === "shut") this.paintMusic(false);
+    else if (act === "party") this.setParty(!this.room.party);
+    else if (act === "silence") this.play(-1);
+    else if (act === "invite") {
+      this.host.tell("party");
+      this.say("Einladung ist raus.");
+      button.hidden = true;
+    } else if (song) this.play(Number(song));
     else if (friend) this.trust(friend);
     else if (act === "turn") this.turn();
     else if (act === "away") this.away();
@@ -483,11 +790,19 @@ export class HomeView {
 
   // ------------------------------------------------------------ friends
 
-  friend(pose: SnowboardPosePayload, avatar: AvatarConfig | null): void { this.peers?.set({ ...pose, gear: "walk", trick: pose.trick.split("@")[1] ? `@${pose.trick.split("@")[1]}` : "" }, avatar); }
-  friendGone(id: string): void { this.peers?.remove(id); }
+  friend(pose: SnowboardPosePayload, avatar: AvatarConfig | null): void {
+    if (!this.known.has(pose.playerId)) {
+      // Somebody came in: they should hear and see the same
+      this.known.add(pose.playerId);
+      if (this.room.at > 0) this.greetAt = performance.now() + 600 + Math.random() * 900;
+    }
+    this.friendAt(pose, avatar);
+  }
+  private friendAt(pose: SnowboardPosePayload, avatar: AvatarConfig | null): void { this.peers?.set({ ...pose, gear: "walk", trick: pose.trick.split("@")[1] ? `@${pose.trick.split("@")[1]}` : "" }, avatar); }
+  friendGone(id: string): void { this.known.delete(id); this.peers?.remove(id); }
   /** The own figure for the others, null while it is not on its feet. */
   get figure(): { x: number; y: number; z: number; yaw: number; trick: string } | null {
-    return this.walk.active ? { x: this.walk.x, y: homeGround(this.walk.x, this.walk.z), z: this.walk.z, yaw: this.walk.facing, trick: `${HOME_TAG}${this.home.cell}${this.walk.move.trick}` } : null;
+    return this.walk.active ? { x: this.walk.x, y: this.walk.seat?.y ?? homeGround(this.walk.x, this.walk.z), z: this.walk.z, yaw: this.walk.facing, trick: `${HOME_TAG}${this.home.cell}${this.walk.move.trick}` } : null;
   }
 
   // ------------------------------------------------------------ frame
@@ -510,7 +825,12 @@ export class HomeView {
       this.guest = null;
       this.paintGuest();
     }
-    this.playSong(dt);
+    if (this.greetAt && performance.now() > this.greetAt) {
+      this.greetAt = 0;
+      this.sendRoom();
+    }
+    this.frameMusic(dt);
+    this.frameHoop(dt);
     if (this.peers) {
       this.peers.eye.copy(this.scene!.camera.position);
       this.peers.update();
@@ -524,16 +844,6 @@ export class HomeView {
     scene.render();
   }
 
-  private playSong(dt: number): void {
-    const player = this.home.pieces.find((piece) => homeKind(piece.k)?.use === "music" && this.scene!.isOn(piece));
-    if (!player) return;
-    this.song -= dt;
-    if (this.song > 0) return;
-    this.song = 4.8;
-    const far = this.walk.active ? Math.hypot(player.x - this.walk.x, player.z - this.walk.z) : 6;
-    playSound("record", Math.max(0.12, 1 - far / 18));
-  }
-
   exit(): void {
     if (!this.active) return;
     this.close();
@@ -543,6 +853,9 @@ export class HomeView {
   private close(): void {
     this.flushSave();
     this.active = false;
+    this.greetAt = 0;
+    playRecord(-1, 0);
+    this.flying.clear();
     this.switching = true;
     this.walk.exit();
     this.switching = false;

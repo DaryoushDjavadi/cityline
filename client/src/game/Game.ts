@@ -7769,6 +7769,8 @@ export class Game {
   private wavesAt = 0;
 
   private liftInviteAt = 0;
+  /** A friend celebrates at home. */
+  private partyCall: { name: string; cell: number; at: number } | null = null;
 
   /** A friend rides up with a free place beside them, or is down in a mine: join with one tap, no matter how far they are. */
   private offerCompany(time: number): void {
@@ -7791,6 +7793,15 @@ export class Game {
       showCoopInvite({ key: `call:${Math.round(call.at)}`, text: `${call.name} ruft dich`, button: "Hinfliegen", stay: true, join: () => {
         this.called = null;
         this.camera.focusNear(call.x, call.z);
+      } });
+      return;
+    }
+    const party = this.partyCall;
+    if (party && performance.now() - party.at > 25_000) this.partyCall = null;
+    else if (party && !busy) {
+      showCoopInvite({ key: `party:${Math.round(party.at)}`, text: `${party.name} feiert eine Party`, button: "Mitfeiern", stay: true, join: () => {
+        this.partyCall = null;
+        this.enterHome(this.homeAt(party.cell), true);
       } });
       return;
     }
@@ -9321,7 +9332,14 @@ export class Game {
       }
     } else if (body.k === "h") {
       const { act, cell } = body as { act?: unknown; cell?: unknown };
-      if (Number.isInteger(cell)) this.receiveBell(name, act, cell as number);
+      if (!Number.isInteger(cell)) return;
+      if (act === "room" || act === "ball") {
+        if (this.homeView?.active && this.homeView.home.cell === cell) this.homeView.receive(playerId, name, act, body);
+      } else if (act === "party") {
+        this.partyCall = { name, cell: cell as number, at: performance.now() };
+        this.liftInviteAt = 0;
+        playSfx("achievement");
+      } else this.receiveBell(name, act, cell as number);
     } else if (body.k === "m" && typeof body.text === "string") {
       showCoopChip(name, body.text.slice(0, 60), slot, "mile");
     } else if (body.k === "i") {
@@ -11999,6 +12017,9 @@ export class Game {
       sign: nameSign,
       friends: () => (this.mode === "multi" ? this.netPeers.filter((player) => !this.isSelfPlayer(player.id)).map((player) => player.name) : []),
       save: (home) => void this.applyLocal({ type: "home", owner: home.owner, home }),
+      tell: (act, more = {}) => {
+        if (this.mode === "multi") this.socket?.emit("peer", { k: "h", act, cell: this.homeView!.home.cell, ...more });
+      },
       ride: (kind) => {
         const from = this.atHome(this.homeView!.home.cell) ?? undefined;
         if (kind === "pitbike") this.startCityPitbike(from);

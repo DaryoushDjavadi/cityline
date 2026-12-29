@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.287.0",
+    at: "29. Dez 2026, 21:09 Uhr",
+    title: "Party zuhause",
+    items: [
+      "Am Plattenspieler suchst du aus sechs Liedern aus. Alle im Haus hören dasselbe, im Nebenzimmer klingt es dumpfer.",
+      "Party machen: buntes Licht im Takt, Punkte der Discokugel an den Wänden, tanzende Nachbarn. Freunde lädst du mit einem Knopf ein.",
+      "Hinsetzen und hinlegen: Sofa, Sessel, Stühle, Bank, Bett, Liege, Hängematte und Whirlpool. Loslaufen steht wieder auf.",
+      "Körbe werfen im Garten: im grünen Feld loslassen. Serie, Rekord und Taler für je fünf Treffer am Stück.",
+      "Lampen, Fernseher und Feuer sind für alle im Haus gleich an oder aus.",
+      "Handy quer: Die Reiter im Baumenü überlappen nicht mehr.",
+    ],
+  },
+  {
     version: "0.286.0",
     at: "29. Dez 2026, 20:42 Uhr",
     title: "Crossstrecke und Riffe selbst bauen",

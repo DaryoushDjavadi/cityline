@@ -12,6 +12,7 @@
  */
 import type { AudioSettings } from "./settings.ts";
 import { Foley } from "./foley.ts";
+import { Jukebox } from "./songs.ts";
 import type { AudioMode, AudioScene, Cue, ExcavatorAudio, LoopSound, PitbikeAudio, PlaneAudio, RideAudio, SnowboardAudio, Sound, SurfAudio, WakeboardAudio } from "./sfx.ts";
 
 type Ctx = AudioContext;
@@ -114,6 +115,7 @@ class Engine {
   private readonly musicTone: BiquadFilterNode;
   private readonly noise: AudioBuffer;
   private readonly foley: Foley;
+  private jukebox: Jukebox | null = null;
   private readonly brown: AudioBuffer;
   private settings: AudioSettings;
   private scene: AudioScene = {
@@ -242,7 +244,8 @@ class Engine {
     const now = this.ctx.currentTime;
     const master = settings.muted ? 0 : settings.master;
     this.out.gain.setTargetAtTime(master * 0.9, now, 0.25);
-    this.musicBus.gain.setTargetAtTime(settings.musicOn ? settings.music * 0.75 : 0, now, 0.6);
+    this.musicBus.gain.setTargetAtTime(settings.musicOn && !this.jukebox?.playing ? settings.music * 0.75 : 0, now, 0.6);
+    this.records?.gain.setTargetAtTime(settings.musicOn ? settings.music * 1.1 : 0, now, 0.1);
     this.ambBus.gain.setTargetAtTime(settings.ambienceOn ? settings.ambience : 0, now, 0.5);
     this.uiBus.gain.setTargetAtTime(settings.uiOn ? settings.ui * 0.8 : 0, now, 0.05);
     if (settings.muted || master === 0) this.suspendSoon();
@@ -272,6 +275,27 @@ class Engine {
   dispose(): void {
     window.clearInterval(this.timer);
     void this.ctx.close();
+  }
+
+  /** A record is played (-1 = off); the soft music of the city makes room for it. */
+  song(song: number, since: number): void {
+    if (song < 0 && !this.jukebox) return;
+    this.jukebox ??= new Jukebox(this.ctx, this.recordBus(), this.reverbSend, this.noise);
+    this.jukebox.play(song, since);
+    this.jukebox.schedule(this.ctx.currentTime + 1.2);
+    this.apply(this.settings);
+  }
+  songLevel(loud: number, clear: number): void {
+    this.jukebox?.level(loud, clear);
+  }
+  private records: GainNode | null = null;
+  private recordBus(): GainNode {
+    if (!this.records) {
+      this.records = this.ctx.createGain();
+      this.records.gain.value = 0;
+      this.records.connect(this.out);
+    }
+    return this.records;
   }
 
   suspend(): void {
@@ -932,6 +956,7 @@ class Engine {
       this.nextBar += this.barSeconds();
       guard += 1;
     }
+    this.jukebox?.schedule(now + 1.2);
     this.ambientEvents(now);
     this.foley.tidy();
   }
@@ -2194,6 +2219,8 @@ export function createAudioEngine(settings: AudioSettings): {
   snowboard: (sample: SnowboardAudio | null) => void;
   sound: (sound: Sound, level: number, pan: number) => void;
   loop: (sound: LoopSound, level: number, speed: number) => void;
+  song: (song: number, since: number) => void;
+  songLevel: (loud: number, clear: number) => void;
   resume: () => void;
   suspend: () => void;
 } {
@@ -2213,6 +2240,8 @@ export function createAudioEngine(settings: AudioSettings): {
     snowboard: (sample) => engine.snowboard(sample),
     sound: (sound, level, pan) => engine.sound(sound, level, pan),
     loop: (sound, level, speed) => engine.loop(sound, level, speed),
+    song: (song, since) => engine.song(song, since),
+    songLevel: (loud, clear) => engine.songLevel(loud, clear),
     resume: () => engine.resume(),
     suspend: () => engine.suspend(),
   };
