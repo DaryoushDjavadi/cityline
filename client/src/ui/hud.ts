@@ -119,6 +119,7 @@ export type ToolId =
   | "own_strand"
   | "own_berg"
   | "own_stadt"
+  | "own_villa"
   | "wheel"
   | "cityhall"
   | "tvtower"

@@ -12,7 +12,7 @@ const check = (ok: boolean, text: string): void => {
 };
 const old = new Set<number>([ServiceKind.None, ServiceKind.ZooSavanna, ServiceKind.ZooForest, ServiceKind.ZooWater, ServiceKind.ZooPolar, ServiceKind.ZooMeadow,
   // Homes belong to a player, a finished town has none
-  ServiceKind.OwnBungalow, ServiceKind.OwnBeach, ServiceKind.OwnChalet, ServiceKind.OwnTown]);
+  ServiceKind.OwnBungalow, ServiceKind.OwnBeach, ServiceKind.OwnChalet, ServiceKind.OwnTown, ServiceKind.OwnVilla]);
 
 for (const town of SHOW_TOWNS) {
   const report: ShowTownReport = { missing: [] };

@@ -1970,3 +1970,9 @@ body:not(#x) :is(#life-close, #orders-close, #demand-close, #roster-close, #chat
 /* PC: Einstellungen breit genug für Titel und ×, die Eilmeldung lässt dem Tempo-Knopf seinen Platz */
 @media (min-width: 761px) { body #demand { width: 340px; box-sizing: border-box; } #feed-ticker { left: calc(max(16px, env(safe-area-inset-left)) + 48px); } }
 @media (max-width: 760px) and (min-height: 521px) { #build-grids .build-item { height: 144px; } }
+/* Treppe im eigenen Haus: kurz abblenden */
+.hm-veil { position: absolute; inset: 0; background: #2f2630; opacity: 0; pointer-events: none; }
+.hm-veil.on { animation: hm-veil 0.5s ease-out; }
+@keyframes hm-veil { from { opacity: 1; } to { opacity: 0; } }
+.hm-places button[hidden] { display: none; }
+body[data-home="on"] #event-card { display: none !important; }

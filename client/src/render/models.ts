@@ -2446,7 +2446,7 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.Wheel) return { key: "wheel", height: CATALOG.wheel.height };
   if (kind === ServiceKind.CityHall) return { key: "cityhall", height: CATALOG.cityhall.height };
   if (kind === ServiceKind.Tower) return { key: "tvtower", height: CATALOG.tvtower.height };
-  if (isOwnHome(kind)) return { key: OWN_HOME_KEYS[kind - ServiceKind.OwnBungalow]!, height: [5.4, 6.2, 7.8, 10.2][kind - ServiceKind.OwnBungalow]! };
+  if (isOwnHome(kind)) return { key: OWN_HOME_KEYS[kind - ServiceKind.OwnBungalow]!, height: [5.4, 6.2, 7.8, 10.2, 7.9][kind - ServiceKind.OwnBungalow]! };
   if (kind === ServiceKind.Seaworld) return { key: "seaworld", height: CATALOG.seaworld.height };
   if (kind === ServiceKind.Tierpark) return { key: "tierpark", height: CATALOG.tierpark.height };
   if (kind === ServiceKind.Logistics) return { key: "logistics", height: CATALOG.logistics.height };

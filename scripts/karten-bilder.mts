@@ -13,7 +13,7 @@ import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 const OUT = path.resolve("client/public/karten");
 /** Werkzeug → Modell, wo der Name abweicht. */
 const MODEL: Record<string, string> = {
-  own_bungalow: "ownBungalow", own_strand: "ownBeach", own_berg: "ownChalet", own_stadt: "ownTown",
+  own_bungalow: "ownBungalow", own_strand: "ownBeach", own_berg: "ownChalet", own_stadt: "ownTown", own_villa: "ownVilla",
   water: "waterworks", windmill: "windTurbine", solarpark: "solarPark", waveplant: "wavePlant", hydroplant: "hydroPlant", coalplant: "coalPlant", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
   snow_cannon: "snowCannon", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
 };

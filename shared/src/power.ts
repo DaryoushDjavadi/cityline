@@ -89,6 +89,7 @@ const SERVICE_USE: Partial<Record<number, { use: number; as: PowerClass }>> = {
   [ServiceKind.OwnBeach]: { use: 3, as: "home" },
   [ServiceKind.OwnChalet]: { use: 3, as: "home" },
   [ServiceKind.OwnTown]: { use: 3, as: "home" },
+  [ServiceKind.OwnVilla]: { use: 5, as: "home" },
 };
 
 /** What this cell draws when it runs, and which group it belongs to. */
