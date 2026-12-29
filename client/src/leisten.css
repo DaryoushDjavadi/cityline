@@ -1724,3 +1724,7 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
   .surf-hud .surf-board-stick[data-use="dive"] { box-shadow: inset 0 0 0 4px var(--ls-gelb); }
   .surf-hud .surf-board-stick[data-use="dive"] .b { color: var(--ls-gelb); }
 }
+
+.lift-runs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.lift-runs > button { margin: 0; min-height: 44px; }
+.lift-runs > button:last-child:nth-child(odd) { grid-column: 1 / -1; }

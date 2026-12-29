@@ -116,6 +116,8 @@ import {
   canRotateCityCell,
   defaultCityBuildingRot,
   computeSkiRunRoute,
+  liftRuns,
+  MORE_RUNS,
   downhillRot,
   pisteNear,
   runFacts,
@@ -812,12 +814,12 @@ export class Game {
     onSkate: (cell) => this.skateAt(cell),
     onSeaworld: () => this.enterSeaworld(),
     onSkateBuild: (cell) => this.buildSkatepark(cell),
-    onStartSnowboarding: (cell, rideLift) => this.startSnowboarding(cell, rideLift),
+    onStartSnowboarding: (cell, rideLift, run) => this.startSnowboarding(cell, rideLift, undefined, run),
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
     },
-    onShapeRun: (cell) => this.shapeRun(cell),
+    onShapeRun: (cell, run) => this.shapeRun(cell, run),
     onLiftStyle: (cell, style) => {
       this.applyLocal({ type: "liftStyle", index: cell, ...style });
       this.showCell(cellCoords(this.city, cell));
@@ -2903,7 +2905,7 @@ export class Game {
   }
 
   /** 0.207: Launch 3D Snowboard Mode (1P & 3P) from any Sessellift, Berghütte or Verleih. */
-  startSnowboarding(anchorCell: number, rideLift = false, at?: { x: number; z: number }): void {
+  startSnowboarding(anchorCell: number, rideLift = false, at?: { x: number; z: number }, run = 0): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -2918,6 +2920,7 @@ export class Game {
       playerName: profile?.name ?? "Spieler",
       aside: this.besideFriends(),
       rideLift,
+      run,
       startAt: at,
       liftSeats: () => (this.mode === "multi" ? this.view.peerFigures.liftSeats() : []),
       treat: this.skiTreat,
@@ -3110,24 +3113,53 @@ export class Game {
   }
 
   /** Editor for the run of one lift: points on the slope, seen from the valley. */
-  private shapeRun(cell: number): void {
-    const laid = (): RunPoints | null => this.city.services[cell] === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[cell]?.run ?? null : null;
-    if (!laid()) return;
+  private shapeRun(cell: number, run = 0): void {
+    const span = (): { run?: number[]; more?: number[][] } | undefined => this.city.services[cell] === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[cell] : undefined;
+    const laid = (): RunPoints | null => (run > 0 ? span()?.more?.[run - 1] : span()?.run) ?? null;
+    // One more than there are: the player draws a new one
+    const draft = run > 0 && run === (span()?.more?.length ?? 0) + 1;
+    if (!span()?.run || (!draft && !laid()) || (draft && run > MORE_RUNS)) return;
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
     this.setTool("inspect");
     this.hud.hideInspect();
-    const route = (): SkiRunRoute => computeSkiRunRoute(this.city, cell, true);
-    const lifts = cellsWith(this.city.services, ServiceKind.SkiLift).filter((at) => this.city.progress?.skiLifts?.[at]?.run);
+    const route = (): SkiRunRoute => liftRuns(this.city, cell)[draft ? 0 : run] ?? computeSkiRunRoute(this.city, cell, true);
+    const all = cellsWith(this.city.services, ServiceKind.SkiLift).filter((at) => this.city.progress?.skiLifts?.[at]?.run).flatMap((at) => liftRuns(this.city, at));
     const { summit, valley, upYaw } = route();
+    // A new run leaves both stations on the side the first one does not use
+    const begin = (): RunPoints => {
+      const first = route().path;
+      const across = (x: number, z: number, at: { x: number; z: number }): number => (x - at.x) * Math.cos(upYaw) - (z - at.z) * Math.sin(upYaw);
+      const top = across(first.x[first.x.length - 1]!, first.z[first.z.length - 1]!, summit) > 0 ? -18 : 18;
+      const low = across(first.x[0]!, first.z[0]!, valley) > 0 ? -18 : 18;
+      return [summit.x + Math.cos(upYaw) * top, summit.z - Math.sin(upYaw) * top, 0, valley.x + Math.cos(upYaw) * low, valley.z - Math.sin(upYaw) * low, 0];
+    };
+    const open = laid() ?? begin();
     const spot = new THREE.Vector3();
     const onScreen = (at: THREE.Vector3): { x: number; y: number } | null => {
       const rect = this.canvas.getBoundingClientRect();
       spot.copy(at).project(this.camera.camera);
       return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
     };
-    this.runBuilder.open(laid()!, {
+    this.runBuilder.open(open, {
+      draft,
+      land: (x, z) => {
+        const at = worldToCell(this.city, x, z);
+        if (!at) return false;
+        const i = cellIndex(this.city, at.x, at.y);
+        return !isWater(this.city, i) && !isRoad(this.city, i) && this.city.levels[i] === 0;
+      },
+      build: (points) => {
+        if (!this.applyLocal({ type: "piste", index: cell, points, run }).ok) return false;
+        this.shapeRun(cell, run);
+        this.flash("Neue Piste liegt. Punkte ziehen, Schnee aufschütten oder gleich Probe fahren.");
+        return true;
+      },
+      remove: run > 0 && !draft ? () => {
+        this.applyLocal({ type: "piste", index: cell, points: null, run });
+        this.showCell(cellCoords(this.city, cell));
+      } : null,
       canvas: this.canvas,
       pick: (clientX, clientY) => this.pickWorldPoint(clientX, clientY),
       follow: (points, i, clientX, clientY) => {
@@ -3178,7 +3210,7 @@ export class Game {
         return { knobs, line, metre: this.canvas.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(10, far)) };
       },
       show: (points, chosen) => this.view.runEdit.show(this.city, points, chosen, laid(), this.camera.camera, this.canvas.clientHeight),
-      save: (points) => (this.applyLocal({ type: "piste", index: cell, points }).ok ? laid() : null),
+      save: (points) => (this.applyLocal({ type: "piste", index: cell, points, ...(run ? { run } : {}) }).ok ? laid() : null),
       hold: (end, x, z) => {
         const at = end === "start" ? summit : valley;
         const d = Math.hypot(x - at.x, z - at.z);
@@ -3186,14 +3218,15 @@ export class Game {
         return { x: at.x + (x - at.x) * k, z: at.z + (z - at.z) * k };
       },
       measure: () => runFacts(this.city, route()),
-      ride: () => this.startSnowboarding(cell, false),
+      ride: () => this.startSnowboarding(cell, false, undefined, run),
       close: () => this.showCell(cellCoords(this.city, cell)),
-      lifts: lifts.map((at) => ({ cell: at, name: liftLabel(this.city, at) })),
-      at: lifts.indexOf(cell),
-      go: (next) => this.shapeRun(next),
-      other: (x, z) => lifts.find((at) => at !== cell && pisteNear(computeSkiRunRoute(this.city, at, true), x, z).dist < 9) ?? -1,
+      lifts: all.map((at) => ({ name: liftLabel(this.city, at.liftCell) + (all.some((other) => other.liftCell === at.liftCell && other.run) ? ` · Piste ${(at.run ?? 0) + 1}` : "") })),
+      at: all.findIndex((at) => at.liftCell === cell && (at.run ?? 0) === run),
+      go: (next) => this.shapeRun(all[next]!.liftCell, all[next]!.run ?? 0),
+      other: (x, z) => all.findIndex((at) => (at.liftCell !== cell || (at.run ?? 0) !== run) && pisteNear(at, x, z).dist < 9),
     });
-    const points = laid()!;
+    // Drawing needs to see the whole slope: the first run belongs in the picture as well
+    const points = draft ? this.city.progress!.skiLifts![cell]!.run! : open;
     const corners = Array.from({ length: points.length / 3 }, (_, i) => knobAt(this.city, points, i, points));
     const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
     // Looking up the slope from the valley, high enough to see hollows
@@ -8607,7 +8640,7 @@ export class Game {
         ],
         families: [],
         hires: [],
-        skiResort: { cell: index, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}) },
+        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,

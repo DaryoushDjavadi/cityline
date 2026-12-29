@@ -13,6 +13,7 @@ import {
   nextGrind,
   LIFT_MODELS,
   computeSkiRunRoute,
+  liftRuns,
   liftModelOf,
   pisteDownYaw,
   pisteNear,
@@ -95,6 +96,8 @@ export interface SnowboardStartOpts {
   /** Start here on the mountain instead of at the top station. */
   startAt?: { x: number; z: number };
   rideLift?: boolean;
+  /** Which run of the lift, 0 = the first. */
+  run?: number;
   /** Friends sitting on a lift right now. */
   liftSeats?: () => LiftSeat[];
   treat?: SkiTreat | null;
@@ -497,6 +500,7 @@ export class SnowboardRide {
     this.city = city;
     this.opts = opts;
     this.route = computeSkiRunRoute(city, anchorCell);
+    if (opts.run) this.route = liftRuns(city, this.route.liftCell)[opts.run] ?? this.route;
     this.lift = liftModelOf(city, this.route.liftCell);
     this.rope = new RopeLine(city, this.route);
     this.obstacles = collectFunparkObstacles(city);
@@ -551,14 +555,9 @@ export class SnowboardRide {
 
     // Snow-spray & rail-grind spark particle pool
     this.powder = new PowderCloud(scene);
-    this.jumps = planSnowJumps(city, this.route, this.obstacles);
-    this.jumpGroup = buildSnowJumps(city, this.jumps);
-    this.shovelled = this.jumps;
-    this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
+    this.dressRun(city, this.route);
     this.track = new SnowTrack();
-    this.gates = planSnowGates(city, this.route);
-    this.jumpGroup.add(buildSnowGates(city, this.gates));
-    scene.add(this.jumpGroup, this.track.mesh);
+    scene.add(this.jumpGroup!, this.track.mesh);
     const geo = new THREE.IcosahedronGeometry(0.15, 1);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -1213,7 +1212,7 @@ export class SnowboardRide {
     const city = this.city!;
     if (city.revision === this.boardsRevision) return;
     this.boardsRevision = city.revision;
-    const routes = cellsWith(city.services, ServiceKind.SkiLift).map((cell) => computeSkiRunRoute(city, cell, true));
+    const routes = cellsWith(city.services, ServiceKind.SkiLift).flatMap((cell) => liftRuns(city, cell));
     this.boards = routes.map((route) => ({ route, there: runBoards(city, route, routes) }));
   }
 
@@ -1357,7 +1356,7 @@ export class SnowboardRide {
     if (this.grinding || this.reaching || this.pipeRide || this.sinkTimer > 0) return;
     const { side, step, height } = RUN_BOARDS;
     for (const { route, there } of this.boards) {
-      const own = route.liftCell === this.route!.liftCell;
+      const own = route.liftCell === this.route!.liftCell && (route.run ?? 0) === (this.route!.run ?? 0);
       const near = pisteNear(route, this.x, this.z, own ? this.runAt : undefined);
       if (near.dist < side - 1.6 || near.dist > side + 3) continue;
       const k = Math.min(there.length / 2 - 1, Math.max(0, Math.floor(near.along / step)));
@@ -1400,6 +1399,40 @@ export class SnowboardRide {
     }
   }
 
+
+  private dropJumps(): void {
+    if (!this.jumpGroup) return;
+    this.scene?.remove(this.jumpGroup);
+    this.jumpGroup.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+    this.jumpGroup = null;
+  }
+
+  /** Kickers and gates of one run. */
+  private dressRun(city: CityState, route: SkiRunRoute): void {
+    this.shovelled = planSnowJumps(city, route, this.obstacles);
+    this.jumpGroup = buildSnowJumps(city, this.shovelled);
+    this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
+    this.gates = planSnowGates(city, route);
+    this.jumpGroup.add(buildSnowGates(city, this.gates));
+  }
+
+  /** Turned off onto another run: from here on its gates, its kickers and its goal count. */
+  private changeRun(): void {
+    const { city, route, scene } = this;
+    if (!city || !route || !scene || this.busy || this.airborne || this.grinding || this.runDone || pisteNear(route, this.x, this.z).dist < 13) return;
+    // The lift stays the one the rider came up with
+    const next = this.boards.map((board) => board.route).find((other) => other.liftCell === route.liftCell && (other.run ?? 0) !== (route.run ?? 0) && pisteNear(other, this.x, this.z).dist < 7);
+    if (!next) return;
+    this.route = next;
+    this.runAt = pisteNear(next, this.x, this.z).along;
+    this.dropJumps();
+    this.dressRun(city, next);
+    scene.add(this.jumpGroup!);
+    this.gatesHit = this.gateRow = 0;
+    const passed = this.gates.findIndex((gate) => pisteNear(next, gate.x, gate.z).along < this.runAt - 6);
+    this.nextGate = passed < 0 ? this.gates.length : passed;
+    this.showCallout(`PISTE ${(next.run ?? 0) + 1}`);
+  }
 
   /** Metres left on the run. Follows the rider, so a neighbouring bend is not mistaken for this one. */
   private alongRun(): number {
@@ -1444,7 +1477,7 @@ export class SnowboardRide {
       this.score += Math.round(500 * this.pointFactor);
     }
     const time = this.runTime;
-    const key = "cityline-abfahrt2:" + (this.city?.gen?.seed ?? 0) + ":" + r.liftCell;
+    const key = "cityline-abfahrt2:" + (this.city?.gen?.seed ?? 0) + ":" + r.liftCell + (r.run ? "." + r.run : "");
     let best = 0;
     try {
       best = Number(localStorage.getItem(key)) || 0;
@@ -1516,6 +1549,7 @@ export class SnowboardRide {
       this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
       this.sprays = activeSnowCannonSprays(this.city);
       this.readBoards();
+      this.changeRun();
     }
 
     // 1. Optional skippable chairlift ride up to the summit (player seated inside real chair!)
@@ -2493,11 +2527,7 @@ export class SnowboardRide {
 
     if (this.scene) {
       this.scene.remove(this.root);
-      if (this.jumpGroup) {
-        this.scene.remove(this.jumpGroup);
-        this.jumpGroup.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-        this.jumpGroup = null;
-      }
+      this.dropJumps();
       if (this.track) {
         this.scene.remove(this.track.mesh);
         this.track.dispose();

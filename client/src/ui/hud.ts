@@ -38,6 +38,7 @@ import {
   showTownCode,
   biomePreset,
   type ShowTown,
+  MORE_RUNS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { mountIslandMaker } from "./islandMaker.ts";
@@ -346,7 +347,7 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
-  skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
+  skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
@@ -415,10 +416,10 @@ export interface HudControls {
   onSkate?: (cell: number) => void;
   onSkateBuild?: (cell: number) => void;
   onSeaworld?: () => void;
-  onStartSnowboarding?: (cell: number, rideLift?: boolean) => void;
+  onStartSnowboarding?: (cell: number, rideLift?: boolean, run?: number) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
-  onShapeRun?: (cell: number) => void;
+  onShapeRun?: (cell: number, run?: number) => void;
   onLiftStyle?: (cell: number, style: { name?: string; color?: number }) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
@@ -2249,12 +2250,22 @@ export function createHud(events: HudControls): Hud {
             ),
           );
           if (sr.light) {
-            const shape = document.createElement("button");
-            shape.type = "button";
-            shape.className = "fp-snap";
-            shape.textContent = "Piste formen";
-            shape.addEventListener("click", () => events.onShapeRun?.(sr.cell));
-            logiNodes.push(shape);
+            const runs = sr.runs ?? 1;
+            const row = document.createElement("div");
+            row.className = "lift-runs";
+            const add = (text: string, act: () => void): void => {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.className = "fp-snap";
+              button.textContent = text;
+              button.addEventListener("click", act);
+              row.append(button);
+            };
+            logiNodes.push(row);
+            // The big button rides the first run, the others follow here
+            for (let run = 1; run < runs; run += 1) add(`Piste ${run + 1} fahren`, () => events.onStartSnowboarding?.(sr.cell, false, run));
+            if (runs <= MORE_RUNS) add("Neue Piste", () => events.onShapeRun?.(sr.cell, runs));
+            add(runs > 1 ? "Pisten formen" : "Piste formen", () => events.onShapeRun?.(sr.cell));
           }
           if (sr.light) logiNodes.push(liftLightPanel(sr.light, () => events.onLiftLight?.(sr.cell)));
           if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));

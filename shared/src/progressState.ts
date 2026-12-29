@@ -132,7 +132,7 @@ export interface CityProgress {
   /** What stands in each skate park, keyed by its anchor cell (skatePieces.ts). */
   skateparks?: Record<number, SkateparkState>;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
-  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; name?: string; color?: number }>;
+  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -162,6 +162,9 @@ const str = (value: unknown, max = 160): string => (typeof value === "string" ? 
 
 export const LIFT_NAME_MAX = 20;
 
+/** So many runs a lift may have besides its first. */
+export const MORE_RUNS = 3;
+
 /** Name of a lift as the player typed it, without line breaks and the like. */
 export function cleanLiftName(value: unknown): string {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, LIFT_NAME_MAX).trimEnd() : "";
@@ -182,8 +185,11 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
     const name = cleanLiftName((v as { name?: unknown }).name);
     const color = Number((v as { color?: unknown }).color);
     const rawRun = (v as { run?: unknown }).run;
-    const run = Array.isArray(rawRun) && rawRun.length >= 6 && rawRun.length <= 72 && rawRun.length % 3 === 0 && rawRun.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 2000) ? [...(rawRun as number[])] : null;
-    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
+    const isRun = (it: unknown): it is number[] => Array.isArray(it) && it.length >= 6 && it.length <= 72 && it.length % 3 === 0 && it.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 2000);
+    const run = isRun(rawRun) ? [...rawRun] : null;
+    const rawMore = (v as { more?: unknown }).more;
+    const more = Array.isArray(rawMore) ? rawMore.filter(isRun).slice(0, MORE_RUNS).map((it) => [...it]) : [];
+    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(more.length > 0 ? { more } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
     any = true;
   }
   return any ? out : undefined;

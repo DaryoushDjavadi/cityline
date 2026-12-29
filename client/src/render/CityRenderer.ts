@@ -93,6 +93,7 @@ import {
   serviceNearby,
   sampleLiveTerrainHeight,
   computeSkiRunRoute,
+  liftRuns,
   isSkiService,
   activeSnowCannonSprays,
   activeSnowCannonSignature,
@@ -1840,10 +1841,11 @@ gl_Position = projectionMatrix * mvPosition;`,
           z1: route.summit.z,
           rSq: 14 * 14,
         });
-        const { x, z } = route.path;
-        for (let a = 0; a < x.length - 1; a += 8) {
-          const b = Math.min(x.length - 1, a + 8);
-          pisteSegments.push({ x0: x[a]!, z0: z[a]!, x1: x[b]!, z1: z[b]!, rSq: 14 * 14 });
+        for (const { path: { x, z } } of liftRuns(city, i)) {
+          for (let a = 0; a < x.length - 1; a += 8) {
+            const b = Math.min(x.length - 1, a + 8);
+            pisteSegments.push({ x0: x[a]!, z0: z[a]!, x1: x[b]!, z1: z[b]!, rSq: 14 * 14 });
+          }
         }
       } else if (isSkiService(sk)) {
         const p = cellToWorld(city, i % city.width, Math.floor(i / city.width));

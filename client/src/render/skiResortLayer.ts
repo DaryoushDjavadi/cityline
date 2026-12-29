@@ -15,6 +15,8 @@ import {
   cityRotYaw,
   citySnowDepth,
   computeSkiRunRoute,
+  liftRuns,
+  type SkiRunRoute,
   liftLight,
   liftModelOf,
   pisteDownYaw,
@@ -327,7 +329,7 @@ export class SkiResortLayer {
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
         const span = city.progress?.skiLifts?.[i];
-        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.run?.join(",") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
+        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.run?.join(",") ?? "") + (span?.more?.join("+") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i);
         cannonCells.push(i);
@@ -362,11 +364,11 @@ export class SkiResortLayer {
     const lit = piste + "|" + this.lifts.map((lift) => liftLight(city, lift.cell)).join("");
     if (lit !== this.lightSignature) {
       this.lightSignature = lit;
-      withStillTerrain(city, () => this.lights.build(city, this.lifts.map((lift) => ({ route: lift.line.route, stage: liftLight(city, lift.cell) })), activeSnowCannonSprays(city)));
+      withStillTerrain(city, () => this.lights.build(city, this.runs.map((route) => ({ route, stage: liftLight(city, route.liftCell) })), activeSnowCannonSprays(city)));
     }
     if (piste !== this.pisteSignature) {
       this.pisteSignature = piste;
-      withStillTerrain(city, () => this.piste.build(city, this.lifts.map((lift) => lift.line.route), activeSnowCannonSprays(city)));
+      withStillTerrain(city, () => this.piste.build(city, this.runs, activeSnowCannonSprays(city)));
     }
     if (poles !== this.poleSignature) {
       this.poleSignature = poles;
@@ -457,8 +459,11 @@ export class SkiResortLayer {
     this.polesGroup.add(mounds);
   }
 
+  private runs: SkiRunRoute[] = [];
+
   /** Stations, towers and rope as one mesh; chairs and riders come from the shared instances. */
   private buildLifts(city: CityState, cells: number[]): void {
+    this.runs = [];
     this.clearGroup(this.chairGroup);
     this.chairMeshes.clear();
     this.riderMeshes = [];
@@ -486,22 +491,24 @@ export class SkiResortLayer {
       for (let along = 0; along <= route.length; along += CELL_SIZE / 2) {
         for (const across of [-5, 0, 5]) mark(route.valley.x + Math.sin(route.upYaw) * along + Math.cos(route.upYaw) * across, route.valley.z + Math.cos(route.upYaw) * along - Math.sin(route.upYaw) * across);
       }
-      for (let along = 0; along <= route.path.length; along += CELL_SIZE / 2) {
-        for (let side = -PISTE_HALF - 3; side <= PISTE_HALF + 3; side += (PISTE_HALF + 3) / 2) {
-          const at = pistePoint(route, along, side);
-          mark(at.x, at.z);
+      for (const run of liftRuns(city, cell)) {
+        this.runs.push(run);
+        for (let along = 0; along <= run.path.length; along += CELL_SIZE / 2) {
+          for (let side = -PISTE_HALF - 3; side <= PISTE_HALF + 3; side += (PISTE_HALF + 3) / 2) {
+            const at = pistePoint(run, along, side);
+            mark(at.x, at.z);
+          }
         }
+        run.poles.forEach((pole, idx) => {
+          if (cellTaken(city, pole.x, pole.z)) return;
+          const faceYaw = pisteDownYaw(run, pisteNear(run, pole.x, pole.z).along) + Math.PI + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+          this.liftPoles.push({ x: pole.x, y: pole.y, z: pole.z, yaw: faceYaw, plates: idx % 2 === 0 });
+        });
       }
-      route.poles.forEach((pole, idx) => {
-        if (cellTaken(city, pole.x, pole.z)) return;
-        const faceYaw = pisteDownYaw(route, pisteNear(route, pole.x, pole.z).along) + Math.PI + (pole.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
-        this.liftPoles.push({ x: pole.x, y: pole.y, z: pole.z, yaw: faceYaw, plates: idx % 2 === 0 });
-      });
     }
     this.corridor = [...corridor];
     // Where runs meet, the marker poles of one must not stand in the middle of the other
-    const routes = this.lifts.map((lift) => lift.line.route);
-    this.liftPoles = this.liftPoles.filter((pole) => routes.every((route) => pisteNear(route, pole.x, pole.z).dist > PISTE_HALF + 0.8));
+    this.liftPoles = this.liftPoles.filter((pole) => this.runs.every((route) => pisteNear(route, pole.x, pole.z).dist > PISTE_HALF + 0.8));
     used.forEach((count, id) => {
       if (count === 0) return;
       const mesh = new THREE.InstancedMesh(compose(chairFrameParts(id)), this.liftMat, count);

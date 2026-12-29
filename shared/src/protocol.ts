@@ -6,7 +6,7 @@ import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkateExt, cleanSkatePieces } from "./skatePieces.ts";
 import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
-import { cleanLiftName } from "./progressState.ts";
+import { cleanLiftName, MORE_RUNS } from "./progressState.ts";
 import { FUNPARK_COLORS } from "./funparkTune.ts";
 import { TERRAIN_BRUSH_MAX } from "./terraforming.ts";
 import { parseZooOp } from "./zoo.ts";
@@ -387,7 +387,9 @@ export function parseCommand(raw: unknown): Command | null {
   if (command.type === "piste") {
     const raws = (raw as { points?: unknown }).points;
     const points = raws === null ? null : cleanRunPoints(raws);
-    return Number.isInteger(command.index) && (points || raws === null) ? { type: "piste", index: command.index as number, points } : null;
+    const { run } = raw as { run?: unknown };
+    if (run !== undefined && (!Number.isInteger(run) || (run as number) < 0 || (run as number) > MORE_RUNS)) return null;
+    return Number.isInteger(command.index) && (points || raws === null) ? { type: "piste", index: command.index as number, points, ...(run ? { run: run as number } : {}) } : null;
   }
   if (command.type === "funpark") {
     if (!Number.isInteger(command.index)) return null;
