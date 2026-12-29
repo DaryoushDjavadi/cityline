@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { finishInstances } from "./instanceUpload.ts";
 import { compose, type Part } from "./models.ts";
 import { homeShift } from "./constructionLayout.ts";
-import { baseKey, lookKey, variantKey, variantSmoke, type SmokeOutlet } from "./buildingVariants.ts";
+import { baseKey, designKey, lookKey, variantSmoke, type SmokeOutlet } from "./buildingVariants.ts";
 import { CELL_SIZE, ServiceKind, Zone, cellCoords, cellToWorld, cityBuildingRot, cityRotYaw, defaultCityBuildingRot, isRoad, worldToCell, type CityState } from "../../../shared/src/index.ts";
 
 /**
@@ -125,7 +125,7 @@ function chimneyKey(city: CityState, index: number): string | null {
   const plain = city.zones[index] === Zone.Residential && level <= 2 ? "cottage" : city.zones[index] === Zone.Industrial ? (level <= 2 ? "workshop" : level <= 4 ? "factory" : "plant") : null;
   if (plain) {
     const look = city.progress?.looks?.[index];
-    return look ? lookKey(variantKey(plain, index), look) : variantKey(plain, index);
+    return look ? lookKey(designKey(city, index, plain), look) : designKey(city, index, plain);
   }
   if (city.zones[index] === Zone.Lumber) return (city.skills[index] & 0b1000) !== 0 ? "lumberSawmill" : "lumber";
   return null;
@@ -465,6 +465,8 @@ export class AmbientLayer {
   private readonly tint = new THREE.Color();
   private readonly white = new THREE.Color(0xffffff);
   private birdsShown = 1;
+  /** Where the camera is: right in front of it no bird fills the picture. */
+  readonly eye = new THREE.Vector3(0, 1e6, 0);
   private hiddenBalloon: number | null = null;
   private liveBalloons: AmbientBalloonInfo[] = [];
   private readonly tmpProj = new THREE.Vector3();
@@ -578,7 +580,8 @@ export class AmbientLayer {
           const glideCycle = Math.sin(time * 0.85 + k * 2.1 + flock.phase);
           const flapAmp = glideCycle > 0.25 ? 0.22 : 1.0;
           const flap = Math.sin(time * (flock.gull ? 6.2 : 9.5) + k * 1.7) * flapAmp + (glideCycle > 0.25 ? 0.28 : 0.1);
-          const s = flock.gull ? 1.28 : 0.88;
+          const s = (flock.gull ? 1.28 : 0.88) * Math.min(1, Math.max(0, (this.eye.distanceTo(this.dummy.position.set(x, y, z)) - 16) / 24));
+          if (s <= 0) continue;
           const bank = (flock.speed > 0 ? -0.22 : 0.22) + Math.sin(time * 0.9 + k) * 0.08;
           this.dummy.position.set(x, y, z);
           this.dummy.rotation.set(0, heading, bank);

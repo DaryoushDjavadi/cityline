@@ -6,7 +6,8 @@ export interface LookTarget {
   cell: number;
   title: string;
   /** Designs to choose from, 0 = only paint. */
-  forms: number;
+  /** Names of the designs; none for homes of the players. */
+  forms: readonly string[];
   /** Design it stands in while none is chosen. */
   form: number;
   roof: boolean;
@@ -84,12 +85,14 @@ export class LookCard {
 
   private tabs(): readonly [Tab, string][] {
     const { forms, roof } = this.target!;
-    return TABS.filter(([id]) => forms > 0 || id === "wall" || (id === "roof" && roof));
+    return TABS.filter(([id]) => forms.length > 0 || id === "wall" || (id === "roof" && roof));
   }
 
   private commit(): void {
     window.clearTimeout(this.typing);
     this.typing = 0;
+    // The shape it has now stays, whatever would stand here by itself
+    if (this.target!.forms.length > 0 && this.look.form === undefined && cleanLook(this.look)) this.look.form = this.target!.form;
     const look = cleanLook(this.look);
     this.known.add(JSON.stringify(look ?? {}));
     this.hooks.save(this.target!.cell, look);
@@ -118,7 +121,7 @@ export class LookCard {
       const some = pick(LOOK_PAINTS.length);
       this.look = {
         wall: some, roof: (some + 3 + pick(LOOK_PAINTS.length - 6)) % LOOK_PAINTS.length,
-        ...(target.forms > 0 ? { form: pick(target.forms), trim: Math.random() < 0.7 ? pick(2) : 7, top: pick(LOOK_ROOFS.length), awning: Math.random() < 0.5 ? pick(LOOK_PAINTS.length) : -1, balcony: Math.random() < 0.6, ...(look.sign ? { sign: look.sign } : {}) } : {}),
+        ...(target.forms.length > 0 ? { form: pick(target.forms.length), trim: Math.random() < 0.7 ? pick(2) : 7, top: pick(LOOK_ROOFS.length), awning: Math.random() < 0.5 ? pick(LOOK_PAINTS.length) : -1, balcony: Math.random() < 0.6, ...(look.sign ? { sign: look.sign } : {}) } : {}),
       };
       this.commit();
       this.paint();
@@ -129,8 +132,8 @@ export class LookCard {
     } else if (act === "share") {
       const clean = cleanLook(look);
       if (!clean) return;
-      const { sign: _, ...rest } = clean;
-      const count = this.hooks.share(target.cell, rest);
+      const { sign: _, form, ...rest } = clean;
+      const count = this.hooks.share(target.cell, form === undefined || form === target.form ? rest : { ...rest, form });
       button.textContent = count > 0 ? `${count} ${count === 1 ? "Haus" : "Häuser"} gestaltet` : "Keine Nachbarn";
       button.disabled = true;
     } else if (act === "close") this.close();
@@ -141,14 +144,26 @@ export class LookCard {
     return `<div class="fp-swatches">${one("", first, now === undefined, "", " original")}${none ? one("-1", "Keine", now === -1, "", " none") : ""}${LOOK_PAINTS.map((paint, i) => one(String(i), paint.name, now === i, ` style="--c:${hex(paint.hex)}"`)).join("")}</div>`;
   }
 
+  /** First the kind of house, then the ones there are of it. */
+  private shapes(chips: (items: readonly { act: string; value: string | number; label: string; on: boolean }[]) => string): string {
+    const names = this.target!.forms;
+    const now = this.look.form ?? this.target!.form;
+    const kindOf = (name: string): string => { const kind = name.replace(/ \d+$/, ""); return kind === "Form" ? "Klassisch" : kind; };
+    const kinds = [...new Set(names.map(kindOf))];
+    const kind = kindOf(names[now] ?? names[0]!);
+    const same = names.flatMap((name, i) => (kindOf(name) === kind ? [i] : []));
+    const first = kinds.length > 1 ? chips(kinds.map((label) => ({ act: "form", value: label === kind ? now : names.findIndex((name) => kindOf(name) === label), label, on: label === kind }))) : "";
+    return `${first}${same.length > 1 ? chips(same.map((i, n) => ({ act: "form", value: i, label: String(n + 1), on: i === now }))) : ""}`;
+  }
+
   private paint(): void {
     const { target, look, tab } = this;
     if (!target) return;
     const chips = (items: readonly { act: string; value: string | number; label: string; on: boolean }[]): string => `<div class="look-chips">${items.map((item) => `<button type="button" data-act="${item.act}" data-value="${item.value}" aria-pressed="${item.on}">${item.label}</button>`).join("")}</div>`;
     const body = tab === "form"
-      ? `${chips(Array.from({ length: target.forms }, (_, i) => ({ act: "form", value: i, label: `Form ${i + 1}`, on: (look.form ?? target.form) === i })))}${chips([{ act: "balcony", value: "", label: "Balkone", on: look.balcony === true }])}`
+      ? `${this.shapes(chips)}${chips([{ act: "balcony", value: "", label: "Balkone", on: look.balcony === true }])}`
       : tab === "roof"
-        ? `${target.forms > 0 ? chips(LOOK_ROOFS.map((label, i) => ({ act: "top", value: i, label, on: look.top === i }))) : ""}${this.swatches(look.roof, "Wie gebaut")}`
+        ? `${target.forms.length > 0 ? chips(LOOK_ROOFS.map((label, i) => ({ act: "top", value: i, label, on: look.top === i }))) : ""}${this.swatches(look.roof, "Wie gebaut")}`
         : tab === "sign"
           ? `<label class="look-sign"><b>Text auf dem Schild</b><input type="text" maxlength="${LOOK_SIGN_MAX}" autocomplete="off" enterkeyhint="done" placeholder="z. B. EISDIELE"></label>`
           : this.swatches(look[tab], "Wie gebaut", tab === "awning");

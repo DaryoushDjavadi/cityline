@@ -14,7 +14,7 @@ import { myArt } from "../render/artTextures.ts";
 import { AlbumCard, albumCall } from "../ui/albumCard.ts";
 import { PlacesCard } from "../ui/placesCard.ts";
 import { LookCard } from "../ui/lookCard.ts";
-import { baseKey, canPaintRoof, variantCount } from "../render/buildingVariants.ts";
+import { baseKey, canPaintRoof, formName, variantCount } from "../render/buildingVariants.ts";
 import { modelForZone } from "../render/models.ts";
 import { PlaceSigns } from "../render/placeSigns.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
@@ -1258,7 +1258,15 @@ export class Game {
       const cells = this.lookNeighbours(cell);
       if (cells.length === 0) return 0;
       playSfx("place");
-      return this.applyLocal({ type: "look", cells, look }, true).applied.length;
+      // Paint only: every house keeps the shape it has
+      const shapes = new Map<number, number[]>();
+      for (const at of cells) {
+        const form = look.form ?? Number(modelForZone(this.city.zones[at], this.city.levels[at], at, this.city)?.key.split("~")[1] ?? 0);
+        shapes.set(form, [...(shapes.get(form) ?? []), at]);
+      }
+      let count = 0;
+      for (const [form, group] of shapes) count += this.applyLocal({ type: "look", cells: group, look: { ...look, form } }, true).applied.length;
+      return count;
     },
     closed: () => { delete document.body.dataset.looks; },
   });
@@ -7213,7 +7221,7 @@ export class Game {
   private openLook(cell: number): void {
     if (!this.playing || !canLook(this.city, cell)) return;
     const own = this.homeAt(cell);
-    const model = own ? null : modelForZone(this.city.zones[cell], this.city.levels[cell], cell);
+    const model = own ? null : modelForZone(this.city.zones[cell], this.city.levels[cell], cell, this.city);
     const base = model ? baseKey(model.key) : "";
     this.focus = null;
     this.selected = -1;
@@ -7225,7 +7233,7 @@ export class Game {
     this.lookCard.show({
       cell,
       title: own ? homeTitle(own, this.profileId) : zone === Zone.Residential ? "Wohnhaus" : zone === Zone.Commercial ? "Laden" : "Betrieb",
-      forms: model ? variantCount(base) : 0,
+      forms: model ? Array.from({ length: variantCount(base) }, (_, i) => formName(base, i)) : [],
       form: model ? Number(model.key.split("~")[1] ?? 0) : 0,
       roof: own ? canPaintRoof(["ownBungalow", "ownBeach", "ownChalet", "ownTown"][own.kind]!) : true,
     });
