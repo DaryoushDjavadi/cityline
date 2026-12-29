@@ -1,0 +1,14 @@
+/* Einsatz: Karte oben in der Mitte, Löschbild über die ganze Fläche */
+#duty-card { position: fixed; z-index: 62; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 64px); display: grid; min-width: 210px; padding: 7px 16px 9px; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 500 15px/1.25 var(--cl-text); text-align: center; pointer-events: none; translate: -50% 0; }
+#duty-card b { font: 400 19px/1.15 var(--cl-sign); }
+#duty-card i { display: block; height: 8px; margin-top: 6px; border-radius: 4px; overflow: hidden; background: var(--ls-karte-2); }
+#duty-card i[hidden] { display: none; }
+#duty-card u { display: block; height: 100%; background: var(--ls-petrol, #2f9c9c); transform-origin: 0 50%; }
+#duty-card.bad u { background: var(--ls-rot); }
+#duty-hose { position: fixed; inset: 0; z-index: 61; cursor: crosshair; touch-action: none; }
+#duty-hose button { position: absolute; right: calc(env(safe-area-inset-right, 0px) + 12px); top: calc(env(safe-area-inset-top, 0px) + 12px); min-height: 44px; }
+.dh-aim { position: absolute; left: -19px; top: -19px; width: 32px; height: 32px; border: 3px solid #f6ebd9; border-radius: 50%; box-shadow: 0 0 0 2px rgb(91 76 88 / 0.6); pointer-events: none; }
+body.duty-hose .skate-hud, body.duty-hose #sport-goals, body.duty-hose #mini-map { display: none; }
+body.duty-hose #duty-card { top: calc(env(safe-area-inset-top, 0px) + 12px); }
+body.on-duty .sk-say { top: calc(148px + env(safe-area-inset-top, 0px)); }
+@media (max-width: 640px) and (orientation: portrait) { #duty-card { left: 116px; right: 10px; top: calc(env(safe-area-inset-top, 0px) + 82px); min-width: 0; translate: none; } body.duty-hose #duty-card { left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 66px); } body.on-duty .sk-say { top: calc(212px + env(safe-area-inset-top, 0px)); } }

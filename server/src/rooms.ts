@@ -539,6 +539,7 @@ export function attachCityServer(io: Server): {
     let peerWaveAt = 0;
     let peerStreetAt = 0;
     let peerCopAt = 0;
+    let peerHuntAt = 0;
     let peerSkateAt = 0;
     let peerDevAt = 0;
     let peerSignalAt = 0;
@@ -631,6 +632,13 @@ export function attachCityServer(io: Server): {
           peerCopAt = now;
           out = { k: "c", act, x: Math.round((x as number) * 100) / 100, z: Math.round((z as number) * 100) / 100, yaw: Math.round((yaw as number) * 100) / 100 };
         }
+      } else if (body.k === "v") {
+        // A chase by car: the others see the thief and the patrol cars
+        const { cars } = body as { cars?: unknown };
+        if (!Array.isArray(cars) || cars.length > 5 || (cars.length > 0 && now - peerHuntAt < 90)) return;
+        if (!cars.every((car) => Array.isArray(car) && car.length === 4 && car.every((value) => typeof value === "number" && Math.abs(value) < 5000))) return;
+        peerHuntAt = now;
+        out = { k: "v", cars: (cars as number[][]).map((car) => car.map((value) => Math.round(value * 100) / 100)) };
       } else if (body.k === "p") {
         // Who parks where and where it crashed: one player tells, the others show the same
         if (now - peerStreetAt < 900) return;
@@ -1189,7 +1197,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
     };
   }
   // Changes to a skate park are merged, so two may build at once
-  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return { command, blocked: [] };
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle") {

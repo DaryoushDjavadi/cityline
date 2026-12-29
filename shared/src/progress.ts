@@ -12,6 +12,7 @@ import { DAY_TICKS, climateAt } from "./climate.ts";
 import { cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { HAPPY_SMILE, houseHappiness, isWorkplace, nearBeach } from "./people.ts";
 import { nextRand } from "./sim.ts";
+import { stepCalls } from "./calls.ts";
 import { stepOrders } from "./orders.ts";
 import { bigFest, FEST_INFO, festCenter, festCells, festProblem, openFest, stepFests, type FestKind } from "./fests.ts";
 import { stepZoo, zooMood } from "./zoo.ts";
@@ -610,6 +611,7 @@ export function stepProgress(city: CityState): void {
   if (p.effects.length > 0 && p.effects.some((effect) => effect.until <= city.tick)) {
     p.effects = p.effects.filter((effect) => effect.until > city.tick);
   }
+  stepCalls(city, populationOf);
   stepOrders(city);
   stepZoo(city);
   stepSea(city);

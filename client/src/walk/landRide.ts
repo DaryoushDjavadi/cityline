@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { cellIndex, inBounds, isRoad, isWater, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, ServiceKind, type CityState } from "../../../shared/src/index.ts";
 import { loopSound, playSfx, playSound, updatePitbikeAudio } from "../audio/sfx.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
-import { LAND_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
+import { CIVIL_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
 import { PointPool } from "../render/surfWaves.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { BoardStick } from "./boardStick.ts";
@@ -32,6 +32,10 @@ export interface LandRideStart {
   /** Benches, walls and boxes of the city, for the pegs of the BMX. */
   street?: StreetProps;
   onStop: (x: number, z: number, yaw: number) => void;
+  /** A car with a job instead of the own one, index in LAND_CARS. */
+  duty?: number;
+  /** Hit something: 0 … 1, and whether that was another car. */
+  onHit?: (hard: number, car: boolean) => void;
 }
 
 type View = "hinten" | "tief" | "weit" | "oben" | "ich";
@@ -41,7 +45,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 const pickedCar = (): number => {
   try {
-    return Math.max(0, Math.min(LAND_CARS.length - 1, Number(localStorage.getItem(CAR_KEY)) || 0));
+    return Math.max(0, Math.min(CIVIL_CARS.length - 1, Number(localStorage.getItem(CAR_KEY)) || 0));
   } catch {
     return 0;
   }
@@ -208,6 +212,8 @@ export class LandRide {
   private start = { x: 0, z: 0, yaw: 0 };
   private noSnow = 0;
   private hornWait = 0;
+  private siren = false;
+  private sirenWait = 0;
 
   begin(kind: LandKind, opts: LandRideStart): void {
     if (this.active) this.stop(false);
@@ -215,7 +221,9 @@ export class LandRide {
     this.opts = opts;
     this.world = new CityLandWorld(opts.city(), opts.traffic, kind === "bmx" ? opts.street : null);
     this.body = new LandBody(kind);
-    this.model = kind === "car" ? pickedCar() : 0;
+    this.model = opts.duty ?? (kind === "car" ? pickedCar() : 0);
+    this.siren = opts.duty !== undefined;
+    this.sirenWait = 0;
     this.start = opts.at;
     this.body.place(opts.at.x, opts.at.z, opts.at.yaw, this.world);
     this.combo.drop();
@@ -364,6 +372,8 @@ export class LandRide {
       this.buzz(90);
     } else {
       playSound("liftMast", 0.3 + e.hard * 0.7);
+      const ahead = b.speed >= 0 ? 2.2 : -2.2;
+      this.opts!.onHit?.(e.hard, this.opts!.traffic(b.x + Math.sin(b.yaw) * ahead, b.z + Math.cos(b.yaw) * ahead) !== null);
       this.buzz(20 + e.hard * 60);
       if (e.hard > 0.45 && this.combo.drop() > 0) {
         sportGoals.failed();
@@ -425,6 +435,10 @@ export class LandRide {
     const pace = Math.min(1, Math.abs(b.speed) / b.tuning.top);
     const world = this.world!;
     this.hornWait -= dt;
+    if (this.siren && (this.sirenWait -= dt) <= 0) {
+      this.sirenWait = 1.4;
+      playSound("siren", 0.75);
+    }
     if (b.kind === "bmx") {
       if (b.grind) {
         const { m } = b.grind.line;
@@ -440,6 +454,11 @@ export class LandRide {
   }
 
   private horn(): void {
+    if (this.opts?.duty !== undefined) {
+      this.siren = !this.siren;
+      this.sirenWait = 0;
+      return;
+    }
     if (this.hornWait > 0) return;
     this.hornWait = 0.35;
     playSound(this.body.kind === "bmx" ? "bikeBell" : "horn", 0.8);
@@ -661,7 +680,7 @@ export class LandRide {
       <div class="sk-pads">
         <div class="sk-stick" data-r="stick" aria-label="Lenken und Gas"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>
         <div class="sk-right">
-          <button type="button" class="sk-hold" data-a="horn">${kind === "bmx" ? "Klingel" : "Hupe"}</button>
+          <button type="button" class="sk-hold" data-a="horn">${kind === "bmx" ? "Klingel" : this.opts!.duty !== undefined ? "Sirene" : "Hupe"}</button>
           ${kind === "bmx" ? `<div class="sk-stick sk-tricks" data-r="stickR" aria-label="Gewicht: nach unten ziehen und hochschnippen springt, in der Luft zur Seite Tailwhip, nach vorn Barspin"><i></i><span class="t">Barspin</span><span class="l">Whip</span><span class="r">Whip</span><span class="b">Zurück</span></div>` : `
           ${car ? "" : `<button type="button" class="sk-hold" data-h="grab">Grab</button>`}
           <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>`}
@@ -688,10 +707,10 @@ export class LandRide {
     this.stick = new PadStick(this.el.stick!, () => {});
     this.right = this.el.stickR ? new PadStick(this.el.stickR, () => this.flick(this.right?.x ?? 0, this.right?.y ?? 0)) : null;
     hud.addEventListener("contextmenu", (e) => e.preventDefault());
-    sportGoals.begin(kind === "bmx" ? "bmx" : "drive", (design) => this.craft?.wear(design), car ? {
+    sportGoals.begin(kind === "bmx" ? "bmx" : "drive", (design) => this.craft?.wear(design), car && this.opts!.duty === undefined ? {
       label: "Auto",
-      names: LAND_CARS.map((entry) => entry.name),
-      notes: LAND_CARS.map((entry) => (entry.model ? "" : "Offen, Platz für drei Freunde")),
+      names: CIVIL_CARS.map((entry) => entry.name),
+      notes: CIVIL_CARS.map((entry) => (entry.model ? "" : "Offen, Platz für drei Freunde")),
       worn: () => this.model,
       pick: (index) => {
         this.model = index;

@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.282.0",
+    at: "29. Dez 2026, 19:10 Uhr",
+    title: "Einsätze und Entdeckerpass",
+    items: [
+      "Einsätze zum Selbstspielen: Feuer löschen, Verletzte in die Klinik bringen, Diebe jagen",
+      "Fluchtfahrt: Häng die Polizei ab. Wer erwischt wird, sitzt kurz im Gefängnis und kann das Schloss knacken",
+      "Ab und zu brennt es wirklich in der Stadt. Feuerwache, Klinik und Polizei helfen auch ohne dich",
+      "Löschzug, Rettungswagen und Streifenwagen mit Blaulicht und Sirene, auch für deine Freunde zu sehen",
+      "Entdeckerpass: 12 Stempel für alles, was man in Cityline ausprobieren kann, jeder bringt Taler",
+    ],
+  },
+  {
     version: "0.281.0",
     at: "29. Dez 2026, 18:36 Uhr",
     title: "Tagesgeschenk, Glocke und eigene Sticks",

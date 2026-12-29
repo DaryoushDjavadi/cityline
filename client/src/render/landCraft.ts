@@ -9,12 +9,15 @@ import { loft, makeWheel } from "./pitbikeModel.ts";
 import { buildMxHelmet, buildSkateHelmet } from "./riderGear.ts";
 import { poseSitting, type SittingPose } from "./riderRig.ts";
 import { HUE, Yard, type P3 } from "./shipyard.ts";
+import { softDotTexture } from "./softDot.ts";
 
 export interface LandCar {
   name: string;
   /** Model of the city traffic; the convertible is an own one with open seats. */
   model: string | null;
   color: number;
+  /** Only for calls, not in the garage. */
+  duty?: true;
 }
 export const LAND_CARS: readonly LandCar[] = [
   { name: "Cabrio", model: null, color: HUE.brick },
@@ -23,7 +26,42 @@ export const LAND_CARS: readonly LandCar[] = [
   { name: "Pickup", model: "pickup", color: HUE.orange },
   { name: "Kleinwagen", model: "klein", color: HUE.cream },
   { name: "Taxi", model: "taxi", color: 0xffffff },
+  { name: "Löschzug", model: "feuer", color: 0xffffff, duty: true },
+  { name: "Rettungswagen", model: "rtw", color: 0xffffff, duty: true },
+  { name: "Streifenwagen", model: "streife", color: 0xffffff, duty: true },
 ];
+export const CIVIL_CARS = LAND_CARS.filter((car) => !car.duty);
+export const carNamed = (model: string): number => Math.max(0, LAND_CARS.findIndex((car) => car.model === model));
+
+const BLUE_AT: Readonly<Record<string, readonly [side: number, y: number, z: number]>> = { feuer: [0.72, 2.62, 1.95], rtw: [0.72, 2.66, 1.1], streife: [0.42, 1.98, -0.15] };
+/** The blue lamps on the roof flash in turn, with a soft glow. */
+export function blueLights(model: string): { group: THREE.Group; blink: (time: number) => void; dispose: () => void } {
+  const [side, y, z] = BLUE_AT[model] ?? BLUE_AT.streife!;
+  const group = new THREE.Group();
+  const shape = new THREE.BoxGeometry(0.34, 0.16, 0.24);
+  const lamps = [-1, 1].map((s) => {
+    const paint = new THREE.MeshBasicMaterial({ color: 0xbfe0ff, toneMapped: false });
+    const box = new THREE.Mesh(shape, paint);
+    box.position.set(side * s, y, z);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDotTexture(), color: 0x3d8bff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.position.set(side * s, y + 0.1, z);
+    glow.scale.setScalar(1.7);
+    group.add(box, glow);
+    box.visible = glow.visible = false;
+    return { box, paint, glow };
+  });
+  return {
+    group,
+    blink: (time) => lamps.forEach(({ box, glow }, i) => {
+      const beat = (time * 2.1 + i * 0.5) % 1;
+      box.visible = glow.visible = beat < 0.12 || (beat > 0.2 && beat < 0.32);
+    }),
+    dispose: () => {
+      shape.dispose();
+      for (const { paint, glow } of lamps) { paint.dispose(); glow.material.dispose(); }
+    },
+  };
+}
 
 export interface LandPose {
   speed: number;
@@ -238,6 +276,7 @@ export class LandCraft {
   private shift = 0;
   private mood = "";
   private spent = 0;
+  private readonly blue: ReturnType<typeof blueLights> | null = null;
 
   constructor(readonly kind: LandKind, private readonly config: AvatarConfig, model = 0, design = 0) {
     this.model = LAND_CARS[model]?.model && fleetObject(LAND_CARS[model]!.model!) ? model : 0;
@@ -246,6 +285,7 @@ export class LandCraft {
     else if (kind === "bmx") this.buildBmx();
     else this.buildSled();
     this.wear(design);
+    if (kind === "car" && LAND_CARS[this.model]!.duty) this.root.add((this.blue = blueLights(LAND_CARS[this.model]!.model!)).group);
     this.root.traverse((node) => {
       if ((node as THREE.Mesh).isMesh && (node as THREE.Mesh).material !== glass) node.castShadow = true;
     });
@@ -371,6 +411,7 @@ export class LandCraft {
   /** Call after the root got its place and rotation. */
   update(dt: number, pose: LandPose): void {
     this.spent += dt;
+    this.blue?.blink(this.spent);
     const smooth = Math.min(1, dt * 9);
     this.turn += (Math.max(-0.6, Math.min(0.6, -pose.steer * 0.42 + pose.slip * 0.7)) - this.turn) * smooth;
     for (const wheel of this.wheels) {

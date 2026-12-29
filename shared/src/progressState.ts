@@ -9,6 +9,7 @@ import { cleanPlaces, type Place } from "./places.ts";
 import { cleanHomes, type Home } from "./home.ts";
 import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
+import { cleanCalls, type CallBoard } from "./callState.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
@@ -160,6 +161,8 @@ export interface CityProgress {
   routes?: BoatRoute[];
   /** Feasts and camp fires going on (fests.ts). */
   fests?: Fest[];
+  /** Fires, injured people and thieves (calls.ts). */
+  calls?: CallBoard;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
   skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
@@ -299,6 +302,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.homes?.length ? { homes: cleanHomes(p.homes) } : {}),
     ...(p.routes?.length ? { routes: cleanRoutes(p.routes) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
+    ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
