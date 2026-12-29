@@ -64,7 +64,7 @@ export class RunEditLayer {
   private arrow: THREE.Sprite | null = null;
 
   /** Heights are read from the ground as it lies now; a raised point shows its new height already while it is dragged. */
-  show(city: CityState | null, points: RunPoints | null, chosen: number, laid: RunPoints | null, camera: THREE.PerspectiveCamera, high: number, flat: boolean | { names: string[]; path: { x: ArrayLike<number>; z: ArrayLike<number>; yaw: ArrayLike<number> } } = false): void {
+  show(city: CityState | null, points: RunPoints | null, chosen: number, laid: RunPoints | null, camera: THREE.PerspectiveCamera, high: number, flat: boolean | { names: string[]; path: { x: ArrayLike<number>; z: ArrayLike<number>; yaw: ArrayLike<number>; loop?: boolean } } = false): void {
     this.clear();
     if (!city || !points) return;
     const own = typeof flat === "object" ? flat : null;
@@ -81,6 +81,10 @@ export class RunEditLayer {
       const y = sampleLiveTerrainHeight(city, x, z) + 0.6;
       pos.set([x + c, y, z - s, x - c, y, z + s], i * 6);
       if (i < count - 1) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    if (own?.path.loop && count > 2) {
+      const end = (count - 1) * 2;
+      index.push(end, end + 1, 0, end + 1, 1, 0);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));

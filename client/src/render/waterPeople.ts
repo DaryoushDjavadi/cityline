@@ -12,6 +12,7 @@ import { disposeObject3D } from "./dispose3d.ts";
 import { jetskiShape } from "./jetskiModel.ts";
 import { SurfCrew, type NpcSurfer } from "./npcSurf.ts";
 import { WakeCrew } from "./npcWake.ts";
+import { routeLoop } from "../walk/wakeCourse.ts";
 import { buildLifeVest } from "./riderGear.ts";
 import { RiderAnimator } from "./riderRig.ts";
 import { bakeFigure } from "./skiLiftModels.ts";
@@ -118,7 +119,9 @@ export class WaterPeopleLayer {
     const breaks = surf.sims.filter((sim) => !sim.calm);
     const size = people < 20 ? 0 : people < 150 ? 1 : people < 600 ? 2 : 3;
     const land = `${city.gen?.seed ?? 0}:${city.width}x${city.height}`;
-    const key = `${land}|${size}|${breaks.map((sim) => Math.round(sim.spot.originX) + (sim.monster ? "m" : "")).join()}`;
+    const route = city.progress?.routes?.[0];
+    const way = `${land}|${route?.points.join() ?? ""}`;
+    const key = `${way}|${size}|${breaks.map((sim) => Math.round(sim.spot.originX) + (sim.monster ? "m" : "")).join()}`;
     if (key === this.key && breaks.every((sim) => size === 0 || this.crews.some((crew) => crew.sim === sim))) return;
     this.key = key;
     for (const actor of this.actors) this.release(actor);
@@ -126,8 +129,9 @@ export class WaterPeopleLayer {
     const towed = breaks.find((sim) => sim.monster) ?? breaks[0];
     this.crews = size === 0 ? [] : breaks.map((sim, i) => new SurfCrew(sim, i === 0 ? size : Math.min(2, size), sim === towed && size >= 2));
     if (size >= 2) {
-      if (land !== this.loopKey) this.loop = findOpenWaterLoop(city, -1);
-      this.loopKey = land;
+      // They like the round the players laid
+      if (way !== this.loopKey) this.loop = route ? routeLoop(route) : findOpenWaterLoop(city, -1);
+      this.loopKey = way;
       if (this.wake) this.group.remove(this.wake.trail.mesh);
       this.wake = new WakeCrew(this.loop);
       this.wake.trail.mesh.visible = false;

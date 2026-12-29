@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { ITEM_KINDS, SKATE_KINDS, SPECIES } from "../shared/src/index.ts";
+import { ITEM_KINDS, SKATE_KINDS, SPECIES, WAKE_KINDS } from "../shared/src/index.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 
 const OUT = path.resolve("client/public/karten");
@@ -24,6 +24,8 @@ tools.push(...park.map((name) => `pk_${name}`));
 tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map((kind) => `moebel_${kind}`));
 /** Teile für den Skatepark. */
 tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
+/** Hindernisse und Strecke fürs Wakeboard. */
+tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
 tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
 const only = process.argv.slice(2);
@@ -38,7 +40,7 @@ const page = await browser.newPage();
 await page.route("**/karten-leer", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
 await page.goto("http://localhost:5199/karten-leer");
 await page.addScriptTag({ content: "window.__name = (f) => f;" });
-const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
+const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST }) => {
   const load = (url: string) => import(/* @vite-ignore */ url);
   const T = await load("/@id/three");
   const { buildModels } = await load("/src/render/models.ts");
@@ -151,6 +153,14 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
 
   const { pieceGeometry } = await load("/src/render/skateModels.ts");
   const SKATE_LOOK: Record<string, number> = { quarter: 0, vert: 2, spine: 5, bowl: 2, kicker: 1, funbox: 2, pyramid: 5, stairs: 0, rail: 1, slant: 0, rainbow: 5, ledge: 1, pad: 4, bench: 3 };
+  const { wakePieceGeometry } = await load("/src/walk/wakeCourse.ts");
+  const sea = (g) => { const water = new T.Mesh(new T.CylinderGeometry(11, 11, 0.5, 48), new T.MeshStandardMaterial({ color: 0x4fb0b8, roughness: 0.4 })); water.position.y = -0.3; g.add(water); };
+  for (const kind of WAKE_LIST) SCENES[`wake_${kind}`] = (g) => { const piece = new T.Mesh(wakePieceGeometry(kind), vertex); piece.rotation.y = kind === "kicker" || kind === "big" ? Math.PI + 0.5 : 0.95; g.add(piece); };
+  SCENES.wake_route = (g) => {
+    sea(g);
+    for (let i = 0; i < 26; i += 1) { const a = (i / 26) * Math.PI * 2; const dash = new T.Mesh(new T.BoxGeometry(0.45, 0.12, 1.1), new T.MeshStandardMaterial({ color: 0xf6ebd9 })); dash.position.set(Math.sin(a) * 8, 0.05, Math.cos(a) * 6); dash.rotation.y = Math.atan2(Math.cos(a) * 8, -Math.sin(a) * 6); g.add(dash); }
+    for (const [x, z] of [[8, 0], [-8, 0], [0, 6], [0, -6]]) { const buoy = new T.Mesh(new T.SphereGeometry(1.1, 18, 12), new T.MeshStandardMaterial({ color: x === 0 ? 0xf5b83a : 0xd9482c, roughness: 0.5 })); buoy.position.set(x, 0.5, z); g.add(buoy); }
+  };
   for (const [kind, paint] of Object.entries(SKATE_LOOK)) SCENES[`skate_${kind}`] = (g) => { const piece = new T.Mesh(pieceGeometry(kind, paint), vertex); piece.rotation.y = kind === "stairs" ? 0.15 : ["rail", "slant", "rainbow", "ledge", "bench"].includes(kind) ? 1.15 : Math.PI + 0.1; g.add(piece); };
 
   // Auswahl-Rad
@@ -290,7 +300,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
     scene.remove(group);
   }
   return { out, missing };
-}, { tools, MODEL, COATS });
+}, { tools, MODEL, COATS, WAKE_LIST: [...WAKE_KINDS] });
 await browser.close();
 await server.close();
 if (images.missing.length > 0) throw new Error(`Ohne Modell: ${images.missing.join(", ")}`);

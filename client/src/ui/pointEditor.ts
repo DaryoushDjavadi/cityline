@@ -1,6 +1,6 @@
 /**
  * Laying something out on the map with points: tap for the next one, drag to move it, tap the line to put one in
- * between. Races and the monorail use it; each brings its own buttons.
+ * between. Races, boat routes and the monorail use it; each brings its own buttons.
  */
 export interface PointHost {
   canvas: HTMLCanvasElement;
@@ -23,6 +23,8 @@ export abstract class PointEditor<H extends PointHost> {
   protected chosen = -1;
   protected root: HTMLElement | null = null;
   protected busy = false;
+  /** Keys and what they do. */
+  protected readonly keys: Record<string, string> = { Escape: "cancel", Delete: "remove", Backspace: "remove" };
   private drag: { id: number; i: number; x: number; y: number; dx: number; dy: number; moved: boolean; from: number[] } | null = null;
   private tap: { id: number; x: number; y: number } | null = null;
   private readonly fingers = new Set<number>();
@@ -202,7 +204,7 @@ export abstract class PointEditor<H extends PointHost> {
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
-    const act = e.code === "KeyZ" && (e.ctrlKey || e.metaKey) ? "undo" : ({ Escape: "cancel", Delete: "remove", Backspace: "remove" } as Record<string, string>)[e.code];
+    const act = e.code === "KeyZ" && (e.ctrlKey || e.metaKey) ? "undo" : this.keys[e.code];
     if (!act) return;
     void this.act(act);
     e.preventDefault();

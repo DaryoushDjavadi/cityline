@@ -34,6 +34,7 @@ import { applySea } from "./sea.ts";
 import { applyWildlifeCommand } from "./wildlife.ts";
 import { applyTrain, isRail } from "./monorail.ts";
 import { changePlaces } from "./places.ts";
+import { changeRoutes } from "./boatRoutes.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
@@ -406,6 +407,15 @@ export function createCity(width = GRID_SIZE, height = GRID_SIZE, opts: MapGenOp
 
 export function isWater(city: CityState, index: number): boolean {
   return index >= 0 && index < city.terrain.length && city.terrain[index] === 1;
+}
+
+/** Water here and `room` metres around. */
+export function waterAround(city: CityState, x: number, z: number, room: number): boolean {
+  for (const [dx, dz] of [[0, 0], [room, 0], [-room, 0], [0, room], [0, -room]] as const) {
+    const cell = worldToCell(city, x + dx, z + dz);
+    if (!cell || !isWater(city, cellIndex(city, cell.x, cell.y))) return false;
+  }
+  return true;
 }
 
 export { isBeach, isCoastalLand };
@@ -1470,6 +1480,16 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     const progress = ensureProgress(city);
     if (list.length > 0) progress.places = list;
     else delete progress.places;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "route") {
+    const list = changeRoutes(city.progress?.routes ?? [], command.id, command.route, (x, z, room) => waterAround(city, x, z, room));
+    if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    const progress = ensureProgress(city);
+    if (list.length > 0) progress.routes = list;
+    else delete progress.routes;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }

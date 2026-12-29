@@ -1,0 +1,105 @@
+/** Routes for the wakeboard boat: named rounds on the water, each with its own floating obstacles. */
+import { smoothPath, type SmoothPath } from "./smoothPath.ts";
+
+export const WAKE_KINDS = ["kicker", "big", "slider", "rail", "rainbow", "table"] as const;
+export type WakeKind = (typeof WAKE_KINDS)[number];
+
+export interface WakeShape { name: string; blurb: string; length: number; width: number; height: number; ramp: number }
+
+export const WAKE_SHAPES: Record<WakeKind, WakeShape> = {
+  kicker: { name: "Kicker", blurb: "Schwimmende Schanze für Sprünge und Spins.", length: 6.4, width: 4.6, height: 1.9, ramp: 0 },
+  big: { name: "Großer Kicker", blurb: "Lang und hoch: viel Zeit in der Luft für Saltos.", length: 9.6, width: 5.4, height: 2.9, ramp: 0 },
+  slider: { name: "Slider", blurb: "Breite Box zum Rutschen, leichter Einstieg.", length: 15, width: 2.6, height: 0.8, ramp: 3 },
+  rail: { name: "Rail", blurb: "Schmales Rohr mit kurzer Rampe, für genaue Slides.", length: 18, width: 1.7, height: 1.05, ramp: 2.6 },
+  rainbow: { name: "Regenbogen", blurb: "Gebogenes Rail, oben ist der beste Absprung.", length: 17, width: 1.9, height: 2.1, ramp: 0 },
+  table: { name: "Tisch", blurb: "Hoch, gerade und wieder runter: breite Rampe von beiden Seiten.", length: 17, width: 4.4, height: 1.5, ramp: 5 },
+};
+
+export const isKicker = (kind: WakeKind): boolean => kind === "kicker" || kind === "big";
+
+/** Height of the deck at a share of its length. */
+export function deckHeight(kind: WakeKind, along: number): number {
+  if (along < 0 || along > 1) return 0;
+  const shape = WAKE_SHAPES[kind];
+  if (isKicker(kind)) return shape.height * Math.pow(along, 1.5);
+  if (kind === "rainbow") return shape.height * Math.pow(Math.sin(along * Math.PI), 0.8);
+  // Box and rail end at full height, the table comes down again
+  const metres = (kind === "table" ? Math.min(along, 1 - along) : along) * shape.length;
+  const s = Math.min(1, metres / shape.ramp);
+  return shape.height * s * s * (3 - 2 * s);
+}
+
+export interface BoatRoute {
+  id: number;
+  name: string;
+  /** Anchor points x, z, … of a closed round. */
+  points: number[];
+  /** Obstacles: x, z, yaw, kind (index of WAKE_KINDS), … */
+  pieces: number[];
+}
+
+export const ROUTES_MAX = 12;
+export const ROUTE_MIN_POINTS = 3;
+export const ROUTE_MAX_POINTS = 28;
+export const ROUTE_MAX_PIECES = 24;
+export const ROUTE_LENGTH = { min: 150, max: 3200 } as const;
+/** Metres beside the boat's way where the rider passes on a taut rope, and the widest they get. */
+export const ROPE_LANE = 10.8;
+export const ROPE_REACH = 15;
+
+const MAX = 1500;
+const round = (v: number): number => Math.round(v * 100) / 100;
+
+function numbers(raw: unknown, stride: number, most: number): number[] | null {
+  if (!Array.isArray(raw) || raw.length % stride !== 0 || raw.length / stride > most) return null;
+  return raw.every((v) => typeof v === "number" && Math.abs(v) <= MAX) ? (raw as number[]).map(round) : null;
+}
+
+export function cleanRoute(raw: unknown): BoatRoute | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { id, name } = raw as Record<string, unknown>;
+  if (!Number.isInteger(id) || (id as number) < 1 || (id as number) > 9999 || typeof name !== "string") return null;
+  const text = name.replace(/[<>\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 28);
+  const points = numbers((raw as BoatRoute).points, 2, ROUTE_MAX_POINTS);
+  const pieces = numbers((raw as BoatRoute).pieces ?? [], 4, ROUTE_MAX_PIECES);
+  if (!text || !points || !pieces || points.length < ROUTE_MIN_POINTS * 2) return null;
+  for (let i = 3; i < pieces.length; i += 4) if (!WAKE_KINDS[pieces[i]!]) return null;
+  return { id: id as number, name: text, points, pieces };
+}
+
+export function cleanRoutes(raw: unknown): BoatRoute[] {
+  const seen = new Set<number>();
+  return (Array.isArray(raw) ? raw : []).map(cleanRoute).filter((route): route is BoatRoute => route !== null && !seen.has(route.id) && !!seen.add(route.id)).slice(0, ROUTES_MAX);
+}
+
+export const freeRouteId = (list: readonly BoatRoute[]): number => list.reduce((most, route) => Math.max(most, route.id), 0) + 1;
+
+const paths = new WeakMap<readonly number[], SmoothPath>();
+
+/** The way of the boat; kept as long as the points stay the same array. */
+export function routePath(points: readonly number[]): SmoothPath {
+  let path = paths.get(points);
+  if (!path) paths.set(points, (path = smoothPath(points, true, 4)));
+  return path;
+}
+
+export interface RouteProblem { text: string; x: number; z: number }
+
+/** What is wrong with a round. `wet` says whether a place has enough water around it. */
+export function routeProblem(points: readonly number[], pieces: readonly number[], wet: (x: number, z: number, room: number) => boolean): RouteProblem | null {
+  if (points.length < ROUTE_MIN_POINTS * 2) return { text: "Eine Runde braucht mindestens drei Punkte.", x: points[0] ?? 0, z: points[1] ?? 0 };
+  const path = routePath(points);
+  for (let i = 0; i < path.x.length; i += 1) if (!wet(path.x[i]!, path.z[i]!, 4)) return { text: "Hier läuft das Boot auf Grund.", x: path.x[i]!, z: path.z[i]! };
+  for (let i = 0; i < pieces.length; i += 4) if (!wet(pieces[i]!, pieces[i + 1]!, 4)) return { text: "Ein Hindernis liegt nicht im Wasser.", x: pieces[i]!, z: pieces[i + 1]! };
+  if (path.length < ROUTE_LENGTH.min) return { text: "Die Runde ist zu klein, zieh die Punkte weiter auseinander.", x: points[0]!, z: points[1]! };
+  if (path.length > ROUTE_LENGTH.max) return { text: "Die Runde ist zu lang.", x: points[0]!, z: points[1]! };
+  return null;
+}
+
+/** The list after adding, changing (same id) or removing; null = not possible. */
+export function changeRoutes(list: readonly BoatRoute[], id: number, route: BoatRoute | null, wet: (x: number, z: number, room: number) => boolean): BoatRoute[] | null {
+  const known = list.some((entry) => entry.id === id);
+  if (!route) return known ? list.filter((entry) => entry.id !== id) : null;
+  if (route.id !== id || (!known && list.length >= ROUTES_MAX) || routeProblem(route.points, route.pieces, wet)) return null;
+  return known ? list.map((entry) => (entry.id === id ? route : entry)) : [...list, route];
+}

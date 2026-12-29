@@ -9,6 +9,7 @@ import { RangeArea } from "./rangeArea.ts";
 import { baseKey, solarMount } from "./buildingVariants.ts";
 import { TerrainBrushPreview, TerrainChunkManager, type CachedBaseGrid } from "./terrainChunks.ts";
 import { WaterPeopleLayer } from "./waterPeople.ts";
+import { RouteLayer } from "./routeLayer.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
 import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
@@ -579,6 +580,9 @@ export class CityRenderer {
   /** Boarder of a friend that is being watched. */
   friendBoat: { x: number; z: number } | null = null;
   readonly waterPeople = new WaterPeopleLayer();
+  readonly boatRoutes = new RouteLayer(nameSign);
+  /** Boats steered by players, for the obstacles on the water. */
+  readonly wakeBoats: { x: number; z: number }[] = [];
   private readonly boatSpots: JetskiSpot[] = [];
   private readonly rainRipples: THREE.InstancedMesh;
   private readonly ripplePool: Array<{ x: number; y: number; z: number; age: number; maxAge: number; maxScale: number }> = [];
@@ -973,7 +977,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -3321,6 +3325,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     });
     this.surfForecast.update(dt, this.surfWaves.sims, this.surfWaves.sea, this.surfWaves.place, this.viewCamera ?? undefined);
     this.waterPeople.update(dt, nightAmt, this.viewCamera ?? undefined);
+    if (this.shown) this.boatRoutes.show(this.shown);
+    const npcBoat = this.waterPeople.group.visible ? this.waterPeople.wake?.state : null;
+    this.boatRoutes.update(dt, this.camPos, target, npcBoat ? [...this.wakeBoats, npcBoat] : this.wakeBoats);
     if (this.shown) this.skateparks.update(dt, this.shown, this.viewCamera ?? null);
     this.jetskis.others = this.waterPeople.places;
     this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);

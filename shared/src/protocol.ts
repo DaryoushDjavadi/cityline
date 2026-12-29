@@ -8,6 +8,7 @@ import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
 import { cleanTrainLine } from "./monorail.ts";
 import { cleanPlace } from "./places.ts";
+import { cleanRoute } from "./boatRoutes.ts";
 import { isFestKind } from "./festState.ts";
 import { cleanLiftName, MORE_RUNS } from "./progressState.ts";
 import { FUNPARK_COLORS } from "./funparkTune.ts";
@@ -296,6 +297,12 @@ export function parseCommand(raw: unknown): Command | null {
     if (!Number.isInteger(command.id) || (raw_ !== null && (!place || place.id !== command.id))) return null;
     return { type: "place", id: command.id as number, place };
   }
+  if (command.type === "route") {
+    const raw_ = (raw as { route?: unknown }).route;
+    const route = raw_ === null ? null : cleanRoute(raw_);
+    if (!Number.isInteger(command.id) || (raw_ !== null && (!route || route.id !== command.id))) return null;
+    return { type: "route", id: command.id as number, route };
+  }
   if (command.type === "terraform") {
     const rawTf = raw as { tx?: unknown; tz?: unknown; radius?: unknown; mode?: unknown; strength?: unknown; targetY?: unknown; material?: unknown };
     const mode = rawTf.mode;
@@ -529,7 +536,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "fest" || command.type === "festEnd") return [];
+  if (command.type === "terraform" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "route" || command.type === "fest" || command.type === "festEnd") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" && command.cells?.length) return command.cells;
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];

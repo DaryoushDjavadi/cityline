@@ -2,6 +2,7 @@
 import type { CityState } from "./types.ts";
 import { cleanTrainLines, type TrainLine } from "./monorail.ts";
 import { cleanPlaces, type Place } from "./places.ts";
+import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
@@ -140,6 +141,8 @@ export interface CityProgress {
   trains?: TrainLine[];
   /** Named places, districts and streets (places.ts). */
   places?: Place[];
+  /** Rounds of the wakeboard boat with their obstacles (boatRoutes.ts). */
+  routes?: BoatRoute[];
   /** Feasts and camp fires going on (fests.ts). */
   fests?: Fest[];
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
@@ -274,6 +277,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.street?.length ? { street: cleanStreetPieces(p.street) } : {}),
     ...(p.trains?.length ? { trains: cleanTrainLines(p.trains) } : {}),
     ...(p.places?.length ? { places: cleanPlaces(p.places) } : {}),
+    ...(p.routes?.length ? { routes: cleanRoutes(p.routes) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),

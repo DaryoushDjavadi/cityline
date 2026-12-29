@@ -1,0 +1,162 @@
+/** Boat routes on the water: their obstacles, a start buoy with the name, and the lanes while one is laid out. */
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { ROPE_LANE, routePath, waterAround, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
+import { routeObstacles, WakeCourse } from "../walk/wakeCourse.ts";
+import { WAKE_WATER_Y } from "../walk/wakeboardBoat.ts";
+import { STYLE } from "./modelStyle.ts";
+
+const TALL = 5.2;
+
+function part(raw: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const geo = raw.index ? raw.toNonIndexed() : raw;
+  geo.deleteAttribute("uv");
+  const c = new THREE.Color(color);
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: geo.attributes.position!.count }, () => [c.r, c.g, c.b]).flat(), 3));
+  return geo;
+}
+
+function buoyGeometry(): THREE.BufferGeometry {
+  return mergeGeometries([
+    part(new THREE.CylinderGeometry(1.15, 0.8, 1.1, 12).translate(0, 0.25, 0), STYLE.brick),
+    part(new THREE.CylinderGeometry(1.17, 1.13, 0.3, 12).translate(0, 0.45, 0), STYLE.cream),
+    part(new THREE.CylinderGeometry(0.09, 0.12, TALL, 6).translate(0, TALL / 2 + 0.6, 0), STYLE.plum),
+    part(new THREE.BoxGeometry(1.9, 1.1, 0.06).translate(0.98, TALL, 0), STYLE.yellow),
+    part(new THREE.BoxGeometry(1.9, 0.3, 0.08).translate(0.98, TALL, 0), STYLE.brick),
+  ])!;
+}
+
+/** Middle of a round, and from how far away all of it is in view. */
+export function routeMiddle(points: readonly number[]): [x: number, z: number, distance: number] {
+  const xs = points.filter((_, i) => i % 2 === 0);
+  const zs = points.filter((_, i) => i % 2 === 1);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  return [(x0 + x1) / 2, (z0 + z1) / 2, Math.max(150, Math.min(620, Math.max(x1 - x0, z1 - z0) * 1.45))];
+}
+
+export class RouteLayer {
+  readonly group = new THREE.Group();
+  /** The obstacles as they float there now. */
+  park: WakeCourse | null = null;
+  private seen: unknown = null;
+  private key = "";
+  private routes: readonly BoatRoute[] = [];
+  private city: CityState | null = null;
+  private hidden: number | null = null;
+  private buoys: { route: BoatRoute; mesh: THREE.Mesh; sign: THREE.Sprite }[] = [];
+  private lanes: THREE.Mesh | null = null;
+  private readonly buoy = buoyGeometry();
+  private readonly paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, flatShading: true });
+  private readonly laneMat = new THREE.MeshBasicMaterial({ color: STYLE.cream, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+  private time = 0;
+
+  constructor(private readonly sign: (text: string) => THREE.Sprite) { this.group.name = "boat-routes"; }
+
+  show(city: CityState): void {
+    const routes = city.progress?.routes ?? null;
+    if (this.city === city && routes === this.seen) return;
+    this.seen = routes;
+    // The same routes come again with every state of the room
+    const key = JSON.stringify(routes) + city.gen?.seed;
+    this.city = city;
+    if (key === this.key) return;
+    this.key = key;
+    this.routes = routes ?? [];
+    this.build();
+  }
+
+  private build(draft: { points: number[]; pieces: number[] } | null = null): void {
+    this.setPark([...this.routes.filter((route) => route.id !== this.hidden), ...(draft ? [draft] : [])]);
+    for (const { mesh, sign } of this.buoys) {
+      this.group.remove(mesh, sign);
+      sign.material.map?.dispose();
+      sign.material.dispose();
+    }
+    this.buoys = this.routes.filter((route) => route.id !== this.hidden).map((route) => {
+      const path = routePath(route.points);
+      const yaw = path.yaw[0]!;
+      // Outside the reach of the rope if there is water
+      const aside = [ROPE_LANE + 8, -ROPE_LANE - 8, 6].find((d) => waterAround(this.city!, path.x[0]! - Math.cos(yaw) * d, path.z[0]! + Math.sin(yaw) * d, 3)) ?? 0;
+      const mesh = new THREE.Mesh(this.buoy, this.paint);
+      mesh.position.set(path.x[0]! - Math.cos(yaw) * aside, WAKE_WATER_Y, path.z[0]! + Math.sin(yaw) * aside);
+      mesh.rotation.y = yaw;
+      mesh.castShadow = true;
+      const sign = this.sign(route.name);
+      sign.position.copy(mesh.position).setY(TALL + 4);
+      this.group.add(mesh, sign);
+      return { route, mesh, sign };
+    });
+  }
+
+  private setPark(routes: readonly { points: number[]; pieces: number[] }[]): void {
+    this.park?.dispose();
+    const all = routes.flatMap((route) => routeObstacles(route.points, route.pieces));
+    this.park = all.length ? new WakeCourse(all) : null;
+    if (this.park) this.group.add(this.park.group);
+  }
+
+  /** What is being laid out takes the place of route `id`. */
+  draft(id: number, draft: { points: number[]; pieces: number[] } | null): void {
+    if (this.lanes) {
+      this.group.remove(this.lanes);
+      this.lanes.geometry.dispose();
+      this.lanes = null;
+    }
+    const fresh = this.hidden !== (draft ? id : null);
+    this.hidden = draft ? id : null;
+    if (fresh) this.build(draft);
+    else if (draft) this.setPark([...this.routes.filter((route) => route.id !== id), draft]);
+    if (!draft || draft.points.length < 6) return;
+    const path = routePath(draft.points);
+    const n = path.x.length;
+    const pos: number[] = [];
+    // Dashed: every other piece of the way
+    for (const side of [-ROPE_LANE, ROPE_LANE]) for (let i = 0; i < n; i += 2) {
+      const at = (k: number, d: number): [number, number, number] => [path.x[k % n]! + Math.cos(path.yaw[k % n]!) * d, WAKE_WATER_Y + 0.35, path.z[k % n]! - Math.sin(path.yaw[k % n]!) * d];
+      const [a, b, c, d] = [at(i, side - 0.35), at(i, side + 0.35), at(i + 1, side + 0.35), at(i + 1, side - 0.35)];
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    this.lanes = new THREE.Mesh(geo, this.laneMat);
+    this.lanes.frustumCulled = false;
+    this.lanes.renderOrder = 12;
+    this.group.add(this.lanes);
+  }
+
+  update(dt: number, camera: THREE.Vector3, target: { x: number; z: number }, boats: readonly { x: number; z: number }[]): void {
+    this.time += dt;
+    this.park?.update(dt, target.x, target.z, boats);
+    this.buoys.forEach(({ mesh, sign }, i) => {
+      const far = camera.distanceTo(mesh.position);
+      sign.visible = far < 320;
+      if (far > 320) return;
+      mesh.position.y = WAKE_WATER_Y + Math.sin(this.time * 1.5 + i) * 0.09;
+      mesh.rotation.z = Math.sin(this.time * 1.1 + i * 2) * 0.05;
+      // Not a giant plate right beside the ride
+      const high = Math.min(3.2, Math.max(1.1, far * 0.03));
+      sign.scale.set(high * (sign.userData.ratio as number), high, 1);
+    });
+  }
+
+  /** Buoy or obstacle under a tap. */
+  pick(camera: THREE.Camera, clientX: number, clientY: number, rect: DOMRect, reach: number): BoatRoute | null {
+    const spot = new THREE.Vector3();
+    let best: BoatRoute | null = null;
+    let near = 1;
+    const test = (route: BoatRoute, x: number, y: number, z: number, size: number): void => {
+      const far = camera.position.distanceTo(spot.set(x, y, z));
+      if (far > 700) return;
+      spot.project(camera);
+      if (spot.z > 1) return;
+      const d = Math.hypot(rect.left + (spot.x * 0.5 + 0.5) * rect.width - clientX, rect.top + (0.5 - spot.y * 0.5) * rect.height - clientY) / Math.max(reach, (size / far) * rect.height);
+      if (d < near) [near, best] = [d, route];
+    };
+    for (const { route, mesh, sign } of this.buoys) {
+      for (const up of [1, TALL]) test(route, mesh.position.x, up, mesh.position.z, 3);
+      if (sign.visible) test(route, sign.position.x, sign.position.y, sign.position.z, 2);
+    }
+    for (const route of this.routes) for (let i = 0; i < route.pieces.length; i += 4) test(route, route.pieces[i]!, 1, route.pieces[i + 1]!, 4);
+    return best;
+  }
+}

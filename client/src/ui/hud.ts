@@ -1,4 +1,4 @@
-import type { SkateKind } from "../../../shared/src/index.ts";
+import type { SkateKind, WakeKind } from "../../../shared/src/index.ts";
 import { viewClimate } from "../game/devPrefs.ts";
 import { devTap, openDevMenu } from "./devMenu.ts";
 import { closeSurfReport, renderSurfReport } from "./surfReport.ts";
@@ -126,6 +126,8 @@ export type ToolId =
   | "fp_pipe"
   | "skatepark"
   | `skate_${SkateKind}`
+  | "wake_route"
+  | `wake_${WakeKind}`
   | "seaworld"
   | "deco_allotment"
   | "deco_picnic"
