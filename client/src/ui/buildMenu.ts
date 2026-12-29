@@ -301,6 +301,8 @@ export interface BuildMenu {
    * Free-city rank gates advanced tiles. Pass levelMode true in Level-Modus so every building stays available.
    */
   setUnlock: (rank: number, levelMode?: boolean) => void;
+  /** Why a tool is still closed, or null. */
+  lockOf: (tool: ToolId) => string | null;
   /** Hotkey 1–6: open that category's palette (toggles if already open). */
   selectCategory: (index: number) => void;
   /** Hotkey inside the open palette; returns the tool or null. */
@@ -585,6 +587,10 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
           delete entry.button.dataset.locked;
         }
       }
+    },
+    lockOf(tool) {
+      const entry = itemByTool.get(tool);
+      return entry ? rankLock(entry.item) ?? locked.get(tool) ?? null : null;
     },
     setUnlock(rank, inLevel = false) {
       const nextRank = Math.max(0, Math.floor(rank));

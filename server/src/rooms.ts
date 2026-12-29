@@ -512,6 +512,7 @@ export function attachCityServer(io: Server): {
     let peerStreetAt = 0;
     let peerSkateAt = 0;
     let peerDevAt = 0;
+    let peerSignalAt = 0;
     socket.on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
@@ -527,6 +528,13 @@ export function attachCityServer(io: Server): {
         if (!Number.isInteger(id) || id < 0 || id > 5 || now - peerReactAt < 1200) return;
         peerReactAt = now;
         out = { k: "r", id };
+      } else if (body.k === "i") {
+        // "Come here": a firework at a place on the map
+        const { x, z } = body as { x?: unknown; z?: unknown };
+        const wide = joined.room.city.width * 4;
+        if (typeof x !== "number" || typeof z !== "number" || !(Math.abs(x) <= wide) || !(Math.abs(z) <= wide) || now - peerSignalAt < 2500) return;
+        peerSignalAt = now;
+        out = { k: "i", x, z };
       } else if (body.k === "m") {
         const text = cleanChat(body.text)?.slice(0, 60);
         if (!text || now - peerMileAt < 15_000) return;

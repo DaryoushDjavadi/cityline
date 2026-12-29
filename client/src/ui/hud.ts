@@ -528,6 +528,8 @@ export interface Hud {
   /** Local test Mitspieler checkbox under Nachfrage & Einstellungen. */
   setDemoBuddy: (on: boolean) => void;
   setLockedTools: (locks: Partial<Record<ToolId, string | null>>) => void;
+  /** What a tool still needs before it can be used, or null. */
+  toolLock: (tool: ToolId) => string | null;
   /** Free-city rank for build-menu progressive disclosure; levelMode shows every tile. */
   setBuildUnlock: (rank: number, levelMode?: boolean) => void;
   /** Build hotkeys: 1–9 opens a category palette (and the menu). */
@@ -1850,6 +1852,7 @@ export function createHud(events: HudControls): Hud {
       optDemoBuddy.checked = on;
       syncingDemoBuddy = false;
     },
+    toolLock: (tool) => buildMenu.lockOf(tool),
     setLockedTools(locks) {
       buildMenu.setLocked(locks);
     },

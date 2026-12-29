@@ -398,6 +398,7 @@ class Engine {
       case "mineDiscover": this.mineDiscover(now); break;
       case "mineStep": this.mineStep(now); break;
       case "sonarPing": this.sonarPing(now); break;
+      case "firework": this.firework(now); break;
       case "sonarBlip": this.sonarTone(now, 1890, 0.05, 0.16); break;
       case "skatePop": this.skateKnock(now, 1500, 0.2, 0.045); break;
       case "skateLand": this.skateKnock(now, 720, 0.26, 0.09); break;
@@ -2011,6 +2012,36 @@ class Engine {
     src.connect(filter).connect(amp).connect(this.fxBus);
     src.start(at);
     src.stop(at + 1.35);
+  }
+
+  /** Soft thump, then crackling that dies away. */
+  private firework(at: number): void {
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.frequency.setValueAtTime(150, at);
+    osc.frequency.exponentialRampToValueAtTime(46, at + 0.28);
+    const thump = ctx.createGain();
+    thump.gain.setValueAtTime(0.0001, at);
+    thump.gain.exponentialRampToValueAtTime(0.16, at + 0.012);
+    thump.gain.exponentialRampToValueAtTime(0.0001, at + 0.34);
+    osc.connect(thump).connect(this.fxBus);
+    osc.start(at);
+    osc.stop(at + 0.36);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 2600;
+    const crackle = ctx.createGain();
+    crackle.gain.setValueAtTime(0, at);
+    for (let t = 0.12; t < 1.1; t += 0.035 + Math.random() * 0.05) {
+      crackle.gain.setValueAtTime(0.05 * (1 - t / 1.15) * (0.4 + Math.random()), at + t);
+      crackle.gain.linearRampToValueAtTime(0, at + t + 0.018);
+    }
+    src.connect(hp).connect(crackle).connect(this.fxBus);
+    src.start(at);
+    src.stop(at + 1.2);
   }
 
   private mineBlast(at: number): void {

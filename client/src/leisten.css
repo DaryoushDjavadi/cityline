@@ -1226,15 +1226,8 @@ body[data-mine="on"] :is(#topbar, #quest, #coop-bar) { display: none !important;
 .dive-toast { padding: 9px 14px; border-radius: 10px; background: var(--ls-karte); font: 700 15px/1.3 var(--cl-text); box-shadow: 0 4px 0 rgba(40, 28, 36, 0.4); }
 .walk-vert button, body[data-dive="on"] .walk-hud.swim .walk-stick { border: 0; background: rgba(91, 76, 88, 0.72); }
 body[data-walk="on"] .walk-hud.swim .walk-note { left: auto; right: max(12px, env(safe-area-inset-right)); width: max-content; max-width: min(620px, calc(100vw - 178px)); border-radius: 10px; background: rgba(91, 76, 88, 0.88); font-size: 14px; }
-.wdp-row, .wdp-row:is([data-act="surf"], [data-act="wake"]) { border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 14px; box-shadow: 0 3px 0 rgba(91, 76, 88, 0.28); }
-.wdp-row strong { font-size: 16px; }
-.wdp-row:is([data-act="surf"], [data-act="wake"], [data-act="dive"]):not(:disabled) { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
-.wdp-row[data-act="cancel"] { border: 0; background: var(--ls-karte-2); font-size: 15px; }
-.wdp-row:disabled { opacity: 0.7; }
-.wdp-btn { border: 0; font-size: 15px; }
-.wdp-go, .wdp-surf { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
-.wdp-cancel, .adb-cancel { border: 0; background: var(--ls-karte-2); font-size: 15px; box-shadow: 0 3px 0 rgba(91, 76, 88, 0.28); }
-.water-dive-prompt, .auto-dive-bar { border: 0; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 5px 0 rgba(56, 45, 54, 0.35); font-size: 15px; }
+.adb-cancel { border: 0; background: var(--ls-karte-2); font-size: 15px; box-shadow: 0 3px 0 rgba(91, 76, 88, 0.28); }
+.auto-dive-bar { border: 0; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 5px 0 rgba(56, 45, 54, 0.35); font-size: 15px; }
 
 /* ---------- Rauferei im Park ---------- */
 .brawl-card, .brawl-mode { border: 0; border-radius: 12px; background: var(--ls-pflaume); box-shadow: 0 4px 0 var(--ls-pflaume-tief); }

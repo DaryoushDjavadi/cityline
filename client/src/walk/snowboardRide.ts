@@ -92,6 +92,8 @@ export interface SnowboardStartOpts {
   playerId?: string;
   /** Metres beside the middle of the run at the start: friends do not stand in each other. */
   aside?: number;
+  /** Start here on the mountain instead of at the top station. */
+  startAt?: { x: number; z: number };
   rideLift?: boolean;
   /** Friends sitting on a lift right now. */
   liftSeats?: () => LiftSeat[];
@@ -719,12 +721,21 @@ export class SnowboardRide {
     this.combo = 0;
 
     // Beside the summit station, in the middle of the run
+    const at = this.opts.startAt;
+    this.opts.startAt = undefined;
     const start = pistePoint(this.route, this.route.path.length);
     const aside = this.opts.aside ?? 0;
     this.runAt = this.route.path.length;
-    const down = pisteDownYaw(this.route, this.runAt);
-    this.x = start.x + Math.cos(down) * aside;
-    this.z = start.z - Math.sin(down) * aside;
+    let down = pisteDownYaw(this.route, this.runAt);
+    this.x = (at ?? start).x + Math.cos(down) * aside;
+    this.z = (at ?? start).z - Math.sin(down) * aside;
+    if (at) {
+      // Nose where it goes down
+      const here = (x: number, z: number): number => this.heightAt(this.x + x, this.z + z);
+      const fallX = here(-3, 0) - here(3, 0);
+      const fallZ = here(0, -3) - here(0, 3);
+      if (Math.hypot(fallX, fallZ) > 0.1) down = Math.atan2(fallX, fallZ);
+    }
     this.y = this.heightAt(this.x, this.z);
     this.safe = { x: this.x, z: this.z };
     this.yaw = down;

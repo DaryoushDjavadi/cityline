@@ -14,6 +14,11 @@ import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts"
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
+import { BUILD_MENU } from "../ui/buildMenu.ts";
+import { ActionWheel, type WheelItem } from "../ui/actionWheel.ts";
+import { SearchBox } from "../ui/searchBox.ts";
+import { buildHits, helpHits, personHits, placeHits, type SearchHit } from "./searchIndex.ts";
+import { SignalLayer } from "../render/signalLayer.ts";
 import { coastPath } from "../ui/coastPath.ts";
 import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPath, voyageIslandShown, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland, setVoyageFacts, type VoyageFact } from "../ui/voyage.ts";
 import { initQuestNudge } from "../ui/questNudge.ts";
@@ -77,7 +82,7 @@ import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
-import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP, MapContextMenu } from "../ui/mapContextMenu.ts";
+import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP } from "../ui/mapContextMenu.ts";
 import {
   PlacementController,
   isCityConfirmTool,
@@ -418,7 +423,7 @@ import { cleanDevTune, isPlainTune, plainTune, type DevTune } from "../../../sha
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
 import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
-import { mountDevMenu, paintDevMenu } from "../ui/devMenu.ts";
+import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
   const raw = Number(new URLSearchParams(location.search).get("autosave"));
@@ -892,8 +897,6 @@ export class Game {
   private diveStreakUntil = 0;
   private diveCatchPopTimer = 0;
   private rightDownAt: { x: number; y: number } | null = null;
-  private waterDivePrompt: HTMLElement | null = null;
-  private waterDiveCloser: ((e: PointerEvent) => void) | null = null;
   private autoDiveBar: HTMLElement | null = null;
   private autoDiveTextEl: HTMLElement | null = null;
   private pendingAutoDive: { boatId: number; x: number; z: number } | null = null;
@@ -1109,7 +1112,19 @@ export class Game {
   private lastLookTap = 0;
   private lastLookCell = -1;
   /** Compact HUD: long-press opens a Zu Fuß context menu. */
-  private readonly walkMenu = new MapContextMenu();
+  /** Long press or right click on the map. */
+  private readonly wheel = new ActionWheel(() => playSfx("click"));
+  private readonly signals = new SignalLayer(() => playSfx("firework"));
+  private readonly searchBox = new SearchBox({
+    collect: () => this.searchable(),
+    people: () => personHits(this.city, this.camera.target),
+    pick: (hit) => this.searched(hit),
+    sound: () => playSfx("click"),
+    touch: () => window.matchMedia("(pointer: coarse)").matches,
+  });
+  /** Last call of a friend, offered as "Hinfliegen". */
+  private called: { name: string; x: number; z: number; at: number } | null = null;
+  private signalAt = -1e6;
   private walkHoldTimer = 0;
   private walkHoldId = -1;
   private walkHoldX = 0;
@@ -1209,6 +1224,10 @@ export class Game {
       },
     });
     const bugs = new BugReporter({ playerName: () => this.myName(), scene: () => this.bugScene() });
+    document.querySelector("#open-search")?.addEventListener("click", () => {
+      playSfx("click");
+      this.searchBox.show();
+    });
     document.querySelector("#open-bug")?.addEventListener("click", () => void bugs.open());
     this.cityFb = new CityFeedbackBoard({
       sound: (cue) => playSfx(cue),
@@ -1400,6 +1419,7 @@ export class Game {
     this.view.attach(this.plane.group);
     this.view.attach(this.plane.cityDitchGroup);
     this.view.attach(this.seaLayer.group);
+    this.view.attach(this.signals.group);
     this.seaPanel = new SeaPanel({
       dive: (id) => this.startDive(id),
       home: (id) => {
@@ -1461,7 +1481,7 @@ export class Game {
       sound: (cue) => playSfx(cue),
       opened: () => {
         this.clearWalkHold();
-        this.walkMenu.hide();
+        this.wheel.hide();
         this.cancelWalkStart();
         this.life.toggle(false);
         this.cityFb.toggle(false);
@@ -2557,6 +2577,8 @@ export class Game {
     if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
     this.seaLayer.liftAt ??= this.view.peerFigures.waterAt = (x, z) => this.view.surfWaves.liftAt(x, z);
     this.seaLayer.sight.zoom = this.camera.distance;
+    this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
+    this.signals.update(dt);
     this.seaLayer.sight.tall = this.canvas.clientHeight;
     this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
@@ -2643,8 +2665,8 @@ export class Game {
   }
 
   /** 0.203: Spawn & ride the 85cc Pitbike freely through the city from Walk/First-Person mode. */
-  startCityPitbike(): void {
-    const street = this.walk.active ? this.walk : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z);
+  startCityPitbike(at?: { x: number; z: number; yaw: number }): void {
+    const street = at ?? (this.walk.active ? this.walk : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z));
     const startX = street?.x ?? this.camera.target.x;
     const startZ = street?.z ?? this.camera.target.z;
     // Walk yaw 0 looks along -Z; pitbike yaw 0 faces +Z. Never off with the nose against a wall: turn to where the way is free
@@ -2854,7 +2876,7 @@ export class Game {
   }
 
   /** 0.207: Launch 3D Snowboard Mode (1P & 3P) from any Sessellift, Berghütte or Verleih. */
-  startSnowboarding(anchorCell: number, rideLift = false): void {
+  startSnowboarding(anchorCell: number, rideLift = false, at?: { x: number; z: number }): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -2869,6 +2891,7 @@ export class Game {
       playerName: profile?.name ?? "Spieler",
       aside: this.besideFriends(),
       rideLift,
+      startAt: at,
       liftSeats: () => (this.mode === "multi" ? this.view.peerFigures.liftSeats() : []),
       treat: this.skiTreat,
       onPose: (pose) => {
@@ -3356,7 +3379,7 @@ export class Game {
   private commitWalkStart(x: number, z: number, yaw: number): boolean {
     if (this.walk.active) return false;
     this.clearWalkHold();
-    this.walkMenu.hide();
+    this.wheel.hide();
     this.walkStart.hide();
     // Keep the current build tool (or Lupe) so Zu Fuß can place/select immediately.
     if (this.panMode) this.setPanMode(false);
@@ -4045,12 +4068,12 @@ export class Game {
         this.cancelCityConfirm();
         return;
       }
-      if (this.waterDivePrompt && !this.waterDivePrompt.hidden) {
-        this.hideWaterDivePrompt();
+      if (this.searchBox.open) {
+        this.searchBox.hide();
         return;
       }
-      if (this.walkMenu.open) {
-        this.walkMenu.hide();
+      if (this.wheel.open) {
+        this.wheel.hide();
         return;
       }
       if (this.walkStart.open) {
@@ -4318,6 +4341,13 @@ export class Game {
       this.tapDownAt = null;
       this.camera.end();
       this.anchor = null;
+      if (event.type === "pointerup" && this.cityMove.to === this.cityMove.from) {
+        // Held and let go on the spot: the wheel, as anywhere else
+        const cell = cellCoords(this.city, this.cityMove.from);
+        this.cityMoveEnd(false, true);
+        this.openWheel(event.clientX, event.clientY, cell);
+        return;
+      }
       this.cityMoveEnd(event.type === "pointerup");
       return;
     }
@@ -4395,10 +4425,7 @@ export class Game {
           !this.plane?.active &&
           !this.balloon?.active
         ) {
-          const spot = this.pickWaterSpot(event.clientX, event.clientY);
-          if (spot) {
-            this.openWaterDivePrompt(event.clientX, event.clientY, spot);
-          }
+          this.openWheel(event.clientX, event.clientY, this.pick(event));
         }
         return;
       }
@@ -4478,7 +4505,7 @@ export class Game {
   private enterBalloonRide(balloon: AmbientBalloonInfo): void {
     this.exitSpecialModes({ closePark: true });
     this.clearWalkHold();
-    this.walkMenu.hide();
+    this.wheel.hide();
     this.walkStart.hide();
     this.hud.closeOverlays();
     this.hud.hideInspect();
@@ -4636,9 +4663,6 @@ export class Game {
     if (event.button !== 0) return;
     if (this.walk.active || this.parkView.isOpen || this.walkStart.open || this.skateBuilder.active || this.runBuilder.active) return;
     if (!(this.tool === "inspect" || this.panMode || this.orbitMode)) return;
-    // 0.140: a long press on a building lifts it (mouse too); on empty ground it opens Zu Fuß (touch only).
-    const onBuilding = !!cell && movableCell(this.city, cellIndex(this.city, cell.x, cell.y));
-    if (!onBuilding && (!isCompactHud() || event.pointerType === "mouse")) return;
     this.walkHoldId = event.pointerId;
     this.walkHoldX = event.clientX;
     this.walkHoldY = event.clientY;
@@ -4658,19 +4682,15 @@ export class Game {
     const cell = this.walkHoldCell;
     const from = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
     if (from < 0 || !movableCell(this.city, from)) {
-      const spot = this.pickWaterSpot(this.walkHoldX, this.walkHoldY);
-      if (spot) {
-        const x = this.walkHoldX;
-        const y = this.walkHoldY;
-        this.clearWalkHold();
-        this.walkMenuArmed = true;
-        this.inspectDown = null;
-        this.camera.end();
-        try { navigator.vibrate?.(12); } catch { /* ignore */ }
-        this.openWaterDivePrompt(x, y, spot);
-        return;
-      }
-      this.openWalkMenu();
+      const { walkHoldX: x, walkHoldY: y, walkHoldId: finger } = this;
+      this.clearWalkHold();
+      this.walkMenuArmed = true;
+      this.lastLookTap = 0;
+      this.lastLookCell = -1;
+      this.inspectDown = null;
+      this.camera.end();
+      try { navigator.vibrate?.(12); } catch { /* ignore */ }
+      this.openWheel(x, y, cell, finger);
       return;
     }
     const id = this.walkHoldId;
@@ -4717,7 +4737,7 @@ export class Game {
     this.view.setHover(this.city, to >= 0 ? to : null, ok ? 0x7cd67c : 0xe8604c);
   }
 
-  private cityMoveEnd(commit: boolean): void {
+  private cityMoveEnd(commit: boolean, quiet = false): void {
     const move = this.cityMove;
     this.cityMove = null;
     if (!move) return;
@@ -4725,7 +4745,7 @@ export class Game {
     this.view.setHover(this.city, null);
     if (this.mode === "multi") this.socket?.emit("unlock");
     if (!commit || move.to < 0 || move.to === move.from) {
-      this.flash("Verschieben abgebrochen.");
+      if (!quiet) this.flash("Verschieben abgebrochen.");
       return;
     }
     if (this.foreignLocks.has(move.to)) {
@@ -4740,45 +4760,137 @@ export class Game {
     } else playSfx("reject");
   }
 
-  private openWalkMenu(): void {
-    this.walkHoldTimer = 0;
-    const cell = this.walkHoldCell;
-    const x = this.walkHoldX;
-    const y = this.walkHoldY;
-    this.walkHoldId = -1;
-    this.walkHoldCell = null;
-    this.walkMenuArmed = true;
-    this.lastLookTap = 0;
-    this.lastLookCell = -1;
-    this.inspectDown = null;
-    this.camera.end();
-    try {
-      navigator.vibrate?.(12);
-    } catch {
-      /* ignore */
+  /** What can be done at this place: on the water, on snow, on land. */
+  private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
+    const water = this.pickWaterSpot(x, y);
+    const at = water ?? (cell ? cellToWorld(this.city, cell.x, cell.y) : null);
+    if (!at) return;
+    const items = water ? this.waterItems(water) : this.landItems(cell!, at);
+    items.push(
+      { id: "signal", label: "Signal", image: "signal", note: this.mode === "multi" ? "Alle sehen es" : "Feuerwerk", onPick: () => this.sendSignal(at.x, at.z) },
+      { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
+    );
+    const snow = water || !cell ? 0 : localSnowDepthMeters(this.city, at.x, at.z);
+    const title = water ? (water.depth >= 12 ? "Tiefsee" : water.depth >= 6 ? "Meer" : "Flachwasser") : snow >= 0.15 ? "Schnee" : "Was jetzt?";
+    this.wheel.show(x, y, {
+      title,
+      note: water ? `${Math.max(1, Math.round(water.depth))} m tief` : snow >= 0.15 ? formatSnowDepth(snow) : "",
+      items,
+      pointerId: finger,
+      onClose: () => this.seaLayer.setPlan(-1, null),
+    });
+    playSfx("click");
+  }
+
+  private landItems(cell: { x: number; y: number }, at: { x: number; z: number }): WheelItem[] {
+    const near = cityWalkNear(this.city, cell.x, cell.y, this.camera.azimuth);
+    const start = near ?? cityStreetStart(this.city, at.x, at.z, 14);
+    const off = start ? undefined : "Hier ist kein Platz";
+    const items: WheelItem[] = [
+      { id: "walk", label: "Zu Fuß", image: "walk", note: "Hier loslaufen", off, onPick: () => { if (start) this.commitWalkStart(start.x, start.z, start.yaw); } },
+      { id: "skate", label: "Skateboard", image: "skate", note: "Hier losrollen", off, onPick: () => { if (start) this.startSkating(start.x, start.z, start.yaw + Math.PI); } },
+      { id: "pitbike", label: "Pitbike", image: "pitbike", note: "Hier Gas geben", off, onPick: () => { if (start) this.startCityPitbike(start); } },
+    ];
+    if (localSnowDepthMeters(this.city, at.x, at.z) >= 0.15) {
+      items.splice(1, 0, { id: "snow", label: "Snowboard", image: "snow", note: "Hier abfahren", onPick: () => this.startSnowboarding(cellIndex(this.city, cell.x, cell.y), false, at) });
     }
-    this.walkMenu.show(x, y, [
-      {
-        id: "walk",
-        label: "Zu Fuß",
-        iconHtml:
-          '<svg class="map-ctx-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.6" r="2"/><path d="M12 7.6v6M12 9.4l-3.6 2.4M12 9.4l3.4 2.2M12 13.6l-3 6.4M12 13.6l3 6.4"/></svg>',
-        onPick: () => {
-          const exact = cell ? cityWalkNear(this.city, cell.x, cell.y, this.camera.azimuth) : null;
-          if (exact) {
-            this.commitWalkStart(exact.x, exact.z, exact.yaw);
-            return;
-          }
-          const world = cell ? cellToWorld(this.city, cell.x, cell.y) : { x: this.camera.target.x, z: this.camera.target.z };
-          const fallback = cityStreetStart(this.city, world.x, world.z, 14);
-          if (fallback) {
-            this.commitWalkStart(fallback.x, fallback.z, fallback.yaw);
-            return;
-          }
-          this.flash("Hier ist kein Platz zum Laufen. Schau auf eine Straße.");
-        },
-      },
-    ]);
+    return items;
+  }
+
+  /** Friends see a firework there and can fly to it. */
+  private sendSignal(x: number, z: number): void {
+    const now = performance.now();
+    if (now - this.signalAt < 3000) {
+      this.flash("Das letzte Signal leuchtet noch.");
+      return;
+    }
+    this.signalAt = now;
+    this.showSignal("me", x, z, this.hud.playerName() || "Du", this.mode === "multi" ? this.playerSlot : 0);
+    if (this.mode === "multi") this.socket?.emit("peer", { k: "i", x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 });
+  }
+
+  private showSignal(key: string, x: number, z: number, name: string, slot: number): void {
+    this.signals.signal(key, x, Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y), z, name, slotColor(slot));
+  }
+
+  private searchable(): SearchHit[] {
+    const tools = new Map<number, string>(Object.entries(SERVICES).map(([tool, kind]) => [kind as number, tool]));
+    const mates: SearchHit[] = this.mode === "multi" ? this.peers.filter((peer) => peer.id !== this.playerId).map((peer) => ({ id: `m${peer.id}`, kind: "person", title: peer.name, also: "Freund Mitspieler Koop", note: peer.doing ? `Mitspieler, ${peer.doing}` : "Mitspieler", mate: peer.id, far: 0 })) : [];
+    return [
+      ...placeHits(this.city, tools, this.camera.target),
+      ...buildHits(BUILD_MENU, (item) => this.hud.toolLock(item.tool)),
+      ...mates,
+      ...this.searchActions().map(({ title, also, note }, i): SearchHit => ({ id: `a${i}`, kind: "action", title, also, note })),
+      ...helpHits(),
+    ];
+  }
+
+  private searchActions(): { title: string; also: string; note: string; run: () => void }[] {
+    const press = (selector: string) => () => document.querySelector<HTMLElement>(selector)?.click();
+    const view = (id: string) => press(`.ov-pick-btn[data-ov="${id}"]`);
+    const settings = (id: string) => () => {
+      this.hud.setDemandOpen(true);
+      document.querySelector(id)?.scrollIntoView({ block: "center" });
+    };
+    const services = this.city.services;
+    const harbor = services.indexOf(ServiceKind.Harbor);
+    const list = [
+      { title: "Surfen", also: "Welle Brett Meer Tube", note: "Sofort an die Wellen", run: () => this.startSurfing(harbor) },
+      { title: "Wakeboard fahren", also: "Boot Wasser Brett", note: "Hinter dem Boot", run: () => this.startWakeboarding(harbor) },
+      { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
+      { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
+      { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
+      { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
+      { title: "Aufträge", also: "Quest Ziele Aufgaben Mission", note: "Was als Nächstes zählt", run: press("#open-brief") },
+      { title: "Einstellungen", also: "Menü Optionen Settings", note: "Ton, Grafik und mehr", run: () => this.hud.setDemandOpen(true) },
+      { title: "Lautstärke ändern", also: "Ton Musik Sound leiser lauter Regen Rauschen stumm", note: "Musik, Umgebung, Effekte", run: settings("#snd-master") },
+      { title: "Grafik ändern", also: "Qualität ruckelt Leistung schneller schön", note: "Schöner oder schneller", run: settings("#gfx-quality") },
+      { title: "Neuigkeiten", also: "Patchnotes Update Version Änderungen", note: "Was sich geändert hat", run: press("#open-notes") },
+      { title: "Fehler melden", also: "Bug Problem kaputt", note: "Mit Bild verschicken", run: press("#open-bug") },
+      { title: "Dev-Menü", also: "Wellen Uhrzeit Wetter Regen Nacht einstellen Entwickler", note: "Wellen, Uhrzeit, Wetter", run: () => openDevMenu() },
+      { title: "Ansicht Strom", also: "Overlay Stromnetz Leitung", note: "Wo Strom ankommt", run: view("power") },
+      { title: "Ansicht Wasser", also: "Overlay Wassernetz Leitung", note: "Wo Wasser ankommt", run: view("water") },
+      { title: "Ansicht Stimmung", also: "Overlay Zufriedenheit glücklich", note: "Wer zufrieden ist", run: view("mood") },
+      { title: "Ansicht Dienste", also: "Overlay Polizei Feuerwehr Klinik Reichweite", note: "Wie weit sie reichen", run: view("services") },
+      { title: "Ansicht Logistik", also: "Overlay Spedition LKW Handel", note: "Wege der Laster", run: view("logistics") },
+      { title: "Ansicht Höhen", also: "Overlay Höhenlinien Berg Gelände", note: "Linien im Gelände", run: view("contour") },
+      { title: "Ansicht Wellen", also: "Overlay Swell surfen Wellenhöhe", note: "Höhe und Richtung", run: view("surf") },
+      { title: "Ansicht aus", also: "Overlay Zonen ausblenden normal", note: "Stadt ohne Farben", run: view("off") },
+    ];
+    const lift = services.indexOf(ServiceKind.SkiLift);
+    if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Ski Abfahrt Berg", note: "Oben am Gipfel starten", run: () => this.startSnowboarding(lift) }, { title: "Lift fahren", also: "Sessellift Gondel", note: "Im Sessel nach oben", run: () => this.startSnowboarding(lift, true) });
+    const skate = services.indexOf(ServiceKind.Skatepark);
+    if (skate >= 0) list.push({ title: "Skateboard fahren", also: "Skatepark", note: "Im Skatepark", run: () => this.skateAt(skate) });
+    if (services.indexOf(ServiceKind.Tierpark) >= 0) list.push({ title: "Erlebnispark betreten", also: "Achterbahn Zoo Freizeitpark", note: "Drinnen bauen und fahren", run: () => { this.showCell(cellCoords(this.city, services.indexOf(ServiceKind.Tierpark))); } });
+    if (hasSeaworld(this.city)) list.push({ title: "Meereswelt betreten", also: "Aquarium Fische", note: "Deine Fische ansehen", run: () => this.enterSeaworld() });
+    if (this.mode === "multi") list.push({ title: "Chat", also: "schreiben Nachricht Koop", note: "Mit allen im Raum", run: press("#open-chat") });
+    return list;
+  }
+
+  private searched(hit: SearchHit): void {
+    if (hit.kind === "action") {
+      this.searchActions().find((action) => action.title === hit.title)?.run();
+      return;
+    }
+    if (hit.tool) {
+      if (hit.warn) this.flash(hit.warn);
+      this.hud.setMenuOpen(true);
+      if (!hit.warn) this.setTool(hit.tool as ToolId);
+      return;
+    }
+    if (hit.mate) {
+      const place = this.view.peerFigures.watch(hit.mate)?.pos;
+      this.mateShown = hit.mate;
+      if (place) this.camera.focusNear(place.x, place.z);
+      return;
+    }
+    if (hit.cell === undefined) return;
+    const { x, y } = cellCoords(this.city, hit.cell);
+    const world = cellToWorld(this.city, x, y);
+    this.focus = null;
+    this.hud.hideInspect();
+    this.camera.focusNear(world.x, world.z);
+    this.signals.found(world.x, cityGroundY(this.city, world.x, world.z), world.z, this.cityMoveHeight(hit.cell) + 3);
   }
 
   private pinchPoints(): TouchPoint[] {
@@ -6060,6 +6172,15 @@ export class Game {
     this.liftInviteAt = time;
     const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.wakeboardRide.active || this.pitbikeRide.active
       || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
+    const call = this.called;
+    if (call && performance.now() - call.at > 14_000) this.called = null;
+    else if (call && !busy && !this.walk.active && !this.snowboardRide.active) {
+      showCoopInvite({ key: `call:${Math.round(call.at)}`, text: `${call.name} ruft dich`, button: "Hinfliegen", join: () => {
+        this.called = null;
+        this.camera.focusNear(call.x, call.z);
+      } });
+      return;
+    }
     const seats = busy ? [] : this.view.peerFigures.liftSeats();
     const friend = seats.find((seat) => {
       const lift = this.view.skiResort.liftAt(seat.cell);
@@ -6507,8 +6628,10 @@ export class Game {
     if (this.excavatorRide?.active) this.excavatorRide.stop();
     if (this.walk?.active) this.walk.exit();
     if (this.walkStart?.open) this.cancelWalkStart();
-    this.walkMenu?.hide();
-    this.hideWaterDivePrompt();
+    this.wheel?.hide();
+    this.searchBox?.hide();
+    this.signals?.clear();
+    this.called = null;
     this.cancelPendingAutoDive();
     this.radar?.stop();
     delete document.body.dataset.sonar;
@@ -7513,6 +7636,13 @@ export class Game {
       }
     } else if (body.k === "m" && typeof body.text === "string") {
       showCoopChip(name, body.text.slice(0, 60), slot, "mile");
+    } else if (body.k === "i") {
+      const { x, z } = body as { x?: unknown; z?: unknown };
+      if (typeof x !== "number" || typeof z !== "number") return;
+      this.showSignal(playerId, x, z, name, slot);
+      this.called = { name, x, z, at: performance.now() };
+      this.liftInviteAt = 0;
+      playSfx("achievement");
     } else if (body.k === "s") {
       const { cell, draft } = body as { cell?: unknown; draft?: unknown };
       if (Number.isInteger(cell)) this.receiveSkateDraft(playerId, name, cell as number, cleanSkateDraft(draft));
@@ -9478,35 +9608,12 @@ export class Game {
     return { x: seaTarget.x, z: seaTarget.z, depth };
   }
 
-  private hideWaterDivePrompt(): void {
-    this.seaLayer.setPlan(-1, null);
-    if (this.waterDivePrompt) this.waterDivePrompt.hidden = true;
-    if (this.waterDiveCloser) {
-      window.removeEventListener("pointerdown", this.waterDiveCloser, true);
-      this.waterDiveCloser = null;
-    }
-  }
-
-  /** Compact Parkschild menu (surf, wakeboard, dive) on right-click / mobile long-press over water. */
-  private openWaterDivePrompt(clientX: number, clientY: number, spot: { x: number; z: number; depth: number }): void {
-    this.hideWaterDivePrompt();
-    if (!this.waterDivePrompt) {
-      const el = document.createElement("div");
-      el.id = "water-dive-prompt";
-      el.className = "water-dive-prompt";
-      el.hidden = true;
-      el.setAttribute("role", "dialog");
-      el.setAttribute("aria-label", "Was machst du hier auf dem Wasser?");
-      document.body.append(el);
-      this.waterDivePrompt = el;
-    }
-    const el = this.waterDivePrompt;
+  private waterItems(spot: { x: number; z: number; depth: number }): WheelItem[] {
     const harborCell = this.city.services.indexOf(ServiceKind.Harbor);
     this.view.surfWaves.sync(this.city);
     this.seaLayer.isMine = (owner) => owner === undefined || !this.foreignBoat(owner);
     const wave = this.view.surfWaves.nearest(spot.x, spot.z);
     const away = wave ? Math.round(Math.hypot(wave.spot.originX - spot.x, wave.spot.originZ - spot.z) / 10) * 10 : 0;
-    const zoneLabel = spot.depth >= 12 ? "Tiefsee" : spot.depth >= 6 ? "Mitteltiefe" : "Flachwasser";
     const ownBoats = (this.city.progress?.sea?.boats ?? []).filter((b) => !this.foreignBoat(b.owner));
     let boat: ResearchBoat | null = null;
     for (const b of ownBoats) {
@@ -9516,55 +9623,20 @@ export class Game {
     // A friend is down there already: join them at their boat
     const mate = (this.city.progress?.sea?.boats ?? []).find((b) => b.divers.length > 0 && !b.divers.includes(this.myName()) && (!boat || Math.hypot(b.x - spot.x, b.z - spot.z) < 120));
     const noDive = mate ? "" :
-      spot.depth < 2 ? "Zu flach, mindestens 2 m Tiefe nötig"
-        : ownBoats.length === 0 ? (harborCell >= 0 ? "Erst ein Forschungsboot am Hafen bauen" : "Braucht einen Hafen mit Forschungsboot")
-          : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Forschungsboot wird noch gebaut" : "Alle Boote sind gerade unterwegs";
+      spot.depth < 2 ? "Zu flach zum Tauchen"
+        : ownBoats.length === 0 ? (harborCell >= 0 ? "Erst Boot am Hafen bauen" : "Erst Hafen und Boot bauen")
+          : boat ? "" : ownBoats.some((b) => this.city.tick < b.readyAt) ? "Boot wird noch gebaut" : "Alle Boote unterwegs";
     // The way shows at once, before anything is sent
     const way = boat ? waterPath(this.city, boat.x, boat.z, spot.x, spot.z) : null;
     if (boat && way) this.seaLayer.setPlan(boat.id, way);
     const far = boat && way ? metresLeft(routeMetres(boat.x, boat.z, way)) : "";
-    const row = (act: string, title: string, note: string, off = false): string =>
-      `<button type="button" class="wdp-row" data-act="${act}"${off ? " disabled" : ""}><strong>${title}</strong><span>${note}</span></button>`;
-    el.innerHTML = `
-      <div class="wdp-head"><strong>Was machst du hier?</strong><span>${zoneLabel}, ca. ${Math.max(1, Math.round(spot.depth))} m tief</span></div>
-      <div class="wdp-rows">
-        ${wave ? row("surf", wave.monster ? "Monsterwellen surfen" : "Hier surfen", `${away < 70 ? "Direkt an der Welle" : `Lospaddeln, Welle in ${away} m`} · ${Math.round(wave.metres)} m hoch`) : ""}
-        ${row("wake", "Hier wakeboarden", "Boot zieht dich hier im Kreis")}
-        ${row("dive", mate ? "Mittauchen" : "Hier tauchen", noDive || (mate ? `Am Boot bei ${mate.divers.join(" und ").replace(/[&<>"]/g, "")}` : far ? `Forschungsboot fährt hin, ${far}` : "Forschungsboot fährt hin"), !!noDive)}
-        ${boat && way ? row("send", "Boot herschicken", `${far} Fahrt`) : ""}
-        ${row("cancel", "Abbrechen", "")}
-      </div>`;
-    const acts: Record<string, () => void> = {
-      surf: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }),
-      wake: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }),
-      send: () => { if (boat) this.sendBoatTo(boat, spot); },
-      dive: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); },
-    };
-    for (const button of el.querySelectorAll<HTMLButtonElement>(".wdp-row")) {
-      button.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.hideWaterDivePrompt();
-        acts[button.dataset.act ?? ""]?.();
-      });
-    }
-
-    el.hidden = false;
-    const pad = 10;
-    const w = el.offsetWidth || 240;
-    const h = el.offsetHeight || 96;
-    const left = Math.max(pad, Math.min(clientX - w / 2, window.innerWidth - w - pad));
-    const top = Math.max(pad, Math.min(clientY - h - 16, window.innerHeight - h - pad));
-    el.style.left = `${Math.round(left)}px`;
-    el.style.top = `${Math.round(top)}px`;
-
-    this.waterDiveCloser = (ev: PointerEvent) => {
-      if (el.contains(ev.target as Node)) return;
-      this.hideWaterDivePrompt();
-    };
-    window.setTimeout(() => {
-      if (this.waterDiveCloser) window.addEventListener("pointerdown", this.waterDiveCloser, true);
-    }, 0);
-    playSfx("click");
+    const items: WheelItem[] = [
+      { id: "wake", label: "Wakeboard", image: "wake", note: "Hier im Kreis", onPick: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }) },
+      { id: "dive", label: mate ? "Mittauchen" : "Tauchen", image: "dive", off: noDive || undefined, note: mate ? `Bei ${mate.divers.join(" und ")}` : far ? `Boot kommt, ${far}` : "Boot kommt hin", onPick: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); } },
+    ];
+    if (wave) items.unshift({ id: "surf", label: "Surfen", image: "surf", note: `${away < 70 ? "Hier" : `In ${away} m`}, ${Math.round(wave.metres)} m hoch`, onPick: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }) });
+    if (boat && way) items.push({ id: "send", label: "Boot holen", image: "boat", note: `${far} Fahrt`, onPick: () => this.sendBoatTo(boat, spot) });
+    return items;
   }
 
   private ensureAutoDiveBar(): HTMLElement {
@@ -11147,7 +11219,7 @@ export class Game {
       if (command.type === "terraform") {
         this.dirtyGround(result.applied);
       }
-      if (command.type === "fill") this.hideWaterDivePrompt();
+      if (command.type === "fill") this.wheel.hide();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
       else if (command.type === "build" || command.type === "road" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || command.type === "rail") {
         this.view.noteBuilt(result.applied);
