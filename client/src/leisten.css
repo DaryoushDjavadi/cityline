@@ -1568,7 +1568,9 @@ body:has(#arrival:not([hidden])) #event-card { visibility: hidden; }
 #sport-goals[data-view="won"] .sg-star { color: var(--ls-tinte); }
 @keyframes sg-pop { from { transform: scale(0.8); } }
 @media (max-width: 720px) { #sport-goals { max-width: 218px; font-size: 14px; } }
-@media (max-height: 480px) { #sport-goals { top: 84px; } }
+/* Aufgeklappt über den Tastenhinweisen, auf kleinen Schirmen mit eigenem Scrollen */
+#sport-goals[data-view="list"] { z-index: 95; max-height: calc(73dvh - 12px); overflow-y: auto; overscroll-behavior: contain; align-content: start; scrollbar-width: thin; touch-action: pan-y; }
+@media (max-height: 480px) { #sport-goals { top: 84px; } #sport-goals[data-view="list"] { top: 62px; max-height: calc(100dvh - 72px); } }
 @media (prefers-reduced-motion: reduce) { #sport-goals { animation: none !important; } }
 
 /* Pitbike: gleiche Steuerung wie auf den Brettern */

@@ -2,7 +2,8 @@
 import { strict as assert } from "node:assert";
 import * as THREE from "three";
 import { SkateCrowd } from "../client/src/render/skateCrowd.ts";
-import { applyCommand, cellIndex, createCity, ServiceKind, skateHeight, skateparkProblem, skateSite, type SkateSite } from "../shared/src/index.ts";
+import { CitySkateWorld } from "../client/src/walk/skateRide.ts";
+import { applyCommand, cellIndex, cellToWorld, createCity, streetPieces, streetProblem, ServiceKind, skateHeight, skateparkProblem, skateSite, type SkateSite } from "../shared/src/index.ts";
 
 let dice = 1;
 let why = "";
@@ -44,5 +45,37 @@ for (const site of sites) {
     assert.equal(stuck, 0, worst);
     assert.ok(inside < n * 0.002, "body in the wall");
   }
+}
+// Free ramps in the street: riders keep moving there as well, and somebody watches from solid ground
+{
+  let set: { k: "kicker" | "rail" | "funbox" | "pyramid"; x: number; z: number; r: number; c: number }[] | null = null;
+  for (let y = 10; y < 118 && !set; y += 3) for (let x = 10; x < 118 && !set; x += 3) {
+    const at = cellToWorld(city, x, y);
+    const world = new CitySkateWorld(city);
+    const flat = [-18, -9, 0, 9, 18].every((u) => [-18, -9, 0, 9, 18].every((v) => !world.blocked(at.x + u, at.z + v) && Math.abs(world.height(at.x + u, at.z + v) - world.height(at.x, at.z)) < 0.4));
+    const want = [{ k: "kicker" as const, x: at.x - 6, z: at.z, r: 0, c: 0 }, { k: "rail" as const, x: at.x + 6, z: at.z, r: 0, c: 0 }, { k: "funbox" as const, x: at.x, z: at.z + 9, r: 2, c: 0 }, { k: "pyramid" as const, x: at.x, z: at.z - 9, r: 0, c: 0 }];
+    if (flat && want.every((piece) => streetProblem(city, piece) === null)) set = want;
+  }
+  assert.ok(set, "no flat place");
+  const done = applyCommand(city, { type: "street", gone: [], fresh: set });
+  assert.ok(done.ok, JSON.stringify(done));
+  const crowd = new SkateCrowd();
+  camera.position.set(set[0]!.x, 30, set[0]!.z);
+  const spot: { x: number; z: number; since: number }[] = [];
+  let stuck = 0, far = 0, claps = 0;
+  for (let t = 0; t < 180; t += 1 / 30) {
+    crowd.update(1 / 30, () => [], camera, false, { pieces: streetPieces(city), world: () => new CitySkateWorld(city) });
+    (crowd as any).skaters.forEach((p: any, i: number) => {
+      const b = p.body;
+      const s = (spot[i] ??= { x: b.x, z: b.z, since: t });
+      if (Math.hypot(b.x - s.x, b.z - s.z) > 2) Object.assign(s, { x: b.x, z: b.z, since: t });
+      if (t - s.since > 6) stuck += 1;
+      far = Math.max(far, Math.hypot(b.x - set![0]!.x, b.z - set![0]!.z));
+    });
+    if ((crowd as any).watchers.some((w: any) => w.clap > 0)) claps += 1;
+  }
+  console.log(`street: ${(crowd as any).skaters.length} riders, ${(crowd as any).watchers.length} watching, stuck ${stuck}, farthest ${far.toFixed(0)} m, claps ${claps}`);
+  assert.equal(stuck, 0);
+  assert.ok(far < 45 && (crowd as any).skaters.length === 3 && (crowd as any).watchers.length > 0 && claps > 0);
 }
 console.log("skate-crowd-tests: ok");

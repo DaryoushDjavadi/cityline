@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.270.0",
+    at: "29. Dez 2026, 12:11 Uhr",
+    title: "Ski und Snowblades",
+    items: [
+      "Im Skigebiet fährst du jetzt auch Ski und Snowblades. Fünf Geräte zur Wahl, jedes fährt sich anders.",
+      "Aussuchen kannst du sie im Verleih, in der Sternkarte beim Fahren oder im Auswahl-Rad.",
+      "Bewohner skaten tagsüber selbst auf den Rampen, die ihr in der Stadt aufstellt. Andere schauen zu und klatschen.",
+      "Behoben: Durch Rampen in der Stadt wachsen keine Bäume und kein Gras mehr.",
+      "Behoben: Die Sternkarte passt am Handy im Querformat ins Bild.",
+    ],
+  },
+  {
     version: "0.269.0",
     at: "29. Dez 2026, 10:39 Uhr",
     title: "Eigene Bootsstrecken",

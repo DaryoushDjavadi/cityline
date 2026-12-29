@@ -60,6 +60,8 @@ import { cityStatTiers, SVG_STAT_CLOCK, SVG_STAT_COIN, SVG_STAT_PEOPLE } from ".
 import type { CloudStatus } from "../game/cloudProfile.ts";
 import type { OpenProfile } from "../../../shared/src/index.ts";
 import { SKI_TREATS, type SkiTreat } from "../walk/snowboardRide.ts";
+import { SNOW_KITS } from "../../../shared/src/snowKits.ts";
+import { kitIndex, pickKit, rideText } from "../walk/snowKit.ts";
 import { cleanProfileName, isProfile, openProfileStats, MAX_PROFILES, profileAvatar, profileInitial, profileLevelBadgeFromStats, profileStats, type LevelBadgeTier, type PlayerProfile, type ProfileStats } from "./profiles.ts";
 import { REACTIONS } from "./coopFx.ts";
 
@@ -349,7 +351,7 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
-  skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null } } | null;
+  skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
@@ -2246,6 +2248,7 @@ export function createHud(events: HudControls): Hud {
         if (view.skiResort) {
           const sr = view.skiResort;
           if (sr.bar) logiNodes.push(skiBarPanel(sr.bar.treat, (id) => events.onSkiTreat?.(id)));
+          if (sr.rental) logiNodes.push(rentalPanel());
           logiNodes.push(
             skiResortPanel(
               sr.snowDepthCm,
@@ -3576,7 +3579,8 @@ function skiResortPanel(
   const dropBtn = document.createElement("button");
   dropBtn.type = "button";
   dropBtn.className = "insp-harbor-launch insp-ski-ride";
-  dropBtn.textContent = "Snowboard fahren";
+  dropBtn.textContent = rideText();
+  dropBtn.dataset.kit = "";
   dropBtn.addEventListener("click", () => onStartDropIn());
 
   const liftBtn = document.createElement("button");
@@ -3595,6 +3599,36 @@ const TREAT_PICTURES: Record<SkiTreat, string> = {
   schmarrn: '<ellipse cx="17" cy="24" rx="14" ry="5" fill="#8a7f86"/><ellipse cx="17" cy="22.500" rx="14" ry="5" fill="#fff"/><path d="M8 21l4-5 5 3-3 5ZM16 17l6-3 4 6-6 4ZM12 14l5-3 3 4-5 3Z" fill="#e9b246" stroke="#b57a22"/><circle cx="25" cy="22" r="2" fill="#a52a3c"/><circle cx="10" cy="23.500" r="1.800" fill="#a52a3c"/>',
   skiwasser: '<path d="M10 7h14l-2 23H12Z" fill="#fff" stroke="#8a7f86"/><path d="M11 13h12l-1.400 16h-9.200Z" fill="#e2566a"/><path d="M19 12l5-9" stroke="#3b7fb0" stroke-width="2.200" stroke-linecap="round"/><circle cx="14" cy="20" r="1.100" fill="#f7b7c0"/><circle cx="19" cy="24" r="1.100" fill="#f7b7c0"/>',
 };
+
+/** Rental: boards, skis and snowblades, all free for now. */
+function rentalPanel(): HTMLElement {
+  const wrap = document.createElement("section");
+  wrap.className = "insp-harbor insp-ski";
+  const title = document.createElement("strong");
+  title.textContent = "Verleih";
+  const list = document.createElement("div");
+  list.className = "insp-treats";
+  SNOW_KITS.forEach((kit, index) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "insp-treat insp-kit";
+    btn.setAttribute("aria-pressed", String(index === kitIndex()));
+    btn.innerHTML = `<img src="${BASE_URL}karten/kit_${kit.id}.webp" alt="" width="46" height="46"><span>${kit.name}</span><small>${kit.does}</small>`;
+    btn.addEventListener("click", () => {
+      for (const other of list.querySelectorAll(".insp-treat")) other.setAttribute("aria-pressed", String(other === btn));
+      pickKit(index);
+      const ride = document.querySelector<HTMLElement>(".insp-ski-ride[data-kit]");
+      if (ride) ride.textContent = rideText();
+    });
+    list.append(btn);
+  });
+  const note = document.createElement("small");
+  note.className = "insp-treat-note";
+  note.textContent = "Kostenlos. Du kannst auch unterwegs wechseln: Stern antippen.";
+  list.append(note);
+  wrap.append(title, list);
+  return wrap;
+}
 
 /** Counter of the mountain hut: one treat for the next run. */
 function skiBarPanel(current: SkiTreat | null, onPick: (id: SkiTreat) => void): HTMLElement {

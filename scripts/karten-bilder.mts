@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { ITEM_KINDS, SKATE_KINDS, SPECIES, WAKE_KINDS } from "../shared/src/index.ts";
+import { ITEM_KINDS, SKATE_KINDS, SNOW_KITS, SPECIES, WAKE_KINDS } from "../shared/src/index.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 
 const OUT = path.resolve("client/public/karten");
@@ -27,7 +27,8 @@ tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
+tools.push(...["board", "powder", "twintip", "racer", "blades"].map((id) => `kit_${id}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
@@ -40,7 +41,7 @@ const page = await browser.newPage();
 await page.route("**/karten-leer", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
 await page.goto("http://localhost:5199/karten-leer");
 await page.addScriptTag({ content: "window.__name = (f) => f;" });
-const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST }) => {
+const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW_KITS }) => {
   const load = (url: string) => import(/* @vite-ignore */ url);
   const T = await load("/@id/three");
   const { buildModels } = await load("/src/render/models.ts");
@@ -172,7 +173,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST }) =>
   const { jetskiCraft } = await load("/src/render/jetskiModel.ts");
   const { gateGeometry } = await load("/src/render/raceLayer.ts");
   const { boatHull, kiteShape, sailSet } = await load("/src/render/waterCraft.ts");
-  const { buildSnowboard } = await load("/src/render/skiResortLayer.ts");
+  const { buildSnowboard, buildSkis } = await load("/src/render/skiResortLayer.ts");
   const { buildBinding } = await load("/src/render/riderGear.ts");
   /** Upright with the top sheet to the viewer. */
   const stand = (g: any, thing: any, lean: number) => { const hold = new T.Group(); thing.rotation.x = Math.PI / 2; hold.add(thing); hold.rotation.set(-0.2, 0.35, lean); g.add(hold); };
@@ -192,6 +193,8 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST }) =>
   SCENES.rad_skate = (g) => { const b = buildSkateboard(); b.rotation.set(-0.35, 1.9, 0.5); g.add(b); };
   SCENES.rad_pitbike = SCENES.pk_pitbike!;
   SCENES.rad_snow = (g) => stand(g, buildSnowboard(0xd9482c), -0.45);
+  SCENES.rad_ski = (g) => stand(g, buildSkis(SNOW_KITS[2], 0xd9482c), -0.45);
+  SNOW_KITS.forEach((kit: any, i: number) => { SCENES[`kit_${kit.id}`] = (g) => stand(g, kit.kind === "board" ? buildSnowboard([0xd9482c, 0x2f9c9c][i], kit) : buildSkis(kit, [0, 0, 0xd9482c, 0x5b4c58, 0xe8652d][i]), -0.45); });
   SCENES.rad_surf = (g) => stand(g, buildBoardModel({ length: 2.1, width: 0.62, thickness: 0.05, rocker: 0.16, flat: 0.4, sidecut: -0.04, print: "waves", colors: { base: "#faf6ee", a: "#2f9c9c", b: "#f5b83a", ink: "#5b4c58" } }), 0.45);
   SCENES.rad_wake = (g) => { const b = new T.Group(); b.add(buildBoardModel({ length: 1.76, width: 0.56, thickness: 0.04, rocker: 0.13, flat: 0, sidecut: 0.04, print: "waves", colors: { base: "#2f9c9c", a: "#d9482c", b: "#f5b83a", ink: "#5b4c58" } })); for (const dir of [-1, 1]) { const boot = buildBinding(0xf5b83a, true); boot.position.set(0, 0.04, dir * 0.28); b.add(boot); } stand(g, b, -0.45); };
   SCENES.rad_dive = (g) => {
@@ -300,7 +303,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST }) =>
     scene.remove(group);
   }
   return { out, missing };
-}, { tools, MODEL, COATS, WAKE_LIST: [...WAKE_KINDS] });
+}, { tools, MODEL, COATS, WAKE_LIST: [...WAKE_KINDS], SNOW_KITS: SNOW_KITS as any });
 await browser.close();
 await server.close();
 if (images.missing.length > 0) throw new Error(`Ohne Modell: ${images.missing.join(", ")}`);

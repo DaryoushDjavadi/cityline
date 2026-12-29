@@ -1,6 +1,7 @@
 /** Skate parks of the city: one mesh each, built anew only when its pieces or the ground change. */
 import * as THREE from "three";
-import { cellsWith, SKATE_GROW, SKATE_SHAPES, streetPieces, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
+import { cellsWith, SKATE_GROW, SKATE_SHAPES, streetPieces, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, Zone, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
+import { CitySkateWorld } from "../walk/skateRide.ts";
 import { SkateCrowd } from "./skateCrowd.ts";
 import { streetGround } from "./roadTiles.ts";
 import { skateparkGeometry, streetGeometry } from "./skateModels.ts";
@@ -16,6 +17,8 @@ export class SkateparkLayer {
   private seen = { services: null as unknown, revision: -1, terrain: -1, parks: null as unknown, street: null as unknown };
   /** Free pieces of the city; the one in the hand apart, so that dragging draws only that one. */
   private readonly street = [0, 1].map(() => ({ mesh: null as THREE.Mesh | null, sign: "" }));
+  /** Somebody has moved in. */
+  private lived = false;
   private heldStreet: { rest: readonly SkatePiece[]; hand: SkatePiece | null } | null = null;
 
   constructor() {
@@ -122,7 +125,10 @@ export class SkateparkLayer {
 
   /** Moves the skaters of the park nearby. */
   update(dt: number, city: CityState, camera: THREE.Camera | null): void {
-    if (this.parks.size > 0 || this.crowd.busy) this.crowd.update(dt, () => skateSites(city), camera, this.held !== null);
+    // At the free ramps by daylight, when somebody lives here
+    const hour = (city.tick % 600) / 25;
+    const pieces = this.heldStreet || !this.lived || hour < 6.5 || hour > 21 ? [] : streetPieces(city);
+    if (this.parks.size > 0 || pieces.length > 0 || this.crowd.busy) this.crowd.update(dt, () => skateSites(city), camera, this.held !== null, { pieces, world: () => new CitySkateWorld(city) });
   }
 
   /** True when something had to be drawn anew. */
@@ -131,6 +137,7 @@ export class SkateparkLayer {
     const parks = city.progress?.skateparks;
     if (this.seen.services === city.services && this.seen.revision === city.revision && this.seen.terrain === terrain && this.seen.parks === parks && this.seen.street === city.progress?.street) return false;
     this.seen = { services: city.services, revision: city.revision, terrain, parks, street: city.progress?.street };
+    this.lived = city.zones.some((zone, i) => zone === Zone.Residential && city.levels[i]! > 0);
     let changed = this.syncStreet(city, terrain);
     const cells = new Set(cellsWith(city.services, ServiceKind.Skatepark));
     for (const [cell, park] of this.parks) {
