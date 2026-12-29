@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.282.0", shot: "einsaetze", title: "Einsätze", text: "Lösch Brände, rette Verletzte, jag Diebe oder häng selbst die Polizei ab. Im Rad unter „Mehr“." },
+  { version: "0.282.0", shot: "entdeckerpass", title: "Entdeckerpass", text: "Zwölf Stempel für alles, was es zu entdecken gibt. Jeder bringt Taler. Du findest ihn im Menü." },
   { version: "0.281.0", shot: "geschenk", title: "Tagesgeschenk", text: "Jeden Tag eine Überraschung. Dazu siehst du, was sich seit deinem letzten Besuch getan hat." },
   { version: "0.281.0", shot: "glocke", title: "Die Glocke", text: "Hinweise sammeln sich jetzt oben rechts, statt dir ins Bild zu springen." },
   { version: "0.280.0", shot: "allee", title: "Die Allee", text: "Eine Straße mit Bäumen, Blumen und Laternen. Strom und Wasser liegen gleich mit drin." },

@@ -28,7 +28,9 @@ tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "friend", "fest", "calls"].map((kind) => `rad_${kind}`));
+/** Karte der Einsätze. */
+tools.push(...["feuer", "rtw", "streife", "flucht"].map((id) => `einsatz_${id}`));
 tools.push(...["board", "powder", "twintip", "racer", "blades"].map((id) => `kit_${id}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
@@ -172,7 +174,8 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
   const { buildSkateboard } = await load("/src/render/skateRider.ts");
   const { buildBoardModel } = await load("/src/render/boardModel.ts");
   const { buildResearchBoatGeometry } = await load("/src/render/boatModels.ts");
-  const { LandCraft } = await load("/src/render/landCraft.ts");
+  const { LandCraft, carNamed } = await load("/src/render/landCraft.ts");
+  const { loadFleet } = await load("/src/render/cityFleet.ts");
   const { jetskiCraft } = await load("/src/render/jetskiModel.ts");
   const { gateGeometry } = await load("/src/render/raceLayer.ts");
   const { boatHull, kiteShape, sailSet } = await load("/src/render/waterCraft.ts");
@@ -215,6 +218,13 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
   SCENES.rad_sail = (g) => { const boat = new T.Mesh(boatHull(0xd9482c), vertex); const sails = new T.Mesh(sailSet(0xd9482c), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.75 })); const all = new T.Group(); all.add(boat, sails); all.rotation.y = 1.25; g.add(all); };
   SCENES.rad_kite = (g) => { const kite = new T.Mesh(kiteShape(0xd9482c), new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.75 })); kite.rotation.set(0.85, 0.45, 0.2); g.add(kite); };
   for (const [kind, turn] of [["car", 0.75], ["bmx", 1.05], ["sled", 0.75]] as const) SCENES[`rad_${kind}`] = (g) => { const c = new LandCraft(kind, defaultAvatarForSeed("Cityline"), 0, 0); c.rider.removeFromParent(); c.root.rotation.y = turn; g.add(c.root); };
+  await loadFleet();
+  const onCall = (model: string, turn: number) => (g: any) => { const c = new LandCraft("car", defaultAvatarForSeed("Cityline"), carNamed(model), 0); c.rider.removeFromParent(); c.update(0.02, { speed: 0, steer: 0.4, airborne: false, crash: 0, grab: false, whip: 0, load: 0, slip: 0 }); c.root.rotation.y = turn; const lamps: any[] = []; c.root.traverse((n: any) => { if (n.isSprite || !n.visible) lamps.push(n); }); lamps.forEach((n) => n.removeFromParent()); g.add(c.root); return c.root; };
+  SCENES.einsatz_feuer = onCall("feuer", 0.75);
+  SCENES.einsatz_rtw = onCall("rtw", 0.75);
+  SCENES.einsatz_streife = onCall("streife", 0.75);
+  SCENES.rad_calls = onCall("feuer", 0.75);
+  SCENES.einsatz_flucht = (g) => { onCall("sport", 0.6)(g).position.set(-1.15, 0, 1.2); onCall("streife", 0.6)(g).position.set(1.25, 0, -1.4); };
   SCENES.rad_more = (g) => {
     // Offene Kiste mit bunten Kugeln
     box(g, 0, -0.55, 0, 2.6, 1.1, 1.7, RED); box(g, 0, 0.02, 0, 2.7, 0.16, 1.8, WHITE); box(g, 0, -0.5, 0.88, 0.5, 0.42, 0.1, YELLOW);

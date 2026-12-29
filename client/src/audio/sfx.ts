@@ -39,7 +39,7 @@ export type Sound =
   | "buildWood" | "buildBrick" | "buildMetal" | "buildRoad" | "buildGreen" | "buildWater" | "buildPipe" | "buildBig"
   | "stepStreet" | "stepGrass" | "stepSand" | "stepSnow" | "stepWood" | "stepWater" | "landSnow"
   | "dolphin" | "whale" | "manatee" | "cow" | "rooster" | "dog" | "owl"
-  | "whistle" | "wave" | "townBell" | "liftMast" | "horn" | "bikeBell"
+  | "whistle" | "wave" | "townBell" | "liftMast" | "horn" | "bikeBell" | "siren" | "squirt"
   | "meow" | "piano" | "record" | "bell"
   | "tap" | "tab" | "open" | "close";
 

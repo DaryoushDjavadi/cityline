@@ -311,6 +311,18 @@ export class Foley {
         for (const [f, loud] of [[392, 0.05], [494, 0.045]] as const) this.tone(o, t, [[0, f], [0.32, f]], loud, 0.34, "square", 0.012);
         break;
       }
+      case "siren": {
+        // Two tones, one after the other, 1.4 s
+        const o = this.place(near, level, pan);
+        for (const [d, f] of [[0, 440], [0.7, 587]] as const) for (const [k, loud] of [[1, 0.035], [2, 0.012]] as const) this.tone(o, t + d, [[0, f * k], [0.69, f * k]], loud, 0.7, "square", 0.03);
+        break;
+      }
+      case "squirt": {
+        const o = this.place(near, level, pan);
+        this.hit(o, t, 2600, 0.7, 0.12, 0.5, 1500, 0.08);
+        this.hit(o, t + 0.1, 6200, 0.8, 0.05, 0.6, 4200, 0.12);
+        break;
+      }
       case "whistle": {
         const o = this.place(near, level, pan);
         // The pea makes it rattle: two blows

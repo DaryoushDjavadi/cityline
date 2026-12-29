@@ -8,6 +8,7 @@ import { applyPower, isPlant, plantProblem } from "./power.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { layRuns, runSignature, setRun } from "./piste.ts";
 import { closeFest } from "./fests.ts";
+import { applyCall } from "./calls.ts";
 import { applyFest, chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
@@ -1482,6 +1483,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
 
   if (command.type === "fest") return applyFest(city, command.kind, command.x, command.z);
   if (command.type === "festEnd") return closeFest(city, command.id);
+  if (command.type === "call") return applyCall(city, command.call);
 
   if (command.type === "relaxed") {
     if (command.on) city.relaxed = true;

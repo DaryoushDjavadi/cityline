@@ -1,6 +1,7 @@
 import type { BuildLook } from "./looks.ts";
 import type { WallTag } from "./tags.ts";
 import type { FestKind } from "./festState.ts";
+import type { CallOp } from "./callState.ts";
 import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
 import type { Home } from "./home.ts";
@@ -288,6 +289,7 @@ export type Command =
   | { type: "relaxed"; on: boolean }
   | { type: "fest"; kind: FestKind; x: number; z: number }
   | { type: "festEnd"; id: number }
+  | { type: "call"; call: CallOp }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
   | { type: "sea"; sea: SeaOp }

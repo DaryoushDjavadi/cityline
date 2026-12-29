@@ -477,6 +477,7 @@ import {
   type ChatMessage,
   type CityPushReply,
   type CitySave,
+  type CityCall,
   type CityState,
   type Command,
   type CommandResult,
@@ -495,6 +496,7 @@ import {
   TERRAIN_WATER_LEVEL,
   useDrawnSolids,
   cityGroundY,
+  CALL_INFO,
   cityStart,
   cityStreetStart,
   cityWalkNear,
@@ -543,6 +545,12 @@ import { coopLog, coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
 import { Bell } from "../ui/bell.ts";
 import { AWAY_MS, changesSince, leaveBehind, leftBehind, type Left } from "../ui/comeBack.ts";
 import { Welcome } from "../ui/welcome.ts";
+import { FULL_COINS, Passport, STAMP_COINS, STAMPS } from "../ui/passport.ts";
+import { PassportCard, showStamp } from "../ui/passportCard.ts";
+import { CallCard } from "../ui/callCard.ts";
+import { goToJail, leaveJail } from "../ui/jail.ts";
+import { Duty, type DutyKind } from "../walk/duty.ts";
+import { CallLayer, type ShownCar } from "../render/callLayer.ts";
 import { loadSticks, stickSize } from "../ui/stickLook.ts";
 import { StickSheet } from "../ui/stickSettings.ts";
 import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
@@ -1133,7 +1141,10 @@ export class Game {
   private readonly homeSigns = new PlaceSigns();
   private readonly photo = new PhotoMode({
     title: () => this.cityLabel(),
-    shutter: () => playSfx("shutter"),
+    shutter: () => {
+      playSfx("shutter");
+      this.pass.did("photo");
+    },
     toggle: (on) => { this.view.peerFigures.nameless = on; },
     keep: async (image, text) => {
       const city = this.albumCity();
@@ -1148,6 +1159,46 @@ export class Game {
     take: () => this.unpackGift(),
     closed: (giftLeft) => { if (giftLeft) this.bell.add({ key: "gift", icon: "gift", title: "Dein Tagesgeschenk wartet", text: "Antippen zum Auspacken", open: () => this.greet(true) }); },
   });
+  private readonly pass: Passport = new Passport(() => localStorage, (stamp, full) => {
+    const coins = wallet.earn("goal", STAMP_COINS) + (full ? wallet.earn("rank", FULL_COINS) : 0);
+    showStamp(stamp, this.pass.count, full, coins);
+    this.bell.add({ icon: "good", title: `Stempel: ${stamp.title}`, text: `${this.pass.count} von ${STAMPS.length} im Entdeckerpass`, open: () => this.passCard.show() });
+  });
+  private readonly callLayer = new CallLayer();
+  private readonly duty: Duty = new Duty({
+    city: () => this.city,
+    layer: this.callLayer,
+    ride: this.landRide,
+    camera: () => this.camera.camera,
+    drive: (at, duty) => this.startLandRide("car", at, duty),
+    send: (op) => this.applyLocal({ type: "call", call: op }, true).ok,
+    pay: (amount) => wallet.earn("race", amount),
+    flash: (text) => this.flash(text),
+    tell: (cars) => { if (this.mode === "multi") this.socket?.emit("peer", { k: "v", cars: cars.map((car) => [car.x, car.z, car.yaw, car.kind]) }); },
+    jailed: () => {
+      const station = this.city.services.indexOf(ServiceKind.Police);
+      this.landRide.stop(false);
+      this.arrest(station);
+    },
+  });
+  private readonly callCard: CallCard = new CallCard({
+    list: () => this.city.progress?.calls?.list ?? [],
+    left: (call) => { const s = Math.max(0, Math.round((call.until - this.city.tick) / 2)); return s >= 90 ? `${Math.round(s / 60)} Minuten` : `${s} Sekunden`; },
+    problem: (kind) => (kind === "rescue" && !this.city.services.includes(ServiceKind.Clinic) ? "Dafür braucht die Stadt eine Klinik." : null),
+    take: (call) => { if (!this.duty.take(call)) this.flash("Dorthin führt keine Straße."); },
+    start: (kind) => this.startDuty(kind),
+    look: (call) => {
+      const { x, y } = cellCoords(this.city, call.cell);
+      const at = cellToWorld(this.city, x, y);
+      if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
+      this.camera.focusNear(at.x, at.z, 46, 1);
+    },
+  });
+  private callsSeen = new Set<number>();
+  private callEnd = 0;
+  private fledAt = -1e9;
+  private readonly passCard = new PassportCard(this.pass, (id) => this.tryOut(id));
+  private passAt = 0;
   /** When this city may greet; 0 = done. */
   private greetAt = 0;
   private leftAt = 0;
@@ -1737,12 +1788,8 @@ export class Game {
       me: () => this.hud.playerName(),
       tell: (cop) => { if (this.mode === "multi") this.socket?.emit("peer", { k: "c", ...(cop ?? { act: "off" }) }); },
       caught: (station) => {
-        const at = cellCoords(this.city, station);
-        const spot = cellToWorld(this.city, at.x, at.y);
-        const start = cityStreetStart(this.city, spot.x, spot.z, 14) ?? cityStart(this.city, spot.x, spot.z);
-        if (!start) return;
         this.walk.exit();
-        this.commitWalkStart(start.x, start.z, Math.atan2(start.x - spot.x, start.z - spot.z));
+        this.arrest(station);
       },
     });
     this.balloon = new BalloonRide({
@@ -1837,6 +1884,7 @@ export class Game {
     this.homeSigns.groundAt = (x, z) => cityGroundY(this.city, x, z);
     this.view.attach(this.homeSigns.group);
     this.view.attach(this.view.fests.group);
+    this.view.attach(this.callLayer.group);
     this.view.attach(this.view.storm.group);
     this.view.fests.groundAt = (x, z) => cityGroundY(this.city, x, z);
     this.view.fests.waterAt = (x, z) => {
@@ -1978,6 +2026,7 @@ export class Game {
     });
     mountCoinNote(() => this.shop.open());
     loadSticks();
+    document.querySelector("#open-pass")?.addEventListener("click", () => this.passCard.show());
     let sticks: StickSheet | null = null;
     document.querySelector("#open-sticks")?.addEventListener("click", () => (sticks ??= new StickSheet()).show());
     coopLog.add = (name, text, open) => this.bell.add({ key: `${name}|${text}`, icon: "friend", title: name, text, open });
@@ -2972,6 +3021,7 @@ export class Game {
       return;
     }
     this.balloon.update(dt, this.city);
+    this.callLayer.update(this.city, dt, this.view.nightNow);
     this.plane.update(dt, this.city);
     this.races.step(dt);
     // Before the start of a race everything stands still
@@ -3005,7 +3055,11 @@ export class Game {
     } else if (this.pitbikeRide.active) {
       this.pitbikeRide.update(ride);
     } else if (this.landRide.active) {
-      withStillTerrain(this.city, () => this.landRide.step(ride));
+      withStillTerrain(this.city, () => {
+        this.landRide.step(ride);
+        if (!this.replay.active) this.duty.step(ride);
+      });
+      this.duty.view();
     } else if (this.landGuest.active) {
       // The camera follows once the friends are drawn
     } else {
@@ -3507,7 +3561,7 @@ export class Game {
   }
 
   /** Off with car, BMX or snowmobile; `at.yaw` as for walking (0 looks along -Z). */
-  startLandRide(kind: LandKind, at?: { x: number; z: number; yaw: number }): void {
+  startLandRide(kind: LandKind, at?: { x: number; z: number; yaw: number }, duty?: number): void {
     const from = at ?? (this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw } : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z));
     if (!from) return void this.flash("Hier ist kein Platz zum Losfahren.");
     const { x, z } = from;
@@ -3534,7 +3588,15 @@ export class Game {
       avatar: this.ownAvatar(),
       at: { x, z, yaw },
       night: () => this.view.nightNow,
-      traffic: (px, pz) => this.view.carAt(px, pz),
+      traffic: (px, pz) => this.duty.carAt(px, pz) ?? this.view.carAt(px, pz),
+      ...(duty !== undefined ? { duty } : {}),
+      onHit: (hard, car) => {
+        this.duty.bumped(hard);
+        if (!car || hard < 0.6 || kind !== "car" || duty !== undefined || this.duty.active || performance.now() - this.fledAt < 240_000 || !this.city.services.includes(ServiceKind.Police)) return;
+        this.fledAt = performance.now();
+        this.flash("Das hat die Polizei gesehen. Häng sie ab!");
+        this.duty.flee();
+      },
       street: this.solids,
       onStop: (px, pz, dir) => this.landDone(px, pz, dir),
     });
@@ -4238,6 +4300,7 @@ export class Game {
   }
 
   private dropOfficer(id: string): void {
+    this.callLayer.show(id, []);
     this.farOfficers.get(id)?.officer.dispose();
     this.farOfficers.delete(id);
     this.chaseTold.delete(id);
@@ -5596,6 +5659,7 @@ export class Game {
         const road = cell && !water && this.city.roads[cellIndex(this.city, cell.x, cell.y)];
         this.placesCard.name({ x: at.x, z: at.z, kind: road ? 2 : 0 });
       } },
+      { id: "calls", label: "Einsätze", image: "calls", note: "Löschen, retten, jagen", onPick: () => this.callCard.show() },
       ...(water ? [] : [{ id: "fest", label: "Feste", image: "fest", note: "Party, Konzert, Lagerfeuer", onPick: () => this.festCard.show(at.x, at.z) }]),
       { id: "photo", label: "Foto", image: "photo", note: "Mit Album", onPick: () => this.openPhoto() },
       { id: "search", label: "Suchen", image: "search", note: "Gebäude, Leute, alles", onPick: () => this.searchBox.show() },
@@ -5696,6 +5760,7 @@ export class Game {
       if (Math.hypot(goal.x - me.x, goal.z - me.z) < 14) {
         this.miniMap.goal = null;
         this.flash("Ziel erreicht!");
+        this.pass.did("goal");
         playSfx("goal");
       } else mates.push({ id: "ziel", name: "Ziel", color: "#d9482c", x: goal.x, y: Math.max(cityGroundY(this.city, goal.x, goal.z), SURF_WATER_Y) + 3, z: goal.z, pin: true });
     }
@@ -5706,6 +5771,8 @@ export class Game {
         if (pos) mates.push({ id: peer.id, name: peer.name, color: `#${slotColor(peer.slot).toString(16).padStart(6, "0")}`, x: pos.x, y: pos.y, z: pos.z });
       }
     }
+    const duty = this.duty.target;
+    if (duty) mates.push({ id: `duty:${duty.name}`, name: duty.name, color: "#d9482c", x: duty.x, y: cityGroundY(this.city, duty.x, duty.z) + 3.4, z: duty.z, pin: true });
     this.mateArrows.update(mates, this.camera.camera, this.canvas.clientWidth, this.canvas.clientHeight);
   }
 
@@ -6189,6 +6256,8 @@ export class Game {
       { title: "Zu Fuß gehen", also: "laufen First Person Spaziergang", note: "Durch die Stadt laufen", run: press("#toggle-walk") },
       { title: "Städte und Hauptmenü", also: "laden wechseln Raum Lobby Profil", note: "Andere Stadt spielen", run: press("#open-lobby") },
       { title: "Familien und Bewohner", also: "Leute Politik Verzeichnis", note: "Wer hier wohnt", run: press("#open-families") },
+      { title: "Einsätze", also: "Feuerwehr Brand löschen Polizei Dieb Verfolgung jagen Flucht Krankenwagen Rettung Notruf Gefängnis", note: "Löschen, retten, jagen, fliehen", run: () => this.callCard.show() },
+      { title: "Entdeckerpass", also: "Stempel Aufgaben Quest Einstieg anfangen Hilfe lernen ausprobieren", note: `${this.pass.count} von ${STAMPS.length} Stempeln`, run: () => this.passCard.show() },
       { title: "Laden", also: "Geld Taler kaufen Shop Design Klamotten Spende Konto", note: `Du hast ${wallet.coins.toLocaleString("de-DE")} Taler`, run: () => this.shop.open() },
       { title: "Aufträge", also: "Quest Ziele Aufgaben Mission", note: "Was als Nächstes zählt", run: press("#open-brief") },
       { title: "Einstellungen", also: "Menü Optionen Settings", note: "Ton, Grafik und mehr", run: () => this.hud.setDemandOpen(true) },
@@ -7900,7 +7969,9 @@ export class Game {
     this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
     this.watchPower();
+    this.watchCalls();
     this.stepGreeting(meta);
+    this.stepPass();
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
     this.cityFb.update(this.city, this.view.policeStatus());
@@ -8105,6 +8176,7 @@ export class Game {
     if (this.waterRide?.active) this.waterRide.stop(false);
     if (this.landRide?.active) {
       this.landRide.stop(false);
+      this.duty.stop();
       this.view.setWalking(false);
     }
     if (this.landGuest?.active) {
@@ -8911,6 +8983,10 @@ export class Game {
     this.hud.resetQuests();
     this.miniMap.reset();
     this.bell.reset();
+    this.callsSeen.clear();
+    this.callEnd = this.city.progress?.calls?.last?.id ?? 0;
+    this.duty.stop();
+    leaveJail();
     this.greetAt = level ? 0 : performance.now() + 3500;
     this.leftAt = 0;
     this.setBriefOpen(level && !isCompactHud());
@@ -9152,6 +9228,10 @@ export class Game {
       this.called = { name, x, z, at: performance.now() };
       this.liftInviteAt = 0;
       playSfx("achievement");
+    } else if (body.k === "v") {
+      const { cars } = body as { cars?: unknown };
+      if (!Array.isArray(cars)) return;
+      this.callLayer.show(playerId, (cars as number[][]).filter((car) => Array.isArray(car) && car.length === 4).slice(0, 5).map(([x, z, yaw, kind]): ShownCar => ({ x: x!, z: z!, yaw: yaw!, kind: kind! })));
     } else if (body.k === "c") {
       const { act, x, z, yaw } = body as { act?: unknown; x?: unknown; z?: unknown; yaw?: unknown };
       if (act === "off" || typeof x !== "number" || typeof z !== "number" || typeof yaw !== "number") return this.dropOfficer(playerId);
@@ -9481,6 +9561,7 @@ export class Game {
 
   private applyProfile(profile: PlayerProfile): void {
     this.profileId = profile.id;
+    this.pass.use(profile.id);
     wallet.use(profile.id, { send: (id, body) => this.cloud.wallet(id, body) });
     this.hud.setPlayerName(profile.name);
     this.hud.setLobby(true);
@@ -11000,6 +11081,56 @@ export class Game {
   private lastMood: PowerMood = "good";
 
   /** Says once what happens with the electricity, not again and again. */
+  // ---------------------------------------------------------------- passport
+
+  /** What is being done right now counts towards its stamp. */
+  private stepPass(): void {
+    const now = performance.now();
+    const dt = Math.min(1.5, (now - this.passAt) / 1000);
+    this.passAt = now;
+    if (!this.playing || this.pass.count >= STAMPS.length || this.replay.active) return;
+    const doing: [string, boolean][] = [
+      ["walk", this.walk.active],
+      ["car", this.landRide.active && this.landRide.body.kind === "car"],
+      ["skate", this.skateRide.active],
+      ["bike", this.pitbikeRide.active || (this.landRide.active && this.landRide.body.kind === "bmx")],
+      ["snow", this.snowboardRide.active],
+      ["surf", this.surfRide.active && this.surfRide.state.mode === "surfing"],
+      ["water", this.waterRide.active || this.wakeboardRide.active],
+      ["dive", Boolean(this.dive?.active)],
+      ["home", Boolean(this.homeView?.active)],
+      ["friend", this.mode === "multi" && this.peers.length > 1 && document.querySelector<HTMLElement>("#lobby")?.hidden === true],
+    ];
+    for (const [id, on] of doing) if (on) this.pass.did(id, dt);
+  }
+
+  private tryOut(id: string): void {
+    const harbor = this.city.services.indexOf(ServiceKind.Harbor);
+    if (id === "walk") this.enterWalkDefault();
+    else if (id === "goal") {
+      if (!this.walk.active) this.enterWalkDefault();
+      if (this.walk.active) this.miniMap.open();
+    } else if (id === "car") this.startLandRide("car");
+    else if (id === "skate") {
+      if (!this.walk.active) this.enterWalkDefault();
+      if (this.walk.active) this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI);
+    }
+    else if (id === "bike") this.startCityPitbike();
+    else if (id === "surf") this.startSurfing(harbor);
+    else if (id === "water") this.startWaterRide("jetski");
+    else if (id === "photo") this.openPhoto();
+    else if (id === "friend") this.setRosterOpen(true);
+    else if (id === "home") {
+      const own = (this.city.progress?.homes ?? []).find((home) => home.owner === this.profileId && homeStands(this.city, home));
+      if (own) this.enterHome(own);
+      else this.setTool("own_bungalow");
+    } else if (id === "snow") {
+      const lift = this.city.services.indexOf(ServiceKind.SkiLift);
+      if (lift >= 0) this.startSnowboarding(lift);
+      else this.flash("Dafür braucht die Stadt einen Skilift auf einem Berg.");
+    } else this.flash("Tippe lang aufs tiefe Meer und wähl Tauchen. Dafür brauchst du ein Boot am Hafen.");
+  }
+
   // ---------------------------------------------------------------- coming back
 
   private leftNow(meta: SimMeta): Left {
@@ -11035,7 +11166,7 @@ export class Game {
       since: back ? `Seit du ${agoText(old.at)} hier warst` : "",
       changes: back ? changesSince(old, this.leftNow(meta)) : [],
       friends: back ? this.lastPlayed.filter((friend) => friend.seen && friend.seen.at > old.at && friend.seen.city === this.cityLabel() && friend.name.toLocaleLowerCase("de-DE") !== me).map((friend) => friend.name).slice(0, 3) : [],
-      next: goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
+      next: !goal && back && this.pass.next ? { title: `Schon probiert? ${this.pass.next.title}`, text: `${this.pass.next.text} Noch ${STAMPS.length - this.pass.count} Stempel fehlen dir.`, open: () => this.passCard.show() } : goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
       gift,
     });
   }
@@ -11063,6 +11194,63 @@ export class Game {
         }
       },
     };
+  }
+
+  /** Something happens in the city, and how it ended. */
+  private watchCalls(): void {
+    const calls = this.city.progress?.calls;
+    if (!calls || !this.playing) return;
+    for (const call of calls.list) {
+      if (this.callsSeen.has(call.id)) continue;
+      this.callsSeen.add(call.id);
+      if (call.drill) continue;
+      const title = { fire: "Ein Haus brennt", rescue: "Jemand braucht Hilfe", thief: "Ein Dieb ist unterwegs" }[call.kind];
+      this.bell.add({ icon: "warn", title, text: "Antippen und selbst hinfahren", key: `call${call.id}`, open: () => this.callCard.show() });
+      if (this.looksFromAbove && !this.duty.active) this.flash(`${title}. Willst du hin? Tipp auf die Glocke.`);
+    }
+    const last = calls.last;
+    if (!last || last.id === this.callEnd) return;
+    this.callEnd = last.id;
+    this.bell.drop(`call${last.id}`);
+    if (!this.callsSeen.has(last.id) || (last.pay === 0 && last.how !== "lost")) return;
+    const what = CALL_INFO[last.kind].name;
+    this.bell.add(last.how === "lost" ? { icon: "warn", title: `${what}: Niemand war da`, text: `${last.pay.toLocaleString("de-DE")} €. Eine ${CALL_INFO[last.kind].station} hilft beim nächsten Mal.` } : { icon: "good", title: `${what}: Gut gemacht`, text: `Die Stadt dankt mit ${last.pay.toLocaleString("de-DE")} €.` });
+  }
+
+  private startDuty(kind: DutyKind): void {
+    this.duty.stop();
+    if (kind === "flee") {
+      if (!this.landRide.active || this.landRide.body.kind !== "car") this.startLandRide("car");
+      if (this.landRide.active) this.duty.flee();
+      return;
+    }
+    const known = (): CityCall | undefined => this.city.progress?.calls?.list.find((call) => call.kind === kind);
+    const command: Command = { type: "call", call: { act: "start", kind } };
+    // With friends the server picks the place: nothing is guessed here, only waited for
+    if (!known()) {
+      if (this.mode === "multi") this.socket?.emit("command", { id: crypto.randomUUID(), command });
+      else this.applyLocal(command, true);
+    }
+    const go = (tries: number): void => {
+      const call = known();
+      if (call) { if (!this.duty.take(call)) this.flash("Dorthin führt keine Straße."); }
+      else if (tries > 0) window.setTimeout(() => go(tries - 1), 300);
+      else this.flash("Dafür braucht die Stadt erst ein paar Häuser an einer Straße.");
+    };
+    go(this.mode === "multi" ? 20 : 0);
+  }
+
+  /** Behind bars for a moment, then out in front of the station. */
+  private arrest(station: number): void {
+    const { x, z } = this.camera.target;
+    goToJail((broke) => {
+      this.flash(broke ? "Ausgebrochen! Nichts wie weg." : "Du bist wieder frei.");
+      const at = station >= 0 ? cellCoords(this.city, station) : null;
+      const spot = at ? cellToWorld(this.city, at.x, at.y) : { x, z };
+      const start = cityStreetStart(this.city, spot.x, spot.z, 14) ?? cityStart(this.city, spot.x, spot.z);
+      this.view.setWalking(false);
+      if (start) this.commitWalkStart(start.x, start.z, Math.atan2(start.x - spot.x, start.z - spot.z));
+    });
   }
 
   private watchPower(): void {
