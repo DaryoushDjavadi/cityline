@@ -17,16 +17,24 @@ export type AvatarHairStyle =
   | "mohawk"
   | "buzz"
   | "braid"
-  | "bald";
+  | "bald"
+  | "wavy"
+  | "undercut"
+  | "mullet"
+  | "spacebuns"
+  | "topknot"
+  | "dreads"
+  | "cornrows"
+  | "braids";
 
 export type AvatarExpression = "friendly" | "grin" | "cool";
 export type AvatarFacialDetail = "none" | "freckles" | "mustache" | "beard";
-export type AvatarShirtStyle = "tee" | "striped" | "polo" | "hoodie" | "jacket" | "overalls" | "sweater" | "suit" | "hivis" | "dress";
-export type AvatarAccessory = "none" | "glasses" | "sunglasses" | "cap" | "beanie" | "sunhat" | "scarf" | "headphones" | "backpack" | "tophat" | "crown" | "flower" | ShopWear;
+export type AvatarShirtStyle = "tee" | "striped" | "polo" | "hoodie" | "jacket" | "overalls" | "sweater" | "suit" | "hivis" | "dress" | "tank" | "hawaii" | "jersey" | "flannel" | "puffer" | "cardigan";
+export type AvatarAccessory = "none" | "glasses" | "sunglasses" | "cap" | "beanie" | "sunhat" | "scarf" | "headphones" | "backpack" | "tophat" | "crown" | "flower" | "headband" | "buckethat" | "earrings" | "bowtie" | ShopWear;
 /** Bought with the player's own money, never put on by chance. */
 export type ShopWear = "cowboy" | "goggles" | "helm" | "wreath" | "guitar" | "cape" | "viking" | "wings";
-export type AvatarBottomStyle = "jeans" | "shorts" | "skirt" | "cargo";
-export type AvatarShoeStyle = "sneaker" | "boots" | "sandals";
+export type AvatarBottomStyle = "jeans" | "shorts" | "skirt" | "cargo" | "joggers" | "wide" | "leggings";
+export type AvatarShoeStyle = "sneaker" | "boots" | "sandals" | "hightops" | "bunny";
 export type AvatarBuild = "slim" | "normal" | "sturdy";
 export type AvatarHeight = "small" | "medium" | "tall";
 
@@ -72,6 +80,8 @@ export const AVATAR_SKINS: readonly SwatchOption[] = [
   { label: "Olive", hex: "#c79161", num: 0xc79161 },
   { label: "Karamell", hex: "#9d6840", num: 0x9d6840 },
   { label: "Dunkel", hex: "#6f462c", num: 0x6f462c },
+  { label: "Porzellan", hex: "#f9e2cd", num: 0xf9e2cd },
+  { label: "Ebenholz", hex: "#4e3122", num: 0x4e3122 },
 ] as const;
 
 export const AVATAR_EXPRESSIONS: readonly { id: AvatarExpression; label: string }[] = [
@@ -102,6 +112,14 @@ export const AVATAR_HAIR_STYLES: readonly { id: AvatarHairStyle; label: string }
   { id: "buzz", label: "Stoppeln" },
   { id: "braid", label: "Flechtzopf" },
   { id: "bald", label: "Glatze" },
+  { id: "wavy", label: "Wellen" },
+  { id: "undercut", label: "Undercut" },
+  { id: "mullet", label: "Vokuhila" },
+  { id: "spacebuns", label: "Zwei Dutts" },
+  { id: "topknot", label: "Topknot" },
+  { id: "dreads", label: "Dreads" },
+  { id: "cornrows", label: "Cornrows" },
+  { id: "braids", label: "Zwei Zöpfe" },
 ] as const;
 
 export const AVATAR_HAIR_COLORS: readonly SwatchOption[] = [
@@ -112,6 +130,10 @@ export const AVATAR_HAIR_COLORS: readonly SwatchOption[] = [
   { label: "Blond", hex: "#dfb563", num: 0xdfb563 },
   { label: "Silber", hex: "#c7ccd2", num: 0xc7ccd2 },
   { label: "Parkgrün", hex: "#2f7450", num: 0x2f7450 },
+  { label: "Rosé", hex: "#dd8b9c", num: 0xdd8b9c },
+  { label: "Petrol", hex: "#2f8f96", num: 0x2f8f96 },
+  { label: "Flieder", hex: "#9a82b8", num: 0x9a82b8 },
+  { label: "Platin", hex: "#efe3c8", num: 0xefe3c8 },
 ] as const;
 
 export const AVATAR_SHIRT_STYLES: readonly { id: AvatarShirtStyle; label: string }[] = [
@@ -125,6 +147,12 @@ export const AVATAR_SHIRT_STYLES: readonly { id: AvatarShirtStyle; label: string
   { id: "suit", label: "Anzug" },
   { id: "hivis", label: "Warnweste" },
   { id: "dress", label: "Kleid" },
+  { id: "tank", label: "Tanktop" },
+  { id: "hawaii", label: "Hawaiihemd" },
+  { id: "jersey", label: "Trikot" },
+  { id: "flannel", label: "Karohemd" },
+  { id: "puffer", label: "Daunenjacke" },
+  { id: "cardigan", label: "Strickjacke" },
 ] as const;
 
 export const AVATAR_SHIRT_COLORS: readonly SwatchOption[] = [
@@ -136,6 +164,10 @@ export const AVATAR_SHIRT_COLORS: readonly SwatchOption[] = [
   { label: "Terrakotta", hex: "#c46b3a", num: 0xc46b3a },
   { label: "Beere", hex: "#8e405e", num: 0x8e405e },
   { label: "Marine", hex: "#2a3e59", num: 0x2a3e59 },
+  { label: "Petrol", hex: "#2f9c9c", num: 0x2f9c9c },
+  { label: "Rosé", hex: "#e59aa0", num: 0xe59aa0 },
+  { label: "Flieder", hex: "#9a82b8", num: 0x9a82b8 },
+  { label: "Pflaume", hex: "#5b4c58", num: 0x5b4c58 },
 ] as const;
 
 export const AVATAR_PANTS_COLORS: readonly SwatchOption[] = [
@@ -145,6 +177,9 @@ export const AVATAR_PANTS_COLORS: readonly SwatchOption[] = [
   { label: "Oliv", hex: "#4a5c3d", num: 0x4a5c3d },
   { label: "Braun", hex: "#5f4432", num: 0x5f4432 },
   { label: "Bordeaux", hex: "#6a2e35", num: 0x6a2e35 },
+  { label: "Creme", hex: "#e6dcc4", num: 0xe6dcc4 },
+  { label: "Petrol", hex: "#2f7f86", num: 0x2f7f86 },
+  { label: "Rost", hex: "#b5553c", num: 0xb5553c },
 ] as const;
 
 export const AVATAR_ACCESSORIES: readonly { id: AvatarAccessory; label: string }[] = [
@@ -160,6 +195,10 @@ export const AVATAR_ACCESSORIES: readonly { id: AvatarAccessory; label: string }
   { id: "tophat", label: "Zylinder" },
   { id: "crown", label: "Krone" },
   { id: "flower", label: "Blume" },
+  { id: "headband", label: "Stirnband" },
+  { id: "buckethat", label: "Fischerhut" },
+  { id: "earrings", label: "Ohrringe" },
+  { id: "bowtie", label: "Fliege" },
 ] as const;
 
 /** Same ids as in the shop (`w_…`), see shared/src/wallet.ts. */
@@ -170,12 +209,17 @@ export const AVATAR_BOTTOM_STYLES: readonly { id: AvatarBottomStyle; label: stri
   { id: "shorts", label: "Shorts" },
   { id: "skirt", label: "Rock" },
   { id: "cargo", label: "Cargohose" },
+  { id: "joggers", label: "Jogginghose" },
+  { id: "wide", label: "Schlaghose" },
+  { id: "leggings", label: "Leggings" },
 ] as const;
 
 export const AVATAR_SHOE_STYLES: readonly { id: AvatarShoeStyle; label: string }[] = [
   { id: "sneaker", label: "Sneaker" },
   { id: "boots", label: "Stiefel" },
   { id: "sandals", label: "Sandalen" },
+  { id: "hightops", label: "Hohe Sneaker" },
+  { id: "bunny", label: "Hasenschuhe" },
 ] as const;
 
 export const AVATAR_BUILDS: readonly { id: AvatarBuild; label: string }[] = [
@@ -246,22 +290,23 @@ export function childAvatarForSeed(seed: string): AvatarConfig {
 /** Deterministic, expressive resident avatar for profiles without a saved custom avatar. */
 export function defaultAvatarForSeed(seed: string): AvatarConfig {
   const st = { s: hashSeed(seed || "cityline") };
+  // Only from the first collection: whoever never chose a look keeps the one they have
   const detailRoll = nextRand(st);
   const facialDetail: AvatarFacialDetail =
     detailRoll < 0.22 ? "freckles" : detailRoll < 0.34 ? "mustache" : detailRoll < 0.46 ? "beard" : "none";
   return {
-    skin: Math.floor(nextRand(st) * AVATAR_SKINS.length),
-    hairStyle: pickFrom(AVATAR_HAIR_STYLES, nextRand(st)).id,
-    hairColor: Math.floor(nextRand(st) * (AVATAR_HAIR_COLORS.length - 1)),
+    skin: Math.floor(nextRand(st) * 6),
+    hairStyle: pickFrom(AVATAR_HAIR_STYLES.slice(0, 14), nextRand(st)).id,
+    hairColor: Math.floor(nextRand(st) * 6),
     expression: pickFrom(AVATAR_EXPRESSIONS, nextRand(st)).id,
     facialDetail,
-    shirtStyle: pickFrom(AVATAR_SHIRT_STYLES, nextRand(st)).id,
-    shirtColor: Math.floor(nextRand(st) * AVATAR_SHIRT_COLORS.length),
-    pantsColor: Math.floor(nextRand(st) * AVATAR_PANTS_COLORS.length),
-    accessory: nextRand(st) < 0.6 ? pickFrom(AVATAR_ACCESSORIES.slice(1), nextRand(st)).id : "none",
+    shirtStyle: pickFrom(AVATAR_SHIRT_STYLES.slice(0, 10), nextRand(st)).id,
+    shirtColor: Math.floor(nextRand(st) * 8),
+    pantsColor: Math.floor(nextRand(st) * 6),
+    accessory: nextRand(st) < 0.6 ? pickFrom(AVATAR_ACCESSORIES.slice(1, 12), nextRand(st)).id : "none",
     backdrop: Math.floor(nextRand(st) * AVATAR_BACKDROPS.length),
-    bottomStyle: pickFrom(AVATAR_BOTTOM_STYLES, nextRand(st)).id,
-    shoeStyle: pickFrom(AVATAR_SHOE_STYLES, nextRand(st)).id,
+    bottomStyle: pickFrom(AVATAR_BOTTOM_STYLES.slice(0, 4), nextRand(st)).id,
+    shoeStyle: pickFrom(AVATAR_SHOE_STYLES.slice(0, 3), nextRand(st)).id,
     build: pickFrom(AVATAR_BUILDS, nextRand(st)).id,
     height: pickFrom(AVATAR_HEIGHTS, nextRand(st)).id,
   };

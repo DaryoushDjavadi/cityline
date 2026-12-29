@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.285.0",
+    at: "29. Dez 2026, 20:12 Uhr",
+    title: "Neue Frisuren und Kleider",
+    items: [
+      "8 neue Frisuren: Wellen, Undercut, Vokuhila, Zwei Dutts, Topknot, Dreads, Cornrows, Zwei Zöpfe",
+      "6 neue Oberteile: Tanktop, Hawaiihemd, Trikot, Karohemd, Daunenjacke, Strickjacke",
+      "Jogginghose, Schlaghose, Leggings, hohe Sneaker und Hasenschuhe, dazu Stirnband, Fischerhut, Ohrringe und Fliege",
+      "Mehr Farben für Haut, Haare und Kleidung",
+      "Feinere Gesichter und Hände: natürlichere Nase, Augenlider, weiche Übergänge an Ellbogen und Handgelenk",
+    ],
+  },
+  {
     version: "0.284.0",
     at: "29. Dez 2026, 20:02 Uhr",
     title: "Häuser wie die Insel",
