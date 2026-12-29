@@ -72,6 +72,7 @@ export type HomeAct = "enter" | "move" | "remove";
 export type ToolId =
   | "inspect"
   | "road"
+  | "avenue"
   | "fill"
   | "flatten"
   | "raise"

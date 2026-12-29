@@ -192,7 +192,7 @@ export interface CityState {
   funds: number;
   /** Map creation settings (seed/biome); optional on older saves. */
   gen?: MapGen;
-  /** Low nibble: N=1 E=2 S=4 W=8. Bit 4 marks a road cell. */
+  /** Low nibble: N=1 E=2 S=4 W=8. Bit 4 marks a road cell, bit 5 a bridge, bit 6 an avenue. */
   roads: Uint8Array;
   zones: Uint8Array;
   levels: Uint8Array;
@@ -247,6 +247,8 @@ export interface CityState {
 
 export type Command =
   | { type: "road"; cells: number[] }
+  /** The nicer street, also over a plain one. */
+  | { type: "avenue"; cells: number[] }
   | { type: "bridge"; cells: number[] }
   | { type: "fill"; cells: number[] }
   | { type: "sculpt"; cells: number[]; mode: "flat" | "raise" }

@@ -96,6 +96,7 @@ export const BUILD_ASK_OFF = "Ab jetzt baut ein Tippen sofort. Zurückstellen: M
 const DIRECT_CITY_TOOLS = new Set([
   "inspect",
   "road",
+  "avenue",
   "bridge",
   "line",
   "pipe",

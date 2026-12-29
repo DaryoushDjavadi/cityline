@@ -1,0 +1,44 @@
+#mini-map { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(82px + env(safe-area-inset-top)); z-index: 42; width: 136px; height: 136px; padding: 0; border: 4px solid var(--ls-karte); border-radius: 50%; background: var(--ls-karte); box-shadow: 0 4px 0 rgba(60, 44, 56, 0.35); overflow: hidden; touch-action: manipulation; cursor: pointer; }
+#mini-map canvas { display: block; width: 100%; height: 100%; border-radius: 50%; }
+#mini-map svg { display: none; width: 26px; height: 26px; fill: none; stroke: var(--ls-tinte); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#mini-map.small { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; border-width: 0; }
+#mini-map.small canvas { display: none; }
+#mini-map.small svg { display: block; }
+#mini-map:focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
+#mini-map[hidden] { display: none; }
+@media (max-width: 760px), (max-height: 520px) { #mini-map:not(.small) { width: 92px; height: 92px; border-width: 3px; } }
+@media (max-width: 560px) { #mini-map { top: calc(132px + env(safe-area-inset-top)); } }
+body:is(.replaying, [data-photo]) #mini-map { visibility: hidden; }
+
+/* The trick goals make room: beside the map on its side, below it upright */
+body.has-map #sport-goals { left: calc(160px + env(safe-area-inset-left)); top: calc(82px + env(safe-area-inset-top)); }
+body.has-map:has(#mini-map.small) #sport-goals { left: calc(70px + env(safe-area-inset-left)); }
+@media (max-height: 520px) { body.has-map:not(:has(#mini-map.small)) #sport-goals { left: calc(114px + env(safe-area-inset-left)); } }
+@media (max-width: 560px) { body.has-map #sport-goals { left: max(12px, env(safe-area-inset-left)); top: calc(236px + env(safe-area-inset-top)); } body.has-map:has(#mini-map.small) #sport-goals { top: calc(190px + env(safe-area-inset-top)); left: 12px; } }
+
+.bm .rc { width: min(94vw, 720px); max-height: 96dvh; }
+.bm .rc-body { gap: 10px; }
+.bm-land { position: relative; aspect-ratio: 1; width: min(100%, calc(96dvh - 168px)); margin: 0 auto; border-radius: 12px; overflow: hidden; background: #2f9298; cursor: crosshair; touch-action: manipulation; }
+.bm-land canvas { position: absolute; }
+.bm-land > :not(canvas) { position: absolute; translate: -50% -50%; pointer-events: none; }
+.bm-icon { width: 34px; height: 34px; padding: 2px; border-radius: 50%; background: var(--ls-karte); box-shadow: 0 2px 0 rgba(60, 44, 56, 0.35); }
+.bm-home { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ls-pflaume); }
+.bm-home svg { width: 16px; height: 16px; fill: var(--ls-karte); }
+.bm-name { padding: 1px 7px 2px; border-radius: 6px; background: var(--ls-karte); border-left: 5px solid var(--name); color: var(--ls-tinte); font: 700 14px/1.2 var(--cl-text); white-space: nowrap; }
+.bm-mate { display: flex; align-items: center; gap: 5px; padding: 2px 8px 3px 4px; border-radius: 999px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 14px/1.2 var(--cl-text); white-space: nowrap; }
+.bm-mate i { width: 13px; height: 13px; border-radius: 50%; background: var(--mate); }
+.bm-me svg { display: block; width: 26px; height: 26px; fill: var(--ls-gelb); stroke: var(--ls-tinte); stroke-width: 2; stroke-linejoin: round; }
+.bm-land > .bm-goal { translate: -50% -100%; }
+.bm-goal svg { display: block; width: 28px; height: 38px; fill: var(--ls-rot); stroke: var(--ls-karte); stroke-width: 1.6; }
+.bm-goal circle { fill: var(--ls-karte); stroke: none; }
+.bm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bm-foot p { flex: 1 1 200px; margin: 0; }
+@media (max-height: 520px) {
+  .bm .rc { width: min(94vw, 900px); }
+  .bm .rc-body { display: flex; flex-direction: row; align-items: flex-start; }
+  .bm-land { width: calc(96dvh - 92px); flex: none; margin: 0; }
+  .bm-foot { flex: 1; flex-direction: column; align-items: stretch; }
+  .bm-foot p { flex: none; }
+  .bm-icon { width: 28px; height: 28px; }
+}
+@media (max-width: 560px) { body.has-map #sport-goals[data-view="list"] { max-height: calc(100dvh - 420px); } }

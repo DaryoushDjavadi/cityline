@@ -283,7 +283,7 @@ function parseSeaOp(raw: unknown): SeaOp | null {
 export function parseCommand(raw: unknown): Command | null {
   if (!raw || typeof raw !== "object") return null;
   const command = raw as { type?: unknown; cells?: unknown; zone?: unknown; index?: unknown; kind?: unknown; value?: unknown; workplace?: unknown; home?: unknown; from?: unknown; to?: unknown; slot?: unknown; deal?: unknown; action?: unknown; layer?: unknown; event?: unknown; option?: unknown; id?: unknown; on?: unknown; mode?: unknown; passage?: unknown; material?: unknown; full?: unknown };
-  if (command.type === "road" || command.type === "bridge" || command.type === "fill" || command.type === "bulldoze" || command.type === "line" || command.type === "pipe") {
+  if (command.type === "road" || command.type === "avenue" || command.type === "bridge" || command.type === "fill" || command.type === "bulldoze" || command.type === "line" || command.type === "pipe") {
     if (!Array.isArray(command.cells)) return null;
     return { type: command.type, cells: command.cells.filter((cell) => Number.isInteger(cell)) as number[] };
   }

@@ -1,5 +1,6 @@
 import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
+import { AvenueLayer } from "./avenueLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { snowyBiome } from "../../../shared/src/season.ts";
 import type { SolidMesh } from "../walk/citySolids.ts";
@@ -65,6 +66,8 @@ import {
   isLine,
   isPipe,
   isRoad,
+  isAvenue,
+  avenueLantern,
   populationOf,
   lifeActivity,
   hasRusticBridgeAt,
@@ -1443,6 +1446,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.shadowCasters.push(instances);
       this.scene.add(instances);
     }
+    this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
+    this.scene.add(this.avenues.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
@@ -1864,6 +1869,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.paintCafes(built);
     this.greens.sync(city, built);
     this.houses = built;
+    this.avenues.sync(city, built);
     this.seasonDecor.sync(city, viewSeason(city.tick).id, built);
     this.syncFlights(city);
     this.syncNoticeBoard(city);
@@ -5879,7 +5885,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let glowSig = count;
     for (let index = 0; index < count; index += 1) {
       if ((city.utility[index] & POWER_BIT) === 0 && city.services[index] !== ServiceKind.Lamp && city.services[index] !== ServiceKind.Seaworld) continue;
-      glowSig = (glowSig * 31 + index * 7 + city.services[index] * 131 + city.levels[index]) | 0;
+      glowSig = (glowSig * 31 + index * 7 + (city.roads[index]! >> 6) * 57 + city.services[index] * 131 + city.levels[index]) | 0;
     }
     if (glowSig !== this.glowSig) {
       this.glowSig = glowSig;
@@ -5891,7 +5897,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (let index = 0; index < count; index += 1) {
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
-      if (city.services[index] === ServiceKind.Lamp) {
+      if (city.services[index] === ServiceKind.Lamp || avenueLantern(city, index)) {
         const onRoad = isRoad(city, index);
         const powered = lampHasPower(city, index);
         // 0.161.1: Lanterns NEVER stand on asphalt/lanes — on road cells place strictly on the outer sidewalk/verge (±4.52, clear of ±3.9 asphalt and +4.72 utility poles).
@@ -6097,6 +6103,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   private readonly seasonFall = new SeasonFall();
   private readonly fallMid = new THREE.Vector3();
   readonly seasonDecor = new SeasonDecor();
+  private readonly avenues: AvenueLayer;
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */
@@ -7090,6 +7097,8 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   private hasUtilityPole(city: CityState, index: number): boolean {
     if (!isLine(city, index) && !isPipe(city, index)) return false;
+    // Below an avenue the lines run in the ground
+    if (isAvenue(city, index)) return false;
     // 0.164: Never place overhead utility poles in open water, on bridges, or inside harbor basins.
     if (isWater(city, index) || isBridge(city, index)) return false;
     if (city.services[index] === ServiceKind.Harbor || this.onUtility(city, index)) return false;
@@ -7358,6 +7367,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         this.yardHedges, this.yardFences, this.backyardTables, this.backyardBeds, this.backyardSheds, this.backyardGrills, this.upgradePools,
         this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSitesP1, this.upgradeSitesP2, this.upgradeSitesP3, this.streetShelters, this.streetPlanters,
       ]) this.solids.push({ mesh });
+      for (const mesh of this.avenues.trees) this.solids.push({ mesh, trunk: true });
       for (const mesh of [...this.funpark.meshes, ...this.skiResort.stationWalls]) this.solids.push({ mesh, building: true });
       this.solids.push(...this.coast.solids, { mesh: this.backyardTrees, trunk: true });
       for (const mesh of this.treeMeshes.values()) this.solids.push({ mesh, round: 0.5 });
