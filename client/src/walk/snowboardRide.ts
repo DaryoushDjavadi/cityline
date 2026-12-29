@@ -829,6 +829,7 @@ export class SnowboardRide {
     // The jump adds to the way the snow already carries the rider, otherwise a rise swallows it
     this.takeOff(6.4 + power * 5 + Math.min(3, this.speed * 0.12) + Math.max(0, this.groundVy) * 0.8);
     this.popped = true;
+    this.reachBoard();
     this.pendingPoints += Math.round(30 + power * 50);
     if (power > 0.9) this.showCallout("HOHER OLLIE!");
     return true;
@@ -1170,6 +1171,45 @@ export class SnowboardRide {
   }
 
   /** Coming down on the padded rim after a jump: slide along it. */
+  /** Jumped right beside the boards: they do not push away until this jump is over. */
+  private reaching = false;
+
+  /** A jump beside the boards lands on their rim, unless the rider steers away. */
+  private reachBoard(): void {
+    this.reaching = false;
+    if (this.pipeAir) return;
+    const { side, step, height } = RUN_BOARDS;
+    const steer = this.scriptSteer ?? (this.stickSteer || (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0));
+    for (const { route, there } of this.boards) {
+      const near = pisteNear(route, this.x, this.z);
+      const gap = side - near.dist;
+      if (gap < -0.4 || gap > 3.2) continue;
+      const mid = pistePoint(route, near.along);
+      const right = pistePoint(route, near.along, 1);
+      const rx = right.x - mid.x;
+      const rz = right.z - mid.z;
+      const way = (this.x - mid.x) * rx + (this.z - mid.z) * rz > 0 ? 1 : -1;
+      if (!there[Math.floor(near.along / step) * 2 + (way > 0 ? 1 : 0)]) continue;
+      const ox = rx * way;
+      const oz = rz * way;
+      const along = Math.abs(this.vx * rz - this.vz * rx);
+      if (along < 5) continue;
+      const toward = (Math.cos(this.yaw) * ox - Math.sin(this.yaw) * oz) * steer;
+      const out = this.vx * ox + this.vz * oz;
+      if (toward < -0.3 || (toward < 0.2 && out < 1 && this.boardRest <= 0)) continue;
+      // Seconds until the board comes down on the rim, seen from the snow that falls away below
+      const up = this.vy - this.groundVy;
+      const spare = up * up - 2 * GRAVITY * height;
+      if (spare <= 0) continue;
+      const time = (up + Math.sqrt(spare)) / GRAVITY;
+      const push = Math.max(0, gap) / time - out;
+      this.vx += ox * push;
+      this.vz += oz * push;
+      this.reaching = true;
+      return;
+    }
+  }
+
   private catchBoard(): boolean {
     if (!this.airborne || !this.popped || this.vy > 1.5 || this.grinding || this.grindCooldown > 0 || this.crashTimer > 0 || this.pipeAir) return false;
     const { side, step } = RUN_BOARDS;
@@ -1252,7 +1292,8 @@ export class SnowboardRide {
   /** From the run the boards push back: at a flat angle along them, straight on with a real bounce. From outside a hop over. */
   private hitBoards(fromX: number, fromZ: number, dt: number): void {
     this.boardRest = Math.max(0, this.boardRest - dt);
-    if (this.grinding || this.pipeRide || this.sinkTimer > 0) return;
+    if (!this.airborne) this.reaching = false;
+    if (this.grinding || this.reaching || this.pipeRide || this.sinkTimer > 0) return;
     const { side, step, height } = RUN_BOARDS;
     for (const { route, there } of this.boards) {
       const own = route.liftCell === this.route!.liftCell;

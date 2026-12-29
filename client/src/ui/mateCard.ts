@@ -1,0 +1,79 @@
+/** Small card of a friend on the map: who, what they do, follow them from their eyes, from behind or from above. */
+import type { MateView } from "../walk/mateCam.ts";
+
+export interface MateCardState {
+  name: string;
+  doing: string;
+  following: boolean;
+  view: MateView;
+  /** Under water, in the park or the mine there is nobody to see: only the map. */
+  seen: boolean;
+}
+
+export class MateCard {
+  private el: HTMLElement | null = null;
+  private shown = "";
+
+  constructor(private readonly on: { follow(): void; stop(): void; view(view: MateView): void }) {}
+
+  get open(): boolean {
+    return this.el !== null;
+  }
+
+  show(state: MateCardState): void {
+    const text = JSON.stringify(state);
+    if (this.el && text === this.shown) return;
+    this.shown = text;
+    if (!this.el) {
+      this.el = document.createElement("section");
+      this.el.className = "mate-card";
+      this.el.setAttribute("aria-label", "Mitspieler");
+      this.el.addEventListener("click", this.onClick);
+      document.body.append(this.el);
+    }
+    const name = document.createElement("strong");
+    name.textContent = state.name;
+    const doing = document.createElement("span");
+    doing.textContent = state.following && !state.seen ? `${state.doing || "Ist gerade woanders"}, nur von oben` : state.doing || "Schaut sich um";
+    const who = document.createElement("div");
+    who.append(name, doing);
+    const rows = document.createElement("div");
+    rows.className = "mate-do";
+    const button = (act: string, label: string, kind = "", pressed?: boolean): void => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.act = act;
+      b.textContent = label;
+      b.className = kind;
+      if (pressed !== undefined) b.setAttribute("aria-pressed", String(pressed));
+      rows.append(b);
+    };
+    if (state.following) {
+      if (state.seen) {
+        button("ego", "1. Person", state.view === "ego" ? "on" : "", state.view === "ego");
+        button("third", "3. Person", state.view === "third" ? "on" : "", state.view === "third");
+        button("top", "Von oben", state.view === "top" ? "on" : "", state.view === "top");
+      }
+      button("stop", "Beenden", "stop");
+    } else {
+      button("follow", "Folgen", "go");
+      button("stop", "Schließen");
+    }
+    this.el.replaceChildren(who, rows);
+  }
+
+  hide(): void {
+    this.el?.remove();
+    this.el = null;
+    this.shown = "";
+  }
+
+  private readonly onClick = (e: Event): void => {
+    const act = (e.target as HTMLElement).closest<HTMLButtonElement>("button")?.dataset.act;
+    if (!act) return;
+    e.stopPropagation();
+    if (act === "follow") this.on.follow();
+    else if (act === "stop") this.on.stop();
+    else this.on.view(act as MateView);
+  };
+}

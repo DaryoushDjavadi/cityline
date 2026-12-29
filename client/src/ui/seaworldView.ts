@@ -15,6 +15,8 @@ export interface SeaworldHost {
   sell(fish: number): void;
   sound(cue: "splash" | "happy" | "click"): void;
   left(): void;
+  /** The new fish are in and happy: leave again. */
+  brought(): void;
 }
 
 /** In a relayed figure: it walks in here and not in the city. */
@@ -61,6 +63,8 @@ export class SeaworldView {
   private cardKey = "";
   private newcomers = 0;
   private bannerLeft = 0;
+  /** Only here to bring a fish: back to the boat after the show, unless the player starts to look around. */
+  private homeward = false;
   private readonly fingers = new Map<number, { x: number; y: number }>();
   private moved = 0;
   private pinch = 0;
@@ -92,7 +96,7 @@ export class SeaworldView {
     const row = make("div", "sw-row");
     row.append(button("sw-step", "‹", () => this.step(-1), "Vorheriger Fisch"), this.name, button("sw-step", "›", () => this.step(1), "Nächster Fisch"));
     this.card.append(row, this.by, this.blurb, this.sellBtn);
-    this.skip = button("sw-skip", "Überspringen", () => this.scene?.endShow());
+    this.skip = button("sw-skip", "Überspringen", () => this.skipShow());
     this.hud.append(button("sw-exit", "Zurück zur Stadt", () => this.exit()), plate, this.empty, this.banner, this.card, this.tabs, this.skip);
     document.body.append(this.hud);
   }
@@ -119,6 +123,7 @@ export class SeaworldView {
     this.banner.classList.remove("on");
     this.listen();
     this.sync(tank, arriving);
+    this.homeward = arriving.length > 0;
     if (arriving.length > 0) {
       this.newcomers = arriving.length;
       this.scene.startShow(arriving);
@@ -148,6 +153,7 @@ export class SeaworldView {
   setView(view: SeaView): void {
     const scene = this.scene;
     if (!scene || scene.show >= 0 || (view === "fish" && this.tank.length === 0)) return;
+    this.homeward = false;
     this.switching = true;
     this.hall.exit();
     this.swim.exit();
@@ -189,6 +195,7 @@ export class SeaworldView {
 
   private step(by: number): void {
     if (!this.scene || this.tank.length === 0) return;
+    this.homeward = false;
     const at = this.tank.findIndex((fish) => fish.id === this.scene!.chosen);
     this.scene.chosen = this.tank[(at + by + this.tank.length) % this.tank.length]!.id;
     this.armed = 0;
@@ -233,6 +240,14 @@ export class SeaworldView {
     return this.hall.active ? { x: this.hall.x, y: FLOOR, z: this.hall.z, yaw: this.hall.facing } : null;
   }
 
+  /** Button, tap or key: the fish is in, off to the boat. */
+  private skipShow(): void {
+    if (!this.scene || !this.homeward) return;
+    this.scene.endShow();
+    this.bannerLeft = 0;
+    this.banner.classList.remove("on");
+  }
+
   frame(dt: number): void {
     const scene = this.scene;
     if (!scene) return;
@@ -250,6 +265,10 @@ export class SeaworldView {
       this.paint();
     }
     scene.render();
+    if (this.homeward && scene.show < 0 && this.bannerLeft <= 0) {
+      this.homeward = false;
+      this.host.brought();
+    }
   }
 
   exit(): void {
@@ -313,7 +332,10 @@ export class SeaworldView {
       if (!this.fingers.delete(event.pointerId)) return;
       event.stopImmediatePropagation();
       this.pinch = 0;
-      if (event.type === "pointerup" && this.moved < 8 && this.scene && this.scene.show < 0) this.pick(event.clientX, event.clientY);
+      if (event.type === "pointerup" && this.moved < 8 && this.scene) {
+        if (this.scene.show >= 0) this.skipShow();
+        else this.pick(event.clientX, event.clientY);
+      }
     };
     on(window, "pointerup", up);
     on(window, "pointercancel", up);
@@ -328,9 +350,10 @@ export class SeaworldView {
       if (digit) this.setView(VIEWS[Number(digit) - 1]![0]);
       else if (walking()) return;
       else if (event.code === "Escape") {
-        if (this.scene && this.scene.show >= 0) this.scene.endShow();
+        if (this.scene && this.scene.show >= 0) this.skipShow();
         else this.exit();
-      } else if (event.code === "ArrowLeft") this.step(-1);
+      } else if ((event.code === "Space" || event.code === "Enter") && this.scene && this.scene.show >= 0) this.skipShow();
+      else if (event.code === "ArrowLeft") this.step(-1);
       else if (event.code === "ArrowRight") this.step(1);
       else return;
       event.preventDefault();

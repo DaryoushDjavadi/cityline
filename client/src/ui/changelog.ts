@@ -7,8 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.250.0",
+    at: "29. Dez 2026, 01:24 Uhr",
+    title: "Wellen-Ansicht, Kumpel folgen und Banden-Grind",
+    items: [
+      "Neue Ansicht „Wellen“: Höhe in Metern an jedem Strand und an jeder Welle, Pfeile für die Swell-Richtung und ein Wellenbericht. Strand antippen springt hin.",
+      "Kumpel anklicken und auf „Folgen“: 1. Person, 3. Person oder von oben.",
+      "Snowboard: Neben der Bande springen, dann grindest du oben auf der Kante. Ollie beendet den Grind.",
+      "Der Joystick hängt nicht mehr, auch nicht beim Skaten, Wakeboarden, Surfen, Pitbike und Laufen.",
+      "Nach dem Einzug eines Fischs geht es zurück zum Boot. Die ganze Animation lässt sich überspringen.",
+      "Die „+ Waren“-Anzeigen sind weg.",
+    ],
+  },
+  {
     version: "0.249.0",
-    at: "28. Dez 2026, 00:55 Uhr",
+    at: "29. Dez 2026, 00:55 Uhr",
     title: "Meereswelt, Banden und größere Skateparks",
     items: [
       "Neu: die Meereswelt. Fische vom Tauchen behalten, begehbar mit mehreren Kameras",

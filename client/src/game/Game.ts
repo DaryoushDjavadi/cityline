@@ -1,3 +1,8 @@
+import { MateCam } from "../walk/mateCam.ts";
+import { MateCard } from "../ui/mateCard.ts";
+import { readSeaReport } from "../render/surfForecast.ts";
+import { SURF_WATER_Y } from "../render/surfWaves.ts";
+import { surfReport } from "../ui/surfReport.ts";
 import { BASE_URL } from "../base.ts";
 import { streetY } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
@@ -410,7 +415,6 @@ import { setDevPreview, zoomSens } from "./devPrefs.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
 import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
-import { DeliveryPopups } from "../ui/deliveryPopups.ts";
 import { mountDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -839,8 +843,6 @@ export class Game {
   private playing = false;
   private lastSave = 0;
   private lastShipments: { cell: number; due: number; money: number; food: number }[] = [];
-  private readonly deliveryPopups = new DeliveryPopups(document.body);
-  private lastSeenDeliveryId = 0;
   private life!: CityLife;
   private cityFb!: CityFeedbackBoard;
   private familyDir!: FamilyDirectoryPanel;
@@ -2488,6 +2490,7 @@ export class Game {
     if (this.surfRide.active) {
       this.surfRide.step(dt);
     }
+    this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
     this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
@@ -2518,6 +2521,7 @@ export class Game {
         this.focus === "cell" || this.cityFb.isOpen || this.parkView.gateOpen || document.body.dataset.zoo === "on",
       );
     }
+    this.stepMate(dt);
     this.stepCamIntro();
     if (this.followTruckId !== null) {
       const pos = this.view.truckWorldPos(this.followTruckId);
@@ -3633,6 +3637,7 @@ export class Game {
       services: this.overlays.services,
       logistics: this.overlays.logistics,
       contour: this.overlays.contour,
+      surf: this.overlays.surf,
     };
   }
 
@@ -3728,9 +3733,11 @@ export class Game {
 
   /** Handy: one button cycles Zonen → Strom → Wasser → Stimmung → Dienste → Logistik → aus. */
   private cycleOverlay(): void {
-    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "off"] as const;
+    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "surf", "off"] as const;
     const current =
-      this.overlays.contour
+      this.overlays.surf
+        ? "surf"
+        : this.overlays.contour
         ? "contour"
         : this.overlays.mood
         ? "mood"
@@ -3750,7 +3757,7 @@ export class Game {
     return;
   }
 
-  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour"): void {
+  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "surf"): void {
     this.overlays = {
       zones: next === "zones",
       power: next === "power",
@@ -3759,6 +3766,7 @@ export class Game {
       services: next === "services",
       logistics: next === "logistics",
       contour: next === "contour",
+      surf: next === "surf",
     };
     saveOverlays(this.overlays);
     this.hud.setOverlays(this.overlays);
@@ -3772,6 +3780,7 @@ export class Game {
       services: "Dienst-Abdeckung",
       logistics: "Logistik & Lieferketten",
       contour: "Höhenlinien (Taste G)",
+      surf: "Wellen und Swell",
     } as const;
     this.flash(labels[next]);
   }
@@ -4341,7 +4350,7 @@ export class Game {
       return;
     }
     if (cameraDrag && event.button === 0) {
-      if (!dragged && this.seaTap(event)) {
+      if (!dragged && (this.mateTap(event) || this.seaTap(event))) {
         this.anchor = null;
         return;
       }
@@ -4392,7 +4401,7 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && (this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) {
+    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && this.mateTap(event)) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)))) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -6176,6 +6185,7 @@ export class Game {
     if (this.pitbikeRide.active) return { doing: "Auf dem Pitbike", focus: "city" };
     if (this.excavatorRide.active) return { doing: "Im Bagger", focus: "city" };
     if (this.plane.active) return { doing: "Im Flugzeug", focus: "city" };
+    if (this.mateCam.active) return { doing: "Schaut zu", focus: "city" };
     if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
     if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
     return { doing: "Schaut sich um", focus: "city" };
@@ -6267,6 +6277,7 @@ export class Game {
     this.lastPublish = { meta, city: this.city, tick: this.city.tick, revision: this.city.revision };
     this.noticeArrivals();
     const live = this.liveOverlays();
+    this.view.surfForecast.on = live.surf;
     document.body.dataset.powerNet = live.power ? "on" : "off";
     document.body.dataset.waterNet = live.water ? "on" : "off";
     this.hud.setOverlays(live);
@@ -6368,23 +6379,6 @@ export class Game {
       }
     }
     this.lastShipments = now.map((entry) => ({ cell: entry.cell, due: entry.due, money: entry.money, food: entry.food }));
-    const logEvents = logisticsOf(this.city).recentDeliveries;
-    if (logEvents && logEvents.length > 0) {
-      const latestId = logEvents[logEvents.length - 1]!.id;
-      if (this.lastSeenDeliveryId === 0 && latestId > 3) {
-        // Loaded an older city save: don't replay historical popups.
-        this.lastSeenDeliveryId = latestId;
-      } else if (!this.parkView.isOpen && !this.dive) {
-        for (const ev of logEvents) {
-          if (ev.id > this.lastSeenDeliveryId) {
-            this.deliveryPopups.spawn(this.city, this.camera.camera, ev);
-            this.lastSeenDeliveryId = ev.id;
-          }
-        }
-      } else {
-        this.lastSeenDeliveryId = Math.max(this.lastSeenDeliveryId, latestId);
-      }
-    }
   }
 
   /** 0.138.1: city state is here → sign at step 2; the next publish draws it with the build-up wave. */
@@ -7428,7 +7422,7 @@ export class Game {
       const peer = this.peers.find((entry) => entry.id === this.followId);
       if (!peer) {
         this.stopFollow("Die Person ist nicht mehr da – Folgen beendet.");
-      } else {
+      } else if (!this.mateCam.active) {
         const k = Math.min(1, dt * 2.5);
         const target = this.camera.target;
         this.camera.lookAt(target.x + (peer.lookX - target.x) * k, target.z + (peer.lookZ - target.z) * k);
@@ -7510,21 +7504,91 @@ export class Game {
     if (!this.followStopArmed) {
       this.followStopArmed = true;
       const stop = (): void => {
-        if (this.followId) this.stopFollow("Folgen beendet – du steuerst wieder selbst.");
+        // From behind and from their eyes a drag only turns the picture
+        if (this.followId && !this.mateCam.active) this.stopFollow("Folgen beendet – du steuerst wieder selbst.");
       };
       this.canvas.addEventListener("pointerdown", stop, { capture: true });
       this.canvas.addEventListener("wheel", stop, { capture: true, passive: true });
       window.addEventListener("keydown", (event) => {
-        if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) stop();
+        if (event.code === "Escape" && this.mateCam.active) this.stopFollow("Folgen beendet.");
+        else if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) stop();
       });
     }
     this.setRosterOpen(false);
-    this.flash(`Du folgst ${peer.name}. Tippen auf die Karte beendet das.`);
+    if (this.walk.active) this.walk.exit();
+    this.mateShown = id;
+    this.stepMate(0);
+  }
+
+  private readonly mateCam = new MateCam();
+  readonly surfReportReady = Object.assign(surfReport, {
+    read: () => { const { sims, sea, place } = this.view.surfWaves; return readSeaReport(sims, sea, place); },
+    pick: (x: number, z: number) => this.camera.lookAt(x, z),
+  });
+  /** Friend whose card is open. */
+  private mateShown: string | null = null;
+  private readonly mateCard = new MateCard({
+    follow: () => { if (this.mateShown) this.toggleFollow(this.mateShown); },
+    stop: () => {
+      if (this.followId) this.stopFollow();
+      this.mateShown = null;
+    },
+    view: (view) => this.mateCam.pick(view),
+  });
+
+  /** A friend in the city was tapped: card with "Folgen". */
+  private mateTap(event: PointerEvent): boolean {
+    if (this.mode !== "multi" || this.followId) return false;
+    const touch = event.pointerType !== "mouse";
+    const id = this.view.peerFigures.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect(), touch ? 34 : 24);
+    if (!id || !this.peers.some((peer) => peer.id === id)) {
+      this.mateShown = null;
+      return false;
+    }
+    playSfx("click");
+    this.hud.hideInspect();
+    this.focus = null;
+    this.mateShown = id;
+    return true;
+  }
+
+  /** Card of the friend and the camera behind or in them. */
+  private stepMate(dt: number): void {
+    const riding = this.walk.active || this.surfRide.active || this.snowboardRide.active || this.skateRide.active || this.wakeboardRide.active || this.pitbikeRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active;
+    if (this.followId && riding) this.stopFollow();
+    const id = this.followId ?? this.mateShown;
+    const peer = id ? this.peers.find((entry) => entry.id === id) : undefined;
+    if (!peer || !this.playing || (riding && !this.walk.active)) {
+      if (this.mateCard.open) this.mateCard.hide();
+      if (!peer) this.mateShown = null;
+      this.endMateCam();
+      return;
+    }
+    const mate = this.view.peerFigures.watch(peer.id);
+    this.mateCard.show({ name: peer.name, doing: peer.doing ?? "", following: this.followId !== null, view: this.mateCam.views.id, seen: mate !== null });
+    if (!this.followId || !mate || this.mateCam.views.id === "top") {
+      this.endMateCam();
+      return;
+    }
+    this.mateCam.start();
+    document.body.classList.add("mate-cam");
+    this.view.peerFigures.hidden = this.mateCam.views.id === "ego" ? peer.id : null;
+    this.mateCam.step(dt, mate, (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y), this.camera.camera.aspect, (x, y, z, yaw, pitch, fov, roll) => this.camera.setWalkPose(x, y, z, yaw, pitch, fov, roll));
+  }
+
+  private endMateCam(): void {
+    if (!this.mateCam.active) return;
+    this.mateCam.stop();
+    this.view.peerFigures.hidden = null;
+    document.body.classList.remove("mate-cam");
+    if (!this.walk.active) this.camera.endWalk();
   }
 
   private stopFollow(message?: string): void {
     if (!this.followId) return;
     this.followId = null;
+    this.mateShown = null;
+    this.endMateCam();
     this.rosterSig = "";
     if (message) this.flash(message);
   }
@@ -9566,6 +9630,13 @@ export class Game {
         setAudioMode("normal");
         this.resize();
         this.seaWipe(false);
+        // Came with a catch: back to the boat it was on
+        this.backToBoat();
+      },
+      brought: () => {
+        this.seaWipe(true);
+        window.clearTimeout(this.moveIn);
+        this.moveIn = window.setTimeout(() => this.seaworld?.exit(), 560);
       },
     });
     return this.seaworld;
@@ -9608,6 +9679,34 @@ export class Game {
   }
 
   /** Fish from the hold into the tank: flight to the Meereswelt, a wave over the picture, then the show. */
+  private keptFrom = { boat: -1, distance: 0 };
+
+  private backToBoat(): void {
+    const { boat, distance } = this.keptFrom;
+    this.keptFrom = { boat: -1, distance: 0 };
+    const home = this.seaBoat(boat);
+    if (!home) return;
+    this.camera.returnTo(home.x, home.z, distance);
+    this.seaPanel.show(boat);
+  }
+
+  /** On the way to the Meereswelt: a button that stays at the boat instead. */
+  private keepSkip(on: boolean): void {
+    document.querySelector("#keep-skip")?.remove();
+    if (!on) return;
+    const skip = document.createElement("button");
+    skip.id = "keep-skip";
+    skip.type = "button";
+    skip.textContent = "Überspringen";
+    skip.addEventListener("click", () => {
+      window.clearTimeout(this.moveIn);
+      this.keepSkip(false);
+      this.seaWipe(false);
+      this.backToBoat();
+    });
+    document.body.append(skip);
+  }
+
   private keepFish(boat: number, species: string[]): void {
     const before = new Set((this.city.progress?.sea?.tank ?? []).map((fish) => fish.id));
     if (!this.seaOp({ op: "keep", boat, species, who: this.myName() }).ok) return;
@@ -9616,13 +9715,16 @@ export class Game {
     this.noteMilestone(species.length === 1 ? `hat ${itemName(species[0]!)} in die Meereswelt gebracht` : `hat ${species.length} Fische in die Meereswelt gebracht`);
     this.seaPanel.hide();
     this.hud.hideInspect();
+    this.keptFrom = { boat, distance: this.camera.distance };
     const at = cellToWorld(this.city, cell % this.city.width, Math.floor(cell / this.city.width));
     this.camera.focusNear(at.x, at.z, 60);
+    this.keepSkip(true);
     playSfx("whoosh");
     window.clearTimeout(this.moveIn);
     this.moveIn = window.setTimeout(() => {
       this.seaWipe(true);
       this.moveIn = window.setTimeout(() => {
+        this.keepSkip(false);
         this.enterSeaworld(fresh);
         this.seaWipe(false);
       }, 560);
@@ -10990,12 +11092,12 @@ export class Game {
 const OVERLAY_KEY = "cityline.overlays";
 const ROOM_KEY = "cityline.lastRoom";
 
-type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean };
+type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; surf: boolean };
 
 function loadOverlays(): OverlayFlags {
   try {
     const raw = localStorage.getItem(OVERLAY_KEY);
-    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false };
+    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, surf: false };
     const parsed = JSON.parse(raw) as Partial<OverlayFlags>;
     return {
       zones: parsed.zones !== false,
@@ -11005,9 +11107,10 @@ function loadOverlays(): OverlayFlags {
       services: !!parsed.services,
       logistics: !!parsed.logistics,
       contour: !!parsed.contour,
+      surf: !!parsed.surf,
     };
   } catch {
-    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false };
+    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, surf: false };
   }
 }
 

@@ -1,0 +1,46 @@
+/* Mitspieler anklicken und folgen, dazu die Ansicht „Wellen“ (docs/STYLE.md) */
+.mate-card { position: fixed; z-index: 66; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px 18px; max-width: calc(100vw - 24px); padding: 10px 12px 12px 16px; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); font-family: var(--cl-text); box-shadow: 0 4px 0 rgb(56 45 54 / 0.35); }
+body:not(.mate-cam) .mate-card { bottom: calc(var(--bottom-ui, 90px) + 14px); }
+.mate-card > div:first-child { display: grid; gap: 1px; min-width: 0; }
+.mate-card strong { font: 400 18px/1.15 var(--cl-sign); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.mate-card span { font-size: 15px; line-height: 1.25; }
+.mate-do { display: flex; gap: 8px; flex: none; }
+.mate-do button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ls-karte-3); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); box-shadow: 0 3px 0 rgb(56 45 54 / 0.25); touch-action: manipulation; }
+.mate-do button.on, .mate-do button.go { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
+.mate-do button.stop { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.mate-do button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgb(56 45 54 / 0.3); }
+@media (max-width: 720px) {
+  .mate-card { flex-direction: column; align-items: stretch; width: calc(100vw - 24px); }
+  .mate-card strong { max-width: none; }
+  .mate-do button { flex: 1; padding: 0 6px; }
+}
+body.mate-cam :is(#peer-doing, #topbar, #rail, #dock, #demand, #zoom-rail, #timebar, #time-bar, .time-bar, #overlay-legend, #inspector, #city-fb, #tf-brush-bar, #status, #hint, .quest-nudge, #quest, .sea-panel, .inspect-sheet, #feed-ticker, #life-toast, .wildlife-alert-pill, #event-card, #walk-ui) { display: none !important; }
+
+#toggle-overlay-hud .ov-surf { display: none; }
+#toggle-overlay-hud[data-overlay="surf"] .ov-surf { display: block !important; }
+#overlay-legend[data-kind="surf"] { width: 320px; max-width: calc(100vw - 28px); box-sizing: border-box; }
+.sf-none { margin: 0; font-size: 15px; }
+.sf-sea { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; font-size: 15px; line-height: 1.3; }
+.sf-sea svg { width: 46px; height: 46px; flex: none; }
+.sf-sea circle { fill: var(--ls-petrol, #2f9c9c); }
+.sf-sea text { fill: #fff; font: 700 9px var(--cl-text); text-anchor: middle; }
+.sf-sea path { fill: none; stroke: var(--ls-gelb); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+.sf-list { display: grid; gap: 6px; }
+.sf-list button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--ls-karte); color: var(--ls-tinte); font: 500 14px/1.3 var(--cl-text); text-align: left; }
+.sf-list b { font-size: 16px; }
+.sf-list strong { font: 400 18px/1.2 var(--cl-sign); text-align: right; }
+.sf-list small { font: 700 15px/1 var(--cl-text); }
+.sf-list i { font-style: normal; font-weight: 700; text-align: right; }
+.sf-list .sf-up { color: #1f7474; }
+.sf-list .sf-down { color: #b0371f; }
+@media (max-width: 720px) {
+  #overlay-legend[data-kind="surf"] .sf-list { grid-auto-flow: column; grid-auto-columns: minmax(200px, 78%); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; }
+  .sf-list button { scroll-snap-align: start; }
+  .sf-list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-sea { margin-bottom: 6px; }
+  .sf-sea svg { width: 36px; height: 36px; }
+  .sf-sea br, .sf-sea em { display: none; }
+  body:has(#overlay-legend[data-kind="surf"]:not([hidden])) #peer-doing { display: none; }
+}
+.sf-sea em { font-style: normal; }
+@media (max-width: 720px) { .sf-sea em { display: none; } }

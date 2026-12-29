@@ -15,6 +15,7 @@ import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatar
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
+import { SurfForecast } from "./surfForecast.ts";
 import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
 import type { TerrainBrushMode } from "../../../shared/src/index.ts";
 import * as THREE from "three";
@@ -1465,13 +1466,14 @@ gl_Position = projectionMatrix * mvPosition;`,
       new THREE.Vector3(0.5, 0, 0.5),
       new THREE.Vector3(-0.5, 0, 0.5),
     ]);
-    this.scene.add(this.peerFigures.group);
+    this.scene.add(this.peerFigures.group, this.surfForecast.group);
     this.hover = new THREE.LineLoop(loop, new THREE.LineBasicMaterial({ color: 0xf3e2b0 }));
     this.hover.scale.set(CELL_SIZE * 0.96, 1, CELL_SIZE * 0.96);
     this.hover.visible = false;
     this.scene.add(this.hover);
   }
 
+  readonly surfForecast = new SurfForecast();
   readonly peerFigures = new PeerFigures(nameSign, (cell) => this.skiResort.liftAt(cell));
 
   /** Players without a figure of their own right now (in the mine, in a vehicle …) stand on the map and wave. */
@@ -3187,6 +3189,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       time: this.seaTime,
       camera: this.viewCamera ?? undefined,
     });
+    this.surfForecast.update(dt, this.surfWaves.sims, this.surfWaves.sea, this.surfWaves.place, this.viewCamera ?? undefined);
     this.waterPeople.update(dt, nightAmt, this.viewCamera ?? undefined);
     if (this.shown) this.skateparks.update(dt, this.shown, this.viewCamera ?? null);
     this.jetskis.others = this.waterPeople.places;

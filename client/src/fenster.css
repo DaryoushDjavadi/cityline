@@ -196,7 +196,6 @@ body :is(#roster, #chat) .insp-note { font-size: 15px; color: var(--ls-tinte); }
 .event-foot { font-size: 14px; color: var(--ls-tinte); }
 
 /* Meldungen am Haus liegen hinter offenen Fenstern */
-body:is([data-life="on"], [data-orders="on"], [data-family-dir="on"], [data-roster="on"], [data-chat="on"], [data-demand="open"], [data-inspect="on"]) .cl-delivery-popups { visibility: hidden; }
 
 #demand .audio-settings .audio-note { font-size: 14px; }
 

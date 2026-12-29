@@ -177,6 +177,14 @@ export class RtsCamera {
     this.pan(dx, dy);
   }
 
+  /** Back to a view from before, at once: a flight that is still under way ends here. */
+  returnTo(x: number, z: number, distance: number): void {
+    this.focusEase = null;
+    this.zoomGoal = null;
+    this.distance = distance;
+    this.lookAt(x, z);
+  }
+
   lookAt(x: number, z: number): void {
     const limit = HALF - 40;
     this.target.x = clamp(x, -limit, limit);

@@ -5,6 +5,7 @@
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
  * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
+import { keepTouch } from "../walk/padStick.ts";
 import type { Object3D } from "three";
 import { lookSens } from "../game/devPrefs.ts";
 import { WalkBody, WALK_CAM_MAX, WALK_CAM_MIN } from "../walk/walkBody.ts";
@@ -130,7 +131,7 @@ export class WalkMode {
     this.camBtn?.addEventListener("click", () => this.switchView());
     // The joystick is plain DOM above the canvas.
     this.stick.addEventListener("pointerdown", (event) => {
-      if (this.stickPointer >= 0) return;
+      // A new finger always takes the stick: phones sometimes swallow the end of the old touch
       this.stickPointer = event.pointerId;
       this.stick.setPointerCapture(event.pointerId);
       this.hud.classList.add("touched");
@@ -149,6 +150,8 @@ export class WalkMode {
     };
     this.stick.addEventListener("pointerup", release);
     this.stick.addEventListener("pointercancel", release);
+    this.stick.addEventListener("lostpointercapture", release);
+    keepTouch(this.stick);
     document.body.append(this.hud);
   }
 

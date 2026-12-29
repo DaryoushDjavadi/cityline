@@ -1,5 +1,6 @@
 /** The other players in the room as real figures: on foot, on a board, on the pitbike, each with their own look and a name sign. */
 import * as THREE from "three";
+import type { MatePlace } from "../walk/mateCam.ts";
 import { LIFT_PLAYER_SEATS, onSameChair, type LiftModel, type LiftSeat, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { avatarKey, avatarSkinNumber, avatarShirtNum, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildSurferRig } from "../walk/surfRide.ts";
@@ -18,6 +19,8 @@ import { addWinterGearToRig, SNOW_RIDER, SNOW_RIDER_SCALE } from "./skiResortLay
 
 type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air";
 const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9 };
+/** Eyes above the feet, the board or the seat. */
+const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5 };
 const GONE_MS = 8000;
 /** Same first look as the bike of the player. */
 const BIKE_PAINT = 0xd94b26;
@@ -90,6 +93,37 @@ export class PeerFigures {
       if (gear !== "angel" && now - seen < 4000 && Math.hypot(pose.x - x, pose.z - z) < range) out.push({ id, name, x: pose.x, y: pose.y, z: pose.z });
     }
     return out;
+  }
+
+  /** Whose head the camera sits in: not drawn. */
+  hidden: string | null = null;
+
+  /** Where a camera that follows this friend belongs; null while they only look down from above or swim. */
+  watch(id: string): MatePlace | null {
+    const peer = this.peers.get(id);
+    if (!peer || peer.gear === "angel" || peer.gear === "dive") return null;
+    const plane = peer.gear === "air" && !peer.air?.person;
+    return { pos: peer.pos, yaw: peer.yaw, pitch: peer.pitch, roll: peer.roll, eye: plane ? 1.9 : EYE[peer.gear], size: plane ? 2.6 : peer.gear === "air" ? 1.6 : 1, airborne: peer.pose.airborne };
+  }
+
+  /** Friend under the finger: the nearest figure or its sign on the screen. */
+  pick(camera: THREE.Camera, x: number, y: number, rect: DOMRect, reach: number): string | null {
+    let best: string | null = null;
+    let near = reach;
+    for (const [id, peer] of this.peers) {
+      if (!peer.root.visible) continue;
+      const top = peer.sign.position.length();
+      for (const up of [0, 0.5, 1]) {
+        this.want.copy(peer.root.position);
+        this.want.y += top * up;
+        this.want.project(camera);
+        if (this.want.z > 1) continue;
+        const wide = up === 1 ? 2.2 : 1;
+        const d = Math.hypot(((this.want.x + 1) / 2) * rect.width + rect.left - x, ((1 - this.want.y) / 2) * rect.height + rect.top - y) / wide;
+        if (d < near) [near, best] = [d, id];
+      }
+    }
+    return best;
   }
 
   place(id: string): THREE.Vector3 | null {
@@ -240,6 +274,7 @@ export class PeerFigures {
       root.position.copy(pos);
       // Standing on the same spot nobody wants to look at the inside of the other head
       root.visible = Math.hypot(this.eye.x - pos.x, this.eye.z - pos.z) > 0.8 || Math.abs(this.eye.y - pos.y) > 3;
+      if (id === this.hidden) root.visible = false;
       if (!seated) root.rotation.set(peer.pitch, peer.yaw, peer.roll, "YXZ");
       // The sign stays upright above the head and readable from everywhere
       const far = this.eye.distanceTo(pos);
@@ -260,7 +295,7 @@ export class PeerFigures {
         peer.air.root.scale.setScalar(grown);
         peer.air.update(dt);
         top = peer.air.top * grown;
-        root.visible = far > 3;
+        root.visible = far > 3 && id !== this.hidden;
       }
       if (peer.diver) {
         // Down there nobody could see them: for the city they swim right below the surface
