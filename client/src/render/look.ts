@@ -491,6 +491,8 @@ export function applyLook(
   const day = climate.daylight;
   const rainy = climate.weather === "rain";
   const cloudy = climate.weather === "cloud" || rainy;
+  const storm = climate.extra === "storm";
+  const foggy = climate.extra === "fog";
   const dawnAmt = dawnAmount(climate.hour);
   const duskAmt = duskAmount(climate.hour);
   const goldenAmt = Math.max(dawnAmt, duskAmt);
@@ -506,13 +508,21 @@ export function applyLook(
   const dayHorizon = rainy
     ? tmpB.set(0x9db7cc)
     : tmpB.set(mood.horizon).lerp(mixB.set(0xfbc69a), dawnAmt * 0.94).lerp(mixB.set(0xf69850), duskAmt * 0.96);
+  if (storm) {
+    dayZenith.lerp(mixB.set(0x3c4a63), 0.7);
+    dayHorizon.lerp(mixB.set(0x7d8ea0), 0.6);
+  } else if (foggy) {
+    dayZenith.lerp(mixB.set(0xb6c4cc), 0.8);
+    dayHorizon.lerp(mixB.set(0xdde3e2), 0.85);
+  }
   const zenith = dayZenith.lerp(NIGHT.zenith, nightAmt);
   const horizon = dayHorizon.lerp(rainy ? NIGHT.zenith : NIGHT.horizon, nightAmt);
 
   skyMaterial.uniforms.uZenith.value.copy(zenith);
   skyMaterial.uniforms.uHorizon.value.copy(horizon);
   skyMaterial.uniforms.uNight.value = nightAmt;
-  skyMaterial.uniforms.uDay.value = rainy ? 0 : (1 - nightAmt) * (1 - goldenAmt) * (cloudy ? 0.55 : 1);
+  skyMaterial.uniforms.uVeil.value = foggy ? 0.88 : storm ? 0.3 : 0;
+  skyMaterial.uniforms.uDay.value = rainy || foggy ? 0 : (1 - nightAmt) * (1 - goldenAmt) * (cloudy ? 0.55 : 1);
   skyMaterial.uniforms.uHaze.value = rainy ? 0.28 : cloudy ? 0.32 : 0.04 + goldenAmt * 0.11;
   skyMaterial.uniforms.uGlow.value = (rainy ? 0.18 : 0.45 + goldenAmt * 0.6) * (1 - nightAmt) + 0.04 * nightAmt;
   // 0.181: golden-hour warmth band + dusk rose/violet belt + moonlit halo direction.
@@ -550,7 +560,7 @@ export function applyLook(
         .lerp(mixB.set(0xff9642), duskAmt * 0.95)
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
-  sun.intensity = lerp(2.5 + mood.sunBoost + elev * 0.7 + goldenAmt * 0.6, 1.3, nightAmt) * (rainy ? 0.62 : cloudy ? 0.8 : 1);
+  sun.intensity = lerp(2.5 + mood.sunBoost + elev * 0.7 + goldenAmt * 0.6, 1.3, nightAmt) * (storm ? 0.42 : rainy ? 0.62 : foggy ? 0.55 : cloudy ? 0.8 : 1);
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -774,6 +784,7 @@ export function skyGradient(): THREE.ShaderMaterial {
       uNight: { value: 0 },
       uDay: { value: 0 },
       uHaze: { value: 0.1 },
+      uVeil: { value: 0 },
       uGlow: { value: 0.7 },
       uSunDir: { value: new THREE.Vector3(0.6, 0.25, -0.4) },
       uGolden: { value: 0 },
@@ -794,6 +805,7 @@ export function skyGradient(): THREE.ShaderMaterial {
       uniform float uNight;
       uniform float uDay;
       uniform float uHaze;
+      uniform float uVeil;
       uniform float uGlow;
       uniform vec3 uSunDir;
       uniform float uGolden;
@@ -848,6 +860,8 @@ export function skyGradient(): THREE.ShaderMaterial {
         vec2 cell = floor(suv);
         float star = step(0.985, skyHash(cell)) * (1.0 - smoothstep(0.08, 0.28, length(fract(suv) - 0.5)));
         color += vec3(0.95, 0.93, 0.85) * star * uNight * up * (1.0 - cloud);
+        // Fog and storm clouds swallow the sky.
+        color = mix(color, uHorizon, uVeil);
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

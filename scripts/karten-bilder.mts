@@ -25,7 +25,7 @@ tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map(
 /** Teile für den Skatepark. */
 tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "signal", "search", "race", "place", "photo", "friend", "fest"].map((kind) => `rad_${kind}`));
 const only = process.argv.slice(2);
 if (only.length) tools.splice(0, tools.length, ...tools.filter((tool) => only.some((start) => tool.startsWith(start))));
 
@@ -222,6 +222,16 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS }) => {
   SCENES.rad_friend = (g) => {
     for (const [name, x, wave] of [["Mila", -0.42, -2.6], ["Jonas", 0.42, 2.6]] as const) { const rig = buildAvatarRig(defaultAvatarForSeed(name), { articulated: true }); const u = rig.userData as any; const arm = u[wave < 0 ? "rightArm" : "leftArm"]; if (arm) arm.rotation.z = wave; rig.position.x = x; g.add(rig); }
     g.rotation.y = 0.35;
+  };
+  SCENES.rad_fest = (g) => {
+    // Kleine Buehne mit Wimpeln und Lampions
+    box(g, 0, -1.1, 0, 3.4, 0.5, 2, PLUM); box(g, 0, 0.2, -0.85, 3.2, 2.4, 0.14, 0x2f9c9c);
+    for (let i = 0; i < 3; i += 1) box(g, (i - 1) * 0.85, 0.05, -0.74, 0.42, 1.9 - Math.abs(i - 1) * 0.5, 0.08, [RED, YELLOW, 0xe8652d][i]!);
+    for (const s of [-1, 1]) for (const d of [-0.85, 0.85]) box(g, s * 1.6, 0.25, d, 0.14, 2.6, 0.14, WHITE);
+    box(g, 0, 1.6, 0, 3.8, 0.24, 2.3, RED);
+    for (let i = 0; i < 6; i += 1) round(g, (i - 2.5) * 0.62, 1.22, 1.12, 0.16, 0.16, 0.3, i % 2 ? YELLOW : 0xe8652d, 12);
+    round(g, 0.1, -0.35, 0.4, 0.04, 0.04, 1, WHITE, 8); round(g, 0.1, 0.24, 0.4, 0.14, 0.14, 0.22, PLUM, 12); round(g, -0.95, -0.6, 0, 0.34, 0.34, 0.5, YELLOW, 18); round(g, 0.95, -0.45, 0.1, 0.3, 0.3, 0.8, PLUM, 4);
+    g.rotation.y = 0.4;
   };
   SCENES.rad_search = (g) => {
     const ring = new T.Mesh(new T.TorusGeometry(1, 0.2, 14, 36), mat(RED)); g.add(ring);

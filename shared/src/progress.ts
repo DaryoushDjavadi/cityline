@@ -12,6 +12,7 @@ import { cellCoords, cellIndex, inBounds } from "./grid.ts";
 import { HAPPY_SMILE, houseHappiness, isWorkplace, nearBeach } from "./people.ts";
 import { nextRand } from "./sim.ts";
 import { stepOrders } from "./orders.ts";
+import { bigFest, FEST_INFO, festCenter, festCells, festProblem, openFest, stepFests, type FestKind } from "./fests.ts";
 import { stepZoo, zooMood } from "./zoo.ts";
 import { seaworldIncome, stepSea } from "./sea.ts";
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
@@ -459,6 +460,27 @@ function pay(city: CityState, amount: number): void {
   city.funds = Math.max(0, Math.min(MONEY_CAP, Math.round(city.funds + amount)));
 }
 
+/** A feast somebody of the players starts, at the nearest free place. */
+export function applyFest(city: CityState, kind: FestKind, x: number, z: number): ApplyResult {
+  const problem = festProblem(city, kind, x, z);
+  const fest = problem ? null : openFest(city, kind, x, z);
+  if (!fest) return { ok: false, reason: city.funds < FEST_INFO[kind].cost ? "funds" : "rejected", spent: 0, applied: [], rejected: [] };
+  const info = FEST_INFO[kind];
+  const p = ensureProgress(city);
+  pay(city, -info.cost);
+  if (info.effect) addEffect(p, city, info.effect, info.ticks, info.mood * hallBonus(city), info.mult, info.flat);
+  if (kind === "fest") p.stats.festivals += 1;
+  city.revision += 1;
+  return { ok: true, spent: info.cost, applied: festCells(city, fest), rejected: [] };
+}
+
+/** An event of the city that everybody can see and visit. */
+function celebrate(city: CityState, kind: FestKind, ticks: number): void {
+  if (bigFest(city)) return;
+  const { x, z } = festCenter(city);
+  openFest(city, kind, x, z, ticks);
+}
+
 /** Resolve the open event with the chosen option. Shared by both sides of the wire. */
 export function chooseEvent(city: CityState, option: number): ApplyResult {
   const p = ensureProgress(city);
@@ -484,6 +506,7 @@ function resolveEvent(city: CityState, p: CityProgress, id: EventId, option: num
     if (option === 0) {
       addEffect(p, city, "fest", DAY_TICKS, 0.12 * hall, 1.08);
       p.stats.festivals += 1;
+      celebrate(city, "fest", DAY_TICKS);
       return { text: "Die ganze Stadt tanzt bis spät in die Nacht. Alle strahlen!", pay: 0 };
     }
     if (option === 1) {
@@ -524,6 +547,7 @@ function resolveEvent(city: CityState, p: CityProgress, id: EventId, option: num
   if (id === "heat") {
     if (option === 0) {
       addEffect(p, city, "beachparty", DAY_TICKS / 2, 0.08 * hall);
+      celebrate(city, "party", DAY_TICKS / 2);
       return { text: "Eis, Sonnenschirme und Wasserbälle – der Strand ist voller Lachen.", pay: 0 };
     }
     addEffect(p, city, "heat", DAY_TICKS / 2, -0.06);
@@ -542,6 +566,7 @@ function resolveEvent(city: CityState, p: CityProgress, id: EventId, option: num
   if (id === "concert") {
     if (option === 0) {
       addEffect(p, city, "concert", Math.round(DAY_TICKS * 0.8), 0.1 * hall);
+      celebrate(city, "concert", Math.round(DAY_TICKS * 0.8));
       return { text: "Tausende singen im Park mit. Gänsehaut!", pay: 0 };
     }
     return { text: "Die Band spielt woanders.", pay: 0 };
@@ -573,6 +598,7 @@ function maybeStartEvent(city: CityState, p: CityProgress, m: CityMetrics): void
 /** Advance ranks, achievements, challenges and events. Called every sim tick. */
 export function stepProgress(city: CityState): void {
   const p = ensureProgress(city);
+  stepFests(city);
   if (p.off) return;
   if (p.event && city.tick >= p.event.until) {
     const def = eventDef(p.event.id);

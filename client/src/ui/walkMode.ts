@@ -5,6 +5,7 @@
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
  * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
  */
+import { GESTURES, GESTURE_TAG, type GestureId } from "../walk/gestures.ts";
 import { glide } from "../walk/glide.ts";
 import { keepTouch } from "../walk/padStick.ts";
 import { Vector3, type Camera, type Object3D } from "three";
@@ -55,6 +56,8 @@ export interface WalkHost {
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */
   solid?(x: number, z: number, y: number): boolean;
+  /** Waving, dancing and so on. */
+  gestures?: boolean;
   /** The button for the thing right in front was pressed (see `offer`). */
   onOffer?: () => void;
 }
@@ -186,6 +189,28 @@ export class WalkMode {
         this.flicked = this.crouched = false;
       });
     }
+    if (host.gestures) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "walk-gesture-btn";
+      open.title = "Geste (G)";
+      open.textContent = "Geste";
+      const bar = document.createElement("div");
+      bar.className = "walk-gestures";
+      bar.hidden = true;
+      bar.innerHTML = GESTURES.map((entry, i) => `<button type="button" data-gesture="${entry.id}"><kbd>${i + 1}</kbd>${entry.name}</button>`).join("");
+      for (const el of [open, bar]) el.addEventListener("pointerdown", (event) => event.stopPropagation());
+      open.addEventListener("click", () => {
+        open.blur();
+        bar.hidden = !bar.hidden;
+      });
+      bar.addEventListener("click", (event) => {
+        const id = (event.target as HTMLElement).closest("button")?.dataset.gesture;
+        if (id) this.gesture(id as GestureId);
+      });
+      this.hud.append(open, bar);
+      this.gestureBar = bar;
+    }
     document.body.append(this.hud);
   }
 
@@ -199,10 +224,15 @@ export class WalkMode {
     return this.parkour?.high ?? false;
   }
 
+  private doing: GestureId | null = null;
+  private doingTime = 0;
+  private lent = false;
+  private gestureBar: HTMLElement | null = null;
+
   /** What the others see of it. */
   get move(): { yaw: number; pitch: number; trick: string; airborne: boolean } {
     const p = this.parkour;
-    if (!p || p.mode === "ground") return { yaw: this.facing, pitch: 0, trick: "", airborne: false };
+    if (!p || p.mode === "ground") return { yaw: this.facing, pitch: 0, trick: this.doing ? GESTURE_TAG + this.doing : "", airborne: false };
     return { yaw: this.wayFacing() + p.spin, pitch: p.flip, trick: p.mode, airborne: p.mode === "air" };
   }
 
@@ -250,7 +280,27 @@ export class WalkMode {
     };
   }
 
+  /** What the figure shows the others while it stands; walking on ends it. */
+  gesture(id: GestureId | null): void {
+    if (id && this.parkour && this.parkour.mode !== "ground") return;
+    this.doing = id;
+    this.doingTime = 0;
+    const want = id !== null;
+    // Nobody sees the own arms from inside: look from behind as long as it lasts
+    if (this.camBtn && want && !this.third) {
+      this.lent = true;
+      this.third = true;
+      this.syncView();
+    } else if (!want && this.lent) {
+      this.lent = false;
+      this.third = false;
+      this.syncView();
+    }
+    if (this.gestureBar && want) this.gestureBar.hidden = true;
+  }
+
   switchView(third = !this.third): void {
+    this.lent = false;
     this.third = third;
     localStorage.setItem(CAM_KEY, third ? "3p" : "1p");
     this.syncView();
@@ -342,6 +392,8 @@ export class WalkMode {
   exit(): void {
     if (!this.active) return;
     this.active = false;
+    this.gesture(null);
+    if (this.gestureBar) this.gestureBar.hidden = true;
     this.syncView();
     for (const l of this.listeners.splice(0)) l.target.removeEventListener(l.type, l.fn, l.options);
     this.releaseLock();
@@ -420,6 +472,13 @@ export class WalkMode {
         if (event.code === "Space") this.hop(0.45);
         else this.parkour.trick(event.code === "KeyQ" ? "left" : "right");
       }
+      return;
+    }
+    if (down && this.gestureBar && !event.repeat && (event.code === "KeyG" || (!this.gestureBar.hidden && /^Digit[1-6]$/.test(event.code)))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.code === "KeyG") this.gestureBar.hidden = !this.gestureBar.hidden;
+      else this.gesture(GESTURES[Number(event.code.slice(5)) - 1]!.id);
       return;
     }
     if (down && event.code === "KeyV" && this.camBtn && !event.repeat) {
@@ -502,6 +561,7 @@ export class WalkMode {
         this.z = free.z;
       }
     }
+    this.stepGesture(dt);
     const turn = (this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0);
     this.yaw += turn * dt * 1.8;
     let fwd = (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) - (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0) - this.stickY;
@@ -562,6 +622,17 @@ export class WalkMode {
   private steps = 0;
   private paidPoints = 0;
 
+  /** Steps, jumps and time end it. */
+  private stepGesture(dt: number): void {
+    if (this.doing) {
+      this.doingTime += dt;
+      const { x, z } = this.input();
+      const up = this.parkour !== null && this.parkour !== undefined && this.parkour.mode !== "ground";
+      if (up || Math.hypot(x, z) > 0.2 || this.doingTime > GESTURES.find((entry) => entry.id === this.doing)!.time) this.gesture(null);
+    }
+    if (this.body) this.body.gesture = this.doing ? { id: this.doing, time: this.doingTime } : null;
+  }
+
   /** One sound per foot. */
   private footfall(run: boolean): void {
     const count = Math.floor(this.bobPhase / Math.PI);
@@ -580,6 +651,7 @@ export class WalkMode {
       if (free) p.place(free.x, free.z);
     }
     this.yaw += ((this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0)) * dt * 1.8;
+    this.stepGesture(dt);
     const want = this.input();
     const len = Math.max(1, Math.hypot(want.x, want.z));
     const sin = Math.sin(this.yaw);

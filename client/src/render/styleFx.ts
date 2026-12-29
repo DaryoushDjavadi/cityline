@@ -151,6 +151,7 @@ const COMMON = /* glsl */ `
   uniform vec3 uHaze;
   uniform vec2 uHazeRange;
   uniform float uHazeAmt;
+  uniform float uSkyHaze;
   uniform vec3 uSunView;
   uniform vec3 uSunColor;
   uniform vec3 uUpView;
@@ -258,7 +259,7 @@ const PIXEL_FRAG = /* glsl */ `
       float rim = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 2.0) * upright * upright * clamp(dot(n, uSunView) * 0.8 + 0.3, 0.0, 1.0);
       col += uSunColor * rim * (0.18 + 0.14 * uQuant);
       haze = smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt;
-    }
+    } else haze = uSkyHaze;
     vec3 srgb = toSRGB(neutral(col));
     // Atmospheric haze toward the sky colour (after tone mapping, so it keeps its hue).
     srgb = mix(srgb, uHaze, haze);
@@ -343,7 +344,7 @@ const COMIC_FRAG = /* glsl */ `
       col *= mix(1.0, hard, clamp(uBands, 0.0, 1.0));
     }
     vec3 srgb = toSRGB(neutral(col));
-    if (!sky) srgb = mix(srgb, uHaze, smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt);
+    srgb = mix(srgb, uHaze, sky ? uSkyHaze : smoothstep(uHazeRange.x, uHazeRange.y, dist) * uHazeAmt);
     // Flatten tones a little (comic colour fills) and add saturation.
     float l = luma(srgb);
     float lq = floor(l * 5.0 + 0.5) / 5.0;
@@ -397,7 +398,11 @@ export interface StyleFrame {
   haze?: THREE.Color;
   /** Haze from/to as multiples of the focus distance. */
   hazeRange?: [number, number];
+  /** The range is in world units instead of distances to the focus. */
+  hazeWorld?: boolean;
   hazeAmount?: number;
+  /** How far the sky itself disappears in it, 0..1. */
+  skyHaze?: number;
   sun?: THREE.DirectionalLight;
 }
 
@@ -430,6 +435,7 @@ export class StyleFx {
       uHaze: { value: new THREE.Color(0xcfe3ea) },
       uHazeRange: { value: new THREE.Vector2(100, 400) },
       uHazeAmt: { value: 0.5 },
+      uSkyHaze: { value: 0 },
       uSunView: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color(0xffc480) },
       uUpView: { value: new THREE.Vector3(0, 1, 0) },
@@ -586,7 +592,8 @@ export class StyleFx {
     // Shader works in display sRGB after tone mapping: hand it the colour as sRGB.
     if (haze) (uniforms.uHaze.value as THREE.Color).copy(haze).convertLinearToSRGB();
     const range = frame.hazeRange ?? [1.1, 4.5];
-    (uniforms.uHazeRange.value as THREE.Vector2).set(focusDist * range[0], focusDist * range[1]);
+    (uniforms.uHazeRange.value as THREE.Vector2).set((frame.hazeWorld ? 1 : focusDist) * range[0], (frame.hazeWorld ? 1 : focusDist) * range[1]);
+    uniforms.uSkyHaze.value = frame.skyHaze ?? 0;
     uniforms.uHazeAmt.value = (frame.hazeAmount ?? 0.55) * (pixel ? (0.65 + 0.35 * profile.quant) : 0.6);
     (uniforms.uUpView.value as THREE.Vector3).set(0, 1, 0).transformDirection(camera.matrixWorldInverse);
     if (frame.sun) {

@@ -4,6 +4,7 @@ import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { SKATE_SCALE } from "../render/skateRider.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
+import { gesturePose, type GestureId } from "./gestures.ts";
 import type { ParkourMode } from "./parkour.ts";
 
 const STEP = 0.25;
@@ -131,6 +132,8 @@ export class WalkBody {
   facing: number;
   private readonly rig: THREE.Group;
   private readonly gait: Gait = { stride: 0, pace: 0 };
+  /** Set by the walk while a gesture is shown. */
+  gesture: { id: GestureId; time: number } | null = null;
   private back = 0.4;
   private lastX: number;
   private lastZ: number;
@@ -160,6 +163,7 @@ export class WalkBody {
       this.facing += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 11);
     }
     if (move) parkourPose(this.rig, move, dt);
+    else if (this.gesture) gesturePose(this.rig, this.gesture.id, this.gesture.time, dt);
     else {
       this.rig.rotation.set(0, 0, 0);
       this.rig.position.set(0, 0, 0);

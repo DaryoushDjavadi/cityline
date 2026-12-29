@@ -2,7 +2,7 @@
  * 0.137: Dev-Menü settings (stored in localStorage): camera sensitivities, stats overlay,
  * plus waves, time of day and weather, which everybody in the room shares.
  */
-import { DAY_TICKS, climateAt, type Climate } from "../../../shared/src/climate.ts";
+import { DAY_TICKS, SKY_NAMES, climateAt, skyWeather, type Climate, type SkyKind } from "../../../shared/src/climate.ts";
 import { plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 
 export interface DevPrefs {
@@ -103,10 +103,11 @@ export function viewClimate(tick: number): Climate {
   }
   const climate = climateAt(t);
   // A stopped clock must not stop the weather
-  const sky = preview.weather ?? (t === tick ? climate.weather : climateAt(tick).weather);
-  if (sky !== climate.weather) {
-    const weather = sky;
-    return { ...climate, weather, weatherLabel: weather === "rain" ? "Regen" : weather === "cloud" ? "Bewölkt" : "Klar" };
-  }
-  return climate;
+  const now = t === tick ? climate : climateAt(tick);
+  return withSky(climate, preview.weather ?? now.extra ?? now.weather);
+}
+
+export function withSky(climate: Climate, sky: SkyKind): Climate {
+  if (sky === (climate.extra ?? climate.weather)) return climate;
+  return { ...climate, weather: skyWeather(sky), extra: sky === "storm" || sky === "fog" ? sky : null, weatherLabel: SKY_NAMES[sky] };
 }

@@ -8,7 +8,7 @@ import { CROWD, crowdJoints, crowdScale, type CrowdBody as Body, type CrowdJoint
 import { mergeShapes } from "./figureShapes.ts";
 import { VISITOR_POSE_KEYS, type RoleLookKey } from "./visitorModels.ts";
 
-const CIVILIANS: Body[] = [
+export const CIVILIANS: Body[] = [
   { wide: 1, size: 1, hair: "short", top: "tee", legs: "long" },
   { wide: 0.92, size: 0.97, hair: "long", top: "dress", legs: "skirt", extra: ["bag"] },
   { wide: 1.18, size: 1.01, hair: "bald", top: "stripes", legs: "shorts", extra: ["beard"] },

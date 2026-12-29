@@ -1,3 +1,4 @@
+import type { FestKind } from "./festState.ts";
 import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
@@ -101,6 +102,9 @@ export const ServiceKind = {
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
 
+export const SPREAD_MAX = 48;
+/** Things of one square that can be put up many at a time. */
+export const isSpread = (kind: number | undefined): boolean => isDeco(kind) || kind === ServiceKind.Lamp || kind === ServiceKind.Park;
 export const isDeco = (kind: number | undefined): boolean => kind !== undefined && kind >= ServiceKind.DecoAllotment && kind <= ServiceKind.DecoPingPong;
 
 export interface Demand {
@@ -247,7 +251,7 @@ export type Command =
   | { type: "train"; id: number; line: TrainLine | null }
   /** A named place as it stands after the change, null = gone. */
   | { type: "place"; id: number; place: Place | null }
-  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune }
+  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune; /** Lamps, parks and decoration: all of these squares at once, see isSpread. */ cells?: number[] }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }
@@ -262,6 +266,8 @@ export type Command =
   | { type: "houseUpgrade"; index: number; upgrade: HouseUpgradeId }
   | { type: "choose"; event: string; option: number }
   | { type: "relaxed"; on: boolean }
+  | { type: "fest"; kind: FestKind; x: number; z: number }
+  | { type: "festEnd"; id: number }
   | { type: "order"; slot: number; id: number; action: "deliver" | "skip" }
   | { type: "zoo"; zoo: ZooOp }
   | { type: "sea"; sea: SeaOp }

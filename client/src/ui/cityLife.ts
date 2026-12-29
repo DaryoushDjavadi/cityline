@@ -54,6 +54,8 @@ const EFFECT_LABEL: Record<string, string> = {
   market: "Bauernmarkt",
   concert: "Konzert-Nachklang",
   boom: "Investitionsboom",
+  christmas: "Weihnachtsmarkt",
+  contest: "Contest",
 };
 
 const esc = (text: string): string =>

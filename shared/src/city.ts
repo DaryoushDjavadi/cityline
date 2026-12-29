@@ -7,7 +7,8 @@ import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skat
 import { applyPower, isPlant, plantProblem } from "./power.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
 import { layRuns, runSignature, setRun } from "./piste.ts";
-import { chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
+import { closeFest } from "./fests.ts";
+import { applyFest, chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
 import { buildingInfo, readBudget, refundForLevel, serviceInfo, woodRefundForLevel, woodRefundForService } from "./catalog.ts";
 import {
   ensureBeaches,
@@ -67,6 +68,7 @@ import {
   type ServiceId,
   type ZoneId,
   isDeco,
+  isSpread,
 } from "./types.ts";
 
 /** 0.141: rank index that unlocks the Erlebnispark (2 = Dorf, 48 Einwohner). */
@@ -1415,6 +1417,9 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return chooseEvent(city, command.option);
   }
 
+  if (command.type === "fest") return applyFest(city, command.kind, command.x, command.z);
+  if (command.type === "festEnd") return closeFest(city, command.id);
+
   if (command.type === "relaxed") {
     if (command.on) city.relaxed = true;
     else delete city.relaxed;
@@ -1487,6 +1492,19 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     recomputeAround(city, city.pipes, applied);
     city.revision += 1;
     return { ok: true, spent: 0, applied, rejected };
+  }
+
+  if (command.type === "service" && command.cells && command.cells.length > 0) {
+    // Lamps, parks and small green things, many at once: every square on its own
+    const { cells, ...one } = command;
+    for (const index of isSpread(command.kind) ? uniqueCells(cells) : []) {
+      const each = carryOut(city, { ...one, index });
+      spent += each.spent;
+      applied.push(...each.applied);
+      rejected.push(...each.rejected);
+      if (!each.ok) reason = each.reason;
+    }
+    return { ok: applied.length > 0, ...(applied.length > 0 ? {} : { reason }), spent, applied, rejected };
   }
 
   if (command.type === "service") {

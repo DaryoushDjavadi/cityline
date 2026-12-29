@@ -2,7 +2,7 @@
  * What the dev menu changes for everybody in the room: waves, time of day and weather. The room keeps it only
  * as long as somebody is in, it is never saved with the city, and the simulation of the city does not read it.
  */
-import type { WeatherKind } from "./climate.ts";
+import { SKY_NAMES, type SkyKind } from "./climate.ts";
 import { MONSTER_STYLE, SURF_STYLES } from "./surf.ts";
 
 export interface WaveTune {
@@ -24,7 +24,7 @@ export interface WaveTune {
 
 export interface DevTune {
   hour: number | null;
-  weather: WeatherKind | null;
+  weather: SkyKind | null;
   wave: WaveTune;
 }
 
@@ -57,7 +57,7 @@ export function cleanDevTune(raw: unknown): DevTune {
   if (!raw || typeof raw !== "object") return out;
   const { hour, weather, wave } = raw as { hour?: unknown; weather?: unknown; wave?: unknown };
   if (typeof hour === "number" && Number.isFinite(hour)) out.hour = Math.round((((hour % 24) + 24) % 24) * 4) / 4 % 24;
-  if (weather === "clear" || weather === "cloud" || weather === "rain") out.weather = weather;
+  if (typeof weather === "string" && Object.hasOwn(SKY_NAMES, weather)) out.weather = weather as SkyKind;
   if (wave && typeof wave === "object") {
     const from = wave as Record<string, unknown>;
     for (const key of Object.keys(WAVE_LIMITS) as (keyof typeof WAVE_LIMITS)[]) {

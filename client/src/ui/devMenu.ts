@@ -6,7 +6,7 @@
 import "./devMenu.css";
 import { DEV_DEFAULTS, devPrefs, devTune, onDevPrefs, setDevPrefs, type DevPrefs } from "../game/devPrefs.ts";
 import { gameSpeed, speedLabel } from "../game/gameSpeed.ts";
-import type { WeatherKind } from "../../../shared/src/climate.ts";
+import type { SkyKind } from "../../../shared/src/climate.ts";
 import { plainWave, WAVE_KINDS, WAVE_LIMITS, type DevTune, type WaveTune } from "../../../shared/src/devTune.ts";
 import { metresText } from "../render/surfForecast.ts";
 
@@ -45,7 +45,7 @@ const FEEL: { key: keyof Omit<DevPrefs, "stats">; label: string }[] = [
   { key: "look", label: "Blick zu Fuß" },
 ];
 const TIMES: [string, number | null][] = [["Läuft", null], ["Morgen", 7], ["Mittag", 13], ["Abend", 19.5], ["Nacht", 23.5]];
-const WEATHER: [string, WeatherKind | null][] = [["Von selbst", null], ["Sonne", "clear"], ["Wolken", "cloud"], ["Regen", "rain"]];
+const WEATHER: [string, SkyKind | null][] = [["Von selbst", null], ["Sonne", "clear"], ["Wolken", "cloud"], ["Regen", "rain"], ["Gewitter", "storm"], ["Nebel", "fog"]];
 const TABS = [["wave", "Wellen"], ["sky", "Himmel"], ["cam", "Kamera"], ["test", "Testen"]] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -246,7 +246,7 @@ export function mountDevMenu(hooks: DevHooks): void {
     else if (dev === "go") say(hooks.sendWave());
     else if (page) showTab(page as Tab);
     else if (hour !== undefined) tune({ hour: hour === "" ? null : Number(hour) });
-    else if (weather !== undefined) tune({ weather: (weather || null) as WeatherKind | null });
+    else if (weather !== undefined) tune({ weather: (weather || null) as SkyKind | null });
     else if (kind !== undefined) tuneWave({ kind: Number(kind) });
     else if (preset !== undefined) tune({ wave: { ...plainWave(), ...PRESETS[Number(preset)]?.wave } });
   });
