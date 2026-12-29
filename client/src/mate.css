@@ -14,7 +14,7 @@ body:not(.mate-cam) .mate-card { bottom: calc(var(--bottom-ui, 90px) + 14px); }
   .mate-card strong { max-width: none; }
   .mate-do button { flex: 1; padding: 0 6px; }
 }
-body.mate-cam :is(#topbar, #rail, #dock, #demand, #zoom-rail, #timebar, #time-bar, .time-bar, #overlay-legend, #inspector, #city-fb, #tf-brush-bar, #status, #hint, .quest-nudge, #quest, .sea-panel, .inspect-sheet, #feed-ticker, #life-toast, .wildlife-alert-pill, #event-card, #walk-ui) { display: none !important; }
+body.mate-cam :is(#peer-doing, #topbar, #rail, #dock, #demand, #zoom-rail, #timebar, #time-bar, .time-bar, #overlay-legend, #inspector, #city-fb, #tf-brush-bar, #status, #hint, .quest-nudge, #quest, .sea-panel, .inspect-sheet, #feed-ticker, #life-toast, .wildlife-alert-pill, #event-card, #walk-ui) { display: none !important; }
 
 #toggle-overlay-hud .ov-surf { display: none; }
 #toggle-overlay-hud[data-overlay="surf"] .ov-surf { display: block !important; }
@@ -29,10 +29,18 @@ body.mate-cam :is(#topbar, #rail, #dock, #demand, #zoom-rail, #timebar, #time-ba
 .sf-list button { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--ls-karte); color: var(--ls-tinte); font: 500 14px/1.3 var(--cl-text); text-align: left; }
 .sf-list b { font-size: 16px; }
 .sf-list strong { font: 400 18px/1.2 var(--cl-sign); text-align: right; }
+.sf-list small { font: 700 15px/1 var(--cl-text); }
 .sf-list i { font-style: normal; font-weight: 700; text-align: right; }
 .sf-list .sf-up { color: #1f7474; }
 .sf-list .sf-down { color: #b0371f; }
 @media (max-width: 720px) {
   #overlay-legend[data-kind="surf"] .sf-list { grid-auto-flow: column; grid-auto-columns: minmax(200px, 78%); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; }
   .sf-list button { scroll-snap-align: start; }
+  .sf-list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sf-sea { margin-bottom: 6px; }
+  .sf-sea svg { width: 36px; height: 36px; }
+  .sf-sea br, .sf-sea em { display: none; }
+  body:has(#overlay-legend[data-kind="surf"]:not([hidden])) #peer-doing { display: none; }
 }
+.sf-sea em { font-style: normal; }
+@media (max-width: 720px) { .sf-sea em { display: none; } }

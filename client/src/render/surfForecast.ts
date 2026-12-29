@@ -84,6 +84,22 @@ function plate(ctx: CanvasRenderingContext2D, w: number, h: number, fill: string
   ctx.stroke();
 }
 
+/** The sign font only has capitals, "m" for metres comes from the other one. */
+function height(ctx: CanvasRenderingContext2D, m: number, x: number, y: number, size: number, centre = false): void {
+  const number = metresText(m).slice(0, -2);
+  const big = `${size}px 'CL Sign', sans-serif`;
+  const small = `700 ${Math.round(size * 0.8)}px 'CL Text', sans-serif`;
+  ctx.textAlign = "left";
+  ctx.font = small;
+  const unit = ctx.measureText("m").width;
+  ctx.font = big;
+  const wide = ctx.measureText(number).width;
+  const from = centre ? x - (wide + unit + size * 0.2) / 2 : x;
+  ctx.fillText(number, from, y);
+  ctx.font = small;
+  ctx.fillText("m", from + wide + size * 0.2, y);
+}
+
 const star = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void => {
   ctx.beginPath();
   for (let i = 0; i < 10; i += 1) {
@@ -102,8 +118,7 @@ function spotBoard(spot: SpotReport): THREE.Sprite {
     ctx.font = "26px 'CL Sign', sans-serif";
     ctx.fillText(spot.name, 18, 38, 304);
     ctx.fillStyle = YELLOW;
-    ctx.font = "44px 'CL Sign', sans-serif";
-    ctx.fillText(metresText(spot.metres), 18, 86, 190);
+    height(ctx, spot.metres, 18, 86, 42);
     for (let i = 0; i < 5; i += 1) {
       ctx.fillStyle = i < spot.stars ? YELLOW : "#7a6875";
       star(ctx, 222 + i * 23, 72, 11);
@@ -140,7 +155,8 @@ export class SurfForecast {
   constructor() {
     this.group.name = "surf-forecast";
     this.group.visible = false;
-    this.stripes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 1, 0.34).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), STRIPES);
+    this.stripes = new THREE.InstancedMesh(new THREE.BoxGeometry(0.34, 1, 0.34).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthTest: false, depthWrite: false }), STRIPES);
+    this.stripes.renderOrder = 19;
     const chevron = new THREE.Shape();
     chevron.moveTo(0, 3.2);
     chevron.lineTo(2.6, 0.4);
@@ -169,18 +185,20 @@ export class SurfForecast {
       return;
     }
     this.group.visible = true;
-    this.time += dt;
-    if ((this.look -= dt) <= 0) {
+    this.time = Math.max(0, this.time + dt);
+    if ((this.look -= dt) <= 0 || (this.on && this.boards.length === 0)) {
       this.look = 1;
       this.paintBoards(this.on ? sims : [], sea, place);
     }
     const eye = camera.position;
+    // Upright phone: the boards would be wider than the picture
+    const narrow = Math.min(1, 0.35 + ((camera as THREE.PerspectiveCamera).aspect ?? 1) * 0.5);
     for (const { sprite, sim } of this.boards) {
       const { spot } = sim;
       const tall = sim.metres * 1.4 + 9;
-      this.scale(sprite, eye, this.p.set(spot.originX, tall, spot.originZ), 0.115, 3.4, 30);
+      this.scale(sprite, eye, this.p.set(spot.originX, tall, spot.originZ), 0.115 * narrow, 3.4, 30);
     }
-    this.paintWaves(this.on ? sims : [this.watch!], eye);
+    this.paintWaves(this.on ? sims : [this.watch!], eye, 0.042 * Math.max(0.7, narrow));
     this.paintArrows(this.on ? sims : [], sea);
   }
 
@@ -227,10 +245,8 @@ export class SurfForecast {
       sprite = board(132, 56, (ctx) => {
         plate(ctx, 132, 56, CREAM, "#d9482c");
         ctx.fillStyle = PLUM;
-        ctx.font = "29px 'CL Sign', sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(metresText(half / 2), 66, 30, 116);
+        ctx.textBaseline = "alphabetic";
+        height(ctx, half / 2, 66, 38, 28, true);
       });
       sprite.renderOrder = 20;
       list.push(sprite);
@@ -240,7 +256,7 @@ export class SurfForecast {
     return sprite;
   }
 
-  private paintWaves(sims: readonly SurfWaveSim[], eye: THREE.Vector3): void {
+  private paintWaves(sims: readonly SurfWaveSim[], eye: THREE.Vector3, share: number): void {
     for (const list of this.tags.values()) for (const sprite of list) sprite.visible = false;
     this.busy.clear();
     let n = 0;
@@ -268,7 +284,7 @@ export class SurfForecast {
           this.stripes.setColorAt(n, k % 2 ? CREAM_COLOR : RED_COLOR);
           n += 1;
         }
-        this.scale(this.tag(half2), eye, this.p.set(at.x, SURF_WATER_Y + tall + 0.3, at.z), 0.042, 0.9, 9);
+        this.scale(this.tag(half2), eye, this.p.set(at.x, SURF_WATER_Y + tall + 0.3, at.z), share, 0.9, 9);
       });
     }
     this.stripes.count = n;

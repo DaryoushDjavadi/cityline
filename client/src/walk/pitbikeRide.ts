@@ -7,6 +7,7 @@
  * - Preload/Jump. In the air the stick turns the bike: sideways = whip, back/forward = flip. The player brings it round himself.
  * - Landing across or upside down is a fall (see pitbikeAir.ts)
  */
+import { keepTouch } from "./padStick.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
@@ -912,6 +913,7 @@ export class PitbikeRide {
         if (this.joyPointerId === e.pointerId) resetJoy();
       });
       joyPad.addEventListener("pointercancel", resetJoy);
+      keepTouch(joyPad);
       joyPad.addEventListener("lostpointercapture", resetJoy);
     }
     bindHold("gas");

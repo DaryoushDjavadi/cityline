@@ -415,7 +415,6 @@ import { setDevPreview, zoomSens } from "./devPrefs.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
 import { coopPresence, coopReset, coopSays } from "../ui/coopToast.ts";
-import { DeliveryPopups } from "../ui/deliveryPopups.ts";
 import { mountDevMenu } from "../ui/devMenu.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -844,8 +843,6 @@ export class Game {
   private playing = false;
   private lastSave = 0;
   private lastShipments: { cell: number; due: number; money: number; food: number }[] = [];
-  private readonly deliveryPopups = new DeliveryPopups(document.body);
-  private lastSeenDeliveryId = 0;
   private life!: CityLife;
   private cityFb!: CityFeedbackBoard;
   private familyDir!: FamilyDirectoryPanel;
@@ -6382,23 +6379,6 @@ export class Game {
       }
     }
     this.lastShipments = now.map((entry) => ({ cell: entry.cell, due: entry.due, money: entry.money, food: entry.food }));
-    const logEvents = logisticsOf(this.city).recentDeliveries;
-    if (logEvents && logEvents.length > 0) {
-      const latestId = logEvents[logEvents.length - 1]!.id;
-      if (this.lastSeenDeliveryId === 0 && latestId > 3) {
-        // Loaded an older city save: don't replay historical popups.
-        this.lastSeenDeliveryId = latestId;
-      } else if (!this.parkView.isOpen && !this.dive) {
-        for (const ev of logEvents) {
-          if (ev.id > this.lastSeenDeliveryId) {
-            this.deliveryPopups.spawn(this.city, this.camera.camera, ev);
-            this.lastSeenDeliveryId = ev.id;
-          }
-        }
-      } else {
-        this.lastSeenDeliveryId = Math.max(this.lastSeenDeliveryId, latestId);
-      }
-    }
   }
 
   /** 0.138.1: city state is here → sign at step 2; the next publish draws it with the build-up wave. */
@@ -7541,7 +7521,7 @@ export class Game {
   }
 
   private readonly mateCam = new MateCam();
-  private readonly surfReportReady = Object.assign(surfReport, {
+  readonly surfReportReady = Object.assign(surfReport, {
     read: () => { const { sims, sea, place } = this.view.surfWaves; return readSeaReport(sims, sea, place); },
     pick: (x: number, z: number) => this.camera.lookAt(x, z),
   });
@@ -9650,6 +9630,13 @@ export class Game {
         setAudioMode("normal");
         this.resize();
         this.seaWipe(false);
+        // Came with a catch: back to the boat it was on
+        this.backToBoat();
+      },
+      brought: () => {
+        this.seaWipe(true);
+        window.clearTimeout(this.moveIn);
+        this.moveIn = window.setTimeout(() => this.seaworld?.exit(), 560);
       },
     });
     return this.seaworld;
@@ -9692,6 +9679,34 @@ export class Game {
   }
 
   /** Fish from the hold into the tank: flight to the Meereswelt, a wave over the picture, then the show. */
+  private keptFrom = { boat: -1, distance: 0 };
+
+  private backToBoat(): void {
+    const { boat, distance } = this.keptFrom;
+    this.keptFrom = { boat: -1, distance: 0 };
+    const home = this.seaBoat(boat);
+    if (!home) return;
+    this.camera.returnTo(home.x, home.z, distance);
+    this.seaPanel.show(boat);
+  }
+
+  /** On the way to the Meereswelt: a button that stays at the boat instead. */
+  private keepSkip(on: boolean): void {
+    document.querySelector("#keep-skip")?.remove();
+    if (!on) return;
+    const skip = document.createElement("button");
+    skip.id = "keep-skip";
+    skip.type = "button";
+    skip.textContent = "Überspringen";
+    skip.addEventListener("click", () => {
+      window.clearTimeout(this.moveIn);
+      this.keepSkip(false);
+      this.seaWipe(false);
+      this.backToBoat();
+    });
+    document.body.append(skip);
+  }
+
   private keepFish(boat: number, species: string[]): void {
     const before = new Set((this.city.progress?.sea?.tank ?? []).map((fish) => fish.id));
     if (!this.seaOp({ op: "keep", boat, species, who: this.myName() }).ok) return;
@@ -9700,13 +9715,16 @@ export class Game {
     this.noteMilestone(species.length === 1 ? `hat ${itemName(species[0]!)} in die Meereswelt gebracht` : `hat ${species.length} Fische in die Meereswelt gebracht`);
     this.seaPanel.hide();
     this.hud.hideInspect();
+    this.keptFrom = { boat, distance: this.camera.distance };
     const at = cellToWorld(this.city, cell % this.city.width, Math.floor(cell / this.city.width));
     this.camera.focusNear(at.x, at.z, 60);
+    this.keepSkip(true);
     playSfx("whoosh");
     window.clearTimeout(this.moveIn);
     this.moveIn = window.setTimeout(() => {
       this.seaWipe(true);
       this.moveIn = window.setTimeout(() => {
+        this.keepSkip(false);
         this.enterSeaworld(fresh);
         this.seaWipe(false);
       }, 560);

@@ -4,6 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
+import { keepTouch } from "./padStick.ts";
 import { coastName } from "../render/surfForecast.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
@@ -1819,6 +1820,7 @@ export class SurfRide {
 
     if (this.stickBaseEl) {
       this.stickBaseEl.addEventListener("pointerdown", this.onStickDown);
+      keepTouch(this.stickBaseEl);
       this.stickBaseEl.addEventListener("pointermove", this.onStickMove);
       this.stickBaseEl.addEventListener("pointerup", this.onStickUp);
       this.stickBaseEl.addEventListener("pointercancel", this.onStickUp);

@@ -25,14 +25,14 @@ export function renderSurfReport(host: HTMLElement, close: () => void): void {
     return;
   }
   const turn = (Math.atan2(sea.toX, -sea.toZ) * 180) / Math.PI;
-  host.insertAdjacentHTML("beforeend", `<div class="sf-sea"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20"/><text x="22" y="11">N</text><path d="M22 34V13m-6 7 6-7 6 7" transform="rotate(${turn.toFixed(0)} 22 22)"/></svg><span>Swell aus <b>${sea.from}</b><br>alle ${Math.round(sea.spots[0]!.period)} Sekunden eine Welle</span></div>`);
+  host.insertAdjacentHTML("beforeend", `<div class="sf-sea"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20"/><text x="22" y="11">N</text><path d="M22 34V13m-6 7 6-7 6 7" transform="rotate(${turn.toFixed(0)} 22 22)"/></svg><span>Swell aus <b>${sea.from}</b><br><em>alle ${Math.round(sea.spots[0]!.period)} Sekunden eine Welle</em></span></div>`);
   const list = document.createElement("div");
   list.className = "sf-list";
   for (const spot of [...sea.spots].sort((a, b) => b.metres - a.metres)) {
     const row = document.createElement("button");
     row.type = "button";
     row.title = "Dorthin springen";
-    row.innerHTML = `<b>${spot.name}</b><strong>${metresText(spot.metres)}</strong><span>${spot.reef}, Wind ${spot.wind}</span><i class="sf-${spot.trend === "fällt" ? "down" : spot.trend === "steigt" ? "up" : "same"}">${spot.trend === "bleibt" ? "bleibt so" : spot.trend}</i>`;
+    row.innerHTML = `<b>${spot.name}</b><strong>${metresText(spot.metres).replace(" m", " <small>m</small>")}</strong><span>${spot.reef}, Wind ${spot.wind}</span><i class="sf-${spot.trend === "fällt" ? "down" : spot.trend === "steigt" ? "up" : "same"}">${spot.trend === "bleibt" ? "bleibt so" : spot.trend}</i>`;
     row.addEventListener("click", () => surfReport.pick(spot.x, spot.z));
     list.append(row);
   }

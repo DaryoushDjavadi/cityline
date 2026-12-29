@@ -6,7 +6,7 @@
 import { sportGoals } from "./sportGoals.ts";
 import { BOARD_STYLES, wearBoard } from "./boardStyles.ts";
 import { FlickStick } from "./flickStick.ts";
-import { PadStick } from "./padStick.ts";
+import { keepTouch, PadStick } from "./padStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
 import { WakeCourse, planWakeCourse, type WakeObstacle } from "./wakeCourse.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
@@ -1782,6 +1782,7 @@ export class WakeboardRide {
     this.tricks = new PadStick(hud.querySelector<HTMLElement>('[data-role="tricks"]')!, () => {});
     if (this.stickBaseEl) {
       this.stickBaseEl.addEventListener("pointerdown", this.onStickDown);
+      keepTouch(this.stickBaseEl);
       this.stickBaseEl.addEventListener("pointermove", this.onStickMove);
       this.stickBaseEl.addEventListener("pointerup", this.onStickUp);
       this.stickBaseEl.addEventListener("pointercancel", this.onStickUp);
