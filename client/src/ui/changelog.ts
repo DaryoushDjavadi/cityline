@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.272.0",
+    at: "29. Dez 2026, 13:02 Uhr",
+    title: "Auto, BMX und Schneemobil",
+    items: [
+      "Fahrzeuge selbst fahren: lang drücken, dann Fahrzeuge. Auto (sechs Modelle), BMX und auf Schnee das Schneemobil",
+      "Auto: mit der Handbremse driften, Donuts drehen, bis zu drei Freunde steigen ein",
+      "BMX: Bunny Hop, Manual, Tailwhip und Salto über alle Rampen der Stadt",
+      "Schneemobil: Freunde hängen sich mit dem Reifen hinten dran",
+      "Eigene Ziele, Trick-Listen und Stadtrekorde für BMX und Auto",
+      "Auswahl-Rad aufgeräumt: wenige große Felder, der Rest liegt in Gruppen, nichts liegt mehr übereinander",
+    ],
+  },
+  {
     version: "0.271.0",
     at: "29. Dez 2026, 12:28 Uhr",
     title: "Bequemer bauen",

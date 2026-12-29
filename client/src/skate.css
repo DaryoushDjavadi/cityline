@@ -180,3 +180,8 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 .wr-jump span { position: relative; }
 /* Hochformat: Punkte in zwei schmalen Zeilen, damit alle Knöpfe daneben passen */
 @media (max-width: 430px) { .sk-top .sk-actions { flex: none; gap: 5px; } .sk-top .sk-btn { min-width: 44px; padding-inline: 9px; } .sk-top .sk-card { min-width: 0; padding-inline: 8px; } .sk-top .sk-card .sk-best { display: none; } }
+/* Car, BMX, snowmobile: the horn sits above the big buttons, so the stick keeps its size */
+.land-mode .sk-stick { flex: none; }
+.land-mode .sk-right { flex-wrap: wrap; justify-content: flex-end; max-width: 206px; }
+.land-mode .sk-right [data-a="horn"] { margin-left: 40%; }
+.land-mode .sk-top .sk-card .sk-best { display: inline; }

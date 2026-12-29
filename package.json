@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.271.0",
+  "version": "0.272.0",
   "private": true,
   "workspaces": [
     "client",
@@ -29,6 +29,7 @@
     "ride-tests": "tsx scripts/ride-tests.ts",
     "trick-tests": "tsx scripts/trick-tests.ts",
     "shore-tests": "tsx scripts/shore-tests.ts",
+    "land-ride-tests": "tsx scripts/land-ride-tests.ts",
     "park-undo-tests": "tsx scripts/park-undo-tests.mts",
     "sync-tests": "tsx scripts/sync-tests.mts",
     "height-tests": "tsx scripts/height-tests.ts",

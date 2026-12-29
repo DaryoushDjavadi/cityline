@@ -121,6 +121,29 @@ export const TRICKS: Record<Sport, readonly TrickEntry[]> = {
     t("Halse", "Segel + L:l", "A / D"),
     t("Volle Fahrt", "Segel, quer zum Wind", ""),
   ],
+  bmx: [
+    t("Bunny Hop", "Sprung", "Leertaste"),
+    t("Manual", "Grab / Manual halten", "E"),
+    t("Sprung", "Über eine Rampe", "", /^(sprung|riesensprung)/i),
+    ...air("L:l", [180, 360, 540, 720]),
+    t("Backflip", "Luft + L:d", "S", /backflip$/i),
+    t("Frontflip", "Luft + L:u", "W", /frontflip$/i),
+    t("Tailwhip", "Luft + Grab + L:l", "E + A / D", /tailwhip$/i),
+    t("No Hander", "Luft + Grab", "E"),
+    t("Doppelter Tailwhip", "Luft + Grab + L:l", "E + A / D"),
+    t("Doppelter Backflip", "Luft + L:d", "S"),
+  ],
+  drive: [
+    t("Drift", "Auto + Handbremse + L:l", "Leertaste + A / D"),
+    t("Langer Drift", "Auto, im Drift auf dem Gas bleiben", "W + A / D"),
+    t("Donut", "Auto, im Drift im Kreis", "W + A / D", /donuts?$/i),
+    t("Luftsprung", "Mit dem Auto über eine Rampe", ""),
+    t("Sprung", "Schneemobil + Sprung", "Leertaste", /^(sprung|riesensprung)/i),
+    ...air("L:l", [180, 360]),
+    t("Backflip", "Schneemobil + Luft + L:d", "S", /backflip$/i),
+    t("Frontflip", "Schneemobil + Luft + L:u", "W", /frontflip$/i),
+    t("Superman", "Schneemobil + Luft + Grab", "E"),
+  ],
 };
 
 /** Entries this name stands for. */

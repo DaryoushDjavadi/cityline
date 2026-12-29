@@ -7,7 +7,7 @@ export const SPORT_NAMES: Record<RaceSport, string> = { skate: "Skateboard", bik
 export const MODE_NAMES: Record<RaceMode, string> = { race: "Rennen", points: "Punkte", tricks: "S.K.A.T.E." };
 /** Shown instead of a race. */
 const MARKS = "*";
-const MARK_SPORTS: Record<MarkSport, string> = { skate: "Skateboard", snow: "Snowboard", surf: "Surfen", wake: "Wakeboard", bike: "Pitbike", water: "Jetski, Kite, Segeln, Delfin" };
+const MARK_SPORTS: Record<MarkSport, string> = { skate: "Skateboard", snow: "Snowboard", surf: "Surfen", wake: "Wakeboard", bike: "Pitbike", water: "Jetski, Kite, Segeln, Delfin", bmx: "BMX", drive: "Auto und Schneemobil" };
 const MODE_HELP: Record<RaceMode, string> = {
   race: "Durch alle Tore, der Weg dazwischen ist frei. Die schnellste Zeit gewinnt.",
   points: "60 Sekunden, die meisten Punkte gewinnen.",
