@@ -1,6 +1,7 @@
 import type { FestKind } from "./festState.ts";
 import type { TrainLine } from "./monorail.ts";
 import type { Place } from "./places.ts";
+import type { BoatRoute } from "./boatRoutes.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
@@ -251,6 +252,7 @@ export type Command =
   | { type: "train"; id: number; line: TrainLine | null }
   /** A named place as it stands after the change, null = gone. */
   | { type: "place"; id: number; place: Place | null }
+  | { type: "route"; id: number; route: BoatRoute | null }
   | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune; /** Lamps, parks and decoration: all of these squares at once, see isSpread. */ cells?: number[] }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }

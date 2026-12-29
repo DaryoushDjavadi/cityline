@@ -1,8 +1,8 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_KINDS, WAKE_SHAPES } from "../../../shared/src/index.ts";
 import type { ToolId } from "./hud.ts";
 
-export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate";
+export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "leisure" | "terrain" | "ski" | "skate" | "wake";
 
 export interface BuildItem {
   tool: ToolId;
@@ -48,6 +48,7 @@ const ICONS: Record<string, string> = {
   logistics: `<rect x="2.5" y="7" width="11.5" height="9" rx="1.4"/><path d="M14 9.5h4.2l2.3 3.2V16H14Z"/><circle cx="7" cy="17.2" r="2"/><circle cx="17.2" cy="17.2" r="2"/>`,
   farm: `<path d="M12 21V9"/><path d="M12 9c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 14c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 19c-2.4 0-3.5-1.8-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.4 0 3.5-1.8 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/>`,
   road: `<path d="M8 3 5 21M16 3l3 18"/><path d="M12 4v3M12 10.5v3M12 17v3"/>`,
+  wake: `<path d="M4 15.5c4 1 11.500 0 16-3.500"/><path d="M8 14.500 9.500 10l3-2.500 3 1.500M9.500 10l3.500 1.500-.500 2.500"/><circle cx="13" cy="4.500" r="1.600"/><path d="M3 20c1.500-1 3-1 4.500 0s3 1 4.500 0 3-1 4.500 0 3 1 4.500 0"/>`,
   train: `<path d="M4 6h16l-1.5 3h-13Z"/><path d="M3 12h18"/><path d="M6 12v8M18 12v8M3 20h18"/><path d="M10.5 20v-5h3v5"/>`,
   bridge: `<path d="M2 12h20"/><path d="M4 12c2-4 5-6 8-6s6 2 8 6"/><path d="M7 12V8.3M12 12V6M17 12V8.3"/><path d="M2 17c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0"/>`,
   lamp: `<path d="M12 3v2"/><path d="M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.4-.8 2.2-1.5 3.2-.5.7-.8 1.3-.9 2.3h-1.2c-.1-1-.4-1.6-.9-2.3-.7-1-1.5-1.8-1.5-3.2Z"/><path d="M11 14h2v7h-2z"/><path d="M9 21h6"/>`,
@@ -278,6 +279,24 @@ export const BUILD_MENU: BuildCategory[] = [
         group: "In der Stadt",
         blurb: SKATE_SHAPES[kind].blurb,
         needs: ["Straße, Parkplatz oder Wiese"],
+      })),
+    ],
+  },
+  {
+    id: "wake",
+    label: "Wakeboard",
+    icon: "wake",
+    blurb: "Eigene Runden für das Boot, mit Kickern, Rails und Slidern auf dem Wasser.",
+    items: [
+      { tool: "wake_route", label: "Bootsstrecke", name: "Bootsstrecke", cost: 0, group: "Strecke", blurb: "Punkte aufs Wasser setzen und ziehen, das Boot fährt genau diese Runde. Mit Namen, für alle in der Stadt.", needs: ["Offenes Wasser"] },
+      ...WAKE_KINDS.map((kind): BuildItem => ({
+        tool: `wake_${kind}`,
+        label: WAKE_SHAPES[kind].name,
+        name: WAKE_SHAPES[kind].name,
+        cost: 0,
+        group: "Auf dem Wasser",
+        blurb: WAKE_SHAPES[kind].blurb,
+        needs: ["Neben einer Bootsstrecke"],
       })),
     ],
   },

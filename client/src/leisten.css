@@ -426,6 +426,9 @@ body[data-menu="closed"] #rail { display: none; }
 .tab-glyph { display: grid; }
 .build-tab .tab-icon { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .build-tab .tab-key { display: none; }
+/* Nine tabs side by side */
+@media (min-width: 1101px) and (max-width: 1400px) { .build-tab { gap: 5px; padding: 0 8px; } }
+@media (min-width: 1101px) and (max-width: 1220px) and (min-height: 521px) { .build-tab:not(.active) .tab-glyph { display: none; } .build-tabs { gap: 3px; padding: 0 8px; } }
 #rail[data-palette="closed"] .build-grids { display: none; }
 #rail[data-palette="closed"] .build-tab { height: 44px; border-radius: 10px; box-shadow: 0 4px 0 #a8926b; }
 .build-grids {

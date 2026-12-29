@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.268.0",
+  "version": "0.269.0",
   "private": true,
   "workspaces": [
     "client",
@@ -16,6 +16,7 @@
     "places-album-tests": "tsx scripts/places-album-tests.ts",
     "city-marks-tests": "tsx scripts/city-marks-tests.ts",
     "fest-tests": "tsx scripts/fest-tests.ts",
+    "route-tests": "tsx scripts/route-tests.ts",
     "sim-tests": "tsx scripts/sim-tests.ts",
     "logistics-tests": "tsx scripts/logistics-tests.ts",
     "look-shots": "tsx scripts/look-shots.ts",

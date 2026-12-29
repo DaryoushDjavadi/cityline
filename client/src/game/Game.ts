@@ -18,6 +18,8 @@ import { RaceDirector } from "../race/raceDirector.ts";
 import { RaceBuilder } from "../race/raceBuilder.ts";
 import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
 import { TrainCard } from "../train/trainCard.ts";
+import { RouteCard } from "../wake/routeCard.ts";
+import { WakeBuilder } from "../wake/wakeBuilder.ts";
 import { TrainRide } from "../train/trainRide.ts";
 import { RaceLayer } from "../render/raceLayer.ts";
 import { FestCard } from "../ui/festCard.ts";
@@ -101,6 +103,8 @@ import {
 import type { AmbientBalloonInfo } from "../render/ambient.ts";
 import { WalkStartBanner } from "../ui/walkStart.ts";
 import { SeaLayer } from "../render/seaLayer.ts";
+import { routeMiddle } from "../render/routeLayer.ts";
+import { findOpenWaterLoop, isSafeOpenWater } from "../walk/wakeboardBoat.ts";
 import { metresLeft, routeMetres } from "../render/boatRoute.ts";
 import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
 import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
@@ -129,6 +133,14 @@ import {
   retailPriceTier,
   retailServedHouseholds,
   LEVEL_COUNT,
+  ROUTES_MAX,
+  freeRouteId,
+  pathNear,
+  routePath,
+  routeProblem,
+  waterAround,
+  type BoatRoute,
+  type WakeKind,
   POWER_BIT,
   ServiceKind,
   SKATE_SHAPES,
@@ -856,7 +868,7 @@ export class Game {
     },
     onStartPlaneFlight: (kind, airportCell) => this.startPlaneFlight(kind, airportCell),
     onEnterMine: (mineCell) => this.enterMine(mineCell),
-    onStartWakeboarding: (harborCell, role) => this.startWakeboarding(harborCell, role),
+    onStartWakeboarding: (harborCell, role) => (role === "rider" && this.city.progress?.routes?.length ? this.routeCard.show() : this.startWakeboarding(harborCell, role)),
     onStartSurfing: (harborCell) => this.startSurfing(harborCell),
     onSkiTreat: (id) => {
       this.skiTreat = id;
@@ -978,7 +990,18 @@ export class Game {
       if (!line) return;
       this.exitSpecialModes();
       const { x, z } = lineMiddle(line);
-      this.camera.focusNear(x, z, 150, 0.8, 0);
+      this.camera.focusNear(x, z, 150, 0.8);
+    },
+  });
+  private readonly wakeBuilder = new WakeBuilder();
+  private readonly routeCard = new RouteCard({
+    routes: () => this.city.progress?.routes ?? [],
+    ride: (route, role) => this.startWakeboarding(this.city.services.indexOf(ServiceKind.Harbor), role, undefined, route),
+    edit: (route) => this.editRoute(route),
+    drop: (id) => { if (this.applyLocal({ type: "route", id, route: null }).ok) playSfx("demolish"); },
+    fly: (route) => {
+      this.exitSpecialModes();
+      this.camera.focusNear(...routeMiddle(route.points), 0.7);
     },
   });
   private readonly festCard = new FestCard({
@@ -2762,6 +2785,9 @@ export class Game {
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
+    this.view.wakeBoats.length = 0;
+    if (this.wakeboardRide.active) this.view.wakeBoats.push({ x: this.wakeboardRide.state.boatX, z: this.wakeboardRide.state.boatZ });
+    if (this.wakeWatch.active && this.wakeBoat) this.view.wakeBoats.push(this.wakeBoat);
     this.view.friendBoat = this.wakeWatch.active ? { x: this.wakeWatch.state.riderX, z: this.wakeWatch.state.riderZ } : null;
     this.offerPhoto();
     this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
@@ -2984,7 +3010,8 @@ export class Game {
   }
 
   /** 0.206: Launch Wakeboarding on the open water next to the selected Harbor. */
-  startWakeboarding(harborCell: number, wanted: WakeRole = "rider", around?: { x: number; z: number }): void {
+  startWakeboarding(harborCell: number, wanted: WakeRole = "rider", around?: { x: number; z: number }, route: BoatRoute | null = null): void {
+    if (route && routeProblem(route.points, [], (x, z, room) => waterAround(this.city, x, z, room))) return this.flash("Auf dieser Strecke ist jetzt Land im Weg. Ändere sie zuerst.");
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -3012,6 +3039,9 @@ export class Game {
         city: this.city,
         harborCell,
         around,
+        route,
+        routeById: (id) => this.city.progress?.routes?.find((entry) => entry.id === id) ?? null,
+        park: () => this.view.boatRoutes.park,
         swell: (x, z) => this.view.surfWaves.swellAt(x, z),
         riderConfig,
         crew: online ? this.wakeCrewFor(trial, role) : { role, driver: null, rider: null },
@@ -3897,6 +3927,7 @@ export class Game {
 
   private setTool(tool: ToolId): void {
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
+    if (tool.startsWith("wake_")) return this.editRoute(undefined, tool === "wake_route" ? null : tool.slice(5) as WakeKind);
     if (tool === "train") {
       this.setTool("inspect");
       return this.trainCard.show(null);
@@ -4764,7 +4795,7 @@ export class Game {
       return;
     }
     if (cameraDrag && event.button === 0) {
-      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.placeTap(event) || this.trainTap(event) || this.seaTap(event))) {
+      if (!dragged && (this.mateTap(event) || this.raceTap(event) || this.placeTap(event) || this.trainTap(event) || this.routeTap(event) || this.seaTap(event))) {
         this.anchor = null;
         return;
       }
@@ -4812,7 +4843,7 @@ export class Game {
       this.anchor = null;
       return;
     }
-    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event) || this.placeTap(event) || this.trainTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
+    if (event.button === 0 && !dragged && (((this.tool === "inspect" || this.walk.active) && (this.mateTap(event) || this.raceTap(event) || this.placeTap(event) || this.trainTap(event) || this.routeTap(event))) || ((this.tool === "inspect" || this.seaPanel.selected >= 0) && this.seaTap(event)) || (this.tool === "inspect" && this.animalTap(event)))) {
       this.cancelStroke(false);
       this.building = false;
       this.anchor = null;
@@ -5138,7 +5169,7 @@ export class Game {
 
   /** What can be done at this place: on the water, on snow, on land. */
   /** An editor is open in which taps on the map set points or pieces. */
-  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.photo.active; }
+  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.photo.active; }
 
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
     if (this.laying) return;
@@ -5190,7 +5221,7 @@ export class Game {
 
   private flyToFest(fest: Fest): void {
     if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
-    this.camera.focusNear(fest.x, fest.z, fest.kind === "fire" ? 40 : 62, 1, 0);
+    this.camera.focusNear(fest.x, fest.z, fest.kind === "fire" ? 40 : 62, 1);
   }
 
   /** In a contest every ride counts against the people of the city. */
@@ -5332,7 +5363,7 @@ export class Game {
       },
       fly: (x, z) => {
         this.exitSpecialModes();
-        this.camera.focusNear(x, z, 90, 0.8, 0);
+        this.camera.focusNear(x, z, 90, 0.8);
       },
       edit: (race) => this.editRace(race),
       earn: (kind, amount) => void wallet.earn(kind, amount),
@@ -5430,7 +5461,7 @@ export class Game {
     this.hud.hideInspect();
     if (old) {
       const { x, z } = lineMiddle(old);
-      this.camera.focusNear(x, z, 190, 1, 0);
+      this.camera.focusNear(x, z, 190, 1);
     }
     const spot = new THREE.Vector3();
     const high = (x: number, z: number): number => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
@@ -5471,6 +5502,86 @@ export class Game {
       },
       close: () => { this.view.trains.draft = null; },
     });
+  }
+
+  /** `undefined` = whatever lies closest, for an obstacle from the build menu. */
+  private editRoute(picked: BoatRoute | null | undefined, kind: WakeKind | null = null): void {
+    if (this.wakeBuilder.active) return this.wakeBuilder.pickTool(kind);
+    const list = this.city.progress?.routes ?? [];
+    const { target } = this.camera;
+    let old = picked ?? null;
+    if (picked === undefined && kind) {
+      const far = (route: BoatRoute): number => pathNear(routePath(route.points), target.x, target.z).dist;
+      old = list.reduce<BoatRoute | null>((best, route) => (!best || far(route) < far(best) ? route : best), null);
+    }
+    if (!old && list.length >= ROUTES_MAX) return this.flash("Mehr Bootsstrecken passen nicht in diese Stadt.");
+    const near = { x: target.x, z: target.z };
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    // The whole round above the buttons
+    const frame = (points: readonly number[]): void => {
+      const path = routePath(points);
+      this.camera.frame(Array.from({ length: 12 }, (_, i) => new THREE.Vector3(path.x[Math.floor((i / 12) * path.x.length)], 0, path.z[Math.floor((i / 12) * path.x.length)])), { left: -0.86, right: 0.86, bottom: this.canvas.clientHeight < 600 ? -0.2 : -0.5, top: 0.76 }, 150);
+    };
+    if (old) frame(old.points);
+    const spot = new THREE.Vector3();
+    const id = old?.id ?? freeRouteId(list);
+    const wet = (x: number, z: number, room: number): boolean => isSafeOpenWater(this.city, x, z, room);
+    this.wakeBuilder.open(old, id, kind, {
+      canvas: this.canvas,
+      pick: (x, y) => this.pickWorldPoint(x, y),
+      wet,
+      suggest: () => {
+        // Right here, else wherever there is room; tight bays give rounds too small for anything beside them
+        const all = [near, undefined].map((at) => findOpenWaterLoop(this.city, at ? -1 : this.city.services.indexOf(ServiceKind.Harbor), at).filter((_, i) => i % 2 === 0).flatMap(({ x, z }) => [x, z])).filter((points) => !routeProblem(points, [], wet));
+        const loop = all.find((points) => routePath(points).length > 240) ?? all[0];
+        if (!loop) return null;
+        frame(loop);
+        return loop;
+      },
+      screen: (points) => {
+        const rect = this.canvas.getBoundingClientRect();
+        this.camera.camera.updateMatrixWorld();
+        return Array.from({ length: points.length / 3 }, (_, i) => {
+          spot.set(points[i * 3]!, SURF_WATER_Y + 1, points[i * 3 + 1]!).project(this.camera.camera);
+          return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+        });
+      },
+      show: () => undefined,
+      draft: (draft) => {
+        const { runEdit, boatRoutes } = this.view;
+        boatRoutes.draft(id, draft);
+        const path = draft && draft.points.length > 5 ? routePath(draft.points) : { x: [], z: [], yaw: [] };
+        runEdit.show(this.city, draft?.points.length ? draft.knobs : null, draft?.chosen ?? -1, null, this.camera.camera, this.canvas.clientHeight, { names: draft?.names ?? [], path });
+      },
+      save: (route) => {
+        // Meanwhile a friend may have laid one with the same number
+        const key = old?.id ?? freeRouteId(this.city.progress?.routes ?? []);
+        if (!this.applyLocal({ type: "route", id: key, route: { ...route, id: key } }).ok) {
+          this.flash("Diese Strecke geht so nicht.");
+          return false;
+        }
+        playSfx("place");
+        this.routeCard.show(key);
+        return true;
+      },
+      close: () => undefined,
+    });
+  }
+
+  /** The start buoy or an obstacle was tapped. */
+  private routeTap(event: PointerEvent): boolean {
+    if (this.laying || !this.city.progress?.routes?.length) return false;
+    const route = this.view.boatRoutes.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect(), event.pointerType === "mouse" ? 14 : 24);
+    if (!route) return false;
+    playSfx("click");
+    this.hud.hideInspect();
+    this.focus = null;
+    this.routeCard.show(route.id);
+    return true;
   }
 
   private rideTrain(id: number, stop: number, drive: boolean): void {
@@ -5615,6 +5726,7 @@ export class Game {
     const list = [
       { title: "Surfen", also: "Welle Brett Meer Tube", note: "Sofort an die Wellen", run: () => this.startSurfing(harbor) },
       { title: "Wakeboard fahren", also: "Boot Wasser Brett", note: "Hinter dem Boot", run: () => this.startWakeboarding(harbor) },
+      { title: "Bootsstrecken", also: "Wakeboard Kicker Rail Slider Hindernis Boot Runde Route Strecke bauen", note: "Eigene Runden mit Hindernissen", run: () => this.routeCard.show() },
       { title: "Jetski fahren", also: "Wasser Motor Meer Freund ziehen", note: "Über die Wellen springen", run: () => this.startWaterRide("jetski") },
       { title: "Kitesurfen", also: "Wind Drachen Wasser springen", note: "Hohe Sprünge mit Wind", run: () => this.startWaterRide("kite") },
       { title: "Segeln", also: "Segelboot Wind Wasser Boot", note: "Mit dem Wind ums Eiland", run: () => this.startWaterRide("sail") },
@@ -7428,6 +7540,8 @@ export class Game {
     this.runBuilder?.close(false);
     this.raceBuilder?.close(false);
     this.trainBuilder?.close(false);
+    this.wakeBuilder?.close(false);
+    this.routeCard?.close();
     this.trainCard?.close();
     this.photo?.close();
     this.album?.close();
@@ -10615,8 +10729,10 @@ export class Game {
     const way = boat ? waterPath(this.city, boat.x, boat.z, spot.x, spot.z) : null;
     if (boat && way) this.seaLayer.setPlan(boat.id, way);
     const far = boat && way ? metresLeft(routeMetres(boat.x, boat.z, way)) : "";
+    // Close to a route the boat takes that one
+    const route = (this.city.progress?.routes ?? []).find((entry) => pathNear(routePath(entry.points), spot.x, spot.z).dist < 40) ?? null;
     const items: WheelItem[] = [
-      { id: "wake", label: "Wakeboard", image: "wake", note: "Hier im Kreis", onPick: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }) },
+      { id: "wake", label: "Wakeboard", image: "wake", note: route ? route.name : "Hier im Kreis", onPick: () => this.startWakeboarding(harborCell, "rider", { x: spot.x, z: spot.z }, route) },
       { id: "dive", label: mate ? "Mittauchen" : "Tauchen", image: "dive", off: noDive || undefined, note: mate ? `Bei ${mate.divers.join(" und ")}` : far ? `Boot kommt, ${far}` : "Boot kommt hin", onPick: () => { if (mate) this.startDive(mate.id); else if (boat) this.startAutoDiveTo(boat, spot); } },
     ];
     if (wave) items.unshift({ id: "surf", label: "Surfen", image: "surf", note: `${away < 70 ? "Hier" : `In ${away} m`}, ${Math.round(wave.metres)} m hoch`, onPick: () => this.startSurfing(harborCell, { x: spot.x, z: spot.z }) });

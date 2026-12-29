@@ -1,7 +1,8 @@
 /** Wakeboard course, trick chains and the pitbike ghost. No browser. npx tsx scripts/trick-tests.ts */
 import { createCity } from "../shared/src/index.ts";
 import { findOpenWaterLoop } from "../client/src/walk/wakeboardBoat.ts";
-import { deckHeight, planWakeCourse, wakeContact } from "../client/src/walk/wakeCourse.ts";
+import { deckHeight } from "../shared/src/boatRoutes.ts";
+import { planWakeCourse, wakeContact } from "../client/src/walk/wakeCourse.ts";
 import { TrickChain, chainFactor } from "../client/src/walk/trickChain.ts";
 import { LapRecorder, ghostAt, trackKey } from "../client/src/walk/pitbikeGhost.ts";
 

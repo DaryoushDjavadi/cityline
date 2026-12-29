@@ -10,12 +10,10 @@ import * as THREE from "three";
 import {
   CELL_SIZE,
   cellCoords,
-  cellIndex,
   cellToWorld,
   findSurfSpots,
-  inBounds,
   isWater,
-  worldToCell,
+  waterAround,
   type CityState,
   type SurfBreakSpot,
 } from "../../../shared/src/index.ts";
@@ -97,20 +95,7 @@ export function clearOfSurf(spots: readonly SurfBreakSpot[], x: number, z: numbe
 
 /** Check whether a world point lies safely on open water with margin away from land/docks. */
 export function isSafeOpenWater(city: CityState, wx: number, wz: number, marginWorld = 3.5): boolean {
-  const checks = [
-    [0, 0],
-    [marginWorld, 0],
-    [-marginWorld, 0],
-    [0, marginWorld],
-    [0, -marginWorld],
-  ] as const;
-  for (const [dx, dz] of checks) {
-    const c = worldToCell(city, wx + dx, wz + dz);
-    if (!c || !inBounds(city, c.x, c.y)) return false;
-    if (!isWater(city, cellIndex(city, c.x, c.y))) return false;
-  }
-  if (rockAt(city, wx, wz, marginWorld)) return false;
-  return true;
+  return waterAround(city, wx, wz, marginWorld) && !rockAt(city, wx, wz, marginWorld);
 }
 
 /**
@@ -318,6 +303,8 @@ export class AutoLoopBoatController implements WakeBoatController {
     this.baseSpeed = baseSpeed;
     const vecs = loopPoints.map((p) => new THREE.Vector3(p.x, WAKE_WATER_Y, p.z));
     this.curve = new THREE.CatmullRomCurve3(vecs, true, "centripetal", 0.5);
+    // Long routes need more steps, else the boat runs faster on some stretches
+    this.curve.arcLengthDivisions = Math.max(200, loopPoints.length * 6);
     this.totalLength = Math.max(40, this.curve.getLength());
 
     const p0 = this.curve.getPointAt(0);

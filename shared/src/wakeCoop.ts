@@ -1,5 +1,7 @@
 /** Coop wakeboarding: one player at the helm, one on the rope. A missing player is replaced by the computer. */
 
+import { WAKE_KINDS, type WakeKind } from "./boatRoutes.ts";
+
 export type WakeRole = "driver" | "rider";
 
 export interface WakeSeat {
@@ -42,9 +44,9 @@ export interface WakeRiderPose {
   board?: number;
 }
 
-/** A floating obstacle: kicker or slider, place, direction, side of the boat. */
+/** A floating obstacle: place, direction, side of the boat. */
 export interface WakeCoursePiece {
-  kind: "kicker" | "slider";
+  kind: WakeKind;
   x: number;
   z: number;
   yaw: number;
@@ -56,6 +58,8 @@ export interface WakePosePayload {
   rider?: WakeRiderPose;
   /** Obstacles on the water, sent about once a second by the one who laid them, so everybody sees the same. */
   course?: WakeCoursePiece[];
+  /** Route of the city that is ridden, 0 = a free round. */
+  route?: number;
 }
 
 export function emptyWakeSeats(): WakeSeats {
@@ -112,7 +116,7 @@ function num(value: unknown, min: number, max: number): number {
 export function cleanWakePose(payload: unknown, seats: WakeSeats, id: string): WakePosePayload | null {
   const role = wakeRoleOf(seats, id);
   if (!role || !payload || typeof payload !== "object") return null;
-  const body = payload as { boat?: Record<string, unknown>; rider?: Record<string, unknown>; course?: unknown };
+  const body = payload as { boat?: Record<string, unknown>; rider?: Record<string, unknown>; course?: unknown; route?: unknown };
   const out: WakePosePayload = {};
   if (body.boat && typeof body.boat === "object" && (role === "driver" || !seats.driver)) {
     const b = body.boat;
@@ -146,12 +150,13 @@ export function cleanWakePose(payload: unknown, seats: WakeSeats, id: string): W
   }
   if (Array.isArray(body.course)) {
     out.course = body.course.slice(0, 12).filter((piece) => piece && typeof piece === "object").map((piece: Record<string, unknown>) => ({
-      kind: piece.kind === "slider" ? "slider" as const : "kicker" as const,
+      kind: WAKE_KINDS.find((kind) => kind === piece.kind) ?? "kicker",
       x: num(piece.x, -800, 800),
       z: num(piece.z, -800, 800),
       yaw: num(piece.yaw, -10, 10),
       side: piece.side === -1 ? -1 as const : 1 as const,
     }));
   }
+  if (Number.isInteger(body.route)) out.route = num(body.route, 0, 9999);
   return out.boat || out.rider || out.course ? out : null;
 }

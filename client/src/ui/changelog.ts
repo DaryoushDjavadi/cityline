@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.269.0",
+    at: "29. Dez 2026, 10:39 Uhr",
+    title: "Eigene Bootsstrecken",
+    items: [
+      "Leg fest, wo das Wakeboard-Boot langfährt: Punkte aufs Wasser setzen und ziehen, Namen geben, speichern. Alle in der Stadt fahren dieselben Strecken.",
+      "Neuer Tab „Wakeboard“ im Baumenü mit sechs Hindernissen: Kicker, großer Kicker, Slider, Rail, Regenbogen und Tisch. Setzen, ziehen, drehen und löschen.",
+      "Eine Boje mit dem Namen zeigt den Start. Antippen öffnet die Strecke: Wakeboard fahren, Boot steuern oder ändern.",
+      "Auch der Computer-Wakeboarder fährt deine erste Strecke.",
+      "Behoben: Bei Bahnlinien, Festen und Orten fliegt die Kamera jetzt wirklich hin.",
+    ],
+  },
+  {
     version: "0.268.0",
     at: "29. Dez 2026, 10:14 Uhr",
     title: "Feste, Gesten und Gewitter",
