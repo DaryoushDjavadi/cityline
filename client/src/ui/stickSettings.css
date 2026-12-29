@@ -1,0 +1,32 @@
+/* Sticks nach Wunsch (stickSettings.ts). Gilt am Handy und in der Vorschau. */
+@media (pointer: coarse) {
+  .sk-pads, .wakeboard-hud .wb-bottom, .walk-stick, .plane-stick, .balloon-stick, .mine-stick { translate: 0 calc(var(--stick-lift, 0px) * -1); }
+  .walk-stick, .plane-stick, .balloon-stick, .mine-stick, .wakeboard-hud .wb-stick-base { scale: var(--stick-size, 1); transform-origin: 0 100%; opacity: var(--stick-ink, 1); }
+  [data-stick-swap="on"] :is(.sk-pads, .sk-right, .wakeboard-hud .wb-bottom) { flex-direction: row-reverse; }
+}
+.sk-stick { scale: var(--stick-size, 1); transform-origin: 0 100%; opacity: var(--stick-ink, 1); }
+.sk-right .sk-stick, .wb-trick-pad .sk-stick, .walk-tricks { transform-origin: 100% 100%; }
+/* What stands beside a stick moves with its edge */
+.sk-right .sk-stick { margin-left: calc((var(--stick-size, 1) - 1) * 142px); }
+[data-stick-swap="on"] .sk-stick { transform-origin: 100% 100%; }
+[data-stick-swap="on"] :is(.sk-right, .wb-trick-pad) .sk-stick { margin: 0 calc((var(--stick-size, 1) - 1) * 142px) 0 0; transform-origin: 0 100%; }
+@media (pointer: coarse) and (max-width: 560px) {
+  .sk-holds { bottom: calc(156px + (var(--stick-size, 1) - 1) * 142px); }
+  [data-stick-swap="on"] .sk-holds { left: 0; right: auto; }
+}
+.wb-trick-pad .sk-stick { margin-top: calc((var(--stick-size, 1) - 1) * 142px); }
+[data-stick-ink="2"] .sk-stick, [data-stick-ink="2"] :is(.walk-stick, .plane-stick, .balloon-stick, .mine-stick, .wb-stick-base) { background: color-mix(in srgb, var(--ls-pflaume-tief) 86%, transparent) !important; box-shadow: inset 0 0 0 4px rgb(255 255 255 / 0.85); }
+
+.sticks .rc-body { display: grid; gap: 16px; }
+.st-phone { position: relative; height: 210px; border-radius: 16px; background: linear-gradient(#8ecbe0 0 46%, #a9c56f 46%); overflow: hidden; box-shadow: inset 0 0 0 5px var(--ls-pflaume-tief); }
+.st-phone .sk-pads { display: flex; left: 34px; right: 34px; bottom: 16px; translate: 0 calc(var(--stick-lift, 0px) * -0.62); pointer-events: none; zoom: 0.62; }
+[data-stick-swap="on"] .st-phone :is(.sk-pads, .sk-right) { flex-direction: row-reverse; }
+.st-phone .sk-stick { pointer-events: none; }
+.st-rows { display: grid; gap: 12px; }
+.st-rows > div { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 16px; font-weight: 600; }
+.st-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.st-pick.two { grid-template-columns: repeat(2, 1fr); }
+.tc-back .st-pick button { min-height: 46px; padding: 0 6px; border-radius: 10px; background: var(--ls-karte-2); font: 600 15px/1.15 var(--cl-text); }
+.tc-back .st-pick button[aria-pressed="true"] { background: var(--ls-petrol); color: #fff; }
+@media (max-width: 480px) { .st-rows > div { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+@media (max-height: 480px) { .sticks .rc { width: min(94vw, 820px); max-height: 94dvh; } .sticks .rc-body { grid-template-columns: 300px minmax(0, 1fr); align-items: start; } .sticks .rc-second { grid-column: 1; } .sticks .st-rows { grid-row: span 2; } }

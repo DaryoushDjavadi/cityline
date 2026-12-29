@@ -4,12 +4,16 @@ import { playSfx } from "../audio/sfx.ts";
 const LEAVE_AFTER_MS = 9000;
 const SHOW_MS = 7000;
 
+/** Everything also goes into the bell's list. */
+export const coopLog: { add: ((name: string, text: string, onTap?: () => void) => void) | null } = { add: null };
+
 let card: HTMLButtonElement | null = null;
 let hideTimer = 0;
 let known: Map<string, string> | null = null;
 const leaving = new Map<string, number>();
 
 function show(name: string, text: string, onTap?: () => void): void {
+  coopLog.add?.(name, text, onTap);
   if (!card) {
     card = document.createElement("button");
     card.type = "button";

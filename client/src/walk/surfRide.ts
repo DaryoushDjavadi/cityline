@@ -4,6 +4,7 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
+import { stickSize } from "../ui/stickLook.ts";
 import { sportLevel } from "./sportLevel.ts";
 import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { keepTouch, PadStick } from "./padStick.ts";
@@ -2313,7 +2314,7 @@ export class SurfRide {
     this.stickX = clamp(dx / Math.max(1, maxR), -1, 1);
     this.stickY = clamp(dy / Math.max(1, maxR), -1, 1);
     if (this.stickKnobEl) {
-      this.stickKnobEl.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
+      this.stickKnobEl.style.transform = `translate(calc(-50% + ${(dx / stickSize()).toFixed(1)}px), calc(-50% + ${(dy / stickSize()).toFixed(1)}px))`;
     }
   }
 
