@@ -137,6 +137,7 @@ export type ToolId =
   | "fp_pipe"
   | "skatepark"
   | `skate_${SkateKind}`
+  | `reef_${number}`
   | "wake_route"
   | `wake_${WakeKind}`
   | "seaworld"

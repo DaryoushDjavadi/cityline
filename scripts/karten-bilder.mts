@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
-import { ITEM_KINDS, SKATE_KINDS, SNOW_KITS, SPECIES, WAKE_KINDS } from "../shared/src/index.ts";
+import { DIRT_KINDS, ITEM_KINDS, SKATE_KINDS, SNOW_KITS, SPECIES, WAKE_KINDS } from "../shared/src/index.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 
 const OUT = path.resolve("client/public/karten");
@@ -24,7 +24,7 @@ tools.push(...park.map((name) => `pk_${name}`));
 /** Zoo-Menüs: Foto jeder Tierart und jedes Gegenstands fürs Gehege. */
 tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map((kind) => `moebel_${kind}`));
 /** Teile für den Skatepark. */
-tools.push(...SKATE_KINDS.map((kind) => `skate_${kind}`));
+tools.push(...DIRT_KINDS.map((kind) => `skate_${kind}`), ...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
@@ -166,6 +166,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     for (let i = 0; i < 26; i += 1) { const a = (i / 26) * Math.PI * 2; const dash = new T.Mesh(new T.BoxGeometry(0.45, 0.12, 1.1), new T.MeshStandardMaterial({ color: 0xf6ebd9 })); dash.position.set(Math.sin(a) * 8, 0.05, Math.cos(a) * 6); dash.rotation.y = Math.atan2(Math.cos(a) * 8, -Math.sin(a) * 6); g.add(dash); }
     for (const [x, z] of [[8, 0], [-8, 0], [0, 6], [0, -6]]) { const buoy = new T.Mesh(new T.SphereGeometry(1.1, 18, 12), new T.MeshStandardMaterial({ color: x === 0 ? 0xf5b83a : 0xd9482c, roughness: 0.5 })); buoy.position.set(x, 0.5, z); g.add(buoy); }
   };
+  for (const [i, kind] of ['dirtkick', 'dirttable', 'dirtdouble', 'dirtroll', 'dirtwhoops', 'dirtberm', 'dirtgate'].entries()) SCENES[`skate_${kind}`] = (g) => { const piece = new T.Mesh(pieceGeometry(kind, i % 3), vertex); piece.rotation.y = kind === 'dirtgate' ? 0.3 : kind === 'dirtberm' ? 3.1 : 1.25; g.add(piece); };
   for (const [kind, paint] of Object.entries(SKATE_LOOK)) SCENES[`skate_${kind}`] = (g) => { const piece = new T.Mesh(pieceGeometry(kind, paint), vertex); piece.rotation.y = kind === "stairs" ? 0.15 : ["rail", "slant", "rainbow", "ledge", "bench"].includes(kind) ? 1.15 : Math.PI + 0.1; g.add(piece); };
 
   // Auswahl-Rad

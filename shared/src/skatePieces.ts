@@ -3,7 +3,9 @@
  * No runtime imports: progressState.ts needs this without cycles.
  */
 
-export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench";
+export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | DirtKind;
+/** Heaps of earth for the motocross bike, also fun on the BMX. They stand free in the city, never in a skate park. */
+export type DirtKind = "dirtkick" | "dirttable" | "dirtdouble" | "dirtroll" | "dirtwhoops" | "dirtberm" | "dirtgate";
 
 /** One placed piece. Metres from the middle of the park, half metres allowed, direction in steps of 45 degrees. */
 export interface SkatePiece {
@@ -74,6 +76,8 @@ export interface SkateShape {
   bars?: boolean;
   /** Railing on the far edge of the platform: nobody rolls off the back. */
   railing?: number;
+  /** Heaped up from earth. */
+  dirt?: boolean;
 }
 
 const arc = (from: number, radius: number, degrees: number, steps = 12): Point[] => {
@@ -140,6 +144,20 @@ const box = (w: number, d: number, h: number): Pick<SkateShape, "w" | "d" | "pro
   edges: [[-w / 2, h, -d / 2, -w / 2, h, d / 2], [w / 2, h, -d / 2, w / 2, h, d / 2]],
 });
 
+/** Rounded humps one after the other. */
+const humps = (length: number, count: number, h: number): Point[] => Array.from({ length: count * 10 + 1 }, (_, i): Point => [-length / 2 + (i / (count * 10)) * length, h * Math.sin((i / 10) * Math.PI) ** 2]);
+/** Way up of a jump: starts flat and gets steeper; ends `h` high after `run` metres. */
+const lipUp = (from: number, run: number, h: number): Point[] => Array.from({ length: 11 }, (_, i): Point => [from + (run * i) / 10, h * (i / 10) ** 1.25]);
+/** Landing: steep first, then it runs out. */
+const landing = (from: number, run: number, h: number): Point[] => Array.from({ length: 11 }, (_, i): Point => [from + (run * i) / 10, h * (1 - i / 10) ** 1.35]);
+const BERM = 9;
+/** A quarter of a turn around the corner at (-, -); the outside is banked. */
+function bermHeight(u: number, v: number): number {
+  const r = Math.hypot(u + BERM / 2, v + BERM / 2);
+  if (r < 3.4 || r > BERM) return 0;
+  return r < 7.8 ? 1.7 * ((r - 3.4) / 4.4) ** 1.8 : 1.7 * Math.max(0, 1 - ((r - 7.8) / 1.2) ** 2);
+}
+
 /** Way up, landing, four steps down. */
 const STAIRS: Point[] = [[-3.7, 0], [-0.7, 1.2], [1.9, 1.2], [1.9, 0.9], [2.35, 0.9], [2.35, 0.6], [2.8, 0.6], [2.8, 0.3], [3.25, 0.3], [3.25, 0]];
 
@@ -164,8 +182,19 @@ export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   ledge: { name: "Curb", blurb: "Niedrige Betonkante zum Grinden, links und rechts.", cost: 240, ...box(0.9, 5, 0.42) },
   pad: { name: "Manual-Pad", blurb: "Flache Platte: hochspringen und auf zwei Rollen drüber.", cost: 320, ...box(3, 5.5, 0.2) },
   bench: { name: "Sitzbank", blurb: "Zum Hinsetzen gedacht. Meistens wird sie gegrindet.", cost: 160, ...box(0.55, 2.4, 0.46) },
+  dirtkick: { name: "Absprung", blurb: "Erdschanze zum Abheben, dahinter ist frei.", cost: 240, w: 3.4, d: 5.6, dirt: true, profile: [...lipUp(-2.8, 4.6, 1.5), [2.8, 0]], edges: [] },
+  dirttable: { name: "Table", blurb: "Hoch, oben flach, wieder runter. Verzeiht auch kurze Sprünge.", cost: 520, w: 4, d: 15, dirt: true, profile: [...lipUp(-7.5, 5, 1.7), ...landing(2, 5.5, 1.7)], edges: [] },
+  dirtdouble: { name: "Double", blurb: "Zwei Hügel mit einer Lücke. Mit Schwung drüber!", cost: 480, w: 4, d: 14, dirt: true, profile: [...lipUp(-7, 4.4, 1.5), [-1.7, 0], [1.5, 0], ...landing(2.5, 4.5, 1.5)], edges: [] },
+  dirtroll: { name: "Welle", blurb: "Ein runder Hügel zum Abfedern oder Abspringen.", cost: 180, w: 4, d: 5, dirt: true, profile: humps(5, 1, 0.75), edges: [] },
+  dirtwhoops: { name: "Whoops", blurb: "Viele kleine Wellen hintereinander. Gewicht nach hinten!", cost: 380, w: 4, d: 14, dirt: true, profile: humps(14, 5, 0.42), edges: [] },
+  dirtberm: { name: "Steilkurve", blurb: "Erhöhte Kurve: schnell herum, ohne zu bremsen.", cost: 420, w: BERM, d: BERM, dirt: true, field: bermHeight, edges: [] },
+  dirtgate: { name: "Startbogen", blurb: "Bogen mit Karos für Start und Ziel, Strohballen dabei.", cost: 300, w: 6.4, d: 1.4, dirt: true, edges: [] },
 };
-export const SKATE_KINDS = Object.keys(SKATE_SHAPES) as SkateKind[];
+const ALL_KINDS = Object.keys(SKATE_SHAPES) as SkateKind[];
+/** What a skate park is built from. */
+export const SKATE_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => !SKATE_SHAPES[k].dirt);
+/** Motocross track in the city. */
+export const DIRT_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => SKATE_SHAPES[k].dirt);
 
 /** Height of a piece over its own ground plan (u across, v along), -1 outside. */
 export function shapeHeight(kind: SkateKind, u: number, v: number): number {
@@ -327,9 +356,11 @@ export interface SkateDraft {
   ext: SkateExt | null;
 }
 
-export function cleanSkateDraft(raw: unknown): SkateDraft | null {
+/** `street`: pieces standing free in the city, in metres of the world. */
+export function cleanSkateDraft(raw: unknown, street = false): SkateDraft | null {
   if (!raw || typeof raw !== "object") return null;
   const { gone, fresh, ext } = raw as Record<string, unknown>;
+  if (street) return { gone: cleanStreetPieces(gone), fresh: cleanStreetPieces(fresh), ext: null };
   const wide: SkateExt = [SKATE_GROW, SKATE_GROW, SKATE_GROW, SKATE_GROW];
   return { gone: cleanSkatePieces(gone, wide), fresh: cleanSkatePieces(fresh, wide), ext: Array.isArray(ext) ? cleanSkateExt(ext) : null };
 }
@@ -444,13 +475,15 @@ export const SKATE_PLANS: { id: string; name: string; blurb: string; pieces: Ska
 /** The bowl needs a level slab, everything else stands on any street. */
 export const STREET_KINDS: readonly SkateKind[] = SKATE_KINDS.filter((k) => k !== "bowl");
 export const STREET_MAX = 120;
+/** Stands for the whole city in place of the anchor cell of a park. */
+export const STREET_CELL = -2;
 
 export function cleanStreetPieces(raw: unknown): SkatePiece[] {
   if (!Array.isArray(raw)) return [];
   const out: SkatePiece[] = [];
   for (const entry of raw.slice(0, STREET_MAX)) {
     const p = entry as Partial<SkatePiece> | null;
-    if (!p || typeof p !== "object" || !STREET_KINDS.includes(p.k as SkateKind)) continue;
+    if (!p || typeof p !== "object" || (!STREET_KINDS.includes(p.k as SkateKind) && !DIRT_KINDS.includes(p.k as SkateKind))) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || Math.abs(p.x!) > 2000 || Math.abs(p.z!) > 2000) continue;
     out.push({
       k: p.k as SkateKind,

@@ -13,7 +13,7 @@ export function pieceSpots(piece: SkatePiece): { x: number; z: number }[] {
   const { w, d } = SKATE_SHAPES[piece.k];
   const { sin, cos } = pieceTurn(piece);
   const out: { x: number; z: number }[] = [];
-  for (const u of [-w / 2, 0, w / 2]) for (const v of [-d / 2, 0, d / 2]) out.push({ x: piece.x + u * cos + v * sin, z: piece.z - u * sin + v * cos });
+  for (const u of [-w / 2, 0, w / 2]) for (const v of d > 10 ? [-d / 2, -d / 4, 0, d / 4, d / 2] : [-d / 2, 0, d / 2]) out.push({ x: piece.x + u * cos + v * sin, z: piece.z - u * sin + v * cos });
   return out;
 }
 

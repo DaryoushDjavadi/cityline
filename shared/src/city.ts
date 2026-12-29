@@ -1,3 +1,5 @@
+import { REEF_COST, reefKind, withReef } from "./reefs.ts";
+import { findSurfSpots } from "./surf.ts";
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost, skateDiff, STREET_MAX, type SkateExt } from "./skatePieces.ts";
@@ -1248,6 +1250,18 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     setFunparkTune(city, index, command.tune);
     city.revision += 1;
     return { ok: true, spent: 0, applied: [index], rejected };
+  }
+
+  if (command.type === "reef") {
+    const spot = findSurfSpots(city).find((s) => Math.hypot(s.originX - command.x, s.originZ - command.z) < 60);
+    const reefs = city.progress?.reefs ?? [];
+    if (!spot || reefKind(reefs, spot.originX, spot.originZ) === command.kind) return { ok: false, reason: "rejected", spent: 0, applied, rejected };
+    const cost = command.kind < 0 ? 0 : REEF_COST;
+    if (cost > 0 && !pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected };
+    city.funds -= cost;
+    ensureProgress(city).reefs = withReef(reefs, spot.originX, spot.originZ, command.kind);
+    city.revision += 1;
+    return { ok: true, spent: cost, applied, rejected };
   }
 
   if (command.type === "street") {

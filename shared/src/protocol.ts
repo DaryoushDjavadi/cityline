@@ -5,6 +5,7 @@ import type { CellPatch } from "./cellDelta.ts";
 import { buildingInfo, serviceInfo, tradeDeal } from "./catalog.ts";
 import { isHouseUpgradeId, type HouseUpgradeId } from "./construction.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
+import { REEF_KINDS } from "./reefs.ts";
 import { cleanSkateExt, cleanSkatePieces, cleanStreetPieces } from "./skatePieces.ts";
 import { LIFT_MODELS } from "./ski.ts";
 import { cleanRunPoints } from "./piste.ts";
@@ -453,6 +454,11 @@ export function parseCommand(raw: unknown): Command | null {
     const from = cleanSkateExt(base?.ext);
     return { type: "skatepark", index: command.index as number, pieces: cleanSkatePieces(pieces, ext), ext, ...(base && Array.isArray(base.pieces) ? { base: { pieces: cleanSkatePieces(base.pieces, from), ext: from } } : {}) };
   }
+  if (command.type === "reef") {
+    const { x, z, kind } = command as { x?: unknown; z?: unknown; kind?: unknown };
+    if (typeof x !== "number" || typeof z !== "number" || !(Math.abs(x) <= 4000) || !(Math.abs(z) <= 4000) || !Number.isInteger(kind) || (kind as number) < -1 || (kind as number) >= REEF_KINDS) return null;
+    return { type: "reef", x, z, kind: kind as number };
+  }
   if (command.type === "street") {
     const { gone, fresh } = raw as { gone?: unknown; fresh?: unknown };
     if (!Array.isArray(gone) || !Array.isArray(fresh)) return null;
@@ -573,7 +579,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return [];
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" && command.cells?.length) return command.cells;
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];

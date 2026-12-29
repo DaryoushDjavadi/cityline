@@ -185,3 +185,15 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 .land-mode .sk-right { flex-wrap: wrap; justify-content: flex-end; max-width: 206px; }
 .land-mode .sk-right [data-a="horn"] { margin-left: 40%; }
 .land-mode .sk-top .sk-card .sk-best { display: inline; }
+/* Phone held sideways: two flat rows, so the piece above stays in sight */
+@media (max-height: 520px) and (min-width: 600px) {
+  .sk-build-low { gap: 6px; }
+  .sk-piece { grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 6px 12px; padding: 7px 10px 9px; }
+  .sk-piece-name span { display: none; }
+  .sk-swatches { justify-content: flex-end; }
+  .sk-swatches button { flex: 0 1 44px; }
+  .sk-piece-acts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .sk-piece-acts .sk-ok:nth-child(5) { grid-column: auto; }
+  .sk-piece-acts .sk-tool, .sk-build-bar .sk-tool { min-height: 44px; }
+  .sk-build-bar { padding: 5px 8px 7px; }
+}

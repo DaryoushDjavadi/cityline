@@ -221,11 +221,11 @@ function flatTestCity() {
 
 // 7. Reorganized City Build Menu completeness
 {
-  assert.equal(BUILD_MENU.length, 9, "9 clear city build categories (Gelände, Skigebiet, Skaten and Wakeboard came later)");
+  assert.equal(BUILD_MENU.length, 11, "11 clear city build categories (Pitbike and Surfen are the newest)");
   const allTools = BUILD_MENU.flatMap((c) => c.items.map((i) => i.tool));
   const unique = new Set(allTools);
   assert.equal(allTools.length, unique.size, "No duplicate tools in BUILD_MENU");
-  assert.equal(allTools.length, 92, "All city build tools preserved, the avenue, 13 free skate pieces and 4 own homes included");
+  assert.equal(allTools.length, 104, "All city build tools preserved, with free skate pieces, own homes, 7 dirt pieces and 5 reefs");
   for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
   }

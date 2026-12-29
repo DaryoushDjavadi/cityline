@@ -1,6 +1,6 @@
 /** Building in the skate park: pick a piece, drag it over the slab, turn, paint. Everything is a draft until it is saved once. */
 import { BASE_URL } from "../base.ts";
-import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, overPiece, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, cleanStreetPieces, STREET_KINDS, STREET_MAX, type SkateBounds, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, overPiece, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, cleanStreetPieces, DIRT_KINDS, STREET_KINDS, STREET_MAX, type SkateBounds, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { pullSpots } from "../render/skateparkLayer.ts";
 
@@ -23,7 +23,7 @@ export interface SkateBuilderHost {
   /** ride = go skating right away. */
   close: (ride: boolean) => void;
   /** Building free in the city: how far it reaches and why a piece cannot stand somewhere. */
-  street?: { bounds: SkateBounds; problem: (piece: SkatePiece) => string | null };
+  street?: { /** Heaps of earth for the bike instead of ramps. */ dirt: boolean; bounds: SkateBounds; problem: (piece: SkatePiece) => string | null };
 }
 
 const euro = (n: number): string => `${Math.round(n).toLocaleString("de-DE")} €`;
@@ -77,7 +77,7 @@ export class SkateBuilder {
     root.className = "sk-build";
     root.innerHTML = `
       <div class="sk-build-top">
-        <div class="sk-build-title"><b>${host.street ? "Skaten in der Stadt" : "Skatepark bauen"}</b><span data-r="hint"></span></div>
+        <div class="sk-build-title"><b>${host.street ? (host.street.dirt ? "Crossstrecke bauen" : "Skaten in der Stadt") : "Skatepark bauen"}</b><span data-r="hint"></span></div>
         <button type="button" class="sk-btn" data-a="undo">Rückgängig</button>
         <button type="button" class="sk-btn sk-exit" data-a="cancel">Verwerfen</button>
       </div>
@@ -104,7 +104,7 @@ export class SkateBuilder {
       </div>`;
     document.body.append(root);
     this.root = root;
-    this.part("palette").innerHTML = (host.street ? STREET_KINDS : SKATE_KINDS).map((k) => `<button type="button" class="sk-kind" data-k="${k}"><img src="${BASE_URL}karten/skate_${k}.webp" alt="" width="92" height="66" loading="lazy" /><b>${SKATE_SHAPES[k].name}</b><span>${euro(SKATE_SHAPES[k].cost)}</span></button>`).join("");
+    this.part("palette").innerHTML = (host.street ? (host.street.dirt ? DIRT_KINDS : STREET_KINDS) : SKATE_KINDS).map((k) => `<button type="button" class="sk-kind" data-k="${k}"><img src="${BASE_URL}karten/skate_${k}.webp" alt="" width="92" height="66" loading="lazy" /><b>${SKATE_SHAPES[k].name}</b><span>${euro(SKATE_SHAPES[k].cost)}</span></button>`).join("");
     this.part("swatches").innerHTML = SKATE_PAINTS.map((p, i) => `<button type="button" data-c="${i}" aria-label="${p.name}" style="--c:${hex(p.hex)}"></button>`).join("");
     this.part("plans").innerHTML = SKATE_PLANS.map((p) => `<button type="button" data-p="${p.id}"><b>${p.name}</b><span>${p.blurb}</span></button>`).join("");
     root.addEventListener("click", this.onClick);
@@ -531,7 +531,7 @@ export class SkateBuilder {
     this.part("palette").hidden = Boolean(piece) || this.plans;
     this.part("plans").hidden = !this.plans;
     this.root.querySelector('[data-a="plans"]')?.setAttribute("aria-pressed", String(this.plans));
-    this.part("hint").textContent = piece ? "Am Teil ziehen verschiebt es, daneben wischen bewegt die Ansicht." : this.plans ? "Ein Plan ersetzt alles, was jetzt dasteht." : this.notice || (this.host.street ? "Teil aussuchen oder eins in der Stadt antippen." : "") || (this.host.others().length > 0 ? `${this.host.others().map((o) => o.name).join(" und ")} baut hier gerade mit.` : "Teil antippen zum Ändern, am gelben Pfeil ziehen macht den Park größer.");
+    this.part("hint").textContent = piece ? "Am Teil ziehen verschiebt es, daneben wischen bewegt die Ansicht." : this.plans ? "Ein Plan ersetzt alles, was jetzt dasteht." : this.notice || (this.host.others().length > 0 ? `${this.host.others().map((o) => o.name).join(" und ")} baut hier gerade mit.` : this.host.street ? "Teil aussuchen oder eins in der Stadt antippen." : "Teil antippen zum Ändern, am gelben Pfeil ziehen macht den Park größer.");
     this.root.querySelector('[data-a="snap"]')!.setAttribute("aria-pressed", String(this.snap));
     if (piece) {
       const s = SKATE_SHAPES[piece.k];

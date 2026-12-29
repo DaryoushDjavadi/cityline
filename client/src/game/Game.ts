@@ -115,6 +115,8 @@ import { ownedDesigns, sportGoals, wearEverywhere, wornEverywhere } from "../wal
 import { liftStyleView } from "../ui/liftStylePanel.ts";
 import { knobAt } from "../render/runEditLayer.ts";
 import { SkateBuilder } from "../ui/skateBuilder.ts";
+import { ReefCard } from "../ui/reefCard.ts";
+import { coastName } from "../render/surfForecast.ts";
 import { agoText, awayFriends } from "../ui/lastPlayed.ts";
 import { SnowboardRide, type SnowboardTrickKind, type SkiTreat } from "../walk/snowboardRide.ts";
 import {
@@ -243,6 +245,8 @@ import {
   streetPiecesOn,
   streetProblem,
   streetTop,
+  STREET_CELL,
+  REEF_COST,
   pieceSpots,
   overPiece,
   skateDiff,
@@ -261,6 +265,7 @@ import {
   skateSite,
   skateValue,
   type SkateKind,
+  type SkatePiece,
   tierparkAnchorOf,
   seaworldAnchorOf,
   seaworldIncome,
@@ -563,7 +568,7 @@ const AUTO_SAVE_MS = (() => {
 })();
 
 /** Stands for "free in the city" where otherwise the cell of a skate park is kept. */
-const STREET_BUILD = -2;
+const STREET_BUILD = STREET_CELL;
 const STREET_VIEW = 58;
 
 const HINTS: Partial<Record<ToolId, string>> = {
@@ -3290,7 +3295,9 @@ export class Game {
           const slopePitch = Math.atan2(yAhead - y0, 1.4);
           // Cresting a hill (rising behind, dropping ahead) launches the pitbike into the air!
           const crest = (y0 - yBehind) > 0.16 && (yAhead - y0) < (y0 - yBehind) - 0.10;
-          const launch = crest ? Math.min(1.3, 0.55 + (y0 - yBehind) * 1.6) : 0;
+          // Whoops only make it hop, the wheels stay close to the ground
+          const hump = crest ? streetPiecesOn(this.city, x, z).find((p) => p.k === "dirtwhoops" || p.k === "dirtroll")?.k : undefined;
+          const launch = crest ? (hump ? (hump === "dirtroll" ? 0.7 : 0.27) : Math.min(1.3, 0.55 + (y0 - yBehind) * 1.6)) : 0;
           return { y: y0, launch, slopePitch };
         },
         clampPos: (nx, nz) => {
@@ -3734,6 +3741,9 @@ export class Game {
       if (kind) this.skateBuilder.start(kind);
       return;
     }
+    // Earth for the bike or ramps for the board: what the menu or the piece just tapped says
+    const found = at ? streetPiecesOn(this.city, at.x, at.z).find((p) => overPiece(p, at.x, at.z))?.k : undefined;
+    const dirt = SKATE_SHAPES[kind ?? found ?? "rail"].dirt === true;
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -3753,16 +3763,17 @@ export class Game {
       show: (pieces, _ext, chosen) => this.view.showStreetDraft(this.city, pieces, chosen),
       problem: () => null,
       frame: () => undefined,
-      others: () => [],
-      tell: () => undefined,
+      others: () => [...this.skateDrafts.values()].filter((d) => d.cell === STREET_BUILD),
+      tell: (draft) => this.tellSkateDraft(STREET_BUILD, draft),
       street: {
+        dirt,
         bounds: { x0: -w, z0: -d, x1: w, z1: d },
         problem: (piece) => streetProblem(this.city, piece) ?? (pieceSpots(piece).some((s) => this.solids.at(s.x, s.z)) ? "Hier steht etwas im Weg." : null),
       },
       save: (pieces, _ext, base) => this.applyLocal({ type: "street", ...skateDiff(base.pieces, pieces) }).ok,
       close: (ride) => {
         this.skateBuildCell = -1;
-        if (ride) this.skateStreet();
+        if (ride) this.skateStreet(dirt);
       },
     });
     if (kind) this.skateBuilder.start(kind);
@@ -3777,21 +3788,23 @@ export class Game {
   }
 
   /** Off to the free ramp nearest to the middle of the picture, with some run-up. */
-  private skateStreet(): void {
+  private skateStreet(dirt = false): void {
     const eye = this.camera.target;
-    const piece = [...streetPieces(this.city)].sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z))[0];
-    if (!piece) return this.startSkating(eye.x, eye.z, this.camera.azimuth + Math.PI);
+    const piece = streetPieces(this.city).filter((p) => !dirt || (SKATE_SHAPES[p.k].dirt && p.k !== "dirtgate")).sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z))[0];
+    if (!piece) return dirt ? this.startCityPitbike() : this.startSkating(eye.x, eye.z, this.camera.azimuth + Math.PI);
+    const runUp = dirt ? 20 : 9;
     let best = { x: piece.x, z: piece.z, yaw: 0, room: -1 };
     for (const turn of [0, Math.PI]) {
       const yaw = (piece.r * Math.PI) / 4 + turn;
       const from = SKATE_SHAPES[piece.k].d / 2;
       let room = 0;
       const at = (r: number): [number, number] => [piece.x - Math.sin(yaw) * (from + r), piece.z - Math.cos(yaw) * (from + r)];
-      while (room < 9 && !cityBlocked(this.city, ...at(room + 1), 0.4) && streetTop(this.city, ...at(room + 1)) === 0) room += 1;
+      while (room < runUp && !cityBlocked(this.city, ...at(room + 1), 0.4) && streetTop(this.city, ...at(room + 1)) === 0) room += 1;
       // Ramps are only fun from the low side
       if (room - (turn ? 3 : 0) > best.room) best = { x: at(room)[0], z: at(room)[1], yaw, room: room - (turn ? 3 : 0) };
     }
-    this.startSkating(best.x, best.z, best.yaw);
+    if (dirt) this.startCityPitbike({ x: best.x, z: best.z, yaw: best.yaw - Math.PI });
+    else this.startSkating(best.x, best.z, best.yaw);
   }
 
   private skateBuildCell = -1;
@@ -3830,6 +3843,10 @@ export class Game {
       return;
     }
     const drafts = [...this.skateDrafts.values()].filter((d) => d.cell === cell);
+    if (cell === STREET_BUILD) {
+      const street = drafts.reduce<readonly SkatePiece[]>((all, { draft }) => mergeSkate(all, draft), this.city.progress?.street ?? []);
+      return this.view.showStreetDraft(this.city, drafts.length > 0 ? street : null, null);
+    }
     if (drafts.length === 0 || this.city.services[cell] !== ServiceKind.Skatepark) return this.view.showSkateDraft(this.city, cell, null);
     let pieces = skatePieces(this.city, cell);
     let ext = skateExt(this.city, cell);
@@ -3840,8 +3857,53 @@ export class Game {
     this.view.showSkateDraft(this.city, cell, pieces, ext);
   }
 
+  private readonly reefCard = new ReefCard();
+
+  /** Choose the wave of a beach: the closest one first, `kind` already picked in the build menu. */
+  private editReef(kind: number): void {
+    this.exitSpecialModes({ closePark: true });
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const waves = this.view.surfWaves;
+    waves.sync(this.city);
+    const open = waves.sims.filter((sim) => !sim.calm);
+    if (open.length === 0) return this.flash("Rund um diese Insel bricht gerade keine Welle.");
+    const near = waves.nearest(this.camera.target.x, this.camera.target.z);
+    let seen = -1;
+    this.reefCard.show({
+      beaches: () => open.map((sim) => ({ name: coastName(sim.spot), kind: sim.chosen, natural: sim.natural })),
+      show: (beach, wanted) => {
+        const sim = open[beach]!;
+        waves.tryReef(waves.sims.indexOf(sim), wanted);
+        if (wanted === null || seen === beach) return;
+        seen = beach;
+        // From the beach side, a little above: the whole wave from the take-off to its end
+        const { spot } = sim;
+        this.camera.returnTo(spot.originX + spot.shoreDirX * 42, spot.originZ + spot.shoreDirZ * 42, 190);
+        this.camera.azimuth = Math.atan2(spot.shoreDirX, spot.shoreDirZ);
+        this.camera.polar = 1.12;
+        this.camera.update(0);
+      },
+      cost: REEF_COST,
+      funds: () => this.city.funds,
+      build: (beach, wanted) => {
+        const { originX, originZ } = open[beach]!.spot;
+        if (!this.applyLocal({ type: "reef", x: originX, z: originZ, kind: wanted }).ok) return false;
+        waves.sync(this.city);
+        playSfx("place");
+        return true;
+      },
+      surf: (beach) => {
+        const { originX, originZ } = open[beach]!.spot;
+        this.startSurfing(-1, { x: originX, z: originZ });
+      },
+      closed: () => undefined,
+    }, Math.max(0, near ? open.indexOf(near) : 0), kind);
+  }
+
   /** After news from the server: own draft on top of what the others saved. */
   private followSkatepark(): void {
+    this.reefCard.refresh();
     if (!this.skateBuilder.active) {
       for (const cell of new Set([...this.skateDrafts.values()].map((d) => d.cell))) this.drawSkateDrafts(cell);
       return;
@@ -4386,6 +4448,7 @@ export class Game {
   private setTool(tool: ToolId): void {
     this.homeToMove = null;
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
+    if (tool.startsWith("reef_")) return this.editReef(Number(tool.slice(5)));
     if (tool.startsWith("wake_")) return this.editRoute(undefined, tool === "wake_route" ? null : tool.slice(5) as WakeKind);
     if (tool === "train") {
       this.setTool("inspect");
@@ -5660,7 +5723,7 @@ export class Game {
 
   /** What can be done at this place: on the water, on snow, on land. */
   /** An editor is open in which taps on the map set points or pieces. */
-  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.photo.active; }
+  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.photo.active || this.reefCard.open; }
 
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
     if (this.laying) return;
@@ -8227,6 +8290,7 @@ export class Game {
     if (this.snowboardRide?.active) this.snowboardRide.stop(false);
     if (this.skateRide?.active) this.skateRide.stop(false);
     this.skateBuilder?.close(false, false);
+    this.reefCard?.hide();
     this.runBuilder?.close(false);
     this.raceBuilder?.close(false);
     this.trainBuilder?.close(false);
@@ -9286,7 +9350,7 @@ export class Game {
       far.hear(x, z, yaw, act as OfficerAct);
     } else if (body.k === "s") {
       const { cell, draft } = body as { cell?: unknown; draft?: unknown };
-      if (Number.isInteger(cell)) this.receiveSkateDraft(playerId, name, cell as number, cleanSkateDraft(draft));
+      if (Number.isInteger(cell)) this.receiveSkateDraft(playerId, name, cell as number, cleanSkateDraft(draft, cell === STREET_BUILD));
     } else if (body.k === "t") {
       const { line, s, dir, speed, stop, off } = body as { line: number; s: number; dir: 1 | -1; speed: number; stop: number; off?: boolean };
       if (this.trainRide.driving && this.trainRide.id === line) return;
