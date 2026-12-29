@@ -45,6 +45,8 @@ export function cityFlags(meta: SimMeta, hungry: boolean): Flag[] {
 
 export interface Werte {
   setClock: (clock: string, weather: string) => void;
+  /** Direction of view: 0 = looking north. Turns the ring around the clock. */
+  setCompass: (view: number) => void;
   setSupply: (key: "power" | "water", used: number, capacity: number) => void;
   setFlags: (flags: Flag[]) => void;
 }
@@ -62,6 +64,8 @@ export function mountWerte(): Werte {
   const hour = need<SVGElement>("#dial-hour");
   const minute = need<SVGElement>("#dial-min");
   const flagHost = need("#flaggen");
+  const ring = need<SVGElement>("#compass");
+  let shownTurn = NaN;
   const topbar = need("#topbar");
   const openers = [...topbar.querySelectorAll<HTMLButtonElement>("[data-werte]")];
   const rows = [...panel.querySelectorAll<HTMLElement>(".stat")];
@@ -141,6 +145,12 @@ export function mountWerte(): Werte {
       if (dial.title === label) return;
       dial.title = label;
       dial.setAttribute("aria-label", label);
+    },
+    setCompass(view) {
+      const turn = Math.round((view * 180) / Math.PI);
+      if (turn === shownTurn) return;
+      shownTurn = turn;
+      ring.setAttribute("transform", `rotate(${turn} 50 50)`);
     },
     setSupply(key, used, capacity) {
       const bar = need(`#${key}-bar`);

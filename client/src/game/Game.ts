@@ -2601,8 +2601,13 @@ export class Game {
       this.pitbikeRide.update(dt);
     } else {
       this.walk.update(dt);
-      if (this.walk.active) this.lookForOffer(dt);
+      if (this.walk.active) {
+        this.lookForOffer(dt);
+        if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
+      }
     }
+    const e = this.camera.camera.matrixWorld.elements;
+    if (Math.abs(e[8]!) + Math.abs(e[10]!) > 0.01) this.hud.setCompass(Math.atan2(e[8]!, e[10]!));
     // Leute und Autos sollen merken, wer da unterwegs ist
     this.view.setTraveller(
       this.pitbikeRide.active ? { ...this.pitbikeRide.place, wide: 0.6, foot: false }

@@ -5,6 +5,7 @@
  * Cleanly separated from rider/rope physics (wakeboardRide.ts) so future custom player-drawn boat paths
  * or 2-player co-op (Player 1 drives boat, Player 2 wakeboards) plug directly into WakeBoatController.
  */
+import { rockAt } from "../render/coastPlan.ts";
 import * as THREE from "three";
 import {
   CELL_SIZE,
@@ -108,6 +109,7 @@ export function isSafeOpenWater(city: CityState, wx: number, wz: number, marginW
     if (!c || !inBounds(city, c.x, c.y)) return false;
     if (!isWater(city, cellIndex(city, c.x, c.y))) return false;
   }
+  if (rockAt(city, wx, wz, marginWorld)) return false;
   return true;
 }
 

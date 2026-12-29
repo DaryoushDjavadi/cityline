@@ -471,6 +471,7 @@ export function compactMoney(value: number): string {
 export type QuestProgress = (bit: number) => GoalProgress;
 
 export interface Hud {
+  setCompass: (view: number) => void;
   setTool: (tool: ToolId) => void;
   setStats: (meta: SimMeta, progress?: QuestProgress, step?: (bit: number) => GoalStep | null) => void;
   /** New city or room: forget seen quests so loading a save does not celebrate old ones. */
@@ -1297,6 +1298,7 @@ export function createHud(events: HudControls): Hud {
       window.clearTimeout(questHintTimer);
       questHintTimer = window.setTimeout(() => hideQuestHint(false), 12_000);
     },
+    setCompass: (view) => werte.setCompass(view),
     setTool(tool) {
       document.body.dataset.tool = tool;
       toolButtons.forEach((button) => {

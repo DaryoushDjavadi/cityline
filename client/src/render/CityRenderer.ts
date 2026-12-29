@@ -1,4 +1,6 @@
 import type { SolidMesh } from "../walk/citySolids.ts";
+import { CoastDecor, WASH_GLSL } from "./coastDecor.ts";
+import { paintCurrents } from "./currents.ts";
 import { buildBoatGeometry, type BoatKind } from "./boatModels.ts";
 import { GreeneryMemory } from "./greeneryMemory.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
@@ -539,6 +541,7 @@ export class CityRenderer {
   private readonly parking: CityParking;
   private readonly cityWind = { value: 0 };
   readonly wind = new WindField();
+  readonly coast = new CoastDecor(this.cityWind);
   readonly powerLayer = new PowerLayer((index) => this.heightOf(index));
   /** The electricity view is open, or this plant is selected. */
   powerFocus = -1;
@@ -821,6 +824,10 @@ export class CityRenderer {
       groundMat.onBeforeCompile = (shader) => {
         glowCompile(shader, this.glow.uniforms, 0.30, 0.016);
         shader.uniforms.uTerrainDetail = this.terrainDetail;
+        shader.uniforms.uSeaTime = this.cityWind;
+        shader.uniforms.uShore = this.seaMaterial.uniforms.uLand;
+        shader.uniforms.uShoreHalf = this.seaMaterial.uniforms.uMapHalf;
+        shader.uniforms.uSeaNight = this.seaMaterial.uniforms.uNight;
         shader.vertexShader = shader.vertexShader
           .replace(
             "#include <common>",
@@ -839,6 +846,11 @@ export class CityRenderer {
             "#include <common>",
             `#include <common>
              uniform float uTerrainDetail;
+             uniform float uSeaTime;
+             uniform sampler2D uShore;
+             uniform float uShoreHalf;
+             uniform float uSeaNight;
+             ${WASH_GLSL}
              varying vec3 vTerrWorld;
              varying vec3 vTerrNorm;
              float tHash(vec2 p) {
@@ -905,6 +917,21 @@ export class CityRenderer {
                  float ripple = sin(wp.x * 1.3 + wp.y * 0.6 + nMid * 3.0) * 0.035;
                  float grain = (nFine - 0.5) * 0.09;
                  diffuseColor.rgb *= 1.0 + (ripple + grain) * isSand * tNearFade;
+                 // Where the open sea runs up: dark wet sand, a shining film of water and its edge of foam
+                 if (vTerrWorld.y < 0.3 && tDist < 420.0) {
+                   float sea = texture2D(uShore, (wp + uShoreHalf) / (uShoreHalf * 2.0)).g * isSand;
+                   float y = vTerrWorld.y + (nMid - 0.5) * 0.03 + (tNoise(wp * 0.31) - 0.5) * 0.09;
+                   float reach = washHeight(wp, uSeaTime);
+                   float damp = 1.0 - smoothstep(0.02, 0.17, y);
+                   diffuseColor.rgb *= 1.0 - damp * sea * vec3(0.24, 0.22, 0.17);
+                   float film = smoothstep(0.012, -0.03, y - reach) * sea;
+                   vec3 skin = mix(diffuseColor.rgb * vec3(0.72, 0.92, 0.9), vec3(0.3, 0.72, 0.7) * mix(1.0, 0.3, uSeaNight), 0.35 + 0.35 * smoothstep(0.0, 0.12, reach - y));
+                   diffuseColor.rgb = mix(diffuseColor.rgb, skin, film * 0.8);
+                   float rimW = 0.014 + 0.012 * nFine;
+                   float rim = smoothstep(rimW, 0.0, abs(y - reach + 0.006)) * smoothstep(0.25, 0.6, nFine * 0.6 + nMid * 0.5);
+                   float veil = film * smoothstep(0.62, 0.86, tNoise(wp * 1.3 + uSeaTime * 0.1)) * 0.5;
+                   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.99, 1.0) * mix(1.0, 0.62, uSeaNight), max(rim, veil) * sea * 0.85);
+                 }
                }
                // Rock: craggy strata & mineral speckle
                if (isRock > 0.01) {
@@ -915,7 +942,7 @@ export class CityRenderer {
              }`,
           );
       };
-      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v3";
+      groundMat.customProgramCacheKey = () => "cityline-ground-glow-detail-v4";
     }
     this.ground.frustumCulled = false;
     this.ground.renderOrder = 1;
@@ -1315,7 +1342,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
-    this.scene.add(this.funpark.group, this.skateparks.group, this.runEdit.group, this.powerLayer.group);
+    this.scene.add(this.funpark.group, this.skateparks.group, this.runEdit.group, this.powerLayer.group, this.coast.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
     void this.installFleet();
@@ -1568,15 +1595,31 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.composer?.setSize(width, height);
   }
 
+  private readonly stillAt = new THREE.Vector3();
+  private readonly stillTurn = new THREE.Quaternion();
+  private readonly camTurn = new THREE.Quaternion();
+  private stillSince = 0;
+  private sharpStill = false;
+
   private pixelRatio(): number {
-    return this.quality.pixelRatio * this.resolution.scale;
+    return this.quality.pixelRatio * (this.sharpStill ? 1 : this.resolution.scale);
   }
 
   /** Fewer pixels while the graphics chip cannot keep up, more again when it can. */
   private adaptResolution(started: number): void {
     const interval = started - this.lastRenderAt;
     this.lastRenderAt = started;
-    if (this.fixedResolution || !this.resolution.frame(interval, this.lastUpdateMs + this.lastFrameMs)) return;
+    if (this.fixedResolution) return;
+    // Nothing moves but the city itself: then the picture may take longer and is drawn with all its pixels
+    if (this.camPos.distanceToSquared(this.stillAt) > 0.0004 || this.camTurn.angleTo(this.stillTurn) > 0.0006) {
+      this.stillAt.copy(this.camPos);
+      this.stillTurn.copy(this.camTurn);
+      this.stillSince = started;
+    }
+    const sharp = started - this.stillSince > 1200;
+    const turned = sharp !== this.sharpStill;
+    this.sharpStill = sharp;
+    if (!(turned && this.resolution.scale < 1) && (sharp || !this.resolution.frame(interval, this.lastUpdateMs + this.lastFrameMs))) return;
     const ratio = this.pixelRatio();
     this.renderer.setPixelRatio(ratio);
     this.composer?.setPixelRatio(ratio);
@@ -2634,6 +2677,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       } else if (
         isBeach(city, index) &&
+        !this.coast.claims(city, index) &&
         !isRoad(city, index) &&
         !isLine(city, index) &&
         !isPipe(city, index) &&
@@ -2783,6 +2827,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.tufts, tufts);
     this.finish(this.roadEndCaps, roadEndCaps);
     this.finish(this.beachStones, beachStoneCount);
+    this.coast.sync(city);
     this.finish(this.beachGrass, this.quality.level === "low" ? 0 : beachGrassCount);
     this.finish(this.beachPilings, beachPilingCount);
     this.finish(this.beachParasols, this.quality.level === "low" ? 0 : beachParasolCount);
@@ -3229,6 +3274,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.skiResort.update(dt, this.shown, 1 - nightAmt * 0.65, nightAmt);
     this.peerFigures.update();
+    if (this.shown) {
+      const city = this.shown;
+      this.peerFigures.walkers((id, at) => this.coast.walk(city, id, at.x, at.y, at.z));
+      this.coast.update(this.camPos, this.camPos.distanceTo(target), nightAmt, this.quality.level === "low");
+    }
     this.surfWaves.update(dt, {
       deep: this.seaMaterial.uniforms.uDeep.value,
       mid: this.seaMaterial.uniforms.uMid.value,
@@ -3439,6 +3489,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (!must && !this.shadersReady(camera)) return;
     this.viewCamera = camera;
     this.camPos.setFromMatrixPosition(camera.matrixWorld);
+    camera.getWorldQuaternion(this.camTurn);
     const started = performance.now();
     this.adaptResolution(started);
     this.renderer.info.reset();
@@ -7133,7 +7184,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSitesP1, this.upgradeSitesP2, this.upgradeSitesP3, this.streetShelters, this.streetPlanters,
       ]) this.solids.push({ mesh });
       for (const mesh of [...this.funpark.meshes, ...this.skiResort.stationWalls]) this.solids.push({ mesh, building: true });
-      this.solids.push({ mesh: this.backyardTrees, trunk: true });
+      this.solids.push(...this.coast.solids, { mesh: this.backyardTrees, trunk: true });
       for (const mesh of this.treeMeshes.values()) this.solids.push({ mesh, round: 0.5 });
     }
     return this.solids;
@@ -8471,7 +8522,7 @@ const TOWEL_COLORS = [0xe24b4b, 0x3d88d8, 0xf0c12e, 0xf4efe4, 0x2f9a55, 0xe07ad0
 
 function occupancyTexture(city: CityState): THREE.DataTexture {
   const size = 128;
-  const data = new Uint8Array(size * size);
+  const data = new Uint8Array(size * size * 4);
   const half = (city.width * CELL_SIZE) / 2;
   const extent = city.width * CELL_SIZE;
   const land = new Uint8Array(city.width * city.height);
@@ -8483,7 +8534,7 @@ function occupancyTexture(city: CityState): THREE.DataTexture {
         let sum = 0;
         for (let dy = -2; dy <= 2; dy += 1) for (let i = (ty + dy) * size + tx - 2, end = i + 5; i < end; i += 1) sum += land[i];
         if (sum === 0 || sum === 25) {
-          data[ty * size + tx] = sum ? 255 : 0;
+          data[(ty * size + tx) * 4] = sum ? 255 : 0;
           continue;
         }
       }
@@ -8504,10 +8555,11 @@ function occupancyTexture(city: CityState): THREE.DataTexture {
           weight += w;
         }
       }
-      data[ty * size + tx] = Math.round((acc / Math.max(weight, 0.0001)) * 255);
+      data[(ty * size + tx) * 4] = Math.round((acc / Math.max(weight, 0.0001)) * 255);
     }
   }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+  paintCurrents(city, data, size);
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;
   texture.wrapS = THREE.ClampToEdgeWrapping;
