@@ -1,3 +1,4 @@
+import { artTexture } from "./artTextures.ts";
 import { uploadUsed } from "./instanceUpload.ts";
 import * as THREE from "three";
 import {
@@ -36,6 +37,8 @@ interface HarborSpot extends Spot {
 }
 
 interface FlagSpot {
+  /** On top of the city hall. */
+  big?: true;
   x: number;
   y: number;
   z: number;
@@ -211,6 +214,16 @@ function buildFlagGeo(): THREE.BufferGeometry {
   ]);
 }
 
+/** The flag the city painted: one cloth in waves instead of three boards, both sides readable. */
+function buildPaintedFlagGeo(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(1.5, 1, 14, 1);
+  geo.translate(0.75, 0, 0);
+  const at = geo.getAttribute("position");
+  for (let i = 0; i < at.count; i += 1) at.setZ(i, Math.sin(at.getX(i) * 4.6) * 0.075 * at.getX(i));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Tiered shimmering water plume for Stadtpark fountains. */
 function buildFountainJetGeo(): THREE.BufferGeometry {
   return compose([
@@ -287,6 +300,9 @@ export class BuildingAnimLayer {
   private readonly harborCranes: THREE.InstancedMesh;
   private readonly harborHooks: THREE.InstancedMesh;
   private readonly flags: THREE.InstancedMesh;
+  /** Same poles, with the picture the players painted (progress.flag). */
+  private readonly painted: THREE.InstancedMesh;
+  private flagArt = "";
   private readonly sirens: THREE.InstancedMesh;
   private readonly smoke: THREE.InstancedMesh;
   private readonly fountains: THREE.InstancedMesh;
@@ -341,6 +357,7 @@ export class BuildingAnimLayer {
     this.harborCranes = makeInstanced(buildHarborCraneGeo(), mat, MAX_HARBORS);
     this.harborHooks = makeInstanced(buildHarborHookGeo(), mat, MAX_HARBORS);
     this.flags = makeInstanced(buildFlagGeo(), flagMat, MAX_FLAGS);
+    this.painted = makeInstanced(buildPaintedFlagGeo(), new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }), MAX_FLAGS);
     this.sirens = makeInstanced(new THREE.SphereGeometry(0.19, 8, 6), beaconMat, MAX_SIRENS);
     const fountainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -369,6 +386,7 @@ export class BuildingAnimLayer {
       this.harborCranes,
       this.harborHooks,
       this.flags,
+      this.painted,
       this.sirens,
       this.smoke,
       this.fountains,
@@ -379,6 +397,15 @@ export class BuildingAnimLayer {
       this.runwayLights,
       this.sailboats,
     );
+  }
+
+  /** Another picture for the flags of the city, "" = plain ones. */
+  setFlag(id: string): void {
+    if (id === this.flagArt) return;
+    this.flagArt = id;
+    const cloth = this.painted.material as THREE.MeshStandardMaterial;
+    cloth.map = artTexture(id, "flag");
+    cloth.needsUpdate = true;
   }
 
   sync(city: CityState): void {
@@ -491,7 +518,7 @@ export class BuildingAnimLayer {
           this.sirenSpots.push({ x: w.x - 0.12, y: gy + 5.16, z: w.z + 1.65, phase, pairIndex: 1 });
         }
       } else if (service === ServiceKind.CityHall && this.flagSpots.length < MAX_FLAGS) {
-        this.flagSpots.push({ x: w.x, y: gy + 12.92, z: w.z, phase, color: 0x2f7d58 });
+        this.flagSpots.push({ x: w.x, y: gy + 12.92, z: w.z, phase, color: 0x2f7d58, big: true });
       } else if (service === ServiceKind.Tower && this.towerSpots.length < 8) {
         this.towerSpots.push({ cell: i, x: w.x, y: gy + 34.15, z: w.z, phase });
       }
@@ -773,23 +800,27 @@ export class BuildingAnimLayer {
 
     // 6. Waving civic flags (School, Police, City Hall)
     n = 0;
+    const cloth = this.flagArt ? this.painted : this.flags;
     for (const f of this.flagSpots) {
       const breezeYaw = 0.25 + Math.sin(timeSec * 2.4 + f.phase) * 0.22;
       const flutter = Math.sin(timeSec * 5.2 + f.phase * 1.7) * 0.09;
       this.dummy.position.set(f.x, f.y, f.z);
       this.dummy.rotation.set(flutter * 0.5, breezeYaw, flutter);
       this.dummy.scale.set(1 + Math.sin(timeSec * 4.1 + f.phase) * 0.04, 1, 1);
+      if (this.flagArt) this.dummy.scale.multiplyScalar(f.big ? 1.9 : 1.15);
+      if (this.flagArt && f.big) this.dummy.position.y += 0.35;
       this.dummy.updateMatrix();
-      this.flags.setMatrixAt(n, this.dummy.matrix);
+      cloth.setMatrixAt(n, this.dummy.matrix);
       this.color.setHex(f.color);
-      this.flags.setColorAt(n, this.color);
+      if (!this.flagArt) this.flags.setColorAt(n, this.color);
       n += 1;
     }
-    this.flags.count = n;
-    this.flags.visible = n > 0;
+    cloth.count = n;
+    this.flags.visible = n > 0 && !this.flagArt;
+    this.painted.visible = n > 0 && this.flagArt !== "";
     if (n > 0) {
-      uploadUsed(this.flags.instanceMatrix, this.flags.count);
-      if (this.flags.instanceColor) uploadUsed(this.flags.instanceColor, this.flags.count);
+      uploadUsed(cloth.instanceMatrix, cloth.count);
+      if (!this.flagArt && this.flags.instanceColor) uploadUsed(this.flags.instanceColor, this.flags.count);
     }
 
     // 7. Subtle alternating emergency blue lights on Fire & Police (brighter at night, calm by day)
@@ -957,6 +988,7 @@ export class BuildingAnimLayer {
       this.harborCranes,
       this.harborHooks,
       this.flags,
+      this.painted,
       this.sirens,
       this.smoke,
       this.fountains,

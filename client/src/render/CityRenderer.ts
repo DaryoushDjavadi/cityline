@@ -1803,6 +1803,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   sync(city: CityState, overlays: Overlays): void {
     this.shadowAt.dirty = true;
+    this.buildingAnim.setFlag(city.progress?.flag ?? "");
     withStillTerrain(city, () => this.syncAll(city, overlays));
     this.laterCity = city;
   }

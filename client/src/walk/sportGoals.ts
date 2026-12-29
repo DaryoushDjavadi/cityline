@@ -8,6 +8,8 @@ import { EARN_CAP, SHOP_BOARDS } from "../../../shared/src/wallet.ts";
 import { wallet } from "../game/wallet.ts";
 import { LEVELS, sportLevel } from "./sportLevel.ts";
 import { howHtml, TRICKS, tricksCalled, type TrickEntry } from "./trickList.ts";
+import { OWN_BOARD } from "../../../shared/src/art.ts";
+import { artUrl, myArt } from "../render/artTextures.ts";
 import { BOARD_STYLES, RANK_STYLES, styleCanvas } from "./boardStyles.ts";
 
 export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water" | "bmx" | "drive";
@@ -256,7 +258,7 @@ export const wearEverywhere = (design: number): void => {
   sportGoals.refresh(design);
 };
 export const wornEverywhere = (design: number): boolean => SPORTS.every((sport) => Number(read(LOOK + sport)) === design);
-const ownsDesign = (design: number): boolean => wallet.owns(SHOP_BOARDS[design - RANK_STYLES]?.id ?? "");
+const ownsDesign = (design: number): boolean => design === OWN_BOARD ? myArt.board !== "" : wallet.owns(SHOP_BOARDS[design - RANK_STYLES]?.id ?? "");
 
 /** Every design this player may ride: from the shop and from the ranks. */
 export function ownedDesigns(): number[] {
@@ -278,6 +280,8 @@ export interface GearChoice {
 class SportGoals {
   /** Set by the game: opens the shop. */
   onShop: (() => void) | null = null;
+  /** Opens the studio for own paintings. */
+  onPaint: (() => void) | null = null;
   /** Clean landing with the names of the trick list, or null for a fall. */
   onTrick: ((names: readonly string[] | null) => void) | null = null;
   /** Best values of a ride when it is over, by id of MARK_KINDS. */
@@ -460,6 +464,24 @@ class SportGoals {
       });
       row.append(button);
     });
+    if (myArt.board) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sg-design";
+      button.setAttribute("aria-pressed", String(this.design === OWN_BOARD));
+      button.setAttribute("aria-label", "Design Selbst gemalt");
+      button.title = "Selbst gemalt";
+      button.style.backgroundImage = `url(${artUrl(myArt.board)})`;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        button.blur();
+        playSfx("click");
+        this.choose(OWN_BOARD);
+        this.show("list");
+        this.later(4000);
+      });
+      row.append(button);
+    }
     return row;
   }
 
@@ -551,6 +573,19 @@ class SportGoals {
     card.querySelector(".tk-rows")!.scrollTop = at;
   }
 
+  private paintButton(): HTMLElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sg-shop";
+    button.textContent = "Selbst malen";
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      button.blur();
+      this.onPaint?.();
+    });
+    return button;
+  }
+
   private shopButton(): HTMLElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -610,7 +645,7 @@ class SportGoals {
       if (!goal.once && goal.need > 1) row.append(line("sg-count", `${Math.min(goal.need, book.count[goal.id] ?? 0)}/${goal.need}`));
       return row;
     });
-    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [...(this.gear ? [this.choice(this.gear)] : []), this.levelRow(), this.tricksButton(book), this.designs(book, all), this.shopButton()] : []));
+    box.replaceChildren(line("sg-star", `★ ${book.done.size}/${all} · ${rankOf(book.done.size, all)}`), ...(list.length > 0 ? list : [line("sg-all", "Alle Ziele geschafft!")]), ...(this.picking ? [...(this.gear ? [this.choice(this.gear)] : []), this.levelRow(), this.tricksButton(book), this.designs(book, all), this.paintButton(), this.shopButton()] : []));
   }
 }
 

@@ -7,6 +7,7 @@ import { isLevelRoom } from "../../shared/src/levels.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity } from "../../shared/src/save.ts";
 import { attachAlbum } from "./album.ts";
+import { attachArt } from "./art.ts";
 import { attachBugReports } from "./bugReports.ts";
 import { storageInfo } from "./persist.ts";
 import { attachProfiles } from "./profiles.ts";
@@ -102,6 +103,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
     }
     clearRaces(code);
     clearAlbum(code);
+    clearArt(code);
     response.json({ ok: true, code });
   });
 
@@ -110,6 +112,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
     : storageInfo().directory;
   const clearRaces = attachProfiles(app, FEEDBACK_DATA_DIR, (code, euros) => city.donate(code, euros));
   const clearAlbum = attachAlbum(app, { directory: FEEDBACK_DATA_DIR, exists: (code) => city.listRooms().some((entry) => entry.code === code) });
+  const clearArt = attachArt(app, { directory: FEEDBACK_DATA_DIR, exists: (code) => city.listRooms().some((entry) => entry.code === code) });
   const FEEDBACK_STATUS_FILE = path.join(FEEDBACK_DATA_DIR, "feedback-status.json");
 
   function loadFeedbackStatus(): FeedbackStatusMap {

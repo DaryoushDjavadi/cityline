@@ -3,7 +3,9 @@
  * The first one is what a board looks like anyway; the others are painted once and put on the same model.
  */
 import * as THREE from "three";
+import { OWN_BOARD } from "../../../shared/src/art.ts";
 import { SHOP_BOARDS } from "../../../shared/src/wallet.ts";
+import { artTexture, artTint, myArt } from "../render/artTextures.ts";
 
 export interface BoardStyle {
   name: string;
@@ -371,6 +373,12 @@ export const BOARD_STYLES: readonly BoardStyle[] = [
   { name: "Goldstern", bike: 0xe3a62c, paint: legend },
   ...SHOP_BOARDS.map((item): BoardStyle => ({ name: item.name, ...SHOP_PAINT[item.id]! })),
 ];
+/** Paint of bikes and vehicles for a design; `art` is the picture of the player if it is painted by hand. */
+export const bikeTone = (index: number, art = myArt.board): number => (index === OWN_BOARD ? artTint(art) : BOARD_STYLES[index]?.bike ?? BOARD_STYLES[0]!.bike);
+
+/** What a friend sent can come from a newer version. */
+export const knownDesign = (index: number | undefined): number => (index === OWN_BOARD ? OWN_BOARD : Math.min(BOARD_STYLES.length - 1, index ?? 0));
+
 /** So many come with the ranks. */
 export const RANK_STYLES = 4;
 
@@ -412,8 +420,8 @@ interface Own {
 }
 
 /** Puts a design on the model. Meshes marked `sheet` carry the picture, those marked `plain` belong to the first look only. */
-export function wearBoard(root: THREE.Object3D, index: number): void {
-  const map = sheetOf(index);
+export function wearBoard(root: THREE.Object3D, index: number, art = myArt.board): void {
+  const map = index === OWN_BOARD ? artTexture(art, "board") : sheetOf(index);
   root.traverse((node) => {
     if (node.userData.plain) node.visible = map === null;
     if (!node.userData.sheet) return;
@@ -427,10 +435,10 @@ export function wearBoard(root: THREE.Object3D, index: number): void {
 }
 
 /** Paints everything in the first colour of the bike (and its dark shade) in the new one. */
-export function wearBike(root: THREE.Object3D, own: number, index: number): void {
+export function wearBike(root: THREE.Object3D, own: number, index: number, art = myArt.board): void {
   const from = new THREE.Color(own);
   const dark = new THREE.Color(new THREE.Color(own).multiplyScalar(0.62).getHex());
-  const to = index === 0 ? from : new THREE.Color(BOARD_STYLES[index]!.bike);
+  const to = index === 0 ? from : new THREE.Color(bikeTone(index, art));
   const toDark = new THREE.Color(new THREE.Color(to).multiplyScalar(0.62).getHex());
   const near = (c: THREE.Color, r: number, g: number, b: number): boolean => Math.abs(c.r - r) + Math.abs(c.g - g) + Math.abs(c.b - b) < 0.004;
   root.traverse((node) => {

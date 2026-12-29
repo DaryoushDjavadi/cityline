@@ -78,3 +78,4 @@ export * from "./snowKits.ts";
 export * from "./fests.ts";
 export * from "./marks.ts";
 export * from "./looks.ts";
+export * from "./art.ts";

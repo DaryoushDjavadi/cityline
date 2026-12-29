@@ -255,6 +255,7 @@ export type Command =
   | { type: "bulldoze"; cells: number[] }
   /** Paints and roof of these buildings, null = as built. */
   | { type: "look"; cells: number[]; look: BuildLook | null }
+  | { type: "flag"; art: string | null }
   | { type: "line"; cells: number[] }
   | { type: "pipe"; cells: number[] }
   | { type: "strip"; cells: number[]; layer: "line" | "pipe" }

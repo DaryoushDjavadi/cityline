@@ -4,7 +4,7 @@
  * Mobile-first Parkschild HUD (2D Virtual Thumbstick + Trick Buttons) & WebAudio.
  */
 import { sportGoals } from "./sportGoals.ts";
-import { BOARD_STYLES, wearBoard } from "./boardStyles.ts";
+import { knownDesign, wearBoard } from "./boardStyles.ts";
 import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { PadStick } from "./padStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
@@ -593,11 +593,11 @@ export class WakeboardRide {
     if (pose.boat && this.boatController instanceof RemoteBoatController) this.boatController.receive(pose.boat);
     if (pose.rider && !this.riderIsLocal() && !this.riderIsComputer()) {
       this.remoteRider = { ...pose.rider };
-      const board = Math.min(BOARD_STYLES.length - 1, pose.rider.board ?? 0);
+      const board = knownDesign(pose.rider.board);
       const root = this.riderRig?.root;
       if (root && (root.userData.board ?? 0) !== board) {
         root.userData.board = board;
-        wearBoard(root, board);
+        wearBoard(root, board, this.crew.riderLook?.artBoard ?? "");
       }
     }
   }

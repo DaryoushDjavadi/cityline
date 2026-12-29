@@ -1542,6 +1542,14 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return { ok: true, spent: 0, applied, rejected: [] };
   }
 
+  if (command.type === "flag") {
+    const progress = ensureProgress(city);
+    if (command.art) progress.flag = command.art;
+    else delete progress.flag;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
   if (command.type === "look") {
     const cells = uniqueCells(command.cells).filter((cell) => canLook(city, cell));
     if (cells.length === 0) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: command.cells };

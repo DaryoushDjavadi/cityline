@@ -1,6 +1,6 @@
 /** Car, BMX and snowmobile with their rider, for the player and for friends, and who rides along. +Z is the front, y = 0 the ground. */
 import * as THREE from "three";
-import { BOARD_STYLES } from "../walk/boardStyles.ts";
+import { bikeTone } from "../walk/boardStyles.ts";
 import type { LandKind } from "../walk/landPhysics.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
@@ -266,8 +266,8 @@ export class LandCraft {
     return mesh;
   }
 
-  wear(design: number): void {
-    const main = design > 0 ? BOARD_STYLES[design]?.bike ?? null : null;
+  wear(design: number, art?: string): void {
+    const main = design > 0 ? bikeTone(design, art) : null;
     if (this.kind === "car" && this.model > 0) {
       const { model, color } = LAND_CARS[this.model]!;
       const old = this.body.children[0];

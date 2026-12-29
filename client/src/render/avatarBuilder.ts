@@ -7,6 +7,7 @@ import {
   renderAvatarPortraitSvg,
   type AvatarConfig,
 } from "../ui/avatarConfig.ts";
+import { artReady } from "./artTextures.ts";
 import { RIDER_JOINTS, buildAvatarRig } from "./figureBuilder.ts";
 
 /** 0.202: Cache version bump so existing profiles immediately render the new expressive studio portraits. */
@@ -133,7 +134,8 @@ export function renderAvatarPortrait(config: AvatarConfig): string {
     dataUrl = renderAvatarPortraitSvg(config);
   }
 
-  portraitCache.set(key, dataUrl);
+  // The painting on the shirt is still on its way: ask again next time
+  if (artReady(config.artShirt, "shirt")) portraitCache.set(key, dataUrl);
   return dataUrl;
 }
 

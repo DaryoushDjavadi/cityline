@@ -1,0 +1,52 @@
+#painter { position: fixed; inset: 0; z-index: 420; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 372px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: #e6d6ba; color: var(--ls-tinte); font: 600 16px/1.3 var(--cl-text); touch-action: none; user-select: none; -webkit-user-select: none; outline: 0; }
+#painter[hidden] { display: none; }
+#painter button { border: 0; border-radius: 11px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 16px/1 var(--cl-text); min-height: 44px; padding: 0 12px; cursor: pointer; }
+#painter button:disabled { opacity: 0.4; cursor: default; }
+#painter button:focus-visible, #painter input:focus-visible { outline: 3px solid var(--ls-rot); outline-offset: 2px; }
+#painter header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); z-index: 1; }
+#painter h2 { margin: 0; font: 400 22px/1.1 var(--cl-sign); flex: 1; min-width: 0; }
+#painter .pt-x { width: 44px; padding: 0; font: 700 28px/1 system-ui, sans-serif; }
+.pt-steps { display: flex; gap: 6px; }
+#painter .pt-done { padding: 0 22px; background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+.pt-stage { display: grid; place-items: center; min-height: 0; overflow: hidden; }
+.pt-stage canvas { display: block; box-shadow: 0 6px 0 rgba(91, 76, 88, 0.3); touch-action: none; cursor: crosshair; }
+#painter[data-kind="tag"] .pt-stage canvas { background: repeating-linear-gradient(0deg, transparent 0 26px, rgba(246, 235, 217, 0.4) 26px 29px), #b5654a; }
+.pt-side { display: grid; align-content: start; gap: 14px; padding: 16px; background: var(--ls-karte); overflow-y: auto; touch-action: pan-y; }
+.pt-tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+#painter .pt-tools button { padding: 0 4px; font-size: 15px; }
+#painter button[aria-pressed="true"] { background: var(--ls-tinte); color: var(--ls-karte); }
+.pt-more { display: grid; gap: 10px; min-height: 52px; align-content: start; }
+.pt-more p { margin: 0; }
+.pt-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.pt-row button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+#painter .pt-size { width: 48px; padding: 0; }
+.pt-size i { border-radius: 50%; background: currentColor; }
+.pt-dot { width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ls-tinte); }
+.pt-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+#painter .pt-grid button { padding: 3px; background: #fff; box-shadow: 0 2px 0 var(--ls-kante); }
+.pt-grid canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 8px; }
+.pt-word { display: grid; gap: 5px; }
+.pt-word input { min-height: 48px; min-width: 0; padding: 0 12px; border: 2px solid var(--ls-kante); border-radius: 11px; background: #fff; color: var(--ls-tinte); font: 700 18px/1 var(--cl-text); user-select: text; -webkit-user-select: text; }
+#painter .pt-stick { background: var(--ls-gelb); }
+.pt-colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+#painter .pt-colors button { min-height: 44px; padding: 0; box-shadow: inset 0 0 0 2px rgba(91, 76, 88, 0.22); }
+#painter .pt-colors button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--ls-karte), 0 0 0 6px var(--ls-tinte); }
+.pt-note { margin: 0; padding: 10px 12px; border-radius: 11px; background: var(--ls-gelb); }
+@media (max-width: 760px) and (orientation: portrait) {
+  #painter { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+  #painter header { padding: 8px; gap: 6px; }
+  #painter h2 { display: none; }
+  .pt-steps { flex: 1; justify-content: center; }
+  #painter header button { padding: 0 11px; }
+  .pt-side { gap: 9px; padding: 10px 8px 12px; max-height: 46vh; }
+  .pt-tools { display: flex; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+  #painter .pt-tools button { flex: 0 0 auto; padding: 0 13px; }
+  .pt-grid { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 58px; overflow-x: auto; touch-action: pan-x; padding-bottom: 3px; }
+  .pt-colors { grid-template-columns: repeat(9, 1fr); gap: 5px; }
+  #painter .pt-colors button { min-height: 38px; }
+}
+@media (max-height: 480px) {
+  #painter { grid-template-columns: minmax(0, 1fr) 316px; }
+  #painter header { padding: 5px 10px; }
+  .pt-side { padding: 10px; gap: 9px; }
+}

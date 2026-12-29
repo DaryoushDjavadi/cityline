@@ -1,6 +1,7 @@
 /** Spieler und Bewohner als geformte Figuren (~1,57 m, Füße auf y = 0). Formen: `figureShapes.ts`, Regeln: docs/STYLE.md §5. */
 import * as THREE from "three";
 import { AVATAR_HAIR_COLORS, AVATAR_PANTS_COLORS, AVATAR_SHIRT_COLORS, AVATAR_SKINS, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { printMaterial } from "./artTextures.ts";
 import { Profile, Sculptor, curveOf, headDir, headPatch, headPoint, headShell, headSkin, mirrored, onHead, pillow, ramp, sheet, strand, withGrain } from "./figureShapes.ts";
 
 /** Joint heights of the rig (avatar units, feet at y = 0). */
@@ -753,6 +754,41 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
   if (config.sticker) secondSticker(body, kind);
 }
 
+const HIDES_BACK = new Set<string>(["guitar", "backpack", "wings", "cape"]);
+
+/** The own painting on chest or back: follows the curve of the torso just above the cloth. */
+function shirtPrint(config: AvatarConfig, back: boolean): THREE.Mesh {
+  const style = config.shirtStyle;
+  const off = style === "jacket" ? 0.031 : style === "suit" || style === "hoodie" || style === "overalls" ? 0.026 : 0.021;
+  const [low, high] = back ? [0.74, 1.05] : [0.77, 1.045];
+  const [cols, rows] = [14, 10];
+  const position: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i <= rows; i += 1) {
+    for (let j = 0; j <= cols; j += 1) {
+      const y = low + ((high - low) * i) / rows;
+      const p = TORSO.point(y, (back ? Math.PI : 0) + (j / cols - 0.5) * (back ? 1.95 : 1.68), off);
+      position.push(p.x, p.y, p.z);
+      uv.push(j / cols, i / rows);
+    }
+  }
+  for (let i = 0; i < rows; i += 1) {
+    for (let j = 0; j < cols; j += 1) {
+      const a = i * (cols + 1) + j;
+      index.push(a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, printMaterial(config.artShirt!));
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
 /** "2nd" on the back, over whatever hangs there. */
 function secondSticker(body: Sculptor, over: AvatarConfig["accessory"]): void {
   const z = over === "guitar" || over === "backpack" || over === "wings" ? -0.36 : over === "cape" ? -0.3 : -0.185;
@@ -992,6 +1028,7 @@ function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.G
   sculptHair(headForm, config, tone);
   sculptAccessory(headForm, bodyForm, config, tone);
   for (const s of sculptors) s.close();
+  if (config.artShirt) for (const back of [false, true]) if (!back || config.accessory === "none" || !HIDES_BACK.has(config.accessory)) bodyParent.add(shirtPrint(config, back));
 
   // Statur und Größe liegen auf einer inneren Gruppe: Aufrufer skalieren die äußere selbst.
   const figure = new THREE.Group();

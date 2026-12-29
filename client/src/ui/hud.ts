@@ -373,6 +373,8 @@ export interface InspectView {
   /** 0.198: Show 90° clockwise rotate button in the building inspector. */
   canRotate?: boolean;
   canLook?: boolean;
+  /** Other words on that button. */
+  lookText?: string;
 }
 
 export interface HudControls {
@@ -2405,6 +2407,7 @@ export function createHud(events: HudControls): Hud {
       budgetWrap.hidden = view.budget === null;
       rotateBtn.hidden = !view.canRotate;
       lookBtn.hidden = !view.canLook;
+      lookBtn.textContent = view.lookText ?? "Gestalten";
       gift.hidden = view.gift === null;
       if (view.gift) gift.textContent = view.gift;
       if (view.budget !== null && document.activeElement !== budget) {

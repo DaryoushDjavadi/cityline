@@ -1,0 +1,11 @@
+.at-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 13px; background: var(--ls-karte-3); }
+.tc-back .at-tabs button { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border-radius: 10px; background: transparent; font: 700 16px/1 var(--cl-text); text-align: center; }
+.tc-back .at-tabs button[aria-selected="true"] { background: var(--ls-karte); box-shadow: 0 2px 0 var(--ls-kante); }
+.at-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 12px; }
+.tc-back .at-grid button { display: grid; gap: 7px; padding: 8px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1.5px var(--ls-karte-2), 0 3px 0 1px var(--ls-kante); font: 600 15px/1.2 var(--cl-text); text-align: center; }
+.at-pic { display: grid; place-items: center; height: 124px; overflow: hidden; border-radius: 7px; background: var(--ls-karte-2); }
+.at-grid img { max-width: 100%; max-height: 100%; }
+.at-grid[data-kind="board"] img { height: 172px; max-height: none; rotate: 48deg; border-radius: 22px; }
+.at-big { display: block; max-width: 100%; max-height: 42dvh; margin: 0 auto; border-radius: 10px; }
+.at-big[data-kind="board"] { height: 42dvh; border-radius: 60px; }
+.at-big[data-kind="shirt"] { width: min(300px, 42dvh); }

@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.277.0",
+    at: "29. Dez 2026, 16:15 Uhr",
+    title: "Selbst malen: Brett, Shirt, Flagge",
+    items: [
+      "Atelier: Male frei mit Pinsel, Sprühdose und Eimer, dazu 18 Sticker, Schrift und Muster",
+      "Dein Design fährt auf Skateboard, Snowboard, Surfbrett und Wakeboard mit",
+      "Eigener Aufdruck auf Brust und Rücken, eigene Flagge am Rathaus",
+      "Alle in der Stadt sehen die Bilder, können sie übernehmen und weitermalen",
+      "Zu finden über die Suche, am Rathaus oder beim Fahren über den Stern",
+      "Neue Klamotten sehen Freunde jetzt sofort",
+    ],
+  },
+  {
     version: "0.276.0",
     at: "29. Dez 2026, 15:51 Uhr",
     title: "Gebäude selbst gestalten",
