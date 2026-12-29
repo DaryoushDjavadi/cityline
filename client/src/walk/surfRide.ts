@@ -4,7 +4,8 @@
  *
  * Pure physics core (createSurfPhysicsState, stepSurfPhysics) is exported for headless unit tests.
  */
-import { keepTouch } from "./padStick.ts";
+import { FlickStick } from "./flickStick.ts";
+import { keepTouch, PadStick } from "./padStick.ts";
 import { coastName } from "../render/surfForecast.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
@@ -50,7 +51,8 @@ export function surfStars(stars: number): string {
 export type TakeoffTiming = "early" | "perfect" | "late";
 export const takeoffTiming = (relDepth: number): TakeoffTiming => (relDepth < -2.7 ? "early" : relDepth < -0.9 ? "perfect" : "late");
 
-export type SurfTrick = "" | "top" | "snap" | "cutback" | "air" | "tube";
+export type SurfTrick = "" | "top" | "snap" | "cutback" | "air" | "tube" | "grind";
+export type SurfGrab = "" | "indy" | "melon" | "nose" | "tail";
 
 export type SurfModeState = "paddling" | "surfing" | "wipeout";
 
@@ -100,6 +102,14 @@ export interface SurfPhysicsInput {
   diveHeld?: boolean;
   /** Where the surfer wants to go on the wave: along the peel (-1 back, 1 ahead) and up the face (-1 down, 1 up). */
   aim?: { along: number; up: number };
+  /** Bent knees 0..1: the board turns tighter and gets more out of every pump. */
+  crouch?: number;
+  /** Ollie in this step, 0..1 strong. */
+  pop?: number;
+  /** In the air: hand on the board. */
+  grab?: SurfGrab;
+  /** In the air: -1 forward … 1 backward roll. */
+  roll?: number;
   /** Take-off pressed in this step. Leave it out and the surfer stands up by itself. */
   takeoff?: boolean;
 }
@@ -159,6 +169,19 @@ export interface SurfPhysicsState {
   vy: number;
   airYaw: number;
   airCooldown: number;
+  /** Rolled so far in this air, and the whole flips of the last landed one. */
+  flip: number;
+  airFlips: number;
+  grab: SurfGrab;
+  grabTime: number;
+  /** Knees bent right now, 0..1. */
+  duck: number;
+  /** Sliding along the lip. */
+  grind: boolean;
+  grindTime: number;
+  grindCooldown: number;
+  /** Stood up without a wave that pushes. */
+  weak: boolean;
   /** Points of the last landed air and how far it was turned. */
   airPoints: number;
   airTurn: number;
@@ -171,7 +194,7 @@ export interface SurfPhysicsState {
   inPocket: boolean;
   onFace: boolean;
   /** Optional event fired on this step for HUD callouts & SFX. */
-  event: "" | "catch" | "pocket" | "turn" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section" | "dive" | "dive_ok" | "washed" | "air" | "air_land" | "takeoff_early" | "takeoff_missed";
+  event: "" | "catch" | "pocket" | "turn" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section" | "dive" | "dive_ok" | "washed" | "air" | "ollie" | "air_land" | "grind" | "grind_end" | "popup" | "lie_down" | "takeoff_early" | "takeoff_missed";
   /** How well the last take-off was timed. */
   takeoff: TakeoffTiming;
 }
@@ -264,6 +287,15 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     airCooldown: 0,
     airPoints: 0,
     airTurn: 0,
+    flip: 0,
+    airFlips: 0,
+    grab: "",
+    grabTime: 0,
+    duck: 0,
+    grind: false,
+    grindTime: 0,
+    grindCooldown: 0,
+    weak: false,
     takeoffWish: 0,
     takeoffRel: 0,
     takeoffOpen: false,
@@ -293,6 +325,8 @@ export function stepSurfPhysics(
   st.cutbackCooldown = Math.max(0, st.cutbackCooldown - cdt);
   st.washCooldown = Math.max(0, st.washCooldown - cdt);
   st.airCooldown = Math.max(0, st.airCooldown - cdt);
+  st.grindCooldown = Math.max(0, st.grindCooldown - cdt);
+  st.duck = lerp(st.duck, st.mode === "surfing" ? clamp(input.crouch ?? 0, 0, 1) : 0, Math.min(1, cdt * 12));
 
   const spot = sim.spot;
   const sample = sim.sampleSurface(st.x, st.z);
@@ -366,16 +400,20 @@ export function stepSurfPhysics(
     let wavePushX = 0;
     let wavePushZ = 0;
     if (sample.onFace && shoreAlign > -0.2) {
-      const slopeBoost = 4.2 + sample.faceSlope * 7.5;
+      // The flat water in front of a big wave does not push yet
+      const slopeBoost = (4.2 + sample.faceSlope * 7.5) * smooth01((sample.relDepth + 5.4) / 1.6);
       wavePushX = spot.shoreDirX * slopeBoost * 0.6 + spot.alongDirX * spot.peelDir * slopeBoost * 0.55;
       wavePushZ = spot.shoreDirZ * slopeBoost * 0.6 + spot.alongDirZ * spot.peelDir * slopeBoost * 0.55;
     }
     if (sample.foam > 0.4) {
       // Whitewater takes everything along that stays on top. Once its crest is past there is only foam left
-      const roll = 13 * sample.foam * (1 - 0.9 * smooth01((sample.relDepth + 0.4) / 1.6));
+      const roll = 13 * sample.foam * (1 - 0.9 * smooth01((sample.relDepth + 0.4) / 1.6)) *
+        // Who keeps paddling out gets through after the first shove instead of riding it all the way to the beach
+        (shoreAlign < 0 && st.washCooldown > 0 && st.washCooldown < 3.4 ? 0.25 : 1);
       wavePushX = spot.shoreDirX * roll;
       wavePushZ = spot.shoreDirZ * roll;
-      if (st.dive < 0.4 && shoreAlign < 0 && sample.relDepth < 0 && st.washCooldown <= 0) {
+      st.whitewaterTimer = st.dive < 0.4 && shoreAlign < 0 && sample.relDepth < 0 ? st.whitewaterTimer + cdt : 0;
+      if (st.whitewaterTimer > 0.4 && st.washCooldown <= 0) {
         st.event = "washed";
         st.washCooldown = 5;
       }
@@ -425,7 +463,7 @@ export function stepSurfPhysics(
       (!byHand || sample.relDepth < (st.takeoffOpen ? 0.5 : -0.2)) &&
       // Flat open-sea swell only lifts the board
       sample.waveProgress > -0.06 &&
-      sample.waveProgress < 0.88 &&
+      sample.waveProgress < 1 &&
       shoreAlign > -0.25 &&
       // On the face, not on the flat water in front of it: standing up too early means riding away from the wave
       ((st.speed >= 3 && sample.relDepth > -3.5) || ((byHand || input.actionPressed) && sample.relDepth > -4.3)) &&
@@ -435,45 +473,45 @@ export function stepSurfPhysics(
 
     if (st.takeoffOpen && !wasOpen) st.takeoffRel = sample.relDepth;
     if (byHand && wasOpen && !st.takeoffOpen && sample.relDepth >= 0.5) st.event = "takeoff_missed";
-    if (byHand && !st.takeoffOpen && st.takeoffWish > 0 && st.takeoffWish <= cdt) st.event = "takeoff_early";
-    const stands = st.takeoffOpen && (!byHand || st.takeoffWish > 0);
-    st.takeoffWish = Math.max(0, st.takeoffWish - cdt);
-
-    if (stands) {
+    // Standing up works everywhere. Without the push of a wave it only lasts a moment
+    if (input.takeoff && !st.takeoffOpen && st.dive < 0.15) {
       st.mode = "surfing";
-      st.takeoffOpen = false;
+      st.weak = true;
       st.takeoffWish = 0;
       st.rideTime = 0;
       st.rideScore = 0;
       st.offWaveTimer = 0;
       st.whitewaterTimer = 0;
-      st.waveCount += 1;
       st.barrelTime = 0;
-      st.section = sample.section;
-      // Align gently into the peeling line along the wave face
-      const idealX = spot.alongDirX * spot.peelDir * 0.78 + spot.shoreDirX * 0.62;
-      const idealZ = spot.alongDirZ * spot.peelDir * 0.78 + spot.shoreDirZ * 0.62;
-      const idealYaw = Math.atan2(idealX, idealZ);
-      st.yaw = wrapAngle(st.yaw + wrapAngle(idealYaw - st.yaw) * 0.45);
-      // Too early the wave hardly pushes yet, in the steep part right under the lip it throws the board down the face
-      st.takeoff = takeoffTiming(sample.relDepth);
-      const launchSpd = Math.max(st.speed, byHand ? { early: 5.8, perfect: 8.2, late: 7.2 }[st.takeoff] : 6.4);
-      if (byHand) st.rideScore = { early: 0, perfect: 60, late: 30 }[st.takeoff];
-      st.vx = Math.sin(st.yaw) * launchSpd;
-      st.vz = Math.cos(st.yaw) * launchSpd;
-      st.speed = launchSpd;
-      st.event = "catch";
+      st.trim = Math.max(3.2, st.speed);
+      st.event = "popup";
+      return finishStep(st, sim, cdt, isWaterAt);
+    }
+    const stands = st.takeoffOpen && (!byHand || st.takeoffWish > 0);
+    st.takeoffWish = Math.max(0, st.takeoffWish - cdt);
+
+    if (stands) {
+      catchWave(st, spot, sample, byHand);
     }
   } else {
     // --- SURFING (standing on the board, carving along the peeling wave face!) ---
     st.rideTime += cdt;
     st.standBlend = lerp(st.standBlend, 1, Math.min(1, cdt * 7.5));
 
+    if (st.weak) {
+      // A wave that comes in this moment still takes the surfer along
+      if (sample.onFace && sample.waveProgress > -0.06 && sample.relDepth > -3.4 && sample.relDepth < 0.2 && sample.faceSlope > 0.2 && sample.distToPeel > -2) catchWave(st, spot, sample, true);
+      else st.offWaveTimer += cdt;
+    }
     if (st.air && !input.actionPressed) {
-      stepAir(st, sample, spot, steer, cdt);
+      stepAir(st, sim, sample, input, steer, cdt);
+    } else if (st.grind && !input.actionPressed) {
+      stepGrind(st, sim, sample, input, steer, throttle, cdt);
     } else if (input.actionPressed && st.rideTime > (input.takeoff === undefined ? 0.45 : 1)) {
       st.mode = "paddling";
       st.air = false;
+      st.grind = false;
+      st.weak = false;
       st.score += Math.round(st.rideScore);
       st.rideScore = 0;
       // Turn back offshore ready to paddle out!
@@ -487,7 +525,7 @@ export function stepSurfPhysics(
 
       // Tube & Score accumulation
       st.inBarrel = sample.inBarrel;
-      if (sample.onFace) {
+      if (sample.onFace && !st.weak) {
         st.offWaveTimer = 0;
         finishTurn(st, sim, sample, cdt);
         const mult = (0.7 + sim.surf.stars * 0.1) * (sample.inBarrel ? 5 : sample.inPocket ? 2.4 : 1.0);
@@ -531,15 +569,48 @@ export function stepSurfPhysics(
         st.score += Math.round(st.rideScore * 0.5);
         st.rideScore = 0;
         st.event = "wipeout";
-      } else if (st.offWaveTimer > 1.65 || (sample.waveIndex >= 0 && sample.waveProgress > 0.96)) {
+      } else if (st.offWaveTimer > 1.65 || (sample.waveIndex >= 0 && sample.waveProgress > 1.1)) {
         st.mode = "paddling";
         st.score += Math.round(st.rideScore);
         st.rideScore = 0;
-        st.event = "wave_end";
+        st.event = st.weak ? "lie_down" : "wave_end";
+        st.weak = false;
       }
     }
   }
+  return finishStep(st, sim, cdt, isWaterAt);
+}
 
+/** The wave takes the board: from here on it is a ride. */
+function catchWave(st: SurfPhysicsState, spot: SurfBreakSpot, sample: SurfSurfaceSample, byHand: boolean): void {
+  st.mode = "surfing";
+  st.weak = false;
+  st.takeoffOpen = false;
+  st.takeoffWish = 0;
+  st.rideTime = 0;
+  st.rideScore = 0;
+  st.offWaveTimer = 0;
+  st.whitewaterTimer = 0;
+  st.waveCount += 1;
+  st.barrelTime = 0;
+  st.section = sample.section;
+  // Align gently into the peeling line along the wave face
+  const idealX = spot.alongDirX * spot.peelDir * 0.78 + spot.shoreDirX * 0.62;
+  const idealZ = spot.alongDirZ * spot.peelDir * 0.78 + spot.shoreDirZ * 0.62;
+  st.yaw = wrapAngle(st.yaw + wrapAngle(Math.atan2(idealX, idealZ) - st.yaw) * 0.45);
+  // Too early the wave hardly pushes yet, in the steep part right under the lip it throws the board down the face
+  st.takeoff = takeoffTiming(sample.relDepth);
+  const launchSpd = Math.max(st.speed, byHand ? { early: 5.8, perfect: 8.2, late: 7.2 }[st.takeoff] : 6.4);
+  if (byHand) st.rideScore = { early: 0, perfect: 60, late: 30 }[st.takeoff];
+  st.vx = Math.sin(st.yaw) * launchSpd;
+  st.vz = Math.cos(st.yaw) * launchSpd;
+  st.speed = launchSpd;
+  st.event = "catch";
+}
+
+/** Move the board and put it on the water. */
+function finishStep(st: SurfPhysicsState, sim: SurfWaveSim, cdt: number, isWaterAt?: (wx: number, wz: number) => boolean): SurfSurfaceSample {
+  const { spot } = sim;
   // Integrate position with soft shoreline collision guard & surf-zone leash
   const nextX = st.x + st.vx * cdt;
   const nextZ = st.z + st.vz * cdt;
@@ -560,6 +631,8 @@ export function stepSurfPhysics(
     st.vz *= -0.35;
     if (st.mode === "surfing") {
       st.air = false;
+      st.grind = false;
+      st.weak = false;
       st.mode = "paddling";
       st.score += Math.round(st.rideScore);
       st.rideScore = 0;
@@ -568,7 +641,7 @@ export function stepSurfPhysics(
   }
 
   const finalSample = sim.sampleSurface(st.x, st.z);
-  if (st.air) return finalSample;
+  if (st.air || st.grind) return finalSample;
   if (st.mode === "surfing") {
     // Over a steep edge the board falls instead of sticking to the water: weightless for a moment, then it lands
     const fall = st.vy - AIR_GRAVITY * cdt;
@@ -646,7 +719,9 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const uz = (spot.alongDirZ * m - spot.shoreDirZ) / q;
   const crest = sample.waveIndex >= 0 ? sample.waveSpeed / q : 0;
   // Water in the trough stands still, near the lip it is thrown forward, foam rolls with the wave
-  const flow = crest * Math.max(rel > 0 ? 0.55 * Math.exp(-rel * 0.8) : 0.55 * smooth01((rel + 3.4) / 3), sample.foam * 0.95);
+  // The lip itself takes a slow board along, only speed carries it over the edge
+  const carried = 0.55 + 0.38 * smooth01((rel + 1) / 0.9) * (1 - smooth01((st.trim - 6) / 3));
+  const flow = crest * Math.max(rel > 0 ? carried * Math.exp(-rel * 0.8) : carried * smooth01((rel + 3.4) / 3), sample.foam * 0.95);
 
   // 1. Where does the surfer want to go on the wave?
   const aim = input.aim;
@@ -682,7 +757,7 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
 
   // 3. The rail bites: fast boards draw wider arcs, up at the lip the fins come free
   const lip = smooth01((rel + 1.9) / 1.1);
-  const most = lerp(4.6, 3, smooth01((st.trim - 4) / 8)) * (1 + 0.3 * lip);
+  const most = lerp(4.6, 3, smooth01((st.trim - 4) / 8)) * (1 + 0.3 * lip) * (1 + 0.55 * st.duck);
   let rate = byRail ? -steer * most * 0.74 : clamp(off * 5.5, -most, most) * (push > 0.18 ? 0.45 + 0.55 * push : holds ? (rel < -3 || rel > -0.7 ? 0.6 : 0.4) : 0.55);
   // Down in the flat water a turn towards the beach would only end the ride: the board comes round slowly there
   if (byRail && rel < -2.8) {
@@ -692,7 +767,7 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   }
   // Turning up without speed would end behind the wave: the board comes round under the lip
   if (byRail && rel > -0.9 && st.trim < 6.5 && Math.sin(want) < 0.2 && Math.sin(st.yaw) * ux + Math.cos(st.yaw) * uz > 0.35) rate = clamp(off * 4, -most, most);
-  st.yawRate = lerp(st.yawRate, rate, Math.min(1, dt * 11));
+  st.yawRate = lerp(st.yawRate, rate, Math.min(1, dt * (11 + 6 * st.duck)));
   st.yaw = wrapAngle(st.yaw + st.yawRate * dt);
   st.carveLean = lerp(st.carveLean, clamp((-st.yawRate * Math.max(4, st.trim)) / 26, -0.95, 0.95), Math.min(1, dt * 10));
   const fx = Math.sin(st.yaw);
@@ -700,13 +775,13 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
 
   // 4. Speed: gravity along the board, drag, and what the legs do
   // A higher wall is a longer drop: more speed, and turns that reach from the foot to the lip again
-  const power = 1 + 0.4 * (wave ? Math.max(0, faceWidth(wave.peakHeight) - 1) : 0);
+  const power = 1 + 0.4 * (wave ? Math.max(0, faceWidth(Math.max(wave.peakHeight, sim.lipHeight(wave, here.along))) - 1) : 0);
   const down = SURF_GRAVITY * Math.sqrt(power) * sample.ny * (sample.nx * fx + sample.nz * fz);
   const turning = Math.abs(st.yawRate);
   const low = smooth01((-1.7 - rel) / 1);
   // Pressing out of a bottom turn is what pumps the board, a hard turn up high scrubs speed
-  const legs = st.trim < 12.5 * Math.sqrt(power) ? low * Math.min(3, turning) * 2 * power : 0;
-  const scrub = (1 - low) * turning * st.trim * 0.055;
+  const legs = st.trim < 12.5 * Math.sqrt(power) ? low * Math.min(3, turning) * (3.3 + 1.6 * st.duck) * power : 0;
+  const scrub = (1 - low) * turning * st.trim * 0.055 * (1 - 0.55 * st.duck);
   const ahead = push > 0.18 ? aim!.along * push : throttle;
   // A surfer who does nothing waits for the lip instead of running out onto the flat shoulder
   const pace = Math.hypot(sample.peelSpeed, crest);
@@ -740,23 +815,121 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
     wants && sample.onFace && !sample.inBarrel && climb > AIR_CLIMB && st.rideTime > 0.9 && st.airCooldown <= 0 &&
     rel > -1.2 && rel < 0.9 && sample.distToPeel > -1.5 && sample.y > SURF_WATER_Y + 1.1
   ) {
-    st.air = true;
-    st.vy = clamp(1.7 + climb * 0.52, 3.2, 6.6);
-    st.airYaw = 0;
-    st.turned = 0;
-    st.turnPeak = 0;
     st.y = sample.y;
-    // The wave travels on below, the board keeps its way along it and comes down on the face again
-    const along = Math.max(Math.abs(sample.peelSpeed) * 0.9, Math.min(9, st.vx * spot.alongDirX * dir + st.vz * spot.alongDirZ * dir)) * dir;
-    const shore = sample.waveSpeed + ((rel + 1.7) * faceWidth(sample.y) * AIR_GRAVITY) / (2 * st.vy + 1);
-    st.vx = spot.alongDirX * along + spot.shoreDirX * shore;
-    st.vz = spot.alongDirZ * along + spot.shoreDirZ * shore;
+    leap(st, sample, spot, clamp(1.7 + climb * 0.52, 3.2, 6.6) + (input.pop ? 0.8 + input.pop : 0));
     st.event = "air";
+    return;
   }
+
+  // 7. Ollie: from anywhere, out of bent knees and near the lip a lot higher
+  if (input.pop && st.rideTime > 0.35 && st.airCooldown <= 0 && !sample.inBarrel) {
+    st.y = sample.y;
+    leap(st, sample, spot, 2.5 + 1.9 * input.pop + 1.3 * lip + clamp(climb, 0, 6) * 0.22);
+    st.event = "ollie";
+    return;
+  }
+
+  // 8. Up on the lip with bent knees and the nose along the wave: the board slides on the edge
+  const nose = Math.abs(wrapAngle(Math.atan2(tx, tz) - st.yaw));
+  if (st.duck > 0.5 && wave && rel > -1.15 && rel < 0.8 && nose < 0.75 && st.trim > 4.5) startGrind(st, sim, sample);
+}
+
+/** Off the water with this much lift. */
+function leap(st: SurfPhysicsState, sample: SurfSurfaceSample, spot: SurfBreakSpot, vy: number): void {
+  const dir = spot.peelDir;
+  st.air = true;
+  st.grind = false;
+  st.vy = vy;
+  st.airYaw = 0;
+  st.flip = 0;
+  st.grab = "";
+  st.grabTime = 0;
+  st.turned = 0;
+  st.turnPeak = 0;
+  // On flat water the board just goes on
+  if (!sample.onFace) return;
+  // The wave travels on below, the board keeps its way along it and comes down on the face again
+  const along = Math.max(Math.abs(sample.peelSpeed) * 0.9, Math.min(9, st.vx * spot.alongDirX * dir + st.vz * spot.alongDirZ * dir)) * dir;
+  const land = Math.min(-1.7, sample.relDepth * 0.9);
+  const shore = sample.waveSpeed + ((sample.relDepth - land) * faceWidth(sample.y) * AIR_GRAVITY) / (2 * st.vy + 1);
+  st.vx = spot.alongDirX * along + spot.shoreDirX * shore;
+  st.vz = spot.alongDirZ * along + spot.shoreDirZ * shore;
+}
+
+/** Can the lip carry a board here? Green and just about to throw: not the white water, not the flat shoulder. */
+function lipHolds(sim: SurfWaveSim, sample: SurfSurfaceSample): boolean {
+  if (sample.waveIndex < 0 || sample.foam > 0.6 || sample.distToPeel < -4.5 || sample.distToPeel > 34) return false;
+  const here = sim.waves[sample.waveIndex]!;
+  return here.progress > 0 && here.progress < 1 && here.peakHeight * here.envelope > 1.2;
+}
+
+function startGrind(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSample): boolean {
+  if (st.grindCooldown > 0 || st.weak || !lipHolds(sim, sample)) return false;
+  st.air = false;
+  st.grind = true;
+  st.grindTime = 0;
+  st.vy = 0;
+  st.flip = 0;
+  st.turned = 0;
+  st.turnPeak = 0;
+  st.carveLean = 0;
+  st.trim = Math.max(st.trim, Math.abs(sample.peelSpeed));
+  st.event = "grind";
+  return true;
+}
+
+/** Along the edge of the wave: the board sits on the lip and runs with it until an ollie, a drop or the end of the lip. */
+function stepGrind(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSample, input: SurfPhysicsInput, steer: number, throttle: number, dt: number): void {
+  const { spot } = sim;
+  const wave = sample.waveIndex >= 0 ? sim.waves[sample.waveIndex]! : null;
+  st.offWaveTimer = 0;
+  st.inBarrel = false;
+  const over = !wave || !lipHolds(sim, sample) || st.grindTime > 7;
+  if (over || (input.pop ?? 0) > 0 || (throttle < -0.7 && st.grindTime > 0.3)) {
+    st.grind = false;
+    st.grindCooldown = 0.9;
+    st.chainTime = Math.max(st.chainTime, 0.01);
+    if (st.grindTime > 0.25) {
+      st.trickPoints = Math.round((40 + st.grindTime * 95) * chainUp(st, "grind") * (0.7 + sim.surf.stars * 0.1));
+      st.rideScore += st.trickPoints;
+      st.event = "grind_end";
+    }
+    // Nose back along the wave, then down onto the face
+    st.yaw = wrapAngle(Math.atan2(spot.alongDirX * spot.peelDir * 0.85 + spot.shoreDirX * 0.53, spot.alongDirZ * spot.peelDir * 0.85 + spot.shoreDirZ * 0.53));
+    leap(st, sample, spot, input.pop ? 3.4 + 1.9 * input.pop : 1.1);
+    return;
+  }
+  st.grindTime += dt;
+  const dir = spot.peelDir;
+  const here = sim.worldToLocal(st.x, st.z);
+  // The stick shifts the weight: a little faster or slower than the breaking point
+  const pace = Math.abs(sample.peelSpeed);
+  const room = clamp((sample.distToPeel - 5) * 0.09, -0.3, 0.25);
+  st.trim = lerp(st.trim, clamp(pace * (1 - room + 0.35 * throttle), 3, 16), Math.min(1, dt * 1.6));
+  const along = here.along + st.trim * dir * dt;
+  const to = sim.localToWorld(along, sim.crestDepth(wave, along) - 0.1);
+  const most = 22;
+  const vx = (to.x - st.x) / dt;
+  const vz = (to.z - st.z) / dt;
+  // Jumping onto it from beside the edge slides over softly
+  const k = Math.min(1, most / Math.max(0.01, Math.hypot(vx, vz)));
+  st.vx = vx * k;
+  st.vz = vz * k;
+  st.speed = Math.hypot(st.vx, st.vz);
+  const top = SURF_WATER_Y + sim.lipHeight(wave, along);
+  st.y = lerp(st.y, top, Math.min(1, dt * 16));
+  // Straight on, or the whole board across the lip
+  const line = Math.atan2(st.vx - spot.shoreDirX * sample.waveSpeed, st.vz - spot.shoreDirZ * sample.waveSpeed);
+  const off = wrapAngle(line - steer * 1.35 - st.yaw);
+  st.yawRate = clamp(off * 9, -9, 9);
+  st.yaw = wrapAngle(st.yaw + st.yawRate * dt);
+  st.carveLean = lerp(st.carveLean, 0.12 * Math.sin(st.grindTime * 5), Math.min(1, dt * 8));
+  st.rideScore += (30 + 25 * Math.abs(steer)) * dt;
 }
 
 /** Flight off the lip: the stick turns the board, it must point along the wave again before it touches the water. */
-function stepAir(st: SurfPhysicsState, sample: SurfSurfaceSample, spot: SurfBreakSpot, steer: number, dt: number): void {
+function stepAir(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSample, input: SurfPhysicsInput, steer: number, dt: number): void {
+  const { spot } = sim;
   const line = Math.atan2(
     spot.alongDirX * spot.peelDir * 0.85 + spot.shoreDirX * 0.53,
     spot.alongDirZ * spot.peelDir * 0.85 + spot.shoreDirZ * 0.53,
@@ -765,16 +938,41 @@ function stepAir(st: SurfPhysicsState, sample: SurfSurfaceSample, spot: SurfBrea
   const turn = Math.abs(steer) > 0.15 ? -steer * 7.4 * dt : off * Math.min(1, dt * 3.4);
   st.yaw = wrapAngle(st.yaw + turn);
   st.airYaw += turn;
+  const roll = input.roll ?? 0;
+  if (Math.abs(roll) > 0.15) st.flip += roll * 7.6 * dt;
+  else {
+    // The stick is free: the body stretches out, a roll that is nearly round finishes by itself
+    const rest = Math.round(st.flip / (Math.PI * 2)) * Math.PI * 2 - st.flip;
+    if (Math.abs(rest) < 1.7) st.flip += clamp(rest, -4.5 * dt, 4.5 * dt);
+  }
+  if (input.grab) {
+    if (st.grab !== input.grab) st.grab = input.grab;
+    st.grabTime += dt;
+  }
   st.carveLean = lerp(st.carveLean, steer * 0.5, Math.min(1, dt * 8));
   st.vy -= AIR_GRAVITY * dt;
   st.y += st.vy * dt;
   st.inBarrel = false;
   st.offWaveTimer = 0;
+  // Coming down on the edge with bent knees: grind it
+  if (st.vy < 0.5 && (input.crouch ?? 0) > 0.5 && !input.grab && Math.abs(Math.sin(st.flip / 2)) < 0.35 && sample.relDepth > -1.7 && sample.relDepth < 1.6 && sample.waveIndex >= 0) {
+    const w = sim.waves[sample.waveIndex]!;
+    if (st.y < SURF_WATER_Y + sim.lipHeight(w, sim.worldToLocal(st.x, st.z).along) + 0.35) {
+      const before = st.airPoints;
+      scoreAir(st);
+      const plain = st.airPoints;
+      if (startGrind(st, sim, sample)) {
+        if (st.airTurn || st.airFlips || st.grabTime > 0.25) st.rideScore += plain;
+        return;
+      }
+      st.airPoints = before;
+    }
+  }
   if (st.vy > 0 || st.y > sample.y) return;
   st.air = false;
   st.airCooldown = 0.5;
   st.y = sample.y;
-  if (Math.abs(wrapAngle(line - st.yaw)) > 1.25) {
+  if (Math.abs(wrapAngle(line - st.yaw)) > 1.25 || Math.abs(Math.sin(st.flip / 2)) > 0.5) {
     st.mode = "wipeout";
     st.wipeoutTimer = 1.3;
     st.score += Math.round(st.rideScore * 0.5);
@@ -782,13 +980,21 @@ function stepAir(st: SurfPhysicsState, sample: SurfSurfaceSample, spot: SurfBrea
     st.event = "wipeout";
     return;
   }
-  st.airTurn = Math.floor((Math.abs(st.airYaw) + 1.3) / (Math.PI * 2)) * 360;
   st.vy = 0;
-  st.airPoints = 90 + (st.airTurn / 360) * 140;
+  scoreAir(st);
+  st.flip = 0;
+  st.trim = Math.max(st.trim, 7);
+  // A little hop over flat water is no manoeuvre
+  if (st.weak || (!sample.onFace && st.airTurn === 0 && st.airFlips === 0)) return;
   st.airPoints = Math.round(st.airPoints * chainUp(st, "air"));
   st.rideScore += st.airPoints;
-  st.trim = Math.max(st.trim, 7);
   st.event = "air_land";
+}
+
+function scoreAir(st: SurfPhysicsState): void {
+  st.airTurn = Math.floor((Math.abs(st.airYaw) + 1.3) / (Math.PI * 2)) * 360;
+  st.airFlips = Math.round(Math.abs(st.flip) / (Math.PI * 2));
+  st.airPoints = 90 + (st.airTurn / 360) * 140 + st.airFlips * 220 + Math.min(1.6, st.grabTime) * 90;
 }
 
 interface SurferRig {
@@ -939,6 +1145,14 @@ export class SurfRide {
   private actionHeld = false;
   private actionPressed = false;
   private takeoffPressed = false;
+  /** Right stick: knees, ollie, grabs. The same as on skateboard and snowboard. */
+  private board: PadStick | null = null;
+  private readonly flick = new FlickStick();
+  private popNow = 0;
+  /** Seconds the space bar bends the knees, -1 = not pressed. */
+  private kneesAt = -1;
+  private grabKey: SurfGrab = "";
+  private boardEl: HTMLElement | null = null;
   private baseFov = 50;
   private calloutTimer = 0;
 
@@ -1182,8 +1396,22 @@ export class SurfRide {
     }
     // The turn up the wave goes on in the hand: only a new push of the stick spins the board in the air
     if (!p.air) this.airHeld = true;
-    else if (Math.abs(steer) < 0.2) this.airHeld = false;
-    if (p.air && this.airHeld) steer = 0;
+    else if (Math.abs(steer) < 0.2 && Math.abs(throttle) < 0.3) this.airHeld = false;
+    let roll = 0;
+    if (p.air) {
+      if (this.airHeld) steer = 0;
+      // Only a clear push up or down rolls, a spin never tips over by accident
+      else if (Math.abs(throttle) > 0.45 && Math.abs(throttle) > Math.abs(steer) * 1.2) {
+        roll = -throttle;
+        steer = 0;
+      }
+    }
+    if (this.kneesAt >= 0) this.kneesAt += cdt;
+    const surfing = p.mode === "surfing";
+    const crouch = surfing && (this.flick.knees || this.kneesAt >= 0) ? 1 : 0;
+    const grab = p.air ? this.grabKey || this.stickGrab() : "";
+    const pop = surfing ? this.popNow : 0;
+    this.popNow = 0;
     // Weight on the tail: slow down and let the tube catch up
     if (this.diveHeld && p.mode === "surfing" && !p.air) throttle = -1;
 
@@ -1204,6 +1432,10 @@ export class SurfRide {
         actionPressed: this.actionPressed,
         diveHeld: this.diveHeld,
         takeoff: this.takeoffPressed,
+        crouch,
+        pop,
+        grab,
+        roll,
       },
       cdt,
       isWaterAt,
@@ -1223,7 +1455,7 @@ export class SurfRide {
     } else if (p.event === "takeoff_missed") {
       this.showCallout("WELLE VERPASST — DRÜCK FRÜHER TAKE-OFF");
     } else if (p.event === "turn") {
-      const name = { "": "", top: "TOP-TURN", snap: "LIP-SNAP!", cutback: "CUTBACK!", air: "", tube: "" }[p.trick];
+      const name = { "": "", top: "TOP-TURN", snap: "LIP-SNAP!", cutback: "CUTBACK!", air: "", tube: "", grind: "" }[p.trick];
       this.showCallout(name + (p.chain > 1 ? " ×" + (1 + (p.chain - 1) * 0.25).toFixed(2).replace(/0$/, "").replace(".", ",") : "") + " +" + p.trickPoints);
       this.burstSpray(p.x, p.y + 0.25, p.z, p.trick === "top" ? 14 : 34, p.trick === "top" ? 3.2 : 5, this.fanX, this.fanZ);
       if (p.trick !== "top") playSfx("cash");
@@ -1253,8 +1485,24 @@ export class SurfRide {
       this.showCallout("AIR! ZUM LANDEN NACH VORN DREHEN");
       this.burstSpray(p.x, p.y + 0.2, p.z, 22, 3.4);
       playSfx("whoosh");
+    } else if (p.event === "ollie") {
+      this.burstSpray(p.x, p.y + 0.15, p.z, 12, 2.6);
+      playSfx("whoosh");
+    } else if (p.event === "grind") {
+      this.showCallout("GRIND AUF DER LIPPE!");
+      this.burstSpray(p.x, p.y + 0.1, p.z, 18, 3);
+      playSfx("whoosh");
+    } else if (p.event === "grind_end") {
+      this.showCallout("LIPPEN-GRIND " + p.grindTime.toFixed(1).replace(".", ",") + " s +" + p.trickPoints);
+      playSfx("cash");
+    } else if (p.event === "popup") {
+      this.burstSpray(p.x, p.y + 0.1, p.z, 6, 1.4);
+    } else if (p.event === "lie_down") {
+      this.showCallout("ZU WENIG KRAFT IN DER WELLE");
     } else if (p.event === "air_land") {
-      this.showCallout((p.airTurn ? p.airTurn + "-AIR" : "AIR") + " GELANDET! +" + p.airPoints);
+      const flips = p.airFlips ? (p.airFlips > 1 ? p.airFlips + "FACH-" : "") + "FLIP" : "";
+      const grabbed = p.grabTime > 0.25 && p.grab ? { indy: "INDY", melon: "MELON", nose: "NOSE-GRAB", tail: "TAIL-GRAB" }[p.grab] : "";
+      this.showCallout(([p.airTurn ? p.airTurn : "", flips, grabbed].filter(Boolean).join(" ") || "AIR") + " GELANDET! +" + p.airPoints);
       this.burstSpray(p.x, p.y + 0.2, p.z, 20, 3);
       playSfx("cash");
     } else if (p.event === "kickout") {
@@ -1266,6 +1514,8 @@ export class SurfRide {
     } else if (p.event === "wave_end") {
       this.showCallout("WELLE BEENDET — PADDLE WIEDER RAUS!");
     }
+
+    if (p.grind) this.burstSpray(p.x - Math.sin(p.yaw) * 0.5, p.y + 0.05, p.z - Math.cos(p.yaw) * 0.5, 3, 2.2);
 
     // Continuous carve spray when turning sharply at speed
     if (p.mode === "surfing" && !p.air && Math.abs(p.yawRate) > 1.1 && p.trim > 4.5) {
@@ -1306,7 +1556,9 @@ export class SurfRide {
     } else if (p.event === "barrel_exit") sportGoals.hit("tube");
     else if (p.event === "air_land") sportGoals.hit("air");
     else if (p.event === "dive_ok") sportGoals.hit("duck");
-    if (p.event === "turn" || p.event === "barrel_exit" || p.event === "air_land") sportGoals.hit("chain", p.chain);
+    else if (p.event === "grind_end") sportGoals.hit("lip");
+    if (p.event === "air_land" && p.airTurn > 0) sportGoals.hit("spin");
+    if (p.event === "turn" || p.event === "barrel_exit" || p.event === "air_land" || p.event === "grind_end") sportGoals.hit("chain", p.chain);
     sportGoals.points(p.score + p.rideScore);
   }
 
@@ -1327,9 +1579,9 @@ export class SurfRide {
 
     const wipeSpin = p.mode === "wipeout" ? Math.sin(p.wipeoutTimer * 10) * 0.85 : 0;
     rig.boardPivot.rotation.set(
-      p.air ? clamp(-p.vy * 0.09, -0.5, 0.5) : clamp(surfPitch, -0.68, 0.68) + (p.mode === "paddling" ? -0.06 + Math.sin(p.dive * Math.PI) * 0.5 : 0.04),
+      p.air ? clamp(-p.vy * 0.09, -0.5, 0.5) - p.flip : p.grind ? 0.03 : clamp(surfPitch, -0.68, 0.68) + (p.mode === "paddling" ? -0.06 + Math.sin(p.dive * Math.PI) * 0.5 : 0.04),
       0,
-      clamp(surfRoll - p.carveLean * 0.55 + wipeSpin, -0.95, 0.95),
+      p.air ? -p.carveLean * 0.4 : p.grind ? p.carveLean : clamp(surfRoll - p.carveLean * 0.55 + wipeSpin, -0.95, 0.95),
     );
 
     // Smoothly blend resident avatar between prone paddling (standBlend=0) and surf stance (standBlend=1)
@@ -1357,7 +1609,12 @@ export class SurfRide {
       roll: rig.boardPivot.rotation.z,
       speed: clamp(p.speed / 14, 0, 1),
       // Low stance in the pocket
-      throttle: p.inBarrel ? -1 : p.inPocket ? -0.6 : 0,
+      throttle: p.inBarrel || p.duck > 0.5 ? -1 : p.inPocket ? -0.6 : 0,
+      load: p.air ? 0 : p.duck,
+      grab: p.air ? p.grab || "none" : "none",
+      grinding: p.grind,
+      spinRate: p.air ? p.yawRate : 0,
+      vy: p.vy,
       aheadRise: p.inBarrel ? 0.9 : 0,
       airborne: p.air,
       stand: p.mode === "wipeout" ? 1 : sb,
@@ -1649,7 +1906,8 @@ export class SurfRide {
     const surfing = p.mode === "surfing";
     let words: (string | undefined)[];
     // On the wave the stick belongs to the board: up is where the surfer looks
-    if (surfing) words = ["Tempo", "Rechts", "Bremse", "Links"];
+    if (surfing && p.air) words = ["Frontflip", "Spin", "Backflip", "Spin"];
+    else if (surfing) words = ["Tempo", "Rechts", "Bremse", "Links"];
     else if (this.steersByPicture) {
       const quarter = (dx: number, dz: number): number => (Math.round(pictureAngle(cam, dx, dz) / (Math.PI / 2)) + 4) % 4;
       const sea = quarter(-spot.shoreDirX, -spot.shoreDirZ);
@@ -1682,7 +1940,7 @@ export class SurfRide {
         p.mode === "wipeout"
           ? "WIPEOUT"
           : p.mode === "surfing"
-            ? (p.air ? "AIR" : p.inBarrel ? "TUBE" : sample.inPocket ? "POCKET" : "SURFEN")
+            ? (p.air ? "AIR" : p.grind ? "GRIND" : p.inBarrel ? "TUBE" : sample.inPocket ? "POCKET" : "SURFEN")
             : p.dive > 0.3 ? "UNTER WASSER" : sample.onFace ? "WELLE DA!" : "PADDELN";
       this.modeChipEl.textContent = label;
       this.modeChipEl.dataset.state = p.mode === "surfing" && sample.inPocket ? "pocket" : p.mode;
@@ -1690,9 +1948,7 @@ export class SurfRide {
     // White water rolls at the paddler: now is the moment to go under
     const incoming = p.mode === "paddling" && this.guide.phase === "dive" && this.guide.eta < 2.2;
     if (this.diveBtnEl) {
-      this.diveBtnEl.hidden = p.mode === "wipeout";
-      const label = p.mode === "surfing" ? "Bremsen" : "Duckdive";
-      if (this.diveBtnEl.textContent !== label) this.diveBtnEl.textContent = label;
+      this.diveBtnEl.hidden = p.mode !== "paddling";
       this.diveBtnEl.dataset.now = incoming ? "on" : "off";
     }
     if (this.underEl) this.underEl.style.opacity = this.view === "ich" ? String(Math.round(p.dive * 80) / 100) : "0";
@@ -1706,6 +1962,7 @@ export class SurfRide {
       const label = p.mode === "surfing" ? "Kick-out" : "Paddel-Boost";
       if (this.actionBtnEl.textContent !== label) this.actionBtnEl.textContent = label;
     }
+    if (this.boardEl && this.boardEl.hidden !== (p.mode !== "surfing")) this.boardEl.hidden = p.mode !== "surfing";
     const up = this.takeoffBtnEl;
     if (up) {
       up.hidden = p.mode !== "paddling";
@@ -1751,7 +2008,7 @@ export class SurfRide {
       '  <span class="surf-guide-dial"><i class="surf-guide-from"></i><b data-role="gsec"></b></span>',
       '  <span class="surf-guide-text"><strong data-role="gtitle"></strong><small data-role="gnote"></small></span>',
       '</div>',
-      '<div class="sk-keys"><span><kbd>W A S D</kbd> lenken</span><span><kbd>Leertaste</kbd> Take-off, Kick-out</span><span><kbd>Umschalt</kbd> Duckdive, Bremse</span><span><kbd>C</kbd> Kamera</span></div>',
+      '<div class="sk-keys"><span><kbd>W A S D</kbd> lenken</span><span><kbd>Leertaste</kbd> Take-off, auf der Welle halten: Knie, loslassen: Ollie</span><span><kbd>Umschalt</kbd> Duckdive</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Flip</span><span><kbd>E</kbd> Grab</span><span><kbd>X</kbd> Kick-out</span><span><kbd>C</kbd> Kamera</span></div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
       '    <div class="wb-stick-base" data-role="stick" aria-label="Paddeln & Carven Joystick">',
@@ -1763,6 +2020,7 @@ export class SurfRide {
       '  <div class="wb-trick-pad">',
       '    <button type="button" class="wb-trick-btn surf-dive-btn" data-act="dive">Duckdive</button>',
       '    <button type="button" class="wb-trick-btn surf-action-btn" data-act="action">Paddel-Boost</button>',
+      '    <div class="sk-stick sk-tricks surf-board-stick" data-role="board" hidden aria-label="Tricks: nach unten ziehen für Knie, nach oben schnippen für Ollie"><i></i><span class="t">Ollie</span><span class="l">Melon</span><span class="r">Indy</span><span class="b">Knie</span></div>',
       '    <button type="button" class="wb-trick-btn wb-jump-btn surf-takeoff-btn" data-act="takeoff"><b>Take-off</b><i></i></button>',
       '  </div>',
       '</div>',
@@ -1800,6 +2058,17 @@ export class SurfRide {
     hud.querySelector('[data-act="cam"]')?.addEventListener("click", () => this.toggleCamera());
     hud.querySelector('[data-act="spot"]')?.addEventListener("click", () => this.nextSpot());
     hud.querySelector('[data-act="lineup"]')?.addEventListener("click", () => this.warpToLineup());
+    this.boardEl = hud.querySelector('[data-role="board"]');
+    this.board = new PadStick(this.boardEl!, () => {
+      const pad = this.board;
+      if (!pad) return;
+      if (pad.x === 0 && pad.y === 0) {
+        this.flick.reset();
+        return;
+      }
+      const pop = this.flick.move(pad.y, performance.now() / 1000);
+      if (pop !== null) this.popNow = pop;
+    });
     this.takeoffBtnEl = hud.querySelector('[data-act="takeoff"]');
     this.takeoffAt = -1;
     this.takeoffBtnEl?.addEventListener("pointerdown", (e) => {
@@ -1843,6 +2112,12 @@ export class SurfRide {
     this.calloutEl = null;
     this.camBtnEl = null;
     this.diveBtnEl = null;
+    this.board = null;
+    this.boardEl = null;
+    this.flick.reset();
+    this.popNow = 0;
+    this.kneesAt = -1;
+    this.grabKey = "";
     this.takeoffBtnEl = null;
     this.underEl = null;
     this.spotEl = null;
@@ -1877,6 +2152,13 @@ export class SurfRide {
       this.stickKnobEl.style.transform = "translate(-50%, -50%)";
     }
   };
+
+  /** In the air the side the right stick points to is where the hand goes. */
+  private stickGrab(): SurfGrab {
+    const pad = this.board;
+    if (!pad || Math.hypot(pad.x, pad.y) < 0.6) return "";
+    return Math.abs(pad.x) > Math.abs(pad.y) ? (pad.x > 0 ? "indy" : "melon") : pad.y > 0 ? "nose" : "tail";
+  }
 
   private updateStickFromEvent(e: PointerEvent): void {
     if (!this.stickBaseEl) return;
@@ -1916,10 +2198,22 @@ export class SurfRide {
         // One key for both: near the wave it stands up, elsewhere it paddles harder
         const g = this.guide;
         const p = this.phys;
-        if (p?.mode === "paddling" && (p.takeoffOpen || g.phase === "up" || (g.phase === "paddle" && g.eta < 0.7))) this.takeoffPressed = true;
+        if (p?.mode === "surfing") this.kneesAt = 0;
+        else if (p?.mode === "paddling" && (p.takeoffOpen || g.phase === "up" || (g.phase === "paddle" && g.eta < 0.7))) this.takeoffPressed = true;
         else this.actionPressed = true;
       }
       this.actionHeld = true;
+      return;
+    }
+    const hand = ({ KeyE: "indy", KeyL: "indy", KeyJ: "melon", KeyI: "nose", KeyK: "tail" } as Record<string, SurfGrab>)[e.code];
+    if (hand && this.phys?.mode === "surfing") {
+      e.preventDefault();
+      this.grabKey = hand;
+      return;
+    }
+    if (e.code === "KeyX" && !e.repeat && this.phys?.mode === "surfing") {
+      e.preventDefault();
+      this.actionPressed = true;
       return;
     }
     if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyE") {
@@ -1938,8 +2232,11 @@ export class SurfRide {
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     if (e.code === "Space") {
       this.actionHeld = false;
+      if (this.kneesAt >= 0) this.popNow = clamp(0.35 + this.kneesAt * 1.6, 0.35, 1);
+      this.kneesAt = -1;
       return;
     }
+    if (["KeyE", "KeyL", "KeyJ", "KeyI", "KeyK"].includes(e.code)) this.grabKey = "";
     if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyE") {
       this.diveHeld = false;
       return;

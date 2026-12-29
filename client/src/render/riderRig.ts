@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { RIDER_JOINTS } from "./avatarBuilder.ts";
 
-export type RiderGrab = "none" | "indy";
+export type RiderGrab = "none" | "indy" | "melon" | "nose" | "tail";
 export type RiderMode = "ride" | "seated" | "prone" | "crash";
 
 export interface RiderSignals {
@@ -271,7 +271,7 @@ export class RiderAnimator {
     const face = -this.opt.front; // +1: rider faces the board's +X side
     const toe = lean * face; // > 0 pressing the toe edge, < 0 sitting on the heel edge
     const noise = Math.sin(this.time * 2.1 + this.seed) * 0.5 + Math.sin(this.time * 3.7 + this.seed * 2) * 0.5;
-    const grab = s.grab === "indy" && s.airborne;
+    const grab = !!s.grab && s.grab !== "none" && s.airborne;
     const nose = this.opt.front * (s.switchStance ? -1 : 1); // avatar X direction that points where the ride goes
     const throttle = s.throttle ?? 0;
     this.nose = nose;
@@ -342,12 +342,12 @@ export class RiderAnimator {
     this.boardVel = newVel;
     const lean = Math.abs(s.lean);
     const ahead = clamp((s.aheadRise ?? 0) * k, -0.6, 0.6);
-    this.tuck.step(s.airborne ? (s.grab === "indy" ? 1 : s.flip ? 0.95 : Math.abs(s.spinRate ?? 0) > 1 ? 0.5 : 0.34) : 0, dt);
+    this.tuck.step(s.airborne ? (s.grab && s.grab !== "none" ? 1 : s.flip ? 0.95 : Math.abs(s.spinRate ?? 0) > 1 ? 0.5 : 0.34) : 0, dt);
     let target = top - 0.09 - lean * 0.06 - s.speed * 0.045 - (s.grinding ? 0.08 : 0) - (s.throttle && s.throttle < 0 ? -s.throttle * 0.07 : 0) - (s.load ?? 0) * 0.15 - (s.push !== undefined ? 0.05 + 0.07 * Math.sin(Math.PI * clamp((s.push - 0.12) / 0.6, 0, 1)) : 0);
     if (s.airborne) {
       // Legs reach for the ground shortly before touch down
       const falling = clamp(-(s.vy ?? 0) / 9, 0, 1);
-      target = top - 0.06 - this.tuck.x * 0.24 * (s.grab === "indy" || s.flip ? 1 : 1 - falling * 0.75);
+      target = top - 0.06 - this.tuck.x * 0.24 * ((s.grab && s.grab !== "none") || s.flip ? 1 : 1 - falling * 0.75);
     } else {
       // Bend before a bump, stretch before a dip
       target -= clamp(ahead * 0.55, -0.05, 0.14);
@@ -389,7 +389,7 @@ export class RiderAnimator {
       const origin = this.t2.set(leg.side * J.hipX, J.hipY - J.hipsY, 0);
       // Knees go forward and slightly out over the toes
       const turn = this.nose * W * STRIDE_TURN;
-      const out = leg.side * (0.42 + (s.grab === "indy" ? 0.35 : 0)) * (1 - W * 0.8);
+      const out = leg.side * (0.42 + (s.grab && s.grab !== "none" ? 0.35 : 0)) * (1 - W * 0.8);
       this.pole.set(out * Math.cos(turn) + Math.sin(turn), 0.1, Math.cos(turn) - out * Math.sin(turn)).applyQuaternion(this.q1);
       solveLimb(leg.hip, leg.knee, origin, foot, this.pole, J.thigh, J.shin);
       // Sole flat on the board with a small duck angle

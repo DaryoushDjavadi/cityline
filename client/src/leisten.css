@@ -1751,3 +1751,10 @@ body[data-sonar="on"] :is(#dock, #rail) { opacity: 0; visibility: hidden; transi
   .pk-staff .stf-hire h4 { display: none; }
   .pk-staff .stf-hire-btn, .pk-staff .stf-hire-btn.stf-ranger-row { min-height: 44px; padding: 4px 8px; }
 }
+
+/* Surfing: right stick like on skateboard and snowboard */
+.surf-hud .surf-board-stick { display: none; }
+@media (pointer: coarse) {
+  .surf-hud .surf-board-stick:not([hidden]) { display: block; }
+  .surf-hud .surf-board-stick .l, .surf-hud .surf-board-stick .r { top: 50%; transform: translateY(-50%); }
+}

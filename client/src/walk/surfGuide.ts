@@ -41,6 +41,8 @@ const PADDLE_LEAD = 2;
 const PADDLE_SPEED = 5;
 /** The face starts to lift this far in front of the crest. */
 const FACE = 3;
+/** And here the surfer begins to feel it. */
+const LIFT = 4.3;
 /** White water reaches further ahead. */
 const FOAM = 5.6;
 /** Share of a wave's way where the take-off spot lies: just when it starts to break. */
@@ -69,7 +71,7 @@ export function readSurfGuide(out: SurfGuide, sim: SurfWaveSim, x: number, z: nu
     if (!w.active) continue;
     const gap = me.depth - sim.crestDepth(w, me.along);
     const wide = Math.max(1, faceWidth(w.peakHeight) / 1.4);
-    const at = w.progress + (gap - FACE * wide) / spot.zoneDepth;
+    const at = w.progress + (gap - LIFT * wide) / spot.zoneDepth;
     let eta = sim.secondsTo(w, at);
     if (gap > -1 && eta < hitEta && at > -0.04 && at < 0.86) {
       const ahead = (me.along - sim.peelAt(w, at)) * spot.peelDir;
@@ -117,9 +119,14 @@ export function readSurfGuide(out: SurfGuide, sim: SurfWaveSim, x: number, z: nu
   out.wave = hit;
   out.eta = Math.max(hitEta === -1 ? -1 : 0, Number.isFinite(hitEta) ? hitEta : -1);
   if (out.phase === "go" || out.phase === "far") {
-    const d = Math.max(0.001, out.dist);
-    out.goX = (s.x - x) / d;
-    out.goZ = (s.z - z) / d;
+    // From the far end the straight line runs through all the white water: paddle out first, then along behind the break
+    const goal = sim.worldToLocal(s.x, s.z);
+    const outside = -spot.zoneDepth * 0.56;
+    const detour = me.along * spot.peelDir > spot.zoneLength * 0.3 && me.depth > outside;
+    const to = detour ? sim.localToWorld(me.along + (goal.along - me.along) * 0.12, outside - 8) : s;
+    const d = Math.max(0.001, Math.hypot(to.x - x, to.z - z));
+    out.goX = (to.x - x) / d;
+    out.goZ = (to.z - z) / d;
   } else if (out.phase === "dive") {
     out.goX = -spot.shoreDirX;
     out.goZ = -spot.shoreDirZ;
