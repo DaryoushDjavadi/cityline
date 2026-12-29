@@ -156,3 +156,15 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
   .run-build .sk-piece-acts { grid-column: 1 / -1; }
   .run-build .sk-piece-name span { display: none; }
 }
+
+/* Parkour zu Fuß: Sprung-Stick rechts, Trickzeile oben */
+.walk-tricks { display: none; position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(108px + env(safe-area-inset-bottom)); width: 112px; height: 112px; }
+.walk-tricks i { transform: translate(calc(var(--x, 0) * 34px), calc(var(--y, 0) * 34px)); }
+@media (pointer: coarse) { .walk-tricks { display: block; } }
+.pk-combo { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; max-width: calc(100vw - 32px); color: #fff; text-shadow: 0 2px 6px rgb(40 28 36 / 0.85); text-align: center; }
+.pk-combo[hidden] { display: none; }
+.pk-combo b { font: 700 34px/1 var(--cl-sign); color: var(--ls-gelb); }
+.pk-combo span { font: 700 17px/1.25 var(--cl-text); }
+.pk-combo.lost { opacity: 0.5; text-decoration: line-through; }
+/* Bauen und Springen zugleich geht nicht: offen gehört der Platz den Kacheln */
+body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }

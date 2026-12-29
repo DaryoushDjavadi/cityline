@@ -45,6 +45,7 @@ import { createHud, type InspectStat, type InspectTrade, type LobbyPlayerCard, t
 import { playSfx, setAudioMode, unlockAudio, updateAudioScene, updateRideAudio } from "../audio/sfx.ts";
 import { sampleAudioScene } from "../audio/scene.ts";
 import { bindAudioControls } from "../ui/audioPanel.ts";
+import { mountEyeSetting } from "../walk/eyeCam.ts";
 import { CityLife } from "../ui/cityLife.ts";
 import { splashCovers } from "../ui/splash.ts";
 import { BugReporter, type BugScene } from "../ui/bugReporter.ts";
@@ -401,6 +402,9 @@ import {
   type WelcomePayload, type SpeedClock, CITY_WALK_SPEED,
   WALK_EYE,
   cityBlocked,
+  cityPointBlocked,
+  isBridge,
+  TERRAIN_WATER_LEVEL,
   useDrawnSolids,
   cityGroundY,
   cityStart,
@@ -1363,6 +1367,22 @@ export class Game {
         this.camera.setWalkPose(x, y, z, yaw, pitch);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
+      parkour: {
+        ground: (x, z) => {
+          const y = streetY(this.city, x, z);
+          return y < TERRAIN_WATER_LEVEL ? TERRAIN_WATER_LEVEL : y;
+        },
+        top: (x, z) => this.solids.roofAt(x, z),
+        blocked: (x, z) => cityPointBlocked(this.city, x, z),
+        water: (x, z) => {
+          const cell = worldToCell(this.city, x, z);
+          if (!cell) return true;
+          const index = cellIndex(this.city, cell.x, cell.y);
+          return isWater(this.city, index) && !isBridge(this.city, index);
+        },
+      },
+      camera: () => this.camera.camera,
+      onShow: (x, z) => this.view.applaud(x, z),
       pick: (clientX, clientY) => this.walkAct(clientX, clientY),
       escape: () => this.walkEscape(),
       onCallPitbike: () => this.startCityPitbike(),
@@ -1581,6 +1601,7 @@ export class Game {
       brawlLeave: () => this.socket?.emit("brawlLeave"),
     });
     bindAudioControls();
+    mountEyeSetting();
     this.bindInput();
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -2587,7 +2608,7 @@ export class Game {
       this.pitbikeRide.active ? { ...this.pitbikeRide.place, wide: 0.6, foot: false }
         : this.skateRide.active ? { x: this.skateRide.body.x, z: this.skateRide.body.z, wide: 0.4, foot: false }
         : this.excavatorRide.active ? { x: this.excavatorRide.state.x, z: this.excavatorRide.state.z, wide: 1.7, foot: false }
-        : this.walk.active ? { x: this.walk.x, z: this.walk.z, wide: 0.35, foot: true }
+        : this.walk.active && !this.walk.high ? { x: this.walk.x, z: this.walk.z, wide: 0.35, foot: true }
         : null,
       dt,
     );
@@ -3006,6 +3027,7 @@ export class Game {
       avatar: profile?.avatar,
       playerId: this.playerId ?? "local",
       playerName: profile?.name ?? "Spieler",
+      onShow: (px, pz) => this.view.applaud(px, pz),
       onPose: (pose) => {
         if (this.socket?.connected) this.socket.emit("snowboard", { ...pose, board: sportGoals.worn });
       },
@@ -6448,7 +6470,7 @@ export class Game {
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
       else if (this.surfRide.active) pose = this.surfRide.pose;
       else if (this.pitbikeRide.active) pose = this.pitbikeRide.pose;
-      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, yaw: this.walk.facing, gear: "walk" };
+      else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, ...this.walk.move, gear: "walk" };
       else if (this.looksFromAbove) pose = { ...flat, ...this.angelPlace(), gear: "angel" };
     }
     if (!pose) {

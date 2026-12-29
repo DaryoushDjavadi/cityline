@@ -13,6 +13,7 @@ import { sportGoals } from "./sportGoals.ts";
 import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import { eyeFlip, eyeRoll } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { buildPitbikeCockpit, buildPitbikeGroup, type PitbikeCockpitRig, type PitbikeRig } from "../render/pitbikeModel.ts";
 import { PitbikeAir, Wheelie } from "./pitbikeAir.ts";
@@ -671,8 +672,8 @@ export class PitbikeRide {
       cam.position.set(this.x + fx * 0.10, eyeY, this.z + fz * 0.10);
       // Bike forward is +Z at yaw=0; camera looks down -Z, so base camera yaw = this.yaw + Math.PI
       const camYaw = this.yaw + Math.PI;
-      const basePitch = this.airborne ? -this.air.pitch : (g.slopePitch * 0.65 - 0.05 + this.wheelie.angle * 0.8);
-      const camRoll = -this.lean * 0.42 - whip * 0.18 - this.crashSide * fallen * 0.7;
+      const basePitch = this.airborne ? -eyeFlip(this.air.pitch) : (g.slopePitch * 0.65 - 0.05 + this.wheelie.angle * 0.8);
+      const camRoll = eyeRoll(-this.lean * 0.42 - whip * 0.18 - this.crashSide * fallen * 0.7);
       this.yawQ.setFromAxisAngle(this.axisY, camYaw);
       this.pitchQ.setFromAxisAngle(this.axisX, basePitch);
       this.rollQ.setFromAxisAngle(this.axisZ, camRoll);

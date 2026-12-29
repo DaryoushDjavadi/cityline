@@ -5,6 +5,7 @@ import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import { EyeCam, eyeRoll } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import {
   CELL_SIZE,
@@ -310,6 +311,7 @@ export class SnowboardRide {
   private noSnowHintCooldown = 0;
 
   // Camera
+  private readonly eyes = new EyeCam();
   private readonly boardViews = new RideViews<BoardView>("cityline-snowcam", [
     { id: "hinten", name: "Dahinter" },
     { id: "weit", name: "Weit weg" },
@@ -2187,7 +2189,11 @@ export class SnowboardRide {
       const flat = Math.cos(tilt);
       this.camLook.set(camera.position.x + Math.sin(dir) * flat, camera.position.y + Math.sin(tilt), camera.position.z + Math.cos(dir) * flat);
       camera.lookAt(this.camLook);
-      if (!seat) camera.rotateZ(-this.carveRoll * 0.35);
+      if (seat) this.eyes.reset();
+      else {
+        camera.rotateZ(-eyeRoll(this.carveRoll) * 0.35);
+        this.eyes.apply(camera, dt, this.camPivot.set(this.x, this.y + 1.15, this.z), this.yaw, { turn: this.airborne ? this.spin.angle : 0, flip: this.airborne ? -this.flip.angle : 0, roll: 0 });
+      }
       const fov = Math.min(100, (seat ? 66 : 70 + Math.min(12, this.speed * 0.35)) * cam.zoom);
       camera.fov += (fov - camera.fov) * (this.camInit ? Math.min(1, dt * 8) : 1);
       this.camInit = true;

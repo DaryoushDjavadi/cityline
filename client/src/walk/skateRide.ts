@@ -6,6 +6,7 @@ import { streetGround, streetY } from "../render/roadTiles.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
+import { EyeCam } from "./eyeCam.ts";
 import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { playSfx, updateSnowboardAudio } from "../audio/sfx.ts";
 import { makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
@@ -30,6 +31,8 @@ export interface SkateStart {
   onPose?: (pose: SnowboardPosePayload) => void;
   onDismount?: (x: number, z: number, yaw: number) => void;
   onStop?: () => void;
+  /** Points banked: people around may cheer. */
+  onShow?: (x: number, z: number) => void;
   street?: StreetProps;
 }
 
@@ -142,6 +145,7 @@ export class SkateRide {
   private readonly held = new Set<string>();
   private padButtons = 0;
   private script: Partial<SkateInput> | null = null;
+  private readonly eyes = new EyeCam();
   private readonly views = new RideViews<View>("cityline-skate-cam", [
     { id: "hinten", name: "Hinten" },
     { id: "tief", name: "Tief" },
@@ -450,6 +454,7 @@ export class SkateRide {
 
   private bank(won: number): void {
     if (won <= 0) return;
+    if (won >= 300) this.opts.onShow?.(this.body.x, this.body.z);
     this.combo.best = Math.max(this.combo.best, won);
     const record = won > this.best && won >= 500;
     if (won > this.best) {
@@ -492,6 +497,8 @@ export class SkateRide {
       camera.position.set(b.x, b.y + 1.62 * SKATE_SCALE, b.z);
       const tilt = Math.max(-1.2, Math.min(1.1, -0.22 + cam.lift));
       camera.lookAt(camera.position.x + Math.sin(dir) * Math.cos(tilt), camera.position.y + Math.sin(tilt), camera.position.z + Math.cos(dir) * Math.cos(tilt));
+      this.eyes.apply(camera, dt, this.pivot.set(b.x, b.y + 0.9 * SKATE_SCALE, b.z), b.yaw, { turn: b.mode === "air" ? b.spin.angle : 0, flip: 0, roll: 0 });
+      this.eyes.tilt(camera, this.pivot.set(b.x, b.y, b.z), this.figure!.up);
       camera.fov += (Math.min(100, 78 * cam.zoom) - camera.fov) * (cut ? 1 : Math.min(1, dt * 8));
       camera.updateProjectionMatrix();
       this.figure!.figure.visible = false;

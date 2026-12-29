@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.258.0",
+    at: "29. Dez 2026, 06:14 Uhr",
+    title: "Parkour und eine Kamera, die mitdreht",
+    items: [
+      "Zu Fuß springen: Leertaste oder der neue Sprung-Stick, länger halten springt höher.",
+      "In der Luft Saltos und Schrauben. Gut getimt abrollen, dann tun auch hohe Sprünge nicht weh.",
+      "Gegen eine Wand laufen klettert langsam hoch, im Takt springen klettert viel schneller. Dächer sind begehbar, von Dach zu Dach gibt Punkte.",
+      "Rennend geht es über Mäuerchen einfach drüber, schräg an Wänden entlang läuft man ein Stück an der Wand.",
+      "Freunde sehen jede Bewegung.",
+      "Erste Person dreht jetzt bei Tricks mit: Parkour, Skateboard, Snowboard, Wakeboard, Surfen und Pitbike. Stärke unter Einstellungen: Voll, Sanft oder Ruhig.",
+      "Bewohner in der Nähe bleiben stehen und jubeln, wenn dir ein Trick gelingt.",
+    ],
+  },
+  {
     version: "0.257.0",
     at: "29. Dez 2026, 05:54 Uhr",
     title: "Rampen in der ganzen Stadt",

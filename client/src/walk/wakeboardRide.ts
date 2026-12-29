@@ -15,6 +15,7 @@ import { RideCam } from "./rideCam.ts";
 import { buildBoardModel } from "../render/boardModel.ts";
 import { restBoard } from "./snowTerrain.ts";
 import * as THREE from "three";
+import { EyeCam } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import type { CityState } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
@@ -730,6 +731,7 @@ export class WakeboardRide {
 
   /** Wide enough in first person to see hands, board and the wake on both sides. */
   private eyeFov = 86;
+  private readonly eyes = new EyeCam();
   private baseFov = 50;
 
   private applyFov(blend: number): void {
@@ -1616,6 +1618,10 @@ export class WakeboardRide {
     this.camPos.y = Math.max(this.camPos.y, WAKE_WATER_Y + this.swellAt(this.camPos.x, this.camPos.z) + 0.7);
     host.camera.position.copy(this.camPos);
     host.camera.lookAt(this.camLook);
+    if (this.camMode === "1p" && this.crew.role !== "driver") {
+      const up = this.airborne && !this.wipedOut;
+      this.eyes.apply(host.camera, dt, this.camPivot.set(this.riderX, this.riderY + 0.95, this.riderZ), this.boardYaw, { turn: up ? this.spin.angle : 0, flip: up ? this.trickFlipPitch : 0, roll: this.edgeRoll * 0.3 });
+    } else this.eyes.reset();
     this.applyFov(Math.min(1, dt * 8));
   }
 

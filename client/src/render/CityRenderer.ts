@@ -4701,6 +4701,18 @@ gl_Position = projectionMatrix * mvPosition;`,
     return false;
   }
 
+  /** Somebody landed a trick here: people nearby stop, look and cheer. */
+  applaud(x: number, z: number): void {
+    if (this.rainyWalk) return;
+    for (const ped of this.pedestrians) {
+      if (ped.gone || ped.crossing || ped.runner || ped.leaving || ped.with !== undefined || ped.visit || (ped.leap ?? 0) > 0) continue;
+      if (Math.hypot(ped.x - x, ped.z - z) > 18 || ped.waypoints?.[0]?.cross) continue;
+      ped.mood = "greet";
+      ped.wait = 2.2 + (Math.abs(hashCode(ped.id)) % 10) / 8;
+      ped.waitYaw = Math.atan2(x - ped.x, z - ped.z);
+    }
+  }
+
   /** Two people who know each other stop on the same sidewalk and talk for a moment. */
   private tryChat(ped: Pedestrian, other: Pedestrian): boolean {
     if (this.rainyWalk || (ped.chatRest ?? 0) > 0 || (other.chatRest ?? 0) > 0) return false;
