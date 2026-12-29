@@ -3,12 +3,15 @@
  * models themselves, cut at body height. Lawns, drives, runways and gaps between houses stay free.
  */
 import type * as THREE from "three";
-import { CELL_SIZE } from "../../../shared/src/index.ts";
+import { CELL_SIZE, type SkateLine } from "../../../shared/src/index.ts";
 
-/** Lower things are stepped over, higher ones passed below (world units). */
-const STEP_OVER = 0.5;
-/** Leaves and awnings above the chest give way. */
-const HEAD = 1.3;
+/** Everything lower is ground, up to the next one a walker steps over it (world units). */
+const LOW = 0.2;
+export const STEP_OVER = 0.5;
+/** Kerbs and garden borders are rolled over, otherwise nobody gets onto a car park. */
+const KERB = 0.42;
+/** Leaves and awnings above the chest give way. A number that a Float32Array keeps exactly. */
+export const HEAD = 1.25;
 /** Of a low garden tree only the trunk counts. */
 const TRUNK = 0.7;
 /** Width of a square of the outline. */
@@ -25,28 +28,32 @@ export interface SolidMesh {
   building?: boolean;
 }
 
-/** Squares of a model that are solid between two heights; enclosed rooms count as solid. */
+/** Edge a board can slide on, in the measures of the model. */
+export type ModelEdge = readonly [ax: number, az: number, bx: number, bz: number, y: number];
+
+/** How high the model stands on every square, HEAD where nobody gets over it; enclosed rooms count as that high. */
 export interface Outline {
   x0: number;
   z0: number;
   size: number;
   cols: number;
   rows: number;
-  solid: Uint8Array;
+  /** World units above the foot of the model. */
+  top: Float32Array;
 }
 
 export function modelOutline(geometry: THREE.BufferGeometry, scale = 1, trunk = false): Outline {
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const box = geometry.boundingBox!;
   const size = SQUARE / scale;
-  const low = STEP_OVER / scale;
+  const low = LOW / scale;
   const high = (trunk ? TRUNK : HEAD) / scale;
   // One free square all around, so the flood below reaches every side
   const x0 = box.min.x - size * 1.5;
   const z0 = box.min.z - size * 1.5;
   const cols = Math.max(1, Math.ceil((box.max.x - x0) / size) + 2);
   const rows = Math.max(1, Math.ceil((box.max.z - z0) / size) + 2);
-  const solid = new Uint8Array(cols * rows);
+  const top = new Float32Array(cols * rows);
   const pos = geometry.getAttribute("position");
   const index = geometry.getIndex();
   const count = index ? index.count : pos.count;
@@ -67,8 +74,10 @@ export function modelOutline(geometry: THREE.BufferGeometry, scale = 1, trunk = 
     }
     poly = next;
   };
-  const mark = (x: number, z: number): void => {
-    solid[Math.floor((z - z0) / size) * cols + Math.floor((x - x0) / size)] = 1;
+  const mark = (x: number, y: number, z: number): void => {
+    const at = Math.floor((z - z0) / size) * cols + Math.floor((x - x0) / size);
+    const up = y >= high - 1e-4 ? HEAD : y * scale;
+    if (up > top[at]!) top[at] = up;
   };
   for (let t = 0; t + 2 < count; t += 3) {
     poly = [];
@@ -86,9 +95,9 @@ export function modelOutline(geometry: THREE.BufferGeometry, scale = 1, trunk = 
     if (poly.length >= 3) cut(high, false);
     // Walk the outline of the piece; flat pieces are filled fan by fan
     for (let i = 3; i + 5 < poly.length; i += 3) {
-      const [ax, az, bx, bz, cx, cz] = [poly[0]!, poly[2]!, poly[i]!, poly[i + 2]!, poly[i + 3]!, poly[i + 5]!];
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = [poly[0]!, poly[1]!, poly[2]!, poly[i]!, poly[i + 1]!, poly[i + 2]!, poly[i + 3]!, poly[i + 4]!, poly[i + 5]!];
       const n = Math.max(1, Math.ceil(Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - ax, cz - az), Math.hypot(cx - bx, cz - bz)) / (size * 0.6)));
-      for (let u = 0; u <= n; u += 1) for (let w = 0; w <= n - u; w += 1) mark(ax + ((bx - ax) * u + (cx - ax) * w) / n, az + ((bz - az) * u + (cz - az) * w) / n);
+      for (let u = 0; u <= n; u += 1) for (let w = 0; w <= n - u; w += 1) mark(ax + ((bx - ax) * u + (cx - ax) * w) / n, ay + ((by - ay) * u + (cy - ay) * w) / n, az + ((bz - az) * u + (cz - az) * w) / n);
     }
   }
   // Whatever cannot be reached from outside is the inside of a building
@@ -99,18 +108,70 @@ export function modelOutline(geometry: THREE.BufferGeometry, scale = 1, trunk = 
     const at = stack.pop()!;
     const cx = at % cols;
     for (const next of [cx > 0 ? at - 1 : -1, cx < cols - 1 ? at + 1 : -1, at - cols, at + cols]) {
-      if (next < 0 || next >= free.length || free[next] || solid[next]) continue;
+      if (next < 0 || next >= free.length || free[next] || top[next]! > STEP_OVER) continue;
       free[next] = 1;
       stack.push(next);
     }
   }
-  for (let i = 0; i < solid.length; i += 1) solid[i] = free[i] ? 0 : 1;
-  return { x0, z0, size, cols, rows, solid };
+  for (let i = 0; i < top.length; i += 1) if (!free[i] && top[i]! <= STEP_OVER) top[i] = HEAD;
+  return { x0, z0, size, cols, rows, top };
+}
+
+/** Straight borders of level tops at board height: benches, low walls, tables, planters. */
+export function modelEdges(geometry: THREE.BufferGeometry, outline: Outline): ModelEdge[] {
+  const pos = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  const count = index ? index.count : pos.count;
+  const seen = new Map<string, { edge: ModelEdge; times: number }>();
+  const name = (x: number, z: number): string => `${Math.round(x * 50)},${Math.round(z * 50)}`;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k)) as [number, number, number];
+    const y = pos.getY(a);
+    if (y < 0.28 || y > 1.15 || Math.abs(pos.getY(b) - y) > 0.01 || Math.abs(pos.getY(c) - y) > 0.01) continue;
+    // Looking up, not the underside
+    if ((pos.getZ(b) - pos.getZ(a)) * (pos.getX(c) - pos.getX(a)) - (pos.getX(b) - pos.getX(a)) * (pos.getZ(c) - pos.getZ(a)) <= 1e-5) continue;
+    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+      const edge: ModelEdge = [pos.getX(p), pos.getZ(p), pos.getX(q), pos.getZ(q), y];
+      const ends = [name(edge[0], edge[1]), name(edge[2], edge[3])].sort();
+      const key = `${ends[0]}|${ends[1]}|${Math.round(y * 50)}`;
+      const known = seen.get(key);
+      if (known) known.times += 1;
+      else seen.set(key, { edge, times: 1 });
+    }
+  }
+  const over = (x: number, z: number): boolean => (outline.top[Math.floor((z - outline.z0) / outline.size) * outline.cols + Math.floor((x - outline.x0) / outline.size)] ?? 0) >= HEAD;
+  /** Room for a rider along the edge: no wall right beside it. */
+  const reachable = ([ax, az, bx, bz]: ModelEdge): boolean => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const [sx, sz] = [-(bz - az) / len, (bx - ax) / len];
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) for (const side of [-0.45, -0.2, 0, 0.2, 0.45]) {
+      if (over(ax + (bx - ax) * t + sx * side, az + (bz - az) * t + sz * side)) return false;
+    }
+    return true;
+  };
+  const long = [...seen.values()].filter(({ edge, edge: [ax, az, bx, bz], times }) => times === 1 && Math.hypot(bx - ax, bz - az) >= 1.4 && reachable(edge))
+    .map(({ edge }) => edge).sort((p, q) => Math.hypot(q[2] - q[0], q[3] - q[1]) - Math.hypot(p[2] - p[0], p[3] - p[1]));
+  // Slats side by side are one edge, the higher one counts
+  const out: ModelEdge[] = [];
+  for (const edge of long) {
+    const [ax, az, bx, bz, y] = edge;
+    const len = Math.hypot(bx - ax, bz - az);
+    const same = out.some((o) => {
+      const l = Math.hypot(o[2] - o[0], o[3] - o[1]);
+      const [ux, uz] = [(o[2] - o[0]) / l, (o[3] - o[1]) / l];
+      if (Math.abs(((bx - ax) * ux + (bz - az) * uz) / len) < 0.98 || Math.abs(o[4] - y) > 0.35) return false;
+      const [mx, mz] = [(ax + bx) / 2 - o[0], (az + bz) / 2 - o[1]];
+      return Math.abs(mx * uz - mz * ux) < 0.3 && mx * ux + mz * uz > 0 && mx * ux + mz * uz < l;
+    });
+    if (!same) out.push(edge);
+  }
+  return out;
 }
 
 interface Standing {
   of: SolidMesh;
   x: number;
+  y: number;
   z: number;
   /** World to model, turn and size in one: the two axes of the model. */
   xx: number;
@@ -120,7 +181,11 @@ interface Standing {
 }
 
 export class CitySolids {
+  /** Things up to this height do not stop anybody: a walker steps over them, a skateboard rides on or against them. */
+  step = STEP_OVER;
   private readonly outlines = new WeakMap<THREE.BufferGeometry, Outline>();
+  private readonly edges = new WeakMap<THREE.BufferGeometry, ModelEdge[]>();
+  private readonly nearLines = new Map<number, SkateLine[]>();
   private readonly cells = new Map<number, Standing[]>();
   private stamp = "";
   private lookedAt = -Infinity;
@@ -138,6 +203,7 @@ export class CitySolids {
     if (stamp === this.stamp) return;
     this.stamp = stamp;
     this.cells.clear();
+    this.nearLines.clear();
     for (const of of meshes) {
       const { mesh } = of;
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
@@ -150,7 +216,7 @@ export class CitySolids {
         const wide = xx * xx + xz * xz;
         const deep = zx * zx + zz * zz;
         if (wide < 1e-6 || deep < 1e-6) continue;
-        const entry: Standing = { of, x, z, xx: xx / wide, xz: xz / wide, zx: zx / deep, zz: zz / deep };
+        const entry: Standing = { of, x, y: m[o + 13]!, z, xx: xx / wide, xz: xz / wide, zx: zx / deep, zz: zz / deep };
         let [left, right, back, front] = [Infinity, -Infinity, Infinity, -Infinity];
         if (round > 0) {
           const r = round * Math.sqrt(wide);
@@ -186,15 +252,69 @@ export class CitySolids {
         if (Math.hypot((x - ox) * xx + (z - oz) * xz, (x - ox) * zx + (z - oz) * zz) < of.round) return true;
         continue;
       }
-      const geometry = of.mesh.geometry;
-      let outline = this.outlines.get(geometry);
-      if (!outline) this.outlines.set(geometry, (outline = modelOutline(geometry, of.scale, of.trunk)));
+      const outline = this.outline(of);
       const dx = x - ox;
       const dz = z - oz;
       const u = Math.floor((dx * xx + dz * xz - outline.x0) / outline.size);
       const v = Math.floor((dx * zx + dz * zz - outline.z0) / outline.size);
-      if (u >= 0 && v >= 0 && u < outline.cols && v < outline.rows && outline.solid[v * outline.cols + u]) return true;
+      if (u >= 0 && v >= 0 && u < outline.cols && v < outline.rows && outline.top[v * outline.cols + u]! > this.step) return true;
     }
     return known ? false : null;
+  }
+
+  private outline(of: SolidMesh): Outline {
+    const geometry = of.mesh.geometry;
+    let outline = this.outlines.get(geometry);
+    if (!outline) this.outlines.set(geometry, (outline = modelOutline(geometry, of.scale, of.trunk)));
+    return outline;
+  }
+
+  /** World height of the bench, wall or box at a point, -Infinity where there is none low enough to ride on. */
+  topAt(x: number, z: number): number {
+    this.refresh();
+    let best = -Infinity;
+    for (const { of, x: ox, y, z: oz, xx, xz, zx, zz } of this.cells.get(Math.floor(x / CELL_SIZE) * 4096 + Math.floor(z / CELL_SIZE)) ?? []) {
+      if (of.round) continue;
+      const outline = this.outline(of);
+      const dx = x - ox;
+      const dz = z - oz;
+      const u = Math.floor((dx * xx + dz * xz - outline.x0) / outline.size);
+      const v = Math.floor((dx * zx + dz * zz - outline.z0) / outline.size);
+      if (u < 0 || v < 0 || u >= outline.cols || v >= outline.rows) continue;
+      const top = outline.top[v * outline.cols + u]!;
+      if (top > KERB && top < HEAD) best = Math.max(best, y + top);
+    }
+    return best;
+  }
+
+  /** Edges to grind around a point: its own cell and the eight next to it. */
+  linesNear(x: number, z: number): SkateLine[] {
+    this.refresh();
+    const [cx, cz] = [Math.floor(x / CELL_SIZE), Math.floor(z / CELL_SIZE)];
+    const key = cx * 4096 + cz;
+    let lines = this.nearLines.get(key);
+    if (lines) return lines;
+    lines = [];
+    const done = new Set<Standing>();
+    for (let i = -1; i <= 1; i += 1) for (let j = -1; j <= 1; j += 1) {
+      for (const at of this.cells.get((cx + i) * 4096 + cz + j) ?? []) {
+        if (at.of.round || at.of.trunk || done.has(at)) continue;
+        done.add(at);
+        const geometry = at.of.mesh.geometry;
+        let edges = this.edges.get(geometry);
+        if (!edges) this.edges.set(geometry, (edges = modelEdges(geometry, this.outline(at.of))));
+        // Back from the divided axes to the drawn ones
+        const wide = at.xx * at.xx + at.xz * at.xz;
+        const deep = at.zx * at.zx + at.zz * at.zz;
+        const out = (px: number, pz: number): [number, number] => [at.x + (px * at.xx) / wide + (pz * at.zx) / deep, at.z + (px * at.xz) / wide + (pz * at.zz) / deep];
+        for (const [ax, az, bx, bz, y] of edges) {
+          const a = out(ax, az);
+          const b = out(bx, bz);
+          lines.push({ ax: a[0], ay: at.y + y, az: a[1], bx: b[0], by: at.y + y, bz: b[1] });
+        }
+      }
+    }
+    this.nearLines.set(key, lines);
+    return lines;
   }
 }

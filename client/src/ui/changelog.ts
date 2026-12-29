@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.256.0",
+    at: "29. Dez 2026, 05:20 Uhr",
+    title: "Freie Wege und Street-Skaten",
+    items: [
+      "Unsichtbare Wände sind weg: Du kommst aufs Rollfeld, zwischen den Häusern durch, in Gärten, auf Spielplätze und um den Lift herum",
+      "Fest ist nur noch, was du siehst. Das gilt auch für Pitbike und Skateboard",
+      "An Wänden und Zäunen gleitest du entlang, statt hängen zu bleiben",
+      "Skateboard: Mauern, Bänke, Hecken und Stufen in der ganzen Stadt lassen sich grinden",
+    ],
+  },
+  {
     version: "0.255.0",
     at: "29. Dez 2026, 05:01 Uhr",
     title: "Neue Pisten am Lift",

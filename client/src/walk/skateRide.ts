@@ -17,6 +17,7 @@ import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { RideViews } from "./rideViews.ts";
 import { SkateBody, type SkateEvent, type SkateInput, type SkateWorld } from "./skatePhysics.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
+import { HEAD, STEP_OVER } from "./citySolids.ts";
 import { SkateCombo } from "./skateCombo.ts";
 import { SKATE_TRICKS, TrickStick, type SkateTrickId } from "./skateTricks.ts";
 
@@ -29,12 +30,20 @@ export interface SkateStart {
   onPose?: (pose: SnowboardPosePayload) => void;
   onDismount?: (x: number, z: number, yaw: number) => void;
   onStop?: () => void;
+  street?: StreetProps;
 }
 
 type View = "hinten" | "tief" | "weit" | "oben" | "helm";
 const KEYS: Record<string, SkateTrickId> = { KeyJ: "kickflip", KeyL: "heelflip", KeyK: "shove", KeyI: "tre", KeyU: "varial", KeyO: "laser" };
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const BEST = "cityline-skate-best";
+
+/** What stands around in the city and can be ridden on (see CitySolids). */
+export interface StreetProps {
+  topAt(x: number, z: number): number;
+  linesNear(x: number, z: number): SkateLine[];
+  step: number;
+}
 
 /** Ground of the whole city with the parks laid on top. */
 export class CitySkateWorld implements SkateWorld {
@@ -43,8 +52,20 @@ export class CitySkateWorld implements SkateWorld {
   private near: SkateSite | null = null;
   private stamp = "";
 
-  constructor(private city: CityState) {
+  private parkLines: SkateLine[] = [];
+  private around: SkateLine[] = [];
+
+  /** street: benches, walls and boxes of the city as they are drawn. */
+  constructor(private city: CityState, private readonly street: StreetProps | null = null) {
     this.refresh(city);
+  }
+
+  /** Only edges close by are looked at. */
+  follow(x: number, z: number): void {
+    const near = this.street?.linesNear(x, z) ?? this.around;
+    if (near === this.around) return;
+    this.around = near;
+    this.lines = [...this.parkLines, ...near];
   }
 
   refresh(city: CityState): void {
@@ -56,7 +77,8 @@ export class CitySkateWorld implements SkateWorld {
     this.near = null;
     if (stamp === this.stamp) return;
     this.stamp = stamp;
-    this.lines = parks.flatMap((s) => skateLines(s.pieces).map((l) => ({ ax: l.ax + s.x, ay: l.ay + s.y, az: l.az + s.z, bx: l.bx + s.x, by: l.by + s.y, bz: l.bz + s.z })));
+    this.parkLines = parks.flatMap((s) => skateLines(s.pieces).map((l) => ({ ax: l.ax + s.x, ay: l.ay + s.y, az: l.az + s.z, bx: l.bx + s.x, by: l.by + s.y, bz: l.bz + s.z })));
+    this.lines = [...this.parkLines, ...this.around];
   }
 
   private site(x: number, z: number, room = 0): SkateSite | null {
@@ -69,7 +91,7 @@ export class CitySkateWorld implements SkateWorld {
   height(x: number, z: number): number {
     const site = this.site(x, z, 1.2);
     if (site && onSlab(site, x, z)) return siteHeight(site, x, z);
-    const ground = streetY(this.city, x, z) + (this.lot(x, z) ? 0.1 : 0);
+    const ground = Math.max(streetY(this.city, x, z) + (this.lot(x, z) ? 0.1 : 0), this.street?.topAt(x, z) ?? -Infinity);
     if (!site || site.y - ground > 0.7) return ground;
     // A low edge gets a small wedge, so nobody is stuck in front of the slab
     const away = slabGap(site, x, z);
@@ -152,7 +174,8 @@ export class SkateRide {
     this.camera = camera;
     this.city = city;
     this.opts = opts;
-    this.world = new CitySkateWorld(city);
+    this.world = new CitySkateWorld(city, opts.street ?? null);
+    if (opts.street) opts.street.step = HEAD - 0.01;
     this.body.world = this.world;
     this.start = at;
     this.body.place(at.x, at.z, at.yaw);
@@ -191,6 +214,7 @@ export class SkateRide {
   stop(notify: boolean): void {
     if (!this.active) return;
     this.active = false;
+    if (this.opts.street) this.opts.street.step = STEP_OVER;
     this.views.detach();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -239,6 +263,7 @@ export class SkateRide {
     if ((this.toSteady -= dt) < 0) {
       this.toSteady = 0.5;
       this.world!.refresh(this.city);
+      this.world!.follow(this.body.x, this.body.z);
     }
     this.readPad();
     const input = this.input();

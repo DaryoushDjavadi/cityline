@@ -7111,7 +7111,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       for (const [key, mesh] of this.models) if (!OWN_RULES.has(key)) this.solids.push({ mesh, building: true });
       for (const mesh of [
         this.yardHedges, this.yardFences, this.backyardTables, this.backyardBeds, this.backyardSheds, this.backyardGrills, this.upgradePools,
-        this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSitesP1, this.upgradeSitesP2, this.upgradeSitesP3, this.streetShelters,
+        this.upgradePavilions, this.upgradeGarages, this.upgradeGreenhouses, this.upgradeSitesP1, this.upgradeSitesP2, this.upgradeSitesP3, this.streetShelters, this.streetPlanters,
       ]) this.solids.push({ mesh });
       for (const mesh of [...this.funpark.meshes, ...this.skiResort.stationWalls]) this.solids.push({ mesh, building: true });
       this.solids.push({ mesh: this.backyardTrees, trunk: true });
