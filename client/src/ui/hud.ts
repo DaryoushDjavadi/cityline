@@ -1,7 +1,7 @@
 import { allNews, showNews } from "./news.ts";
 import { latest } from "./newsList.ts";
 import { SEASON_INFO, type SeasonPlan } from "../../../shared/src/season.ts";
-import type { SkateKind, WakeKind } from "../../../shared/src/index.ts";
+import type { PowerBreakdown, SkateKind, WakeKind } from "../../../shared/src/index.ts";
 import { viewClimate, viewSeason } from "../game/devPrefs.ts";
 import { devTap, openDevMenu } from "./devMenu.ts";
 import { closeSurfReport, renderSurfReport } from "./surfReport.ts";
@@ -473,6 +473,7 @@ export interface HudControls {
   onToggleOrbit: () => void;
   onCycleOverlay: () => void;
   onSelectOverlay?: (mode: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf" | "traffic") => void;
+  onPowerBreakdown?: () => PowerBreakdown | null;
   /** Desktop zoom buttons: +1 = heran, −1 = weg. */
   onZoom: (dir: 1 | -1) => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
@@ -901,24 +902,95 @@ export function createHud(events: HudControls): Hud {
     }
     events.onCycleOverlay();
   });
-  // Power at a glance: made above, needed below. A tap shows the net on the map.
+  // Power at a glance: balance above (+Überschuss / −fehlt), Erzeugung/Verbrauch below. A tap opens the breakdown.
   const markPower = required<HTMLButtonElement>("#mark-power");
   const powerMade = required<HTMLElement>("#power-made");
   const powerNeed = required<HTMLElement>("#power-need");
+  const powerPanel = document.createElement("aside");
+  powerPanel.id = "power-panel";
+  powerPanel.hidden = true;
+  powerPanel.setAttribute("role", "dialog");
+  powerPanel.setAttribute("aria-label", "Strom-Übersicht");
+  document.body.append(powerPanel);
+  let powerNetOn = false;
   let powerShown = "";
+  let powerPanelStamp = "";
+  const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  const renderPowerPanel = (force = false): void => {
+    if (powerPanel.hidden) return;
+    const data = events.onPowerBreakdown?.();
+    if (!data) return;
+    const stamp = `${data.supply}/${data.need}/${powerNetOn ? 1 : 0}/${data.sources.map((s) => `${s.label}:${s.value}:${s.count ?? 0}`).join(",")}/${data.consumers.map((c) => `${c.label}:${c.value}`).join(",")}/${Math.round(data.battery.charge)}`;
+    if (!force && stamp === powerPanelStamp) return;
+    powerPanelStamp = stamp;
+    const balTone = data.balance < 0 ? "bad" : data.need > data.supply * 0.9 && data.need > 0 ? "near" : "good";
+    const balText = data.balance > 0 ? `+${money.format(data.balance)} Überschuss` : data.balance < 0 ? `−${money.format(-data.balance)} fehlt` : "Ausgeglichen";
+    const srcRows = data.sources.length
+      ? data.sources.map((s) => `<li><span>${escHtml(s.label)}${s.count && s.count > 1 ? ` (${s.count})` : ""}</span><b>+${money.format(s.value)}</b></li>`).join("")
+      : '<li class="pp-empty">Noch kein Kraftwerk gebaut</li>';
+    const batRow = data.battery.count > 0
+      ? `<li><span>Speicher (${data.battery.count}) · ${data.battery.max > 0 ? Math.round((data.battery.charge / data.battery.max) * 100) : 0} %</span><b>${data.battery.flow >= 0 ? `+${money.format(data.battery.flow)}` : `−${money.format(-data.battery.flow)}`}</b></li>`
+      : "";
+    const useRows = data.consumers.length
+      ? data.consumers.map((c) => `<li><span>${escHtml(c.label)}</span><b>${money.format(c.value)}</b></li>`).join("")
+      : '<li class="pp-empty">Noch kein Verbrauch</li>';
+    powerPanel.innerHTML = `
+      <header class="pp-head">
+        <h2>Strom</h2>
+        <button type="button" class="pp-close" aria-label="Schließen">×</button>
+      </header>
+      <div class="pp-summary" data-tone="${balTone}">
+        <div><small>Erzeugung</small><b>${money.format(data.supply)}</b></div>
+        <div><small>Verbrauch</small><b>${money.format(data.need)}</b></div>
+        <div class="pp-bal"><small>Bilanz</small><b>${balText}</b></div>
+      </div>
+      <section class="pp-sec"><h3>Erzeugung</h3><ul>${srcRows}${batRow}</ul></section>
+      <section class="pp-sec"><h3>Verbrauch</h3><ul>${useRows}</ul></section>
+      <button type="button" class="pp-net" aria-pressed="${powerNetOn}">${powerNetOn ? "Stromnetz ausblenden" : "Stromnetz auf der Karte zeigen"}</button>
+    `;
+    powerPanel.querySelector(".pp-close")?.addEventListener("click", () => {
+      powerPanel.hidden = true;
+      markPower.setAttribute("aria-expanded", "false");
+      playSfx("click");
+    });
+    powerPanel.querySelector(".pp-net")?.addEventListener("click", () => {
+      events.onSelectOverlay?.(powerNetOn ? "off" : "power");
+      playSfx("click");
+    });
+  };
+  const closePowerPanel = (): void => {
+    if (powerPanel.hidden) return;
+    powerPanel.hidden = true;
+    markPower.setAttribute("aria-expanded", "false");
+  };
   const paintPower = (made: number, need: number): void => {
     const key = `${made}/${need}`;
-    if (key === powerShown) return;
-    powerShown = key;
-    powerMade.textContent = `+${compactMoney(made)}`;
-    powerNeed.textContent = `−${compactMoney(need)}`;
-    markPower.dataset.tone = need > made ? "bad" : need > made * 0.9 && need > 0 ? "near" : "good";
-    markPower.title = `Strom: ${money.format(made)} erzeugt, ${money.format(need)} gebraucht. Antippen zeigt das Stromnetz.`;
-    markPower.setAttribute("aria-label", markPower.title);
+    if (key !== powerShown) {
+      powerShown = key;
+      const diff = made - need;
+      powerMade.textContent = diff > 0 ? `+${compactMoney(diff)}` : diff < 0 ? `−${compactMoney(-diff)}` : "0";
+      powerNeed.textContent = `${compactMoney(made)} / ${compactMoney(need)}`;
+      markPower.dataset.tone = need > made ? "bad" : need > made * 0.9 && need > 0 ? "near" : "good";
+      const balWord = diff >= 0 ? `+${money.format(diff)} Überschuss` : `${money.format(-diff)} fehlt`;
+      markPower.title = `Strom: Erzeugung ${money.format(made)}, Verbrauch ${money.format(need)} (${balWord}). Antippen für Details.`;
+      markPower.setAttribute("aria-label", markPower.title);
+    }
+    if (!powerPanel.hidden) renderPowerPanel(false);
   };
-  markPower.addEventListener("click", () => {
-    events.onSelectOverlay?.(markPower.getAttribute("aria-pressed") === "true" ? "off" : "power");
+  markPower.setAttribute("aria-expanded", "false");
+  markPower.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const opening = powerPanel.hidden;
+    powerPanel.hidden = !opening;
+    markPower.setAttribute("aria-expanded", String(opening));
+    if (opening) renderPowerPanel(true);
     playSfx("click");
+  });
+  document.addEventListener("pointerdown", (ev) => {
+    if (powerPanel.hidden) return;
+    const t = ev.target as Node | null;
+    if (t && (powerPanel.contains(t) || markPower.contains(t))) return;
+    closePowerPanel();
   });
   overlayPicker?.addEventListener("click", (ev) => {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".ov-pick-btn[data-ov]");
@@ -1881,7 +1953,9 @@ export function createHud(events: HudControls): Hud {
       }
       const mode = overlayCycleMode(overlays);
       toggleOverlayHud.dataset.overlay = mode;
-      markPower.setAttribute("aria-pressed", String(mode === "power"));
+      powerNetOn = mode === "power";
+      markPower.setAttribute("aria-pressed", String(powerNetOn));
+      if (!powerPanel.hidden) renderPowerPanel(true);
       const labels = {
         off: "Aus",
         zones: "Zonen",
@@ -1938,6 +2012,10 @@ export function createHud(events: HudControls): Hud {
     },
     closeOverlays() {
       let closed = false;
+      if (!powerPanel.hidden) {
+        closePowerPanel();
+        closed = true;
+      }
       if (!notes.hidden) {
         paintNotes(false);
         closed = true;

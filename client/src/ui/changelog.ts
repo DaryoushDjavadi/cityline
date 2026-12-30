@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.2",
+    at: "30. Dez 2026, 22:01 Uhr",
+    title: "Strom-Übersicht, Delfine & kompakte Lobby",
+    items: [
+      "Strom-Anzeige oben zeigt jetzt klar den Überschuss oder Fehlbetrag plus Erzeugung/Verbrauch ohne verwirrendes Minus. Antippen öffnet eine Aufschlüsselung nach Kraftwerken und Verbrauchergruppen.",
+      "Delfine begleiten dich im Wasser jetzt etwa 15–40 Sekunden, schwimmen dann wieder weiter und kommen erst nach einer Pause zurück.",
+      "Lobby am Handy: „Zuletzt gespielt“ ist als kompakte Chips angeordnet, sodass die Stadtkarten weiter oben starten.",
+    ],
+  },
+  {
     version: "0.303.1",
     at: "30. Dez 2026, 21:50 Uhr",
     title: "Wind-Anzeige, Rechtsklick & kleine Fixes",

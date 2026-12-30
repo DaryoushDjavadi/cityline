@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.2", shot: "strompanel", title: "Klare Strom-Übersicht", text: "Oben siehst du sofort deinen Überschuss. Tippe auf den Blitz für alle Kraftwerke und Verbraucher." },
   { version: "0.303.1", shot: "windhud", title: "Wind & Tempo beim Kiten", text: "Der Windkompass zeigt sofort deinen Kurs und das Tempo in km/h – jetzt auch am Handy." },
   { version: "0.303.0", shot: "klang", title: "Klang im Hauptmenü", text: "Tipp oben auf den Lautsprecher: Musik und Geräusche einstellen, bevor es losgeht." },
   { version: "0.302.0", shot: "tasten", title: "Maus frei am PC", text: "Zu Fuß: Tab oder Esc holt die Maus zurück, du bleibst drin. F öffnet die Fahrzeuge." },

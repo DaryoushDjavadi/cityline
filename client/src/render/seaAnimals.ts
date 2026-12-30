@@ -38,7 +38,7 @@ class Loop {
   }
 }
 
-interface Pod { from: number; count: number; way: number; mix: number; x: number; z: number; yaw: number; seen: boolean }
+interface Pod { from: number; count: number; way: number; mix: number; x: number; z: number; yaw: number; seen: boolean; stay: number; cool: number }
 
 export class SeaAnimals {
   readonly group = new THREE.Group();
@@ -127,7 +127,7 @@ export class SeaAnimals {
     this.deep = new Loop(tour.map((p, i) => out(p, 170 + Math.sin(i * 1.7) * 22)));
     const pods = Math.max(2, Math.min(5, Math.round(this.ring.length / 1100)));
     this.pods = Array.from({ length: pods }, (_, i) => ({
-      from: (i + animalHash(this.seed + i * 5) * 0.5) / pods, count: 5 + Math.floor(animalHash(i * 3 + this.seed) * 4), way: i % 2 ? -1 : 1, mix: 0, x: 0, z: 0, yaw: 0, seen: false,
+      from: (i + animalHash(this.seed + i * 5) * 0.5) / pods, count: 5 + Math.floor(animalHash(i * 3 + this.seed) * 4), way: i % 2 ? -1 : 1, mix: 0, x: 0, z: 0, yaw: 0, seen: false, stay: 0, cool: 0,
     }));
     this.whales = city.width > 90 ? 3 : 2;
     this.calm = manateeSpots(city, this.open);
@@ -182,11 +182,25 @@ export class SeaAnimals {
 
   /** A pod leaves its way for a surfer, a board or a boat close by, swims along for a while and goes back. */
   private keepCompany(pod: Pod, dt: number, riders: readonly Rider[], yaw: number): void {
+    if (pod.cool > 0) pod.cool = Math.max(0, pod.cool - dt);
     let mate: Rider | null = null;
-    let best = COMPANY;
-    for (const rider of riders) {
-      const d = Math.hypot(rider.x - this.spot.x, rider.z - this.spot.z);
-      if (d < best && this.water(rider.x, rider.z) > 0.5) { best = d; mate = rider; }
+    if (pod.cool <= 0) {
+      let best = COMPANY;
+      for (const rider of riders) {
+        const d = Math.hypot(rider.x - this.spot.x, rider.z - this.spot.z);
+        if (d < best && this.water(rider.x, rider.z) > 0.5) { best = d; mate = rider; }
+      }
+      if (mate) {
+        if (pod.stay <= 0) pod.stay = 15 + Math.random() * 25;
+        else pod.stay -= dt;
+        if (pod.stay <= 0) {
+          pod.stay = 0;
+          pod.cool = 60 + Math.random() * 180;
+          mate = null;
+        }
+      } else if (pod.stay > 0 && pod.mix < 0.05) {
+        pod.stay = 0;
+      }
     }
     pod.mix += ((mate ? 1 : 0) - pod.mix) * (1 - Math.exp(-dt / 5));
     if (mate) this.company.set(pod, mate);
