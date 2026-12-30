@@ -1617,9 +1617,11 @@ export function createHud(events: HudControls): Hud {
       lastActiveProfileId = activeId;
       profileNewBtn.disabled = profiles.length >= MAX_PROFILES;
       profileNewBtn.title = profiles.length >= MAX_PROFILES ? `Höchstens ${MAX_PROFILES} Profile pro Gerät` : "Neues Profil erstellen";
+      const openById = new Map(lastOpen.map((e) => [(e.profile as unknown as PlayerProfile)?.id, e]));
       const cards: HTMLElement[] = [...profiles.map((profile) => ({ profile, entry: null as OpenProfile | null })), ...others].map(({ profile, entry }) => {
         const isActive = profile.id === activeId;
-        const badge = profileLevelBadgeFromStats(entry ? openProfileStats(entry, profile) : profileStats(localStorage, profile));
+        const stats = entry ? openProfileStats(entry, profile) : profileStats(localStorage, profile);
+        const badge = profileLevelBadgeFromStats(stats);
         const avatarCfg = profileAvatar(profile);
         const portraitUrl = renderAvatarPortrait(avatarCfg);
         const card = document.createElement("button");
@@ -1647,7 +1649,7 @@ export function createHud(events: HudControls): Hud {
         lvl.innerHTML = `${tierEmblemSvg(badge.tier)}<span>${badge.shortLabel}</span>`;
         const tag = document.createElement("small");
         tag.className = "ticket-tag";
-        const towns = entry?.cities ?? 0;
+        const towns = Math.max(entry?.cities ?? 0, openById.get(profile.id)?.cities ?? 0, stats.cities ?? 0);
         tag.textContent = isActive ? "Zuletzt gespielt" : towns > 0 ? `${towns} ${towns === 1 ? "Stadt" : "Städte"}` : "Noch keine Stadt";
         body.append(avatar, label, lvl, tag);
         card.append(body);
