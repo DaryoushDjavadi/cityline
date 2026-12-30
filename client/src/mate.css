@@ -16,7 +16,8 @@ body:not(.mate-cam) .mate-card { bottom: calc(var(--bottom-ui, 90px) + 14px); }
 }
 body.mate-cam :is(#peer-doing, #topbar, #rail, #dock, #demand, #zoom-rail, #timebar, #time-bar, .time-bar, #overlay-legend, #inspector, #city-fb, #tf-brush-bar, #status, #hint, .quest-nudge, #quest, .sea-panel, .inspect-sheet, #feed-ticker, #life-toast, .wildlife-alert-pill, #event-card, #walk-ui) { display: none !important; }
 
-#toggle-overlay-hud .ov-surf { display: none; }
+#toggle-overlay-hud :is(.ov-surf, .ov-traffic) { display: none; }
+#toggle-overlay-hud[data-overlay="traffic"] .ov-traffic { display: block !important; }
 #toggle-overlay-hud[data-overlay="surf"] .ov-surf { display: block !important; }
 #overlay-legend[data-kind="surf"] { width: 270px; max-width: calc(100vw - 28px); box-sizing: border-box; padding: 6px 8px 8px; }
 #overlay-legend[data-kind="surf"] .ov-leg-head { justify-content: flex-start; gap: 10px; margin: 0 0 4px; min-height: 32px; }

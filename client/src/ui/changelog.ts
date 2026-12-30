@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.298.0",
+    at: "30. Dez 2026, 03:05 Uhr",
+    title: "Verkehrsansicht",
+    items: [
+      "Neue Ansicht „Verkehr“: Alle Straßen als Linien, je Fahrspur. Grün ist freie Fahrt, gelb zäh, rot Stau. Kleine Pfeile zeigen die Fahrtrichtung",
+      "Du findest sie beim Knopf für die Ansichten (gedrückt halten zeigt alle) und in der Suche",
+      "Meldungen der Stadt liegen nicht mehr hinter der Farberklärung",
+    ],
+  },
+  {
     version: "0.297.0",
     at: "30. Dez 2026, 02:47 Uhr",
     title: "Neue Figuren",

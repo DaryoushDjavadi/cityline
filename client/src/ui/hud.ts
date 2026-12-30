@@ -387,7 +387,7 @@ export interface HudControls {
   onTool: (tool: ToolId) => void;
   /** The button in the contract card: do the next thing for it. */
   onGoalStep: (step: GoalStep) => void;
-  onOverlay: (overlay: "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf", enabled: boolean) => void;
+  onOverlay: (overlay: "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf" | "traffic", enabled: boolean) => void;
   onLeave: () => void;
   onNewSolo: () => void;
   onNewCoop: () => void;
@@ -469,7 +469,7 @@ export interface HudControls {
   onTogglePan: () => void;
   onToggleOrbit: () => void;
   onCycleOverlay: () => void;
-  onSelectOverlay?: (mode: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf") => void;
+  onSelectOverlay?: (mode: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf" | "traffic") => void;
   /** Desktop zoom buttons: +1 = heran, −1 = weg. */
   onZoom: (dir: 1 | -1) => void;
   onCompactPanel: (panel: "menu" | "demand" | "stats") => void;
@@ -557,7 +557,7 @@ export interface Hud {
   hideInspect: () => void;
   setPlayerName: (name: string) => void;
   setRoomName: (name: string) => void;
-  setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; wind: boolean; surf: boolean }) => void;
+  setOverlays: (overlays: { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; wind: boolean; surf: boolean; traffic: boolean }) => void;
   setQuality: (preset: "auto" | "high" | "medium" | "low") => void;
   /** Local test Mitspieler checkbox under Nachfrage & Einstellungen. */
   setDemoBuddy: (on: boolean) => void;
@@ -926,12 +926,12 @@ export function createHud(events: HudControls): Hud {
     const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".ov-pick-btn[data-ov]");
     if (!btn) return;
     ev.stopPropagation();
-    const mode = btn.dataset.ov as "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf";
+    const mode = btn.dataset.ov as "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf" | "traffic";
     setOverlayPickerOpen(false);
     if (events.onSelectOverlay) {
       events.onSelectOverlay(mode);
     } else {
-      for (const k of ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf"] as const) {
+      for (const k of ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf", "traffic"] as const) {
         events.onOverlay(k, k === mode);
       }
     }
@@ -947,7 +947,7 @@ export function createHud(events: HudControls): Hud {
       setOverlayPickerOpen(false);
     }
   });
-  for (const overlay of ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf"] as const) {
+  for (const overlay of ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf", "traffic"] as const) {
     const input = document.querySelector<HTMLInputElement>(`#ov-${overlay}`);
     input?.addEventListener("change", () => events.onOverlay(overlay, input.checked));
   }
@@ -1906,7 +1906,7 @@ export function createHud(events: HudControls): Hud {
       chatInput.placeholder = enabled ? "Nachricht" : "Nur im Koop";
     },
     setOverlays(overlays) {
-      for (const key of ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf"] as const) {
+      for (const key of ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf", "traffic"] as const) {
         const el = document.querySelector<HTMLInputElement>(`#ov-${key}`);
         if (el) el.checked = overlays[key];
       }
@@ -1924,6 +1924,7 @@ export function createHud(events: HudControls): Hud {
         contour: "Höhen",
         wind: "Wind",
         surf: "Wellen",
+        traffic: "Verkehr",
       } as const;
       overlayHudLabel.textContent = mode === "off" ? "Ansicht" : labels[mode];
       toggleOverlayHud.setAttribute("aria-label", `Ansicht: ${labels[mode]}`);
@@ -3213,11 +3214,12 @@ function lobbyPlayerRow(entry: LobbyPlayerCard, onJoin: (code: string) => void):
   return row;
 }
 
-type OverlayKey = "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf";
+type OverlayKey = "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf" | "traffic";
 type OverlayState = Record<OverlayKey, boolean>;
 
 function overlayCycleMode(overlays: OverlayState): "off" | OverlayKey {
   if (overlays.surf) return "surf";
+  if (overlays.traffic) return "traffic";
   if (overlays.wind) return "wind";
   if (overlays.contour) return "contour";
   if (overlays.mood) return "mood";
@@ -3229,7 +3231,15 @@ function overlayCycleMode(overlays: OverlayState): "off" | OverlayKey {
   return "off";
 }
 
-const OVERLAY_LEGEND_META: Record<"wind" | "mood" | "services" | "logistics" | "power" | "water" | "contour", { title: string; items: { color: string; label: string }[] }> = {
+const OVERLAY_LEGEND_META: Record<"traffic" | "wind" | "mood" | "services" | "logistics" | "power" | "water" | "contour", { title: string; items: { color: string; label: string }[] }> = {
+  traffic: {
+    title: "Verkehr",
+    items: [
+      { color: "#2fd466", label: "Freie Fahrt" },
+      { color: "#ffc12e", label: "Zäh" },
+      { color: "#f03a1c", label: "Stau" },
+    ],
+  },
   contour: {
     title: "Höhenlinien (G)",
     items: [
@@ -3298,8 +3308,9 @@ function renderOverlayLegend(overlays: OverlayState, onOverlay: (key: OverlayKey
     return;
   }
   closeSurfReport(host);
-  const activeKey: "wind" | "mood" | "services" | "logistics" | "power" | "water" | null =
-    overlays.wind ? "wind"
+  const activeKey: "traffic" | "wind" | "mood" | "services" | "logistics" | "power" | "water" | null =
+    overlays.traffic ? "traffic"
+    : overlays.wind ? "wind"
     : overlays.mood ? "mood"
     : overlays.services ? "services"
     : overlays.logistics ? "logistics"
