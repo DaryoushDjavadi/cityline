@@ -9,8 +9,16 @@ export interface News {
   text: string;
 }
 
+/** For somebody who has never played: what the game is about, in three pictures. */
+export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
+  { shot: "start-insel", title: "Bau deine eigene Insel", text: "Straßen, Häuser, Berge, Freizeitpark: Du fängst mit einer Wiese an und machst eine Stadt daraus." },
+  { shot: "start-welle", title: "Dann ab in die Welle", text: "Surf durch die Tube, fahr mit dem Snowboard vom Gipfel oder dreh mit dem Motocross eine Runde durch deine Stadt." },
+  { shot: "start-freunde", title: "Hol deine Freunde dazu", text: "Einer fährt das Boot, einer macht den Backflip. Ihr spielt zusammen in einer Stadt, am Handy und am PC." },
+];
+
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.301.0", shot: "helfer", title: "Leichter Einstieg", text: "Neue Spieler werden Schritt für Schritt geführt: Knopf drücken, Platz ansehen, bauen." },
   { version: "0.300.2", shot: "hocke", title: "Hose sitzt wieder", text: "Tief in der Hocke schaut hinten keine Haut mehr aus Shorts, Rock oder Kleid." },
   { version: "0.300.0", shot: "namen", title: "Bewohner passen zum Namen", text: "Im Gespräch tragen sie genau das, was sie auf der Straße anhaben. Nora hat keinen Bart mehr." },
   { version: "0.299.0", shot: "pickup", title: "Motocross auf dem Pickup", text: "Drei Pickups: Klappe auf, Rampe raus, losfahren. Zwei davon gibt es für Taler im Laden." },

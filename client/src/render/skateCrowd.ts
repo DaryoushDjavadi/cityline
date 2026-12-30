@@ -66,6 +66,8 @@ export function skateLanes(site: SkateSite): [boolean, number][] {
 const same = (a: SkateSite | null, b: SkateSite | null): boolean =>
   a === b || (a !== null && b !== null && a.cell === b.cell && a.y === b.y && a.ext.join() === b.ext.join() && (a.pieces === b.pieces || JSON.stringify(a.pieces) === JSON.stringify(b.pieces)));
 
+const SIDES = [[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]] as const;
+
 class Skater {
   readonly body: SkateBody;
   readonly figure: SkateFigure;
@@ -150,6 +152,25 @@ class Skater {
     return 6;
   }
 
+  /** Shoulders stay out of the upright side of a ramp: steps aside when one is within reach. */
+  private keepClear(dt: number): void {
+    const b = this.body;
+    let dx = 0;
+    let dz = 0;
+    for (const [x, z] of SIDES) {
+      if (b.world.height(b.x + x, b.z + z) - b.y < 0.9) continue;
+      dx -= x;
+      dz -= z;
+    }
+    if (dx === 0 && dz === 0) return;
+    const step = Math.min(dt, 0.05) * 1.6 / Math.hypot(dx, dz);
+    const x = b.x + dx * step;
+    const z = b.z + dz * step;
+    if (b.world.blocked(x, z) || Math.abs(b.world.height(x, z) - b.y) > 0.1) return;
+    b.x = x;
+    b.z = z;
+  }
+
   private tries = 0;
   private here = { x: 0, z: 0, since: 0 };
 
@@ -187,6 +208,7 @@ class Skater {
       if (this.lanes.length > 1 && Math.random() < 0.25) this.lane = Math.floor(Math.random() * this.lanes.length);
     }
     if (b.mode !== "ground" || Math.abs(b.rise) > 0.3) return out;
+    this.keepClear(dt);
     const way = this.lanes[this.lane];
     let want: number;
     if (way) {

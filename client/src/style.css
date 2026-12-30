@@ -514,42 +514,6 @@ body[data-play="level"] #brief {
   30% { transform: scale(1.03); }
   100% { transform: scale(1); }
 }
-.quest-hint {
-  position: absolute;
-  z-index: 6;
-  left: 0;
-  top: calc(100% + 12px);
-  width: min(300px, calc(100vw - 16px));
-  box-sizing: border-box;
-  padding: 11px 12px;
-  border-radius: 14px;
-  background: #f6e7c4;
-  color: var(--ls-tinte);
-  box-shadow: 0 16px 34px rgba(60, 42, 30, 0.25);
-  animation: hint-in 0.4s cubic-bezier(0.2, 1.2, 0.3, 1);
-}
-.quest-hint[hidden] { display: none; }
-.quest-hint::before {
-  content: "";
-  position: absolute;
-  top: -7px;
-  left: 22px;
-  width: 14px;
-  height: 14px;
-  background: #f6e7c4;
-  transform: rotate(45deg);
-  border-radius: 2px;
-}
-.quest-hint p { position: relative; margin: 0 0 8px; font-size: 13px; line-height: 1.4; }
-.quest-hint p b { display: block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #8a5f1c; }
-#quest-hint-ok {
-  min-height: 40px;
-  padding: 6px 14px;
-  background: var(--ls-karte);
-  color: var(--ls-tinte);
-  border-color: transparent;
-  font-weight: 700;
-}
 @keyframes hint-in {
   0% { opacity: 0; transform: translateY(-6px); }
   100% { opacity: 1; transform: translateY(0); }

@@ -88,3 +88,4 @@ export * from "./marks.ts";
 export * from "./looks.ts";
 export * from "./tags.ts";
 export * from "./art.ts";
+export * from "./supplyPath.ts";
