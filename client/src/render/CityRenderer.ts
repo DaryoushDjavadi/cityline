@@ -3625,6 +3625,21 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.triangles = this.renderer.info.render.triangles;
   }
 
+  /** One of four pictures around a point (south, east, north, west), side by side into `into`. */
+  lookAround(at: THREE.Vector3, side: number, into: HTMLCanvasElement): void {
+    const src = this.renderer.domElement;
+    const small = Math.min(src.width, src.height);
+    const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(src.height / small)), src.width / src.height, 5.5, 6000);
+    cam.position.copy(at);
+    cam.lookAt(at.x + Math.sin(side * Math.PI / 2), at.y, at.z + Math.cos(side * Math.PI / 2));
+    cam.updateMatrixWorld();
+    const before = this.viewCamera;
+    const size = into.height;
+    this.render(cam, true);
+    into.getContext("2d")!.drawImage(src, (src.width - small) / 2, (src.height - small) / 2, small, small, side * size, 0, size, size);
+    this.viewCamera = before;
+  }
+
   /** A photo of an animal at its best moment in the next seconds, with a camera of its own. */
   photographAnimal(kind: SeaAnimalKind, group: number): HTMLCanvasElement | null {
     const view = this.viewCamera;

@@ -15,8 +15,6 @@ export interface WelcomeView {
   next: { title: string; text: string; open: () => void } | null;
   /** `gone`: asked for, but today's is already open. */
   gift: boolean | "gone";
-  /** Opens by itself: somebody already tapped for it. */
-  unpack?: boolean;
 }
 
 export interface WelcomeHooks {
@@ -27,6 +25,9 @@ export interface WelcomeHooks {
 
 const BOX = `<svg viewBox="0 0 160 150" aria-hidden="true"><g class="wb-box"><path d="M26 66h108v68a8 8 0 0 1-8 8H34a8 8 0 0 1-8-8z" fill="#d9482c"/><path d="M26 66h108v14H26z" fill="#b53a22"/><path d="M69 66h22v76H69z" fill="#f5b83a"/><path d="M69 66h22v14H69z" fill="#cf9524"/></g><g class="wb-lid"><path d="M80 34C66 6 36 6 38 22c1 11 22 14 42 12Z" fill="none" stroke="#f5b83a" stroke-width="9" stroke-linejoin="round"/><path d="M80 34c14-28 44-28 42-12-1 11-22 14-42 12Z" fill="none" stroke="#f5b83a" stroke-width="9" stroke-linejoin="round"/><rect x="16" y="36" width="128" height="32" rx="7" fill="#e8652d"/><rect x="67" y="36" width="26" height="32" fill="#f5b83a"/></g></svg>`;
 const PAPER = ["#d9482c", "#f5b83a", "#2f9c9c", "#e8652d", "#5b4c58"];
+
+/** The box trembles before the lid flies off. */
+const SHAKE_MS = 950;
 
 export class Welcome extends Sheet {
   private view: WelcomeView | null = null;
@@ -44,17 +45,26 @@ export class Welcome extends Sheet {
     const who = view.friends.length > 0 ? `<p>${escapeText(view.friends.join(" und "))} ${view.friends.length > 1 ? "waren" : "war"} inzwischen auch hier.</p>` : "";
     const news = rows || who ? `<div class="wb-since"><h3>${escapeText(view.since)}</h3>${rows ? `<dl>${rows}</dl>` : ""}${who}</div>` : "";
     const next = view.next ? `<button type="button" class="wb-next" data-act="next"><span><b>${escapeText(view.next.title)}</b><span>${escapeText(view.next.text)}</span></span><i aria-hidden="true">›</i></button>` : "";
-    this.fill(view.title, false, `${view.gift ? `<div class="wb-gift"><button type="button" class="wb-open" data-act="gift" aria-label="Tagesgeschenk auspacken">${BOX}<span>Tagesgeschenk auspacken</span></button></div>` : ""}<div class="wb-side">${news}${next}<button type="button" class="rc-main" data-act="close">Los geht’s</button></div>`);
+    this.fill(view.title, false, `${view.gift ? `<div class="wb-gift"><button type="button" class="wb-open" data-act="gift" aria-label="Tagesgeschenk auspacken">${BOX}<span class="wb-go">Auspacken</span></button></div>` : ""}<div class="wb-side">${news}${next}<button type="button" class="${this.giftLeft ? "rc-second" : "rc-main"} wb-leave" data-act="close">${this.giftLeft ? "Später auspacken" : "Los geht’s"}</button></div>`);
     this.root.classList.toggle("solo", !news && !next);
     if (view.gift === "gone") this.none();
     this.reveal();
-    if (view.unpack && this.giftLeft) window.setTimeout(() => { if (this.open && this.view === view) this.unpack(); }, 450);
+  }
+
+  /** Nothing left to open: now the way on is the main button. */
+  private done(): void {
+    const leave = this.root.querySelector<HTMLButtonElement>(".wb-leave")!;
+    leave.className = "rc-main wb-leave";
+    leave.textContent = "Los geht’s";
   }
 
   private none(): void {
+    this.done();
     const button = this.root.querySelector<HTMLButtonElement>(".wb-open")!;
     button.disabled = true;
-    button.querySelector("span")!.textContent = "Heute schon ausgepackt. Morgen gibt es das nächste.";
+    const note = button.querySelector("span")!;
+    note.className = "";
+    note.textContent = "Heute schon ausgepackt. Morgen gibt es das nächste.";
   }
 
   override close(): void {
@@ -81,20 +91,40 @@ export class Welcome extends Sheet {
       this.none();
       return;
     }
-    button.classList.add("off");
+    button.classList.add("shake");
     button.disabled = true;
-    playSfx("whoosh");
+    playSfx("click");
     window.setTimeout(() => {
       if (!stage.isConnected) return;
-      playSfx("achievement");
+      button.classList.replace("shake", "off");
+      if (this.open) playSfx("whoosh");
+    }, SHAKE_MS);
+    window.setTimeout(() => {
+      if (!stage.isConnected) return;
+      if (this.open) playSfx("achievement");
+      this.done();
       const prize = document.createElement("div");
       prize.className = "wb-prize";
       prize.setAttribute("role", "status");
       prize.innerHTML = `${got.picture ? '<div class="wb-pic"></div>' : '<i class="wb-coin"></i>'}<strong>${escapeText(got.name)}</strong><span>${escapeText(got.use)}</span>`;
-      stage.append(prize, ...confetti());
+      const rays = document.createElement("i");
+      rays.className = "wb-rays";
+      stage.append(rays, prize, ...confetti());
+      if ("coins" in got.gift) countUp(prize.querySelector("strong")!, got.gift.coins);
       got.picture?.(prize.querySelector<HTMLElement>(".wb-pic")!);
-    }, 420);
+    }, SHAKE_MS + 420);
   }
+}
+
+function countUp(line: HTMLElement, coins: number): void {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const from = performance.now();
+  const step = (now: number): void => {
+    const t = Math.min(1, Math.max(0, (now - from) / 900));
+    line.textContent = `${Math.round(coins * (1 - (1 - t) ** 3))} Taler`;
+    if (t < 1 && line.isConnected) requestAnimationFrame(step);
+  };
+  step(from);
 }
 
 function confetti(): HTMLElement[] {

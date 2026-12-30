@@ -92,6 +92,9 @@ interface Standing {
 
 const LAMP = 0xffc98a;
 
+/** The horizon of the town stands a little higher, so it looks over the hedge. */
+const LOOK_LIFT = 0.06;
+
 export class HomeScene {
   readonly party = new HomeParty();
   private readonly balls = new Map<string, THREE.Group>();
@@ -108,6 +111,9 @@ export class HomeScene {
   readonly below = new THREE.Group();
   private readonly high = new THREE.Group();
   private upstairs = false;
+  /** What stands beyond the hedge while the real town is not to be seen: lawn, hills, neighbours. */
+  private readonly beyond = new THREE.Group();
+  private town: THREE.CanvasTexture | null = null;
   private readonly wallsGroup = new THREE.Group();
   private readonly highWalls = new THREE.Group();
   private readonly highRoof = new THREE.Group();
@@ -160,9 +166,23 @@ export class HomeScene {
       this.scene.add(lamp);
     }
     this.sky = new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, toneMapped: false, uniforms: { uNight: { value: 0 }, uTime: { value: 0 } },
+      side: THREE.BackSide, depthWrite: false, toneMapped: false, uniforms: { uNight: { value: 0 }, uTime: { value: 0 }, uTown: { value: null }, uSeen: { value: 0 }, uTurn: { value: 0 } },
       vertexShader: "varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }",
-      fragmentShader: `varying vec3 vDir; uniform float uNight, uTime;
+      fragmentShader: `varying vec3 vDir; uniform float uNight, uTime, uSeen, uTurn; uniform sampler2D uTown;
+        // Four pictures of the town side by side; above them its sky goes on in one colour
+        vec3 town(vec3 d){
+          float s = sin(uTurn), c = cos(uTurn);
+          vec2 h = vec2(d.x * c + d.z * s, d.z * c - d.x * s);
+          bool wide = abs(h.x) > abs(h.y);
+          float k = wide ? (h.x > 0.0 ? 1.0 : 3.0) : (h.y > 0.0 ? 0.0 : 2.0);
+          float m = max(abs(h.x), abs(h.y));
+          float u = (k < 0.5 ? -h.x : k < 1.5 ? h.y : k < 2.5 ? h.x : -h.y) / m;
+          float v = (d.y - ${LOOK_LIFT.toFixed(3)}) / m;
+          vec3 top = vec3(0.0);
+          for (int i = 0; i < 4; i++) top += texture2D(uTown, vec2((float(i) + 0.5) / 4.0, 0.985)).rgb * 0.25;
+          vec3 near = texture2D(uTown, vec2((k + clamp(u * 0.5 + 0.5, 0.001, 0.999)) / 4.0, clamp(v * 0.5 + 0.5, 0.002, 0.998))).rgb;
+          return mix(near, top, smoothstep(0.45, 0.95, v));
+        }
         float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
         void main(){
@@ -175,7 +195,9 @@ export class HomeScene {
           c = mix(c, mix(vec3(1.0, 0.96, 0.89), vec3(0.22, 0.2, 0.33), uNight), cloud * 0.8);
           vec2 g = vec2(atan(vDir.x, vDir.z) * 60.0, vDir.y * 90.0);
           float star = step(0.988, hash(floor(g))) * smoothstep(0.35, 0.05, length(fract(g) - 0.5)) * uNight * (1.0 - cloud);
-          gl_FragColor = vec4(c + star * vec3(1.0, 0.94, 0.8), 1.0);
+          c += star * vec3(1.0, 0.94, 0.8);
+          if (uSeen > 0.001) c = mix(c, town(normalize(vDir)), uSeen);
+          gl_FragColor = vec4(c, 1.0);
           #include <colorspace_fragment>
         }`,
     });
@@ -240,6 +262,18 @@ export class HomeScene {
     this.shadows();
   }
   private tall = false;
+  /** The town around the house, four pictures in a row. `turn`: where the front door looks. */
+  outside(picture: HTMLCanvasElement, turn: number): void {
+    if (!this.town) {
+      this.town = new THREE.CanvasTexture(picture);
+      this.town.colorSpace = THREE.SRGBColorSpace;
+      this.town.generateMipmaps = false;
+      this.town.minFilter = THREE.LinearFilter;
+      this.sky.uniforms.uTown!.value = this.town;
+    }
+    this.town.needsUpdate = true;
+    this.sky.uniforms.uTurn!.value = turn;
+  }
 
   // ------------------------------------------------------------ building
 
@@ -452,7 +486,10 @@ export class HomeScene {
     };
     // Around the pool, so nothing covers the hole
     const [px0, px1, pz0, pz1] = [POOL.x0 - 0.45, POOL.x1 + 0.45, POOL.z0 - 0.45, POOL.z1 + 0.45];
-    for (const [x0, z0, x1, z1] of [[-60, -60, 60, pz0], [-60, pz1, 60, 60], [-60, pz0, px0, pz1], [px1, pz0, 60, pz1]] as const) put(ground(x0, z0, x1, z1, -0.03), lawn);
+    const [gx, gz0, gz1] = [16.4, -26.4, 17];
+    for (const [x0, z0, x1, z1] of [[-gx, gz0, gx, pz0], [-gx, pz1, gx, gz1], [-gx, pz0, px0, pz1], [px1, pz0, gx, pz1]] as const) put(ground(x0, z0, x1, z1, -0.03), lawn);
+    for (const [x0, z0, x1, z1] of [[-60, -60, 60, gz0], [-60, gz1, 60, 60], [-60, gz0, -gx, gz1], [gx, gz0, 60, gz1]] as const) put(ground(x0, z0, x1, z1, -0.03), lawn, this.beyond);
+    this.low.add(this.beyond);
     const deck = new THREE.MeshStandardMaterial({ map: deckTexture(), roughness: 0.85 });
     put(ground(-9.4, -7.6, 3.4, -4, 0), deck);
     put(ground(-9, -4, 3, 10, 0.001), this.floorMat);
@@ -492,6 +529,7 @@ export class HomeScene {
     hedge(-15.7, -7.5, 1, 36);
     hedge(15.7, -7.5, 1, 36);
     // Trees behind it, soft hills far away
+    const far = new Yard();
     const rand = ((seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(4711);
     for (let i = 0; i < 26; i += 1) {
       const a = -2.5 + (i / 25) * 5 + rand() * 0.1;
@@ -499,22 +537,24 @@ export class HomeScene {
       const [x, z] = [Math.sin(a) * r, -8 - Math.cos(a) * r];
       const s = 1 + rand() * 0.7;
       const c = [0x5c9a42, 0x6fae4c, 0x4c8a4a, 0x8ab652][i % 4]!;
+      const y = far;
       y.cyl([x, 1.1 * s, z], 0.22 * s, 2.4 * s, 0x8a5a3a, undefined, 7, 0.14 * s);
       if (i % 5 === 2) for (const k of [0, 1, 2]) y.geo(new THREE.ConeGeometry((1.7 - k * 0.42) * s, 2 * s, 8), shade(0x3f7a52, 1 + k * 0.1), [x, (2.2 + k * 1.15) * s, z]);
       else y.ball([x, 3.4 * s, z], 1.55 * s, c).ball([x + 0.9 * s, 2.9 * s, z + 0.3], 1.05 * s, shade(c, 0.93)).ball([x - 0.8 * s, 3.1 * s, z - 0.3], 1.1 * s, shade(c, 1.07));
     }
-    for (const [x, z, r, h, c] of [[-46, -62, 34, 13, 0x7fae72], [8, -90, 44, 19, 0x92b98a], [58, -56, 32, 11, 0x7da870], [-72, -20, 30, 12, 0x8ab27c], [74, -8, 30, 13, 0x8ab27c]] as const) y.geo(new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, H).scale(r, h, r), c, [x, -1, z]);
+    for (const [x, z, r, h, c] of [[-46, -62, 34, 13, 0x7fae72], [8, -90, 44, 19, 0x92b98a], [58, -56, 32, 11, 0x7da870], [-72, -20, 30, 12, 0x8ab27c], [74, -8, 30, 13, 0x8ab27c]] as const) far.geo(new THREE.SphereGeometry(1, 16, 7, 0, Math.PI * 2, 0, H).scale(r, h, r), c, [x, -1, z]);
     // Neighbours
     for (const [x, z, c, roof] of [[-25, -38, 0xf2c46a, HUE.brick], [22, -41, 0x8fc4bb, HUE.orange], [-31, 6, 0xefb795, HUE.brick], [32, -12, 0xf6ebd9, HUE.teal]] as const) {
+      const y = far;
       y.box([x, 2, z], [8, 4, 7], c).prism([[z + 4, 4], [z, 6.6], [z - 4, 4]], () => 4.5, roof, x);
       for (const dx of [-2, 2]) y.box([x + dx, 2.2, z + (z < -20 ? 3.52 : 0)], [1.3, 1.4, 0.05], 0x9fd4dc);
     }
     const mat = this.solid;
-    for (const yard of [y, tiles]) {
+    for (const yard of [y, tiles, far]) {
       const mesh = new THREE.Mesh(yard.done(), mat);
       mesh.receiveShadow = true;
       mesh.castShadow = yard === y;
-      this.low.add(mesh);
+      (yard === far ? this.beyond : this.low).add(mesh);
     }
     const water = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0, 1, 1).rotateX(-H).translate((x0 + x1) / 2, POOL.water, (z0 + z1) / 2), this.water);
     water.renderOrder = 2;
@@ -843,6 +883,9 @@ export class HomeScene {
       this.camera.updateProjectionMatrix();
     }
     this.sky.uniforms.uTime!.value = t;
+    const seen = this.sky.uniforms.uSeen!;
+    if (this.town && seen.value < 1) seen.value = Math.min(1, seen.value + dt * 2.5);
+    this.beyond.visible = this.editing || seen.value < 0.5;
     this.water.uniforms.uTime!.value = t;
     for (const one of this.standing.values()) {
       if (one.kick > 0) one.kick = Math.max(0, one.kick - dt * 0.7);
@@ -910,6 +953,7 @@ export class HomeScene {
   render(): void { this.renderer.render(this.scene, this.camera); }
 
   dispose(): void {
+    this.town?.dispose();
     this.sun.shadow.dispose();
     this.party.stop();
     this.floorMat.map?.dispose();

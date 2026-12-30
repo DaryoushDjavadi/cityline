@@ -3240,7 +3240,8 @@ body[data-walk="on"]:not([data-park="on"]) #inspector {
 .pk-walkbtn svg { vertical-align: -3px; }
 @media (max-width: 1100px), (max-height: 520px) { .pk-walkbtn span { display: none; } }
 #toggle-walk[aria-pressed="true"] { border-color: #f0cd7d; }
-#toggle-walk .hud-text { white-space: nowrap; }
+/* Losgehen: lange drücken (Auswahl-Rad) oder die Suche. Familien: Einwohnerzahl oben. Städte: Hauptmenü oben rechts */
+#dock :is(#toggle-walk, #open-families, #open-lobby) { display: none !important; }
 .walk-hud.hush .walk-stick, .walk-hud.hush .walk-note { display: none !important; }
 /* An empty status line must not leave an empty dark pill at the bottom; none at all while walking. */
 footer:not(:has(p:not(:empty):not([hidden]))) { display: none; }
