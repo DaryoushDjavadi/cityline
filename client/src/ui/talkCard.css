@@ -39,7 +39,7 @@
 @keyframes tk-pop { from { opacity: 0; transform: translateY(12px); } }
 
 /* Nothing else in front of whoever talks */
-body[data-talk] :is(.walk-hud, #dock, #timebar, #pass-chip, #mini-map, #map-fold, .event-chip) { visibility: hidden; }
+body[data-talk] :is(.walk-hud, #dock, #timebar, #pass-chip, #mini-map, #map-fold, #event-card) { visibility: hidden; }
 
 @media (max-width: 560px) {
   #talk-card { grid-template-columns: 136px minmax(0, 1fr); }

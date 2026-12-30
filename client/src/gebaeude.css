@@ -102,10 +102,17 @@
 #lobby .city-play { flex: 1; border: 0; background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
 #lobby .city-card .city-delete { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 2px solid var(--ls-reiter); background: var(--ls-karte); color: var(--ls-rot-text); box-shadow: none; }
 #lobby .city-card .city-delete:hover { border-color: var(--ls-rot); background: var(--ls-rot); color: #fff; }
+#lobby .city-foot { container-type: inline-size; }
+#lobby .city-delete svg { flex: none; }
+/* Narrow card: only the bin, so that Spielen stays the big button */
+@container (max-width: 250px) {
+  #lobby .city-foot .city-play { padding: 0 6px; }
+  #lobby .city-card .city-delete { flex: none; width: 48px; padding: 0; }
+  #lobby .city-delete span { display: none; }
+}
 @media (max-width: 520px) {
   #lobby .city-card-body { padding: 10px 11px 12px; }
-  #lobby .city-foot { flex-direction: column; align-items: stretch; margin: 4px -11px -12px; padding: 10px 11px 12px; }
-  #lobby .city-foot button { flex: none; width: 100%; }
+  #lobby .city-foot { margin: 4px -11px -12px; padding: 10px 11px 12px; gap: 10px; }
   #lobby .city-card-body strong { font-size: 15px; margin-right: -8px; overflow-wrap: anywhere; }
 }
 #lobby #lobby-profile-panel { margin-top: 12px; }

@@ -11,6 +11,7 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.300.0", shot: "namen", title: "Bewohner passen zum Namen", text: "Im Gespräch tragen sie genau das, was sie auf der Straße anhaben. Nora hat keinen Bart mehr." },
   { version: "0.299.0", shot: "pickup", title: "Motocross auf dem Pickup", text: "Drei Pickups: Klappe auf, Rampe raus, losfahren. Zwei davon gibt es für Taler im Laden." },
   { version: "0.299.0", shot: "sprit", title: "Autos brauchen Sprit", text: "Tank leer? Ab zur Tankstelle, Kanister raus oder abschleppen lassen. Eine steht schon." },
   { version: "0.298.0", shot: "verkehr", title: "Wo staut es sich?", text: "Neue Ansicht „Verkehr“: grüne Linien heißen freie Fahrt, rote zeigen dir jeden Stau." },
