@@ -12,6 +12,8 @@ export interface Bond {
   lives: number;
   /** Day of the city of the last talk, the last present and the last meal. */
   talked: number;
+  /** Talk rounds already spoken on `talked` (omitted on older bonds = full TALK_ROUNDS). */
+  rounds?: number;
   gave: number;
   ate: number;
 }
@@ -31,7 +33,8 @@ export function cleanBond(raw: unknown): Bond | null {
   if (typeof r.owner !== "string" || !OWNER.test(r.owner) || typeof r.id !== "string" || !PED.test(r.id) || !text) return null;
   const hearts = typeof r.hearts === "number" && Number.isFinite(r.hearts) ? Math.max(0, Math.min(100, Math.round(r.hearts))) : 0;
   const lives = Number.isInteger(r.lives) && (r.lives as number) >= 0 && (r.lives as number) < 8 && hearts >= HEARTS.move ? r.lives as number : -1;
-  return { owner: r.owner, by: name(r.by) || "Unbekannt", id: r.id, name: text, hearts, lives, talked: day(r.talked), gave: day(r.gave), ate: day(r.ate) };
+  const rounds = Number.isInteger(r.rounds) && (r.rounds as number) >= 0 && (r.rounds as number) <= TALK_ROUNDS ? (r.rounds as number) : undefined;
+  return { owner: r.owner, by: name(r.by) || "Unbekannt", id: r.id, name: text, hearts, lives, talked: day(r.talked), ...(rounds !== undefined ? { rounds } : {}), gave: day(r.gave), ate: day(r.ate) };
 }
 const key = (bond: Bond): string => `${bond.owner}|${bond.id}`;
 export function cleanBonds(raw: unknown): Bond[] {
@@ -96,6 +99,8 @@ export function topicsFor(id: string, today: number, round: number): Topic[] {
   return [...list.slice(turn), ...list.slice(0, turn)];
 }
 export const TALK_ROUNDS = 3;
+/** Rounds already spoken today; older bonds with talked === today and no rounds count as finished (#311). */
+export const talkedRounds = (bond: Bond | null, today: number): number => (bond && bond.talked === today ? Math.min(TALK_ROUNDS, bond.rounds ?? TALK_ROUNDS) : 0);
 export const talkGain = (id: string, topic: Topic): number => {
   const nature = natureOf(id);
   return nature.likes.includes(topic) ? 5 : nature.dull.includes(topic) ? -1 : 2;
