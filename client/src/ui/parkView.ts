@@ -1984,7 +1984,20 @@ export class ParkView {
         this.walkMenuArmed = false;
         return;
       }
-      if (pan && !pan.moved && event.type === "pointerup" && event.button !== 2 && event.button !== 1) this.click(event.clientX, event.clientY);
+      if (pan && !pan.moved && event.type === "pointerup") {
+        if (event.button === 2) {
+          if (this.pending || this.moving) {
+            this.cancelPending();
+            this.hooks.sound("click");
+          } else if (this.tool || this.movePick) {
+            this.movePick = false;
+            this.setTool(null);
+            this.hooks.sound("click");
+          }
+          return;
+        }
+        if (event.button !== 1) this.click(event.clientX, event.clientY);
+      }
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);

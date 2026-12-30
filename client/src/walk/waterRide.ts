@@ -472,7 +472,7 @@ export class WaterRide {
       <div class="sk-top">
         <div class="wr-left">
           <div class="sk-card"><b data-r="total">0</b><span>Punkte</span><span class="sk-best"><b data-r="speed">0</b> km/h</span></div>
-          ${windy ? '<div class="wr-wind"><svg viewBox="0 0 40 40" data-r="arrow" aria-hidden="true"><path d="M20 4 31 30 20 24 9 30Z"/></svg><span data-r="wind"></span></div>' : ""}
+          ${windy ? '<div class="wr-wind" data-r="windBox" aria-label="Windrichtung"><span class="wr-compass"><svg viewBox="0 0 40 40" data-r="arrow" aria-hidden="true"><circle cx="20" cy="20" r="17" class="wr-ring"/><path d="M20 5 29 29 20 24 11 29Z"/></svg></span><span class="wr-wind-copy"><small>Wind</small><b data-r="wind"></b></span></div>' : ""}
         </div>
         <div class="sk-actions">
           <button type="button" class="sk-btn" data-a="cam">${rideButtonInner("camera", `Kamera: ${this.views.name}`)}</button>
@@ -552,8 +552,14 @@ export class WaterRide {
       const turn = Math.round((wrapTurn(look - Math.atan2(waterWind.x, waterWind.z)) * 180) / Math.PI / 4) * 4;
       this.style("arrow", `rotate(${turn}deg)`);
       const course = windCourse(b.yaw, waterWind);
-      this.set("wind", course < 0.3 ? "Gegen den Wind, dreh ab" : course > 0.88 ? "Bester Kurs" : "Wind von hinten");
-      if (course >= 0.3 && course <= 0.88 && Math.sin(b.yaw) * waterWind.x + Math.cos(b.yaw) * waterWind.z < 0) this.set("wind", "Hart am Wind");
+      const against = Math.sin(b.yaw) * waterWind.x + Math.cos(b.yaw) * waterWind.z < 0;
+      const label = course < 0.3 ? "Gegen den Wind" : course > 0.88 ? "Bester Kurs" : against ? "Hart am Wind" : "Wind von hinten";
+      const tone = course < 0.3 ? "bad" : course > 0.88 ? "good" : "";
+      this.set("wind", label);
+      if (this.el.windBox && this.shown.windTone !== tone) {
+        this.shown.windTone = tone;
+        this.el.windBox.dataset.tone = tone;
+      }
     }
     if (this.sayLeft > 0 && (this.sayLeft -= dt) <= 0) this.el.say!.classList.remove("on");
   }

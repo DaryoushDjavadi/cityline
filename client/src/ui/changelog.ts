@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.1",
+    at: "30. Dez 2026, 21:50 Uhr",
+    title: "Wind-Anzeige, Rechtsklick & kleine Fixes",
+    items: [
+      "Kitesurfen & Segeln: Windkompass klarer hervorgehoben und km/h-Anzeige jetzt auch auf dem Handy sichtbar.",
+      "PC-Baumodus: Kurzer Rechtsklick beendet das Baumenü und aktive Bauwerkzeuge in Stadt und Park (Rechts-Ziehen dreht weiter die Kamera).",
+      "Charakter-Editor am Handy: Beschriftungen der Ausdruck-Karten werden nicht mehr abgeschnitten.",
+      "Beim Laden einer neuen Stadt lösen Tipps auf der Ladekarte keine Bau-Fehlermeldung mehr aus.",
+    ],
+  },
+  {
     version: "0.303.0",
     at: "30. Dez 2026, 19:24 Uhr",
     title: "Klang im Hauptmenü",

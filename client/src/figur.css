@@ -60,13 +60,13 @@
 /* ---------- Handy hoch ---------- */
 @media (max-width: 719px) and (orientation: portrait) {
   #avatar-editor { padding: 0; }
-  .fe { width: 100%; height: 100%; border-radius: 0; box-shadow: none; grid-template: "show" minmax(210px, 37%) "tabs" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); padding-bottom: env(safe-area-inset-bottom); }
+  .fe { width: 100%; height: 100%; border-radius: 0; box-shadow: none; grid-template: "show" minmax(185px, 31%) "tabs" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); padding-bottom: env(safe-area-inset-bottom); }
   .fe-head { grid-area: show; z-index: 1; align-self: start; padding: calc(10px + env(safe-area-inset-top)) 10px 0 14px; pointer-events: none; }
   /* Das Schild läge genau vor dem Kopf */
   .fe-head > div { visibility: hidden; }
   #avatar-editor .fe-close { pointer-events: auto; background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); }
   .fe-tabs { gap: 3px; padding: 8px 6px 0; background: var(--ls-pflaume); }
-  .fe-body { padding: 14px 14px 18px; }
+  .fe-body { padding: 10px 14px 18px; }
   .fe-tiles { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 9px; }
   .fe-swatches { gap: 8px; }
   #avatar-editor .fe-swatches button { width: 44px; height: 44px; }

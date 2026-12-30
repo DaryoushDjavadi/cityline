@@ -171,9 +171,17 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 
 /* On the water: jetski, dolphin, kite, sailing boat */
 .wr-left { display: grid; justify-items: start; gap: 8px; }
-.wr-wind { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 13px 4px 7px; border-radius: 12px; background: var(--ls-karte); font-size: 14px; font-weight: 700; box-shadow: 0 4px 0 rgb(56 45 54 / 0.3); }
-.wr-wind svg { width: 32px; height: 32px; }
+.wr-wind { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 4px 12px 4px 6px; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font-size: 14px; font-weight: 700; box-shadow: 0 4px 0 rgb(56 45 54 / 0.3); }
+.wr-wind[data-tone="good"] { background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+.wr-wind[data-tone="bad"] { background: var(--ls-rot); color: #fff; box-shadow: 0 4px 0 var(--ls-rot-tief); }
+.wr-compass { flex: none; display: grid; place-items: center; width: 34px; height: 34px; }
+.wr-wind svg { width: 34px; height: 34px; }
+.wr-wind .wr-ring { fill: none; stroke: currentColor; stroke-opacity: 0.22; stroke-width: 2.2; }
 .wr-wind path { fill: var(--ls-rot); }
+.wr-wind[data-tone="bad"] path { fill: #fff; }
+.wr-wind-copy { display: grid; gap: 1px; line-height: 1.1; }
+.wr-wind-copy small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.72; }
+.wr-wind-copy b { font-size: 14px; white-space: nowrap; }
 .wr-jump { position: relative; width: 104px; height: 104px; border-radius: 50%; background: var(--ls-gelb); box-shadow: 0 5px 0 var(--ls-gelb-tief); overflow: hidden; }
 .wr-jump.on { background: var(--ls-gelb); }
 .wr-jump i { position: absolute; inset: 0; background: var(--ls-rot); transform: scaleY(0); transform-origin: bottom; }
@@ -184,7 +192,9 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 .land-mode .sk-stick { flex: none; }
 .land-mode .sk-right { flex-wrap: wrap; justify-content: flex-end; max-width: 206px; }
 .land-mode .sk-right [data-a="horn"] { margin-left: 40%; }
-.land-mode .sk-top .sk-card .sk-best { display: inline; }
+.land-mode .sk-top .sk-card .sk-best, .water-mode .sk-top .sk-card .sk-best { display: inline; }
+@media (min-width: 561px) { body.water-mode :is(#mini-map, #map-fold) { translate: 0 12px; } }
+@media (max-width: 430px) { .water-mode .sk-top .sk-card { padding: 6px 9px 7px; font-size: 13px; } .water-mode .sk-top .sk-card > b { font-size: 21px; } .water-mode .wr-wind { min-height: 36px; padding: 3px 9px 3px 5px; gap: 6px; } .water-mode .wr-compass, .water-mode .wr-wind svg { width: 28px; height: 28px; } .water-mode .wr-wind-copy b { font-size: 13px; } }
 /* Phone held sideways: two flat rows, so the piece above stays in sight */
 @media (max-height: 520px) and (min-width: 600px) {
   .sk-build-low { gap: 6px; }
