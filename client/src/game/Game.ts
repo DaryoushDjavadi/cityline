@@ -5255,6 +5255,7 @@ export class Game {
   }
 
   private onPointerDown(event: PointerEvent): void {
+    if (document.body.dataset.lobby === "open") return;
     if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -5537,7 +5538,19 @@ export class Game {
           !this.plane?.active &&
           !this.balloon?.active
         ) {
-          this.openWheel(event.clientX, event.clientY, this.pick(event));
+          if (this.cityPlacement.hasPending) {
+            this.cancelCityConfirm();
+          } else if (this.tool !== "inspect") {
+            if (this.building) this.cancelStroke(true);
+            this.setTool("inspect");
+            this.hud.setMenuOpen(false);
+            playSfx("click");
+          } else if (document.body.dataset.menu === "open") {
+            this.hud.setMenuOpen(false);
+            playSfx("click");
+          } else {
+            this.openWheel(event.clientX, event.clientY, this.pick(event));
+          }
         }
         return;
       }
