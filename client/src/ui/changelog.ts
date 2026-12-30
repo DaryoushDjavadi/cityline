@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.3",
+    at: "30. Dez 2026, 22:06 Uhr",
+    title: "Atelier-Schrift, Gebäudefenster & mobile Leisten",
+    items: [
+      "Atelier: Längere Texte passen sich mit der Standardgröße automatisch an Flagge, Brett, Shirt und Graffiti an und werden nicht mehr abgeschnitten.",
+      "Mobil: Bauwerkzeug-Leiste blendet sich aus, sobald Spielerfenster, Einstellungen, Chat oder Gebäudeinfo offen sind.",
+      "Gebäudefenster: „Gestalten“ steht jetzt direkt oben unter dem Titel statt ganz am Ende der Bewohnerliste.",
+      "Baukarte „Einschienenbahn“ am Handy: Saubere Silbentrennung und vollständig sichtbare Preisangabe.",
+    ],
+  },
+  {
     version: "0.303.2",
     at: "30. Dez 2026, 22:01 Uhr",
     title: "Strom-Übersicht, Delfine & kompakte Lobby",

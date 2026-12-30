@@ -230,17 +230,33 @@ export class Painter {
     playSfx("click");
   }
 
+  /** Largest default font size that keeps the word (plus stroke) inside the canvas with margin. */
+  private fitWordSize(word: string): number {
+    const base = this.unit * 0.34;
+    const g = this.view.getContext("2d");
+    if (!g || !word.trim()) return base;
+    g.save();
+    g.font = `400 ${base}px ${FONT}`;
+    const width = g.measureText(word).width + base * 0.24;
+    g.restore();
+    const maxW = this.base.width * 0.86;
+    return width <= maxW ? base : Math.max(this.unit * 0.08, base * (maxW / width));
+  }
+
   private typed(input: HTMLInputElement): void {
     this.word = input.value.slice(0, 16);
     if (!this.word.trim()) this.loose = null;
-    else if (this.loose?.word) this.loose.word = this.word;
-    else this.put({ index: -1, word: this.word });
+    else if (this.loose?.word) {
+      this.loose.word = this.word;
+      this.loose.size = this.fitWordSize(this.word);
+    } else this.put({ index: -1, word: this.word });
     this.show();
   }
 
   /** A new sticker or word, in the middle, ready to be moved. */
   private put(what: { index: number; word: string }): void {
-    this.loose = { x: this.base.width / 2, y: this.base.height / 2, size: this.unit * (what.word ? 0.34 : 0.55), turn: 0, color: this.color, ...what };
+    const size = what.word ? this.fitWordSize(what.word) : this.unit * 0.55;
+    this.loose = { x: this.base.width / 2, y: this.base.height / 2, size, turn: 0, color: this.color, ...what };
     this.fillMore();
     this.show();
   }

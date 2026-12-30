@@ -579,7 +579,8 @@ body[data-demand="closed"] #demand { display: none; }
   .build-tab:not(.active) .tab-label { display: none; }
   .build-grids { padding: 9px max(8px, env(safe-area-inset-right)) 9px max(8px, env(safe-area-inset-left)); border-radius: 0; box-shadow: none; max-height: min(44dvh, 300px); }
   .build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; }
-  .build-item { max-width: none; height: 137px; }
+  .build-item { max-width: none; min-height: 137px; height: auto; }
+  .build-item-name { hyphens: auto; overflow-wrap: break-word; }
   .build-item-bild { width: 76px; height: 76px; }
   .build-item-key { display: none; }
   .build-item.active { transform: none; }
@@ -721,7 +722,7 @@ body.lift-ride .snowboard-hud .sb-callout { position: absolute; left: 0; right: 
 @media (pointer: coarse) and (max-height: 500px) { .snowboard-hud .sb-goals { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); } }
 body:has(#city-confirm:not([hidden])) .city-build-banner { display: none !important; }
 @media (max-width: 1100px), (max-height: 520px) {
-  body[data-menu="open"] :is(.city-build-banner, #tf-brush-bar) { display: none !important; }
+  body:is([data-menu="open"], [data-roster="on"], [data-demand="open"], [data-chat="on"], [data-brief="open"], [data-inspect="on"]) :is(.city-build-banner, #tf-brush-bar) { display: none !important; }
 }
 
 /* ---------- Statuszeile: nur kurze Meldungen ---------- */
