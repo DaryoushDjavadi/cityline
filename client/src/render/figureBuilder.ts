@@ -188,13 +188,15 @@ function sculptHand(s: Sculptor, side: number, tone: Tones): void {
 
 function sculptLeg(hip: Sculptor, knee: Sculptor, bottom: string, boots: boolean, side: number, tone: Tones): void {
   if (bottom === "shorts" || bottom === "skirt") {
-    hip.add(THIGH_SKIN.skin(), tone.skin);
+    // Bare skin ends inside the cloth: in a deep crouch the top of the thigh turns out behind the seat
+    hip.add(THIGH_SKIN.skin({ to: bottom === "shorts" ? -0.1 : -0.02 }), tone.skin);
     knee.add(SHIN_SKIN.skin(), tone.skin);
     knee.add(pillow(0.056, 0.05, 0.03, 0.9), tone.skinWarm, { at: [0, 0.004, 0.036] });
     if (bottom === "shorts") {
       hip.add(THIGH_CLOTH.skin({ from: -0.15, off: 0.007, round: 0.08 }), tone.pants);
       hip.add(THIGH_CLOTH.band(-0.158, -0.136, 0.011, 20), tone.pantsDark);
     } else {
+      hip.add(THIGH_CLOTH.skin({ from: -0.06, off: 0.004, round: 0.08 }), tone.pants);
       knee.add(SHIN_SKIN.band(-0.235, -0.17, 0.006, 18, 2), CREAM);
     }
     return;
@@ -264,6 +266,8 @@ function sculptBody(body: Sculptor, hips: Sculptor, config: AvatarConfig, bottom
   const style = config.shirtStyle;
   const PI = Math.PI;
   hips.add(PELVIS.skin({ seg: 22, rows: 8 }), style === "dress" ? tone.shirt : tone.pants);
+  // Closes the gap between the thighs behind when they are pulled up
+  if (bottom !== "skirt") hips.add(pillow(0.115, 0.07, 0.086, 0.9), tone.pants, { at: [0, 0.55, -0.004] });
   if (style === "suit" || style === "jacket") {
     hips.add(PELVIS.band(0.685, 0.715, 0.007, 26, 2), LEATHER);
     hips.add(PELVIS.patch(0.68, 0.72, -0.16, 0.16, 0.013, 0.01, 4, 2), BRASS, { finish: "gloss" });
@@ -1051,7 +1055,7 @@ function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.G
     const knee = joint(hip, 0, -J.thigh);
     for (const limb of [hip, knee]) limb.userData.bake = new THREE.Vector3(0.93, J.thigh / MODEL.leg, 0.93);
     const ankle = joint(knee, 0, -J.shin);
-    sculptLeg(sculpt(hip), sculpt(knee), bottom, config.shoeStyle === "boots", side, tone);
+    sculptLeg(sculpt(hip), sculpt(knee), bottom, config.shoeStyle === "boots", side, config.shirtStyle === "dress" ? { ...tone, pants: tone.shirt } : tone);
     const foot = joint(ankle, side * 0.004, J.thigh + J.shin - J.hipY - (J.rest - J.hipsY));
     foot.rotation.y = side * 0.12;
     sculptFoot(sculpt(foot), config.shoeStyle, tone, bottom !== "shorts" && bottom !== "skirt");
