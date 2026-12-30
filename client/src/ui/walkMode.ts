@@ -319,7 +319,7 @@ export class WalkMode {
 
   private wayFacing(): number {
     const p = this.parkour!;
-    if (p.mode === "climb") return Math.atan2(p.face.x, p.face.z);
+    if (p.mode === "climb" || p.mode === "hang" || p.mode === "mantle") return Math.atan2(p.face.x, p.face.z);
     return p.speed > 1 ? Math.atan2(p.vx, p.vz) : this.yaw + Math.PI;
   }
 
@@ -327,7 +327,7 @@ export class WalkMode {
     const p = this.parkour;
     if (!p) return;
     const back = this.input().z;
-    if (p.mode === "climb" && back < -0.4) return p.letGo();
+    if ((p.mode === "climb" || p.mode === "hang") && back < -0.4) return p.letGo();
     if (p.jump(power) || p.mode !== "air") return;
     // In the open air the button turns a flip
     p.trick(back < -0.4 ? "back" : "front");
@@ -454,7 +454,7 @@ export class WalkMode {
     this.hud.hidden = false;
     document.body.dataset.walk = "on";
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.say(coarse ? this.parkour ? "Links laufen · Sprung-Stick: tippen oder hoch, in der Luft jede Richtung ein Trick · gegen Wände laufen klettert" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · gegen Wände laufen klettert · V Ansicht · Esc beendet" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
+    this.say(coarse ? this.parkour ? "Links laufen · Sprung-Stick: tippen oder hoch, in der Luft jede Richtung ein Trick · an Kanten springen: hängen, nach vorn zieht hoch" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · an Kanten springen: hängen, W zieht hoch · V Ansicht · Esc beendet" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
     const canvas = this.canvas;
     const swallow = (event: Event) => {
       event.stopImmediatePropagation();

@@ -22,7 +22,7 @@ export interface ParkourInput {
   hold: boolean;
 }
 
-export type ParkourMode = "ground" | "air" | "climb" | "wall" | "roll" | "crash";
+export type ParkourMode = "ground" | "air" | "climb" | "hang" | "mantle" | "wall" | "roll" | "crash";
 export type ParkourTrick = "front" | "back" | "left" | "right";
 export type ParkourEvent = { kind: "jump" | "land" | "roll" | "crash" | "splash" | "beat" | "top" } | { kind: "trick"; name: string; points: number };
 
@@ -35,6 +35,10 @@ const RADIUS = 0.36;
 const WALK = 6;
 const RUN = 11.4;
 const CLIMB = 2.4;
+/** Feet hang this far below the edge the hands hold. */
+const HANG = 1.85;
+/** From the edge up onto the feet. */
+export const MANTLE_TIME = 0.85;
 /** A flip or a screw takes this long. */
 export const TURN_TIME = 0.6;
 const FULL = Math.PI * 2;
@@ -76,6 +80,8 @@ export class Parkour {
   private beat = 9;
   private boost = 0;
   private quiet = 0;
+  /** Way of pulling up: from where to where. */
+  private pull = { x: 0, y: 0, z: 0, toX: 0, toY: 0, toZ: 0 };
   private asked = 9;
   private lift = 0;
   private from: { x: number; y: number; z: number; roof: boolean } = { x: 0, y: 0, z: 0, roof: false };
@@ -210,6 +216,7 @@ export class Parkour {
       this.events.push({ kind: "jump" });
       return true;
     }
+    if (this.mode === "hang") return this.pullUp();
     if (this.mode === "climb") {
       // In time with the hands: every pull at the right moment takes a big piece of the wall
       const good = this.beat > 0.34 && this.beat < 0.85;
@@ -241,7 +248,7 @@ export class Parkour {
 
   /** Lets go of the wall and pushes off backwards. */
   letGo(): void {
-    if (this.mode !== "climb") return;
+    if (this.mode !== "climb" && this.mode !== "hang") return;
     this.vx = -this.face.x * 4;
     this.vz = -this.face.z * 4;
     this.leave(5);
@@ -291,6 +298,8 @@ export class Parkour {
     if (this.mode === "ground") this.walk(dt, input);
     else if (this.mode === "air") this.fly(dt, input);
     else if (this.mode === "climb") this.climb(dt, input);
+    else if (this.mode === "hang") this.hang(dt, input);
+    else if (this.mode === "mantle") this.mantle();
     else if (this.mode === "wall") this.along(dt, input);
     else this.tumble(dt, input);
   }
@@ -351,6 +360,10 @@ export class Parkour {
     this.quiet = 0;
     const speed = this.boost > 0 ? 8.5 : into > 0.35 ? CLIMB : into < -0.35 ? -3.4 : 0;
     const wall = this.wallAhead(face.x, face.z);
+    // With swing straight over the edge, otherwise the hands find it first
+    if (speed > 0 && wall > VAULT * 0.7 && wall <= HANG && !(this.boost > 0 && this.pullUp())) return this.set("hang");
+    if (this.mode !== "climb") return;
+    if (speed > 0 && wall > 0.05 && wall < HANG && this.pullUp()) return;
     if (wall <= 0.05) {
       // Over the edge
       for (const d of [0.8, 0.6, 1]) {
@@ -370,22 +383,84 @@ export class Parkour {
       this.vz = face.z * 3;
       return this.leave(4);
     }
-    // Hands walk sideways along the wall as well
-    const across = input.x * face.z - input.z * face.x;
-    if (Math.abs(across) > 0.35) {
-      const sx = face.z * across * 1.6 * dt;
-      const sz = -face.x * across * 1.6 * dt;
-      if (this.stand(this.x + sx, this.z + sz, this.y) !== null && this.world.top(this.x + sx + face.x * 0.7, this.z + sz + face.z * 0.7) > this.y) {
-        this.x += sx;
-        this.z += sz;
-      }
-    }
+    this.shimmy(dt, input);
     this.y += Math.min(speed * dt, wall);
     const ground = this.stand(this.x, this.z, this.y);
     if (ground !== null && speed < 0 && this.y <= ground + 0.02) {
       this.y = ground;
       this.set("ground");
     }
+  }
+
+  /** Hands walk sideways along the wall as well. */
+  private shimmy(dt: number, input: ParkourInput): void {
+    const { face } = this;
+    const across = input.x * face.z - input.z * face.x;
+    if (Math.abs(across) <= 0.35) return;
+    const sx = face.z * across * 1.6 * dt;
+    const sz = -face.x * across * 1.6 * dt;
+    if (this.stand(this.x + sx, this.z + sz, this.y) !== null && this.world.top(this.x + sx + face.x * 0.7, this.z + sz + face.z * 0.7) > this.y + 0.9) {
+      this.x += sx;
+      this.z += sz;
+    }
+  }
+
+  /** Holds on to the edge with both hands. */
+  private hang(dt: number, input: ParkourInput): void {
+    const { face } = this;
+    this.quiet = 0;
+    const wall = this.wallAhead(face.x, face.z);
+    if (wall < 0.6 || wall > HANG + 1) return this.set("climb");
+    // The hands find the edge, the body settles below it
+    this.y += (wall - HANG) * (1 - Math.exp(-dt * 14));
+    const into = input.x * face.x + input.z * face.z;
+    if (into < -0.6 && this.time > 0.25) return this.drop();
+    if (into > 0.5 && this.time > 0.32 && this.pullUp()) return;
+    this.shimmy(dt, input);
+  }
+
+  private drop(): void {
+    this.vx = -this.face.x;
+    this.vz = -this.face.z;
+    this.leave(0);
+    this.wallRest = 0.5;
+  }
+
+  /** Up over the edge, false when there is no room to stand up there. */
+  private pullUp(): boolean {
+    const { face } = this;
+    const top = this.y + this.wallAhead(face.x, face.z);
+    for (const d of [0.8, 0.6, 1]) {
+      const [nx, nz] = [this.x + face.x * d, this.z + face.z * d];
+      const f = this.stand(nx, nz, top + 0.1);
+      if (f === null || f < top - 1) continue;
+      this.pull = { x: this.x, y: this.y, z: this.z, toX: nx, toY: f, toZ: nz };
+      this.vx = this.vy = this.vz = 0;
+      this.flip = this.spin = this.flipLeft = this.spinLeft = 0;
+      this.set("mantle");
+      return true;
+    }
+    return false;
+  }
+
+  private mantle(): void {
+    const { pull } = this;
+    const t = Math.min(1, this.time / MANTLE_TIME);
+    const ease = (a: number, b: number): number => {
+      const k = Math.min(1, Math.max(0, (t - a) / (b - a)));
+      return k * k * (3 - 2 * k);
+    };
+    // First up along the wall, then over the edge
+    const up = ease(0, 0.42) * 0.52 + ease(0.36, 0.86) * 0.48;
+    const on = ease(0.45, 0.95);
+    this.x = pull.x + (pull.toX - pull.x) * on;
+    this.y = pull.y + (pull.toY - pull.y) * up;
+    this.z = pull.z + (pull.toZ - pull.z) * on;
+    this.quiet = 0;
+    if (t < 1) return;
+    this.from = { x: this.x, y: this.y, z: this.z, roof: false };
+    this.set("ground");
+    if (this.y - this.world.ground(this.x, this.z) > 2) this.events.push({ kind: "top" });
   }
 
   private along(dt: number, input: ParkourInput): void {
@@ -449,7 +524,14 @@ export class Parkour {
       const wish = Math.hypot(input.x, input.z);
       if (wish > 0.5) {
         const [dx, dz] = [input.x / wish, input.z / wish];
-        if (this.vy < 2 && !this.turning && this.wallAhead(dx, dz) > STEP) return this.grab(dx, dz);
+        const wall = this.wallAhead(dx, dz);
+        if (this.vy < 3.5 && !this.turning && wall > STEP) {
+          if (wall > HANG + 0.45 && this.vy >= 2) return this.touch(dt);
+          this.grab(dx, dz);
+          if (wall < 1 && this.pullUp()) return;
+          if (wall <= HANG + 0.45) this.set("hang");
+          return;
+        }
       }
     }
     this.touch(dt);

@@ -66,7 +66,7 @@ export class FestLayer {
   private seen: unknown = null;
   private city: CityState | null = null;
   private readonly solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
-  private readonly skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  private readonly skin = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
   private readonly flame = new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.92, toneMapped: false });
   private readonly heart = new THREE.MeshBasicMaterial({ color: 0xffe49a, toneMapped: false });
   private readonly dummy = new THREE.Object3D();

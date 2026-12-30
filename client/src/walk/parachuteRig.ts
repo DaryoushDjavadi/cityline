@@ -4,6 +4,7 @@
  * hands gripping the steering toggles in First-Person (tuned for both 375x812 portrait & desktop),
  * plus an elaborated character in parachute harness for Third-Person exterior view.
  */
+import { faceted } from "../render/figureShapes.ts";
 import * as THREE from "three";
 import { ballPart as ball, box, compose, cylPart as cyl, type Part } from "../render/models.ts";
 import { skydiverGeometry } from "../render/staffFigure.ts";
@@ -174,7 +175,7 @@ export function createParachuteRig(): ParachuteRigHandle {
   const tpCanopyGeo = track(compose(buildCanopyAndLinesParts(1.35, 0, 2.95, 0.62, 0.36, 0.32, 0)));
   tpGroup.add(noCull(new THREE.Mesh(tpCanopyGeo, mat)));
 
-  const diverMesh = noCull(new THREE.Mesh(track(skydiverGeometry()), mat));
+  const diverMesh = noCull(new THREE.Mesh(track(faceted(skydiverGeometry())), mat));
   diverMesh.position.set(0, -1.35, 0);
   diverMesh.rotation.y = Math.PI; // face along -Z forward direction
   tpGroup.add(diverMesh);

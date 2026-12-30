@@ -1,5 +1,7 @@
 /**
- * Baukasten für Figuren: weiche, geformte Flächen statt Kästen und Kugeln.
+ * Baukasten für Figuren: klare, kantige Flächen mit weichem Farbverlauf (docs/STYLE.md §5).
+ * Rumpf und Glieder sind Achtecke, der Kopf ist ein fester Körper aus wenigen Flächen. Alles, was aufliegt
+ * (Kleidung, Haare, Hüte), fragt dieselben Flächen ab und sitzt darum bündig.
  *
  * `Profile`  Querschnitte übereinander (Rumpf, Arme, Beine, Röcke); daraus entstehen Haut, Bänder und aufgenähte Flächen.
  * `strand`   sich verjüngender Schlauch (Finger, Haarsträhnen, Brauen, Mund, Kordeln).
@@ -33,7 +35,9 @@ export function withGrain<T>(value: number, make: () => T): T {
 }
 /** Sparfiguren geben ihre Teilung selbst exakt vor, damit Streifen und Rumpf dieselben Ecken treffen. */
 export const EXACT = 0;
-const fine = (count: number, least: number): number => (grain === EXACT || count <= least ? count : Math.max(least, Math.round(count * grain)));
+const FACETS = 8;
+/** Few, large faces: fine divisions in the shapes above only say how much a part is worth. */
+const fine = (count: number, least: number): number => (grain === EXACT || count <= least ? count : Math.max(least, Math.round(count * 0.42 * Math.max(0.6, grain))));
 
 type AngleAt = number | ((y: number) => number);
 const at = (value: AngleAt, y: number): number => (typeof value === "number" ? value : value(y));
@@ -70,19 +74,10 @@ export class Profile {
     const list = this.rings;
     let k = 0;
     while (k < list.length - 2 && y > list[k + 1]!.y) k += 1;
-    const p0 = list[Math.max(0, k - 1)]!;
     const p1 = list[k]!;
     const p2 = list[k + 1]!;
-    const p3 = list[Math.min(list.length - 1, k + 2)]!;
-    const span = p2.y - p1.y || 1;
-    const t = Math.min(1, Math.max(0, (y - p1.y) / span));
-    const mix = (key: "rx" | "rz" | "x" | "z" | "e"): number => {
-      const m1 = p2 === p0 ? 0 : ((p2[key] - p0[key]) / (p2.y - p0.y)) * span;
-      const m2 = p3 === p1 ? 0 : ((p3[key] - p1[key]) / (p3.y - p1.y)) * span;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      return (2 * t3 - 3 * t2 + 1) * p1[key] + (t3 - 2 * t2 + t) * m1 + (3 * t2 - 2 * t3) * p2[key] + (t3 - t2) * m2;
-    };
+    const t = Math.min(1, Math.max(0, (y - p1.y) / (p2.y - p1.y || 1)));
+    const mix = (key: "rx" | "rz" | "x" | "z" | "e"): number => p1[key] + (p2[key] - p1[key]) * t;
     return { y, rx: Math.max(0.001, mix("rx")), rz: Math.max(0.001, mix("rz")), x: mix("x"), z: mix("z"), e: Math.max(1.6, mix("e")) };
   }
 
@@ -91,31 +86,46 @@ export class Profile {
     const r = this.ring(y);
     const s = Math.sin(angle);
     const c = Math.cos(angle);
-    const len = (Math.abs(s / (r.rx + off)) ** r.e + Math.abs(c / (r.rz + off)) ** r.e) ** (-1 / r.e);
+    // Between two corners of the octagon the surface is a straight line
+    const step = (Math.PI * 2) / FACETS;
+    const from = (Math.floor(angle / step - 0.5) + 0.5) * step;
+    const corner = (a: number): [number, number] => {
+      const [x, z] = [Math.sin(a), Math.cos(a)];
+      const e = r.e + 0.7;
+      const len = (Math.abs(x / (r.rx + off)) ** e + Math.abs(z / (r.rz + off)) ** e) ** (-1 / e);
+      return [x * len, z * len];
+    };
+    const [ax, az] = corner(from);
+    const [bx, bz] = corner(from + step);
+    const [nx, nz] = [az - bz, bx - ax];
+    const len = (ax * nx + az * nz) / (s * nx + c * nz);
     return new THREE.Vector3(r.x + s * len, y, r.z + c * len);
   }
 
   /** Geschlossene Haut mit rund auslaufenden Enden. */
   skin(options: { from?: number; to?: number; seg?: number; rows?: number; off?: number; round?: number; wave?: (y: number, angle: number) => number } = {}): THREE.BufferGeometry {
     const { from = this.bottom, to = this.top, off = 0, round = 0.4, wave } = options;
-    const seg = fine(options.seg ?? 16, 8);
-    const rows = fine(options.rows ?? 10, 3);
+    const seg = FACETS;
+    // Only bends of the profile need an edge around it; waves get a few more
+    const bends = this.rings.map((ring) => ring.y).filter((y) => y > from + 0.004 && y < to - 0.004);
+    const extra = wave && (options.rows ?? 10) > 20 ? Array.from({ length: 13 }, (_, i) => from + ((to - from) * (i + 1)) / 14) : [];
+    const stops = [from, ...[...bends, ...extra].sort((a, b) => a - b), to];
     const levels: { y: number; k: number }[] = [];
     // Enden: zwei zusätzliche, kleiner werdende Ringe
     const cap = (y: number, dir: number): { y: number; k: number }[] => {
       const r = this.ring(y);
       const size = Math.min(r.rx, r.rz) * round;
-      return grain < 0.5 ? [{ y: y + dir * size * 0.8, k: 0.35 }] : [{ y: y + dir * size, k: 0.02 }, { y: y + dir * size * 0.72, k: 0.68 }];
+      return [{ y: y + dir * size, k: 0.02 }, { y: y + dir * size * 0.86, k: 0.6 }];
     };
     levels.push(...cap(from, -1));
-    for (let i = 0; i <= rows; i += 1) levels.push({ y: from + ((to - from) * i) / rows, k: 1 });
+    for (const y of stops) levels.push({ y, k: 1 });
     levels.push(...cap(to, 1).reverse());
     const position: number[] = [];
     for (const level of levels) {
       const y = Math.min(to, Math.max(from, level.y));
       const r = this.ring(y);
       for (let j = 0; j < seg; j += 1) {
-        const a = (j / seg) * Math.PI * 2;
+        const a = ((j + 0.5) / seg) * Math.PI * 2;
         const p = this.point(y, a, off + (wave ? wave(y, a) : 0));
         position.push(r.x + (p.x - r.x) * level.k, level.y, r.z + (p.z - r.z) * level.k);
       }
@@ -137,10 +147,27 @@ export class Profile {
   }
 
   /** Aufgelegte Fläche mit Kante: Tasche, Latz, Revers, Westenteil. Winkelgrenzen dürfen mit der Höhe wandern. */
-  patch(from: number, to: number, left: AngleAt, right: AngleAt, off: number, thick = 0.012, cols = 8, rows = 6, rim = true): THREE.BufferGeometry {
-    return sheet(cols, rows, (u, v, lift) => {
+  patch(from: number, to: number, left: AngleAt, right: AngleAt, off: number, thick = 0.012, _cols = 8, _rows = 6, rim = true): THREE.BufferGeometry {
+    // Edges of the patch follow the corners of the body, so it lies flat on every face
+    const step = (Math.PI * 2) / FACETS;
+    const mid = (from + to) / 2;
+    const [l, r] = [at(left, mid), at(right, mid)];
+    const us = [0];
+    for (let c = Math.floor(Math.min(l, r) / step - 0.5) + 0.5; c * step < Math.max(l, r); c += 1) {
+      const u = (c * step - l) / (r - l);
+      if (u > 0.04 && u < 0.96) us.push(u);
+    }
+    us.push(1);
+    us.sort((a, b) => a - b);
+    const bends = this.rings.map((ring) => ring.y).filter((y) => y > Math.min(from, to) + 0.004 && y < Math.max(from, to) - 0.004);
+    const vs = [0, ...bends.map((y) => (y - from) / (to - from)).sort((a, b) => a - b), 1];
+    const moving = typeof left === "function" || typeof right === "function";
+    return grid(us, vs, (u, v, lift) => {
       const y = from + (to - from) * v;
-      const a = at(left, y) + (at(right, y) - at(left, y)) * u;
+      // Moving borders: inner edges stay on the corners of the body
+      const [a0, a1] = [at(left, y), at(right, y)];
+      const fixed = l + (r - l) * u;
+      const a = moving && u > 0 && u < 1 && fixed > Math.min(a0, a1) && fixed < Math.max(a0, a1) ? fixed : a0 + (a1 - a0) * u;
       return this.point(y, a, lift ? off : off - thick);
     }, rim);
   }
@@ -157,11 +184,16 @@ function build(position: number[], index: number[]): THREE.BufferGeometry {
 
 /** Fläche aus einem Raster (u nach rechts, v nach oben) mit umlaufender Kante nach innen. */
 export function sheet(colsWanted: number, rowsWanted: number, place: (u: number, v: number, lift: boolean) => THREE.Vector3, rim = true): THREE.BufferGeometry {
-  const cols = fine(colsWanted, 4);
-  const rows = fine(rowsWanted, 3);
+  const even = (count: number): number[] => Array.from({ length: count + 1 }, (_, i) => i / count);
+  return grid(even(fine(colsWanted, 4)), even(fine(rowsWanted, 3)), place, rim);
+}
+
+function grid(us: number[], vs: number[], place: (u: number, v: number, lift: boolean) => THREE.Vector3, rim: boolean): THREE.BufferGeometry {
+  const cols = us.length - 1;
+  const rows = vs.length - 1;
   const position: number[] = [];
   const index: number[] = [];
-  for (let i = 0; i <= rows; i += 1) for (let j = 0; j <= cols; j += 1) position.push(...place(j / cols, i / rows, true).toArray());
+  for (const v of vs) for (const u of us) position.push(...place(u, v, true).toArray());
   const w = cols + 1;
   for (let i = 0; i < rows; i += 1) {
     for (let j = 0; j < cols; j += 1) {
@@ -178,11 +210,10 @@ export function sheet(colsWanted: number, rowsWanted: number, place: (u: number,
       index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
   };
-  const run = (n: number, f: (k: number) => [number, number]): [number, number][] => Array.from({ length: n + 1 }, (_, k) => f(k / n));
-  edge(run(cols, (k) => [k, 0]));
-  edge(run(rows, (k) => [1, k]));
-  edge(run(cols, (k) => [1 - k, 1]));
-  edge(run(rows, (k) => [0, 1 - k]));
+  edge(us.map((u) => [u, 0]));
+  edge(vs.map((v) => [1, v]));
+  edge(us.map((u): [number, number] => [u, 1]).reverse());
+  edge(vs.map((v): [number, number] => [0, v]).reverse());
   return build(position, index);
 }
 
@@ -191,7 +222,7 @@ type Point = readonly [number, number, number] | THREE.Vector3;
 /** Schlauch durch Punkte mit wechselnder Dicke; `flat` < 1 drückt ihn platt. */
 export function strand(points: Point[], radii: number[], options: { seg?: number; rows?: number; flat?: number } = {}): THREE.BufferGeometry {
   const { flat = 1 } = options;
-  const seg = fine(options.seg ?? 7, 4);
+  const seg = grain === EXACT ? options.seg ?? 4 : (options.seg ?? 7) > 9 ? 6 : 4;
   const rows = fine(options.rows ?? Math.max(4, points.length * 3), 3);
   const curve = new THREE.CatmullRomCurve3(points.map((p) => (p instanceof THREE.Vector3 ? p : new THREE.Vector3(...p))), false, "centripetal");
   const frames = curve.computeFrenetFrames(rows, false);
@@ -237,8 +268,9 @@ export function strand(points: Point[], radii: number[], options: { seg?: number
 
 /** Kissen mit runden Kanten: `k` 1 = Ellipsoid, kleiner = kastiger. */
 export function pillow(w: number, h: number, d: number, k = 0.45, segWanted = 14): THREE.BufferGeometry {
-  const seg = fine(segWanted, 6);
-  const geo = new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7)));
+  const seg = grain === EXACT ? segWanted : segWanted > 11 ? 8 : 6;
+  const geo = new THREE.SphereGeometry(1, seg, seg > 6 ? 5 : 4);
+  geo.rotateY(Math.PI / seg);
   const position = geo.getAttribute("position") as THREE.BufferAttribute;
   const soft = (v: number): number => Math.sign(v) * Math.abs(v) ** k;
   for (let i = 0; i < position.count; i += 1) position.setXYZ(i, soft(position.getX(i)) * w * 0.5, soft(position.getY(i)) * h * 0.5, soft(position.getZ(i)) * d * 0.5);
@@ -248,8 +280,40 @@ export function pillow(w: number, h: number, d: number, k = 0.45, segWanted = 14
 
 // ------------------------------------------------------------------ Kopf
 
-const HEAD = 0.2;
-const bump = (d: THREE.Vector3, x: number, y: number, z: number, width: number): number => Math.exp(-((d.x - x) ** 2 + (d.y - y) ** 2 + (d.z - z) ** 2) / (width * width));
+/** The head from the chin upwards: [height, half front and its z, half cheek and its z, half back and its z]. */
+const HEAD_ROWS: readonly (readonly [number, number, number, number, number, number, number])[] = [
+  [-0.2, 0.05, 0.148, 0.08, 0.09, 0.062, 0.0],
+  [-0.142, 0.068, 0.166, 0.122, 0.074, 0.09, 0.096],
+  [-0.04, 0.084, 0.162, 0.154, 0.068, 0.104, 0.168],
+  [0.07, 0.09, 0.158, 0.153, 0.066, 0.11, 0.184],
+  [0.136, 0.083, 0.145, 0.146, 0.054, 0.106, 0.174],
+  [0.188, 0.054, 0.078, 0.092, 0.028, 0.068, 0.106],
+];
+
+interface HeadFace { a: THREE.Vector3; b: THREE.Vector3; c: THREE.Vector3; n: THREE.Vector3; reach: number }
+const headFaces: HeadFace[] = (() => {
+  const rings = HEAD_ROWS.map(([y, fw, fz, cw, cz, bw, bz]) => ([[fw, fz], [cw, cz], [cw, -0.046], [bw, -bz], [-bw, -bz], [-cw, -0.046], [-cw, cz], [-fw, fz]] as const).map(([x, z]) => new THREE.Vector3(x, y, z)));
+  const list: HeadFace[] = [];
+  const add = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): void => {
+    const n = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    list.push({ a, b, c, n, reach: n.dot(a) });
+  };
+  for (let r = 0; r < rings.length - 1; r += 1) {
+    for (let k = 0; k < 8; k += 1) {
+      const m = (k + 1) % 8;
+      const [a, b, c, d] = [rings[r]![k]!, rings[r]![m]!, rings[r + 1]![m]!, rings[r + 1]![k]!];
+      // Same cut on the left and on the right
+      if (k < 4) { add(a, b, c); add(a, c, d); } else { add(a, b, d); add(b, c, d); }
+    }
+  }
+  const [low, high] = [new THREE.Vector3(0, -0.206, 0.07), new THREE.Vector3(0, 0.197, -0.012)];
+  for (let k = 0; k < 8; k += 1) {
+    const m = (k + 1) % 8;
+    add(rings[0]![m]!, rings[0]![k]!, low);
+    add(rings[rings.length - 1]![k]!, rings[rings.length - 1]![m]!, high);
+  }
+  return list;
+})();
 
 export function headDir(azimuth: number, elevation: number): THREE.Vector3 {
   const a = THREE.MathUtils.degToRad(azimuth);
@@ -257,40 +321,55 @@ export function headDir(azimuth: number, elevation: number): THREE.Vector3 {
   return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
 }
 
+const hitAt = new THREE.Vector3();
+const side1 = new THREE.Vector3();
+const side2 = new THREE.Vector3();
 /** Fläche des Kopfes in Blickrichtung `d` (Einheitsvektor), `off` darüber. */
 export function headPoint(d: THREE.Vector3, off = 0): THREE.Vector3 {
-  const low = ramp(0.05, -1, d.y);
-  const side = Math.abs(d.x);
-  const m = new THREE.Vector3(side, d.y, d.z);
-  let r = HEAD + 0.013 * bump(m, 0, -0.78, 0.62, 0.38) + 0.007 * bump(m, 0.55, -0.3, 0.78, 0.36) - 0.011 * bump(m, 0.35, 0.06, 0.93, 0.21) + 0.004 * bump(m, 0.32, 0.32, 0.89, 0.24);
-  r += off;
-  return new THREE.Vector3(
-    d.x * r * (1 - 0.19 * low),
-    d.y * r * 1.07,
-    d.z * r * (d.z > 0 ? 1 - 0.03 * low : 1.04 - 0.24 * low),
-  );
+  let far = 0;
+  for (const { a, b, c, n, reach } of headFaces) {
+    const along = n.dot(d);
+    if (along <= 1e-6) continue;
+    const t = reach / along;
+    if (t <= far) continue;
+    hitAt.copy(d).multiplyScalar(t);
+    const inside = (from: THREE.Vector3, to: THREE.Vector3): boolean => side1.subVectors(to, from).cross(side2.subVectors(hitAt, from)).dot(n) >= -1e-7;
+    if (inside(a, b) && inside(b, c) && inside(c, a)) far = t;
+  }
+  return d.clone().multiplyScalar((far || 0.17) + off);
 }
 
 export const onHead = (azimuth: number, elevation: number, off = 0): THREE.Vector3 => headPoint(headDir(azimuth, elevation), off);
 
-export function headSkin(paint: (d: THREE.Vector3, color: THREE.Color) => void, cols = fine(34, 14), rows = fine(26, 12)): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, cols, rows);
-  const position = geo.getAttribute("position") as THREE.BufferAttribute;
-  const colors = new Float32Array(position.count * 3);
+/** The bare head; `paint` colours one face at a time. */
+export function headSkin(paint: (d: THREE.Vector3, color: THREE.Color) => void): THREE.BufferGeometry {
+  const points = new Float32Array(headFaces.length * 9);
+  const colors = new Float32Array(headFaces.length * 9);
   const d = new THREE.Vector3();
   const color = new THREE.Color();
-  for (let i = 0; i < position.count; i += 1) {
-    d.fromBufferAttribute(position, i).normalize();
-    paint(d, color);
-    colors.set([color.r, color.g, color.b], i * 3);
-    const p = headPoint(d);
-    position.setXYZ(i, p.x, p.y, p.z);
-  }
+  headFaces.forEach(({ a, b, c }, k) => {
+    paint(d.copy(a).add(b).add(c).normalize(), color);
+    [a, b, c].forEach((p, m) => {
+      p.toArray(points, k * 9 + m * 3);
+      color.toArray(colors, k * 9 + m * 3);
+    });
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(points, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   return geo;
 }
 
+/** A small solid from corner points and triangles (nose, collar tips, blades of hair). */
+export function solid(points: Point[], faces: readonly (readonly [number, number, number])[]): THREE.BufferGeometry {
+  const list = points.map((p) => (p instanceof THREE.Vector3 ? p : new THREE.Vector3(...p)));
+  const geo = new THREE.BufferGeometry().setFromPoints(faces.flatMap((face) => face.map((k) => list[k]!)));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const SHELL_TURNS = [-180, -150, -128, -107, -87, -67, -47, -28, -14, 0, 14, 28, 47, 67, 87, 107, 128, 150];
 /** Schale von oben über den Kopf bis zur Kante `line` (Grad vom Scheitel, je Richtung): Haare, Mützen, Helme. */
 export function headShell(
   line: (azimuth: number) => number,
@@ -298,14 +377,17 @@ export function headShell(
   options: { cols?: number; rows?: number; sink?: number; colors?: (azimuth: number, t: number) => THREE.Color } = {},
 ): THREE.BufferGeometry {
   const { sink = 0.012 } = options;
-  const cols = fine(options.cols ?? 48, 16);
+  const wanted = fine(options.cols ?? 48, 16);
+  // Plain shells follow the edges of the head, so no corner pokes through
+  const turns = wanted <= 24 ? SHELL_TURNS : Array.from({ length: wanted }, (_, j) => (j / wanted) * 360 - 180);
+  const cols = turns.length;
   const rows = fine(options.rows ?? 13, 5);
   const position: number[] = [];
   const color: number[] = [];
   for (let i = 0; i <= rows + 1; i += 1) {
     const t = Math.min(1, i / rows);
     for (let j = 0; j < cols; j += 1) {
-      const azimuth = (j / cols) * 360 - 180;
+      const azimuth = turns[j]!;
       const p = onHead(azimuth, 90 - line(azimuth) * t, i > rows ? -sink : thick(azimuth, t));
       position.push(p.x, p.y, p.z);
       if (options.colors) color.push(...options.colors(azimuth, t).toArray());
@@ -343,7 +425,7 @@ const finishes: Partial<Record<Finish, THREE.MeshStandardMaterial>> = {};
 function finish(kind: Finish): THREE.MeshStandardMaterial {
   let material = finishes[kind];
   if (!material) {
-    material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: kind === "matt" ? 0.78 : 0.22, metalness: kind === "matt" ? 0 : 0.05 });
+    material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: kind === "matt" ? 0.86 : 0.3, metalness: kind === "matt" ? 0 : 0.05 });
     if (kind === "glass") Object.assign(material, { transparent: true, opacity: 0.28, depthWrite: false });
     material.userData.shared = true;
     finishes[kind] = material;
@@ -369,7 +451,14 @@ const spot = new THREE.Vector3();
 export class Sculptor {
   private readonly parts: { geo: THREE.BufferGeometry; finish: Finish }[] = [];
 
+  /** `userData.bake` stretches everything modelled for a joint (longer legs) without stretching the joints below it. */
   constructor(readonly group: THREE.Object3D) {}
+
+  private join(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
+    const bake = this.group.userData.bake as THREE.Vector3 | undefined;
+    const geo = mergeShapes(list);
+    return bake ? moveShape(geo, matrix.makeScale(bake.x, bake.y, bake.z)) : geo;
+  }
 
   add(geo: THREE.BufferGeometry, color: number, place: Place = {}): this {
     const { at: where, turn, size } = place;
@@ -385,10 +474,19 @@ export class Sculptor {
     if (!geo.getAttribute("color")) {
       const tint = new THREE.Color(color);
       const colors = new Float32Array(count * 3);
+      // Large pieces grow a little darker towards the ground, like painted by hand
+      const points = geo.getAttribute("position").array;
+      let [low, high] = [Infinity, -Infinity];
+      for (let i = 1; i < points.length; i += 3) {
+        low = Math.min(low, points[i]!);
+        high = Math.max(high, points[i]!);
+      }
+      const deep = Math.min(0.24, Math.max(0, high - low - 0.08) * 0.9);
       for (let i = 0; i < colors.length; i += 3) {
-        colors[i] = tint.r;
-        colors[i + 1] = tint.g;
-        colors[i + 2] = tint.b;
+        const k = 1 + deep * 0.25 - deep * ((high - points[i + 1]!) / (high - low || 1));
+        colors[i] = tint.r * k;
+        colors[i + 1] = tint.g * k;
+        colors[i + 2] = tint.b * k;
       }
       geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     }
@@ -400,14 +498,14 @@ export class Sculptor {
   merge(): THREE.BufferGeometry | null {
     const list = this.parts.map((part) => part.geo);
     this.parts.length = 0;
-    return list.length > 0 ? mergeShapes(list) : null;
+    return list.length > 0 ? this.join(list) : null;
   }
 
   close(): void {
     for (const kind of ["matt", "gloss", "glass"] as const) {
       const list = this.parts.filter((part) => part.finish === kind).map((part) => part.geo);
       if (list.length === 0) continue;
-      const mesh = new THREE.Mesh(mergeShapes(list), finish(kind));
+      const mesh = new THREE.Mesh(this.join(list), finish(kind));
       if (kind === "glass") mesh.renderOrder = 2;
       this.group.add(mesh);
     }
@@ -463,4 +561,13 @@ export function mirrored(geo: THREE.BufferGeometry): THREE.BufferGeometry {
     geo.computeVertexNormals();
   }
   return geo;
+}
+
+/** Flat faces for a figure whose material is shared with smooth things. */
+export function faceted<T extends THREE.BufferGeometry | null>(geometry: T): T {
+  if (!geometry) return geometry;
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+  flat.computeVertexNormals();
+  flat.setIndex(Array.from({ length: flat.getAttribute("position").count }, (_, i) => i));
+  return flat as T;
 }

@@ -165,7 +165,7 @@ export class ParkBrawlLayer {
   }
 
   readonly group = new THREE.Group();
-  private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.05 });
+  private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.72, metalness: 0.05 });
   private readonly dustMat = new THREE.MeshBasicMaterial({ color: 0xf4ead2, transparent: true, opacity: 0.58, depthWrite: false });
   private readonly starMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
   private readonly badgeMat = new THREE.SpriteMaterial({ map: makeBrawlBadgeTexture(), transparent: true, depthTest: false, depthWrite: false });

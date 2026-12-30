@@ -1714,11 +1714,11 @@ export class SurfRide {
     // Prone pose: lying along +Z on the deck, chest slightly up; Standing pose: sideways surf stance
     avatar.position.set(
       0,
-      lerp(0.24, 0.09, sb),
-      lerp(-0.48, -0.1, sb),
+      lerp(0.075, 0.09, sb),
+      lerp(-0.56, -0.1, sb),
     );
     avatar.rotation.set(
-      lerp(Math.PI * 0.44, 0, sb),
+      lerp(Math.PI * 0.47, 0, sb),
       lerp(0, -Math.PI * 0.5, sb),
       0,
     );

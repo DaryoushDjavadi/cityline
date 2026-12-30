@@ -14,6 +14,7 @@ import {
 import { ANIMAL_ANIM_POSES, animalGeometry, animalPatternGeometry, animalPoseGeometry, buildJeepGeometry, coatTint, patternColor, type AnimalAnimPose } from "./zooModels.ts";
 import { buildPersonModels } from "./models.ts";
 import { rangerGeometry, type RangerPose } from "./staffFigure.ts";
+import { faceted } from "./figureShapes.ts";
 import { externalPeopleReady, externalPersonGeometry, externalPersonPoseKeys, personVariantIndex, walkCycleDistance } from "./externalModels.ts";
 import { wanderPose, type Pose } from "./zooMotion.ts";
 import { setWindTime } from "./zooDecor.ts";
@@ -112,19 +113,19 @@ export class ZooLayer {
       for (let v = 0; v < 8; v += 1) {
         const geo = externalPersonGeometry("idle", v);
         if (!geo) continue;
-        entries.push(["visitorBody" + v, geo]);
+        entries.push(["visitorBody" + v, faceted(geo)]);
         for (const wp of walkPoses) {
           const wgeo = externalPersonGeometry(wp, v);
-          if (wgeo) entries.push(["visitorWalk" + v + ":" + wp, wgeo]);
+          if (wgeo) entries.push(["visitorWalk" + v + ":" + wp, faceted(wgeo)]);
         }
         variants += 1;
       }
       this.visitorVariants = Math.max(1, variants);
-      entries.push(["visitorBody", externalPersonGeometry("idle", 0) ?? person.body], ["visitorHead", stub]);
+      entries.push(["visitorBody", faceted(externalPersonGeometry("idle", 0)) ?? person.body], ["visitorHead", stub]);
       // 0.137: Zoo-Pfleger get their own baked walk / idle / feeding frames (one uniform variant).
       for (const pose of externalPersonPoseKeys()) {
         const geo = externalPersonGeometry(pose, KEEPER_VARIANT);
-        if (geo) entries.push([`keeper:${pose}`, geo]);
+        if (geo) entries.push([`keeper:${pose}`, faceted(geo)]);
       }
     } else {
       entries.push(["visitorBody", person.body], ["visitorHead", person.head]);
@@ -138,7 +139,7 @@ export class ZooLayer {
     }
     // 0.165: Dedicated unmistakable Park Ranger (wide-brimmed safari hat, khaki/olive uniform, backpack, feed bucket & clipboard).
     for (const pose of ["idle", "walkL", "walkR", "stepL", "stepR", "tend", "tend2"] as RangerPose[]) {
-      entries.push([`ranger:${pose}`, rangerGeometry(pose)]);
+      entries.push([`ranger:${pose}`, faceted(rangerGeometry(pose))]);
     }
     for (const species of SPECIES) {
       for (const pose of ANIMAL_ANIM_POSES) {

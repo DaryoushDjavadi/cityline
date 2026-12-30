@@ -36,7 +36,7 @@ export class AirFigure {
       this.joints = person.userData as Record<string, THREE.Object3D | undefined>;
       // The rest of the figure looks along +z, whoever flies here along −z
       person.rotation.y = Math.PI;
-      person.position.y = this.falling ? 0 : -1.1;
+      person.position.y = this.falling ? 0 : -1.19;
       if (this.falling) {
         person.rotation.set(-1.3, Math.PI, 0, "YXZ");
         person.rotation.x = 1.3;

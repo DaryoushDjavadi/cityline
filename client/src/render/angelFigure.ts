@@ -1,7 +1,7 @@
 /** Whoever looks at the city from above floats over it as an angel for the others: own face, white robe, wings and halo. */
 import * as THREE from "three";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
-import { buildAvatarRig } from "./avatarBuilder.ts";
+import { RIDER_JOINTS, buildAvatarRig } from "./avatarBuilder.ts";
 
 /** One wing in the x/y plane, root at the origin, tip up and out along +x: three rows of feathers. */
 function wing(material: THREE.Material): THREE.Mesh {
@@ -61,7 +61,10 @@ export class AngelFigure {
     const belt = new THREE.Mesh(new THREE.TorusGeometry(0.172, 0.014, 6, 20), gold);
     belt.rotation.x = Math.PI / 2;
     belt.scale.y = 0.76;
-    belt.position.y = 0.81;
+    // Modelled around the hips
+    const lift = RIDER_JOINTS.rest - RIDER_JOINTS.hipsY;
+    this.robe.position.y = lift;
+    belt.position.y = 0.81 + lift;
     this.rig.add(this.robe, belt);
     // Only the feet show below the hem, nothing pokes through the cloth
     for (const name of ["leftLeg", "leftKnee", "rightLeg", "rightKnee"]) {

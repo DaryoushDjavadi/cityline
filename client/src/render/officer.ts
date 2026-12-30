@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { animateStaffRig, buildArticulatedPoliceRig, type ArticulatedStaffRig } from "./staffFigure.ts";
 
 export type OfficerAct = "walk" | "run" | "stand";
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
 
 export class Officer {
   readonly root = new THREE.Group();

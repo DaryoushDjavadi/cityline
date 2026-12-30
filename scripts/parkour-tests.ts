@@ -107,6 +107,35 @@ boxes.push({ x0: -50, x1: 50, z0: 30, z1: 40, h: 9 });
   go(back, 4, { ...NO, z: -1 }, () => back.mode === "ground");
   assert.ok(back.y < 0.1 && back.mode === "ground");
 }
+// Jumps at an edge out of reach of the feet: hangs from it, up pulls over, back lets go
+boxes.push({ x0: -50, x1: 50, z0: -40, z1: -30, h: 4.6 });
+{
+  const hang = (): Parkour => {
+    const p = fresh(0, -28);
+    p.jump(0.6);
+    go(p, 2, { ...NO, z: -1, hold: true }, () => p.mode === "hang");
+    assert.equal(p.mode, "hang");
+    go(p, 1.5, NO);
+    assert.equal(p.mode, "hang", "holds on without a key");
+    assert.ok(Math.abs(p.y - 2.75) < 0.1, `hands on the edge, feet at ${p.y}`);
+    return p;
+  };
+  const up = hang();
+  const seen = new Set<string>();
+  go(up, 3, { ...NO, z: -1 }, () => { seen.add(up.mode); return up.mode === "ground"; });
+  assert.ok(seen.has("mantle") && Math.abs(up.y - 4.6) < 0.01, `on top ${up.y}`);
+  const byButton = hang();
+  assert.ok(byButton.jump());
+  go(byButton, 1.2, NO);
+  assert.ok(byButton.mode === "ground" && byButton.high);
+  const down = hang();
+  go(down, 1.5, { ...NO, z: 1 });
+  assert.ok(down.mode === "ground" && down.y === 0);
+  const along = hang();
+  const x = along.x;
+  go(along, 1, { ...NO, x: 1 });
+  assert.ok(along.mode === "hang" && Math.abs(along.x - x) > 0.8, "hand over hand along the edge");
+}
 // From roof to roof over a street, and down with a roll
 boxes.push({ x0: -50, x1: 50, z0: 49, z1: 60, h: 8 });
 {

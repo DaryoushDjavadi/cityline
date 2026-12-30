@@ -210,7 +210,7 @@ export class WildlifeLayer {
   private readonly animalMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private readonly truckGeo = buildSafariTruckGeometry();
   private readonly truckMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private readonly rangerMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private readonly rangerMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private readonly ringGeo = new THREE.RingGeometry(1.15, 1.55, 24);
   private readonly animals = new Map<number, WildVisual>();
   private readonly missions = new Map<number, MissionVisual>();

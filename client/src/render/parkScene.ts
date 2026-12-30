@@ -73,6 +73,7 @@ import {
   loadExternalModels,
   PERSON_VARIANT_COUNT,
 } from "./externalModels.ts";
+import { faceted } from "./figureShapes.ts";
 import { civilianVariantFor } from "./characterModels.ts";
 
 export const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
@@ -321,6 +322,8 @@ export class ParkScene {
   /** Extra pitch from two-finger vertical drag, on top of the distance-based polar. */
   polarTilt = 0;
   private readonly low: boolean;
+  /** Everybody made of flat faces (docs/STYLE.md §5). */
+  private readonly people = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86 });
   private readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
   private readonly paths: THREE.InstancedMesh;
   private readonly curbs: THREE.InstancedMesh;
@@ -673,8 +676,8 @@ export class ParkScene {
     this.flats = new FlatLayer(this.scene, this.material);
     this.pitbikes = new PitbikeTrackLayer(this.scene);
     this.flats.onDock = (id) => this.dockEvents.push(...this.crowd.dock(id).events);
-    this.staff = new StaffLayer(this.scene, this.material, low);
-    this.care = new RideCareLayer(this.scene, this.material, low);
+    this.staff = new StaffLayer(this.scene, this.people, low);
+    this.care = new RideCareLayer(this.scene, this.people, low);
     this.scene.add(this.brawls.group);
     this.scene.add(this.brawlFight.group);
     // Trains pulling in tell the crowd: riders get off, the next ones in line board.
@@ -892,7 +895,7 @@ export class ParkScene {
         for (let variant = 0; variant < PERSON_VARIANT_COUNT; variant += 1) {
           const geo = externalPersonGeometry(pose, variant);
           if (!geo) continue;
-          const mesh = instanced(geo, this.material, cap, !this.low);
+          const mesh = instanced(geo, this.people, cap, !this.low);
           mesh.visible = false;
           this.visitorByKey.set(`${pose}:${variant}`, mesh);
           this.scene.add(mesh);
@@ -901,11 +904,11 @@ export class ParkScene {
       this.externalVisitors = this.visitorByKey.size > 0;
       // 0.163 / 0.171: riders on flat rides and coasters use the same high-detail seated visitor models.
       if (this.externalVisitors) {
-        this.flats.setRiderModel(externalPersonGeometry("sit", 0));
+        this.flats.setRiderModel(faceted(externalPersonGeometry("sit", 0)));
         const coasterRiderGeos: THREE.BufferGeometry[] = [];
         for (const v of [0, 4, 8, 12, 16, 20]) {
           const g = externalPersonGeometry("sit", v % PERSON_VARIANT_COUNT);
-          if (g) coasterRiderGeos.push(g);
+          if (g) coasterRiderGeos.push(faceted(g));
         }
         this.coasters.setRiderGeometries(coasterRiderGeos);
         for (const meshes of this.visitorMeshes.values()) {

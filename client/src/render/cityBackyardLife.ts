@@ -187,7 +187,7 @@ export class CityBackyardLifeLayer {
   private time = 0;
 
   constructor() {
-    const pMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.04 });
+    const pMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.72, metalness: 0.04 });
     this.fallbackPeopleMesh = new THREE.InstancedMesh(buildFallbackResidentGeometry(), pMat, MAX_PEOPLE);
     this.fallbackPeopleMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PEOPLE * 3), 3);
     this.fallbackPeopleMesh.count = 0;
@@ -262,7 +262,7 @@ export class CityBackyardLifeLayer {
 
   refreshExternalModels(): void {
     if (this.extPeopleReady || !externalPeopleReady()) return;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.62, metalness: 0.04 });
     let built = 0;
 
     for (let v = 0; v < RESIDENT_SLOTS + CHILD_SLOTS; v += 1) {

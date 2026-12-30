@@ -41,6 +41,7 @@ import type { BuildLook } from "./looks.ts";
 import { addTag, type WallTag } from "./tags.ts";
 import { changeHomes } from "./home.ts";
 import { changeBonds } from "./bonds.ts";
+import { stampPass } from "./passes.ts";
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 
@@ -1597,6 +1598,14 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     const list = roomy ? changeBonds(city.progress?.bonds ?? [], bond) : null;
     if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
     ensureProgress(city).bonds = list;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "stamp") {
+    const passes = stampPass(city.progress?.passes ?? [], command.who, command.id);
+    if (!passes) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    ensureProgress(city).passes = passes;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }

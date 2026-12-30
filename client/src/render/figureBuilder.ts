@@ -2,34 +2,40 @@
 import * as THREE from "three";
 import { AVATAR_HAIR_COLORS, AVATAR_PANTS_COLORS, AVATAR_SHIRT_COLORS, AVATAR_SKINS, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { printMaterial } from "./artTextures.ts";
-import { Profile, Sculptor, curveOf, headDir, headPatch, headPoint, headShell, headSkin, mirrored, onHead, pillow, ramp, sheet, strand, withGrain } from "./figureShapes.ts";
+import { Profile, Sculptor, curveOf, headDir, headPatch, headPoint, headShell, headSkin, mirrored, onHead, pillow, ramp, sheet, solid, strand, withGrain } from "./figureShapes.ts";
 import { sculptNewExtra, sculptNewHair, sculptNewTop } from "./moreWear.ts";
 
-/** Joint heights of the rig (avatar units, feet at y = 0). */
+/** Shapes are modelled for limbs of this length and stretched to the joints below. */
+const MODEL = { leg: 0.24, arm: 0.21 };
+/**
+ * Joints of the rig (avatar units). Heights belong to the body itself; standing, the whole body is lifted
+ * until the feet are at y = 0, see `rest`.
+ */
 export const RIDER_JOINTS = {
+  /** Height of the hips above the ground while standing. */
+  rest: 0.69,
   hipsY: 0.6,
   spineY: 0.72,
   hipX: 0.09,
   hipY: 0.56,
-  shoulderX: 0.2,
+  shoulderX: 0.19,
   shoulderY: 1.075,
   ankleY: 0.09,
-  thigh: 0.24,
-  shin: 0.24,
-  upperArm: 0.21,
-  forearm: 0.21,
+  thigh: 0.285,
+  shin: 0.285,
+  upperArm: 0.225,
+  forearm: 0.22,
 } as const;
 
 const J = RIDER_JOINTS;
 const mixed = (a: number, b: number, k: number): number => new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
 
 export const TORSO = new Profile([
-  { y: 0.6, rx: 0.158, rz: 0.108, e: 2.2 },
-  { y: 0.68, rx: 0.16, rz: 0.108, e: 2.3 },
-  { y: 0.79, rx: 0.147, rz: 0.102, e: 2.3 },
-  { y: 0.91, rx: 0.166, rz: 0.116, e: 2.3, z: 0.004 },
-  { y: 0.99, rx: 0.18, rz: 0.118, e: 2.2, z: 0.004 },
-  { y: 1.045, rx: 0.182, rz: 0.108, e: 2.1 },
+  { y: 0.6, rx: 0.163, rz: 0.114, e: 2.2 },
+  { y: 0.7, rx: 0.15, rz: 0.106, e: 2.3 },
+  { y: 0.79, rx: 0.14, rz: 0.1, e: 2.3 },
+  { y: 0.965, rx: 0.174, rz: 0.12, e: 2.3, z: 0.006 },
+  { y: 1.045, rx: 0.18, rz: 0.106, e: 2.1 },
   // Schultern fallen vom Hals schräg ab, sonst sitzt der Kopf auf einem Kasten
   { y: 1.085, rx: 0.15, rz: 0.092, e: 2, z: -0.004 },
   { y: 1.118, rx: 0.104, rz: 0.077, z: -0.006 },
@@ -37,9 +43,9 @@ export const TORSO = new Profile([
 ]);
 const PELVIS = new Profile([
   { y: 0.54, rx: 0.08, rz: 0.07 },
-  { y: 0.58, rx: 0.148, rz: 0.096, e: 2.2 },
-  { y: 0.64, rx: 0.163, rz: 0.106, e: 2.3 },
-  { y: 0.72, rx: 0.154, rz: 0.105, e: 2.3 },
+  { y: 0.58, rx: 0.145, rz: 0.096, e: 2.2 },
+  { y: 0.64, rx: 0.15, rz: 0.102, e: 2.3 },
+  { y: 0.72, rx: 0.138, rz: 0.098, e: 2.3 },
 ]);
 const NECK = new Profile([
   { y: 1.12, rx: 0.074, rz: 0.066, z: -0.006 },
@@ -51,7 +57,7 @@ const profileOf = (list: [number, number, number, number?][]): Profile => new Pr
 // Glieder laufen über das Gelenk hinaus und werden dort schmaler: so bleibt Knie und Ellbogen auch gebeugt geschlossen.
 const THIGH_SKIN = profileOf([[-0.265, 0.042, 0.044], [-0.23, 0.05, 0.053], [-0.14, 0.062, 0.066], [-0.03, 0.074, 0.08], [0.04, 0.07, 0.082], [0.09, 0.05, 0.06]]);
 const SHIN_SKIN = profileOf([[-0.24, 0.031, 0.035, -0.004], [-0.17, 0.036, 0.042, -0.008], [-0.085, 0.049, 0.054, -0.01], [-0.01, 0.05, 0.053], [0.035, 0.042, 0.045]]);
-export const THIGH_CLOTH = profileOf([[-0.265, 0.058, 0.06], [-0.22, 0.067, 0.071], [-0.12, 0.076, 0.082], [-0.01, 0.083, 0.095], [0.05, 0.076, 0.097], [0.1, 0.05, 0.08]]);
+export const THIGH_CLOTH = profileOf([[-0.265, 0.058, 0.06], [-0.22, 0.067, 0.071], [-0.12, 0.076, 0.082], [-0.01, 0.081, 0.095], [0.04, 0.066, 0.093], [0.08, 0.03, 0.06]]);
 export const SHIN_CLOTH = profileOf([[-0.215, 0.061, 0.067, -0.002], [-0.12, 0.06, 0.067, -0.004], [-0.01, 0.067, 0.071], [0.035, 0.058, 0.062]]);
 const UPPER_SKIN = profileOf([[-0.25, 0.029, 0.031], [-0.224, 0.0385, 0.0405], [-0.2, 0.041, 0.043], [-0.1, 0.046, 0.05], [-0.03, 0.045, 0.05], [0.005, 0.02, 0.024]]);
 const FORE_SKIN = profileOf([[-0.224, 0.0195, 0.0255], [-0.2, 0.0235, 0.0285], [-0.14, 0.032, 0.035], [-0.06, 0.0415, 0.0425], [-0.01, 0.041, 0.043], [0.014, 0.0385, 0.0405], [0.04, 0.029, 0.031]]);
@@ -166,16 +172,18 @@ function sculptFoot(s: Sculptor, style: string, tone: Tones, tucked: boolean): v
   }
 }
 
+const PALM = profileOf([[-0.076, 0.018, 0.04, 0.003], [-0.03, 0.0225, 0.043], [0.016, 0.02, 0.028]]);
+const FINGERS = profileOf([[-0.056, 0.0145, 0.034], [0, 0.0185, 0.04]]);
+const TIPS = profileOf([[-0.03, 0.0115, 0.03], [0.006, 0.0145, 0.034]]);
+const THUMB = profileOf([[-0.056, 0.0095, 0.011], [-0.018, 0.0135, 0.0135], [0.018, 0.0135, 0.0145]]);
+
+/** Hand from four plain blocks: palm, bent fingers, thumb. */
 function sculptHand(s: Sculptor, side: number, tone: Tones): void {
-  const palm = profileOf([[-0.072, 0.0165, 0.033, 0.002], [-0.04, 0.019, 0.036, 0.003], [-0.012, 0.0195, 0.0285], [0.012, 0.021, 0.0265], [0.032, 0.017, 0.021]]);
-  s.add(palm.skin({ seg: 14, rows: 8, round: 0.5 }), tone.skin);
-  for (let k = 0; k < 4; k += 1) {
-    const z = 0.0285 - k * 0.0175;
-    const len = [0.043, 0.05, 0.047, 0.037][k]!;
-    const inward = -side;
-    s.add(strand([[0, -0.066, z], [inward * 0.004, -0.072 - len * 0.5, z], [inward * 0.016, -0.074 - len, z * 0.94]], [0.0098, 0.0092, 0.0078], { seg: 7, rows: 6 }), tone.skin);
-  }
-  s.add(strand([[-side * 0.004, -0.018, 0.022], [-side * 0.012, -0.044, 0.043], [-side * 0.018, -0.07, 0.046]], [0.0135, 0.0112, 0.0085], { seg: 7, rows: 6 }), tone.skin);
+  const shade = mixed(tone.skin, tone.skinWarm, 0.6);
+  s.add(PALM.skin({ round: 0.15 }), tone.skin);
+  s.add(FINGERS.skin({ round: 0.1 }), tone.skin, { at: [side * 0.002, -0.074, 0.001], turn: [0, 0, side * -0.32] });
+  s.add(TIPS.skin({ round: 0.15 }), shade, { at: [side * -0.0165, -0.122, 0], turn: [0, 0, side * -0.95] });
+  s.add(THUMB.skin({ round: 0.2 }), shade, { at: [side * -0.007, -0.036, 0.04], turn: [-0.42, 0, side * -0.26] });
 }
 
 function sculptLeg(hip: Sculptor, knee: Sculptor, bottom: string, boots: boolean, side: number, tone: Tones): void {
@@ -410,80 +418,49 @@ function sculptFace(head: Sculptor, eyes: [Sculptor, Sculptor], config: AvatarCo
     if (d.y < -0.7) color.lerp(lipDip, ramp(-0.7, -1, d.y) * 0.6);
   }), 0);
 
+  const lidTone = mixed(tone.skin, tone.skinWarm, 0.8);
+  const disc = (): THREE.BufferGeometry => new THREE.CylinderGeometry(1, 1, 1, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2);
   for (const side of [-1, 1] as const) {
-    // Ohr: Muschel mit Rand (unter langem Haar verdeckt)
     if (!["long", "bob", "wavy"].includes(config.hairStyle)) {
-    const ear = onHead(side * 93, -3, 0.002);
-    head.add(pillow(0.034, 0.08, 0.052, 0.85, 14), tone.skin, { at: ear, turn: [0, side * -0.35, side * -0.12] });
-    const rim: [number, number, number][] = [[0.012, 0.026, 0.016], [0.014, 0.037, -0.004], [0.013, 0.025, -0.022], [0.011, -0.004, -0.02], [0.009, -0.03, -0.004]];
-    head.add(strand(rim.map(([x, y, z]) => new THREE.Vector3(ear.x + side * x, ear.y + y, ear.z + z)), [0.006, 0.0085, 0.0075, 0.005], { seg: 7 }), tone.skin);
-    head.add(pillow(0.012, 0.04, 0.026, 0.9, 10), tone.skinWarm, { at: [ear.x + side * 0.0145, ear.y, ear.z + 0.002] });
+      const ear = onHead(side * 98, -4, 0.006);
+      head.add(pillow(0.036, 0.09, 0.06, 0.8, 8), tone.skin, { at: ear, turn: [0.12, side * 0.4, side * -0.1] });
+      head.add(pillow(0.014, 0.046, 0.03, 0.8, 8), tone.skinWarm, { at: [ear.x + side * 0.0135, ear.y, ear.z + 0.012], turn: [0.12, side * 0.4, 0] });
     }
 
-    // Auge: Augapfel, Iris, Pupille, zwei Lichter, Lid mit Wimpernrand
+    // Auge: ein dunkles, hohes Achteck mit Lichtpunkt. Augäpfel und Lider wirken an kantigen Köpfen unheimlich
     const eye = eyes[side === -1 ? 0 : 1];
-    const az = side * 20.5;
-    const o = onHead(az, 0, -0.006);
-    const turn = side * 0.27;
-    const put = (x: number, y: number, z: number): [number, number, number] => [o.x + Math.cos(turn) * x + Math.sin(turn) * z, y, o.z - Math.sin(turn) * x + Math.cos(turn) * z];
-    const gaze = side * -0.0045;
-    eye.add(new THREE.SphereGeometry(1, 18, 14), 0xfdfaf3, { at: put(0, 0, 0), turn: [0, turn, 0], size: [0.0355, 0.0405, 0.0165], finish: "gloss" });
-    const iris = [0x5b3a22, 0x4a6b3a, 0x3d6d8f, 0x6b4a2a, 0x2f2620][(config.hairColor * 2 + config.skin + (config.skin > 3 ? 4 : 0)) % 5]!;
-    eye.add(new THREE.SphereGeometry(1, 18, 10), mixed(iris, 0x120c08, 0.45), { at: put(gaze, 0, 0.0086), turn: [0, turn, 0], size: [0.0262, 0.0285, 0.0096], finish: "gloss" });
-    eye.add(new THREE.SphereGeometry(1, 16, 10), iris, { at: put(gaze, -0.001, 0.0101), turn: [0, turn, 0], size: [0.0224, 0.0246, 0.0092], finish: "gloss" });
-    eye.add(new THREE.SphereGeometry(1, 14, 8), 0x14100e, { at: put(gaze, 0, 0.0128), turn: [0, turn, 0], size: [0.0142, 0.0158, 0.0078], finish: "gloss" });
-    eye.add(new THREE.SphereGeometry(1, 8, 6), 0xffffff, { at: put(gaze + 0.0078, 0.0098, 0.0184), size: 0.006, finish: "gloss" });
-    eye.add(new THREE.SphereGeometry(1, 6, 5), 0xf2f6fa, { at: put(gaze - 0.0075, -0.0085, 0.0184), size: 0.0032, finish: "gloss" });
-    const lidLow = cool ? 0.4 : grin ? 0.32 : 0.34;
-    // Das Lid ist nach hinten gekippt, dadurch wölbt sich der Wimpernrand als Bogen über das Auge.
-    const onLid = (a: number, polar: number, grow = 0): [number, number, number] => {
-      const x = Math.sin(a) * Math.sin(polar);
-      const y0 = Math.cos(polar);
-      const z0 = Math.cos(a) * Math.sin(polar);
-      const tip = cool ? 0.2 : 0.42;
-      return put(x * (0.0388 + grow), (y0 * Math.cos(tip) + z0 * Math.sin(tip)) * (0.0436 + grow), (z0 * Math.cos(tip) - y0 * Math.sin(tip)) * 0.0215 + grow);
-    };
-    const edge = Math.PI * lidLow;
-    eye.add(sheet(16, 5, (u, v, up) => new THREE.Vector3(...onLid((u - 0.5) * 3.5, edge * (1 - v), up ? 0 : -0.003))), mixed(tone.skin, tone.skinWarm, 0.5));
-    const lash: [number, number, number][] = [];
-    for (let k = 0; k <= 8; k += 1) lash.push(onLid(-1.55 + (k / 8) * 3.1, edge, 0.0004));
-    const outer = put(side * 0.0425, 0.0165, -0.003);
-    if (side === 1) lash.push(outer);
-    else lash.unshift(outer);
-    eye.add(strand(lash, side === 1 ? [0.0014, 0.003, 0.0036, 0.0012] : [0.0012, 0.0036, 0.003, 0.0014], { seg: 6, rows: 16 }), 0x2a1c16);
-
-    // Unterlid: weiche Hautfalte unter dem Auge
-    eye.add(strand([-1, -0.5, 0, 0.5, 1].map((k) => put(k * 0.034, -0.0412 * (1 - k * k * 0.66), 0.0095 - k * k * 0.0075)), [0.0008, 0.0034, 0.0008], { seg: 6, rows: 14 }), mixed(tone.skin, tone.skinWarm, 0.7));
+    const o = onHead(side * 19.5, 0, 0.003);
+    const turn = side * 0.07;
+    eye.add(disc(), 0x2b1d18, { at: [o.x, 0, o.z], turn: [0, turn, 0], size: [0.0185, cool ? 0.0165 : 0.0265, 0.006] });
+    eye.add(disc(), 0xfffaf0, { at: [o.x + 0.0058, cool ? 0.005 : 0.0095, o.z + 0.0035], turn: [0, turn, 0], size: [0.0052, 0.0062, 0.003] });
 
     // Braue
     if (plain) continue;
-    const lift = grin ? 3 : cool ? (side === 1 ? 3.5 : -1.5) : 0;
-    const tilt = cool ? (side === 1 ? 2.5 : -1.5) : grin ? 2 : 1;
-    head.add(strand([onHead(side * 10, 19.6 + lift, 0.003), onHead(side * 15, 21.4 + lift + tilt * 0.6, 0.0045), onHead(side * 21, 21.9 + lift + tilt, 0.005), onHead(side * 27.5, 20.6 + lift + tilt * 0.5, 0.004), onHead(side * 33, 17.6 + lift, 0.002)], [0.0056, 0.0072, 0.007, 0.0052, 0.002], { flat: 0.62, rows: 14 }), tone.brow);
+    const lift = grin ? 1.5 : cool ? (side === 1 ? 2.5 : -2.5) : 0;
+    const tilt = cool ? (side === 1 ? 1.5 : -1) : 0.6;
+    head.add(strand([onHead(side * 12, 17.5 + lift, 0.002), onHead(side * 19.5, 19.2 + lift + tilt, 0.003), onHead(side * 27, 17.3 + lift, 0.003)], [0.0062, 0.0068, 0.005], { flat: 0.7, rows: 6 }), tone.brow);
   }
 
-  // Nase: Rücken, Spitze, Nasenflügel
-  head.add(strand([onHead(0, 5, -0.007), onHead(0, -3, 0.001), onHead(0, -9.5, 0.008)], [0.0065, 0.0105, 0.0155], { seg: 12, rows: 9 }), tone.skin);
-  head.add(pillow(0.037, 0.032, 0.033, 0.95, 14), mixed(tone.skin, tone.skinWarm, 0.45), { at: onHead(0, -9.5, 0.013) });
-  for (const side of [-1, 1]) head.add(pillow(0.018, 0.018, 0.024, 0.95, 10), mixed(tone.skin, tone.skinWarm, 0.45), { at: onHead(side * 4.6, -10.3, 0.005) });
+  // Nase: ein Keil, von der Seite klar zu sehen
+  const root = onHead(0, 3, 0.001);
+  const [wingL, wingR] = [onHead(-5.2, -11.5, 0.001), onHead(5.2, -11.5, 0.001)];
+  const tip = onHead(0, -9.6, 0.034);
+  head.add(solid([root, wingR, tip], [[0, 2, 1]]), mixed(tone.skin, 0xffe6c8, 0.14));
+  head.add(solid([root, wingL, tip], [[0, 1, 2]]), lidTone);
+  head.add(solid([wingL, wingR, tip], [[0, 1, 2]]), mixed(tone.skin, tone.skinWarm, 1));
 
   // Mund
-  const lip = mixed(tone.skin, 0xa83a34, 0.58);
+  const lip = mixed(tone.skin, 0x9c3a34, 0.62);
+  const shape = (points: [number, number][], off: number): THREE.BufferGeometry => solid([onHead(0, points.reduce((sum, p) => sum + p[1], 0) / points.length, off), ...points.map(([a, e]) => onHead(a, e, off))], points.map((_, k) => [0, k + 1, ((k + 1) % points.length) + 1] as const));
   if (plain) {
     // Brauen und Mund kommen von außen (fightFigure.ts)
   } else if (grin) {
-    const half = 19;
-    const top = (a: number): number => -20.5 + 3.4 * (a / half) ** 2;
-    const bottom = (a: number): number => top(a) - 11.5 * Math.sqrt(Math.max(0, 1 - (a / half) ** 2)) - 0.2;
-    head.add(headPatch(-half, half, top, bottom, () => 0.0025, 16, 5), 0x5d1f1f);
-    head.add(headPatch(-half * 0.86, half * 0.86, (a) => top(a) - 0.4, (a) => top(a) - 4.4 * Math.sqrt(Math.max(0, 1 - (a / half) ** 2)), () => 0.0045, 12, 2), 0xfffaf0);
-    head.add(headPatch(-8.5, 8.5, (a) => bottom(a) + 4.6 - (a / 8.5) ** 2 * 3.2, (a) => bottom(a) + 0.8, () => 0.0042, 8, 2), 0xd9655c);
-    const rim = (f: (a: number) => number, r: number): THREE.BufferGeometry => strand(Array.from({ length: 9 }, (_, k) => onHead(-half + (k / 8) * half * 2, f(-half + (k / 8) * half * 2), 0.0035)), [0.0025, r, 0.0025], { rows: 18 });
-    head.add(rim(top, 0.0048), lip).add(rim(bottom, 0.0056), lip);
+    // One plain shape, no single teeth
+    head.add(shape([[-12, -19.6], [-7.5, -26.6], [7.5, -26.6], [12, -19.6]], 0.0035), 0x6f2b28);
+    head.add(shape([[-10.8, -19.9], [-9.4, -22.3], [9.4, -22.3], [10.8, -19.9]], 0.0055), 0xfffaf0);
   } else {
-    const list: [number, number][] = cool ? [[-13, -21.8], [-5, -24], [5, -23.2], [15.5, -17.6]] : [[-16.5, -18.6], [-9, -23.4], [0, -25], [9, -23.4], [16.5, -18.6]];
-    head.add(strand(list.map(([a, e]) => onHead(a, e, 0.0022)), [0.0024, 0.0056, 0.0062, 0.0056, 0.0024], { rows: 18 }), lip);
-    head.add(strand([[-6, -29], [0, -30], [6, -29]].map(([a, e]) => onHead(a!, e!, 0.0005)), [0.002, 0.0062, 0.002], { rows: 10, flat: 0.6 }), mixed(tone.skin, lip, 0.5));
+    const list: [number, number][] = cool ? [[-9, -22.2], [2, -22.8], [10, -19.6]] : [[-10.5, -19.6], [-4.5, -22.8], [4.5, -22.8], [10.5, -19.6]];
+    for (let k = 0; k < list.length - 1; k += 1) head.add(strand([onHead(...list[k]!, 0.0025), onHead(...list[k + 1]!, 0.0025)], [0.0052, 0.0052], { rows: 3 }), lip);
   }
 
   if (config.facialDetail === "freckles") {
@@ -526,36 +503,39 @@ function sculptHair(head: Sculptor, config: AvatarConfig, tone: Tones): void {
   if (style === "bald") return;
   const hat = HATS.has(config.accessory);
   const { hair, hairDark, hairLight } = tone;
-  const darkTone = new THREE.Color();
-  const strandTint = (color: number, k: number): THREE.Color => darkTone.set(color).lerp(new THREE.Color(k > 0 ? 0xf2b070 : 0x120c0a), Math.abs(k) * (k > 0 ? 0.06 : 0.22));
-  /** Haarmasse mit feinen Rillen entlang des Fallens. */
-  const cap = (volume: number, line = (a: number) => HAIRLINE(Math.abs(a)), color = hair, grooves = 34, swirl = 0): void => {
+  /** Haarmasse: eine glatte Haube aus großen Flächen, bei Rillen abwechselnd dicker und dünner. */
+  const cap = (volume: number, line = (a: number) => HAIRLINE(Math.abs(a)), color = hair): void => {
     const full = hat ? Math.min(volume, 0.013) : volume;
     head.add(headShell(line, (a, t) => {
       const edge = ramp(1.02, 0.72, t);
-      return 0.005 + full * (0.35 + 0.65 * edge) + 0.0022 * Math.sin(THREE.MathUtils.degToRad(a) * grooves + t * swirl) * ramp(0.08, 0.4, t);
-    }, { cols: 80, rows: 12, colors: (a, t) => strandTint(color, Math.sin(THREE.MathUtils.degToRad(a) * grooves + t * swirl) * ramp(0.05, 0.4, t)) }), color);
+      return 0.009 + full * (0.4 + 0.6 * edge) + (volume > 0.004 ? 0.003 * Math.cos(THREE.MathUtils.degToRad(a) * 10) * ramp(0.08, 0.4, t) : 0);
+    }, { cols: 48, rows: 11 }), color);
   };
   /** Strähne von einer Stelle am Kopf zur anderen. */
   const lock = (points: [number, number, number][], radii: number[], color = hair, flat = 0.55): void => {
     head.add(strand(points.map(([a, e, o]) => onHead(a, e, o)), radii, { flat, seg: 8, rows: 14 }), color);
   };
-  const strands = (list: [number, number, number][][], radii: number[], flat?: number): void => list.forEach((points, k) => lock(points, radii, k % 3 === 1 ? hairLight : k % 3 === 2 ? hairDark : hair, flat));
+  /** Many strands become half as many broad blades. */
+  const strands = (list: [number, number, number][][], radii: number[], flat?: number): void => {
+    const few = list.length > 5 ? list.filter((_, k) => k % 2 === (list.length % 2 ? 0 : 1)) : list;
+    const wide = few === list ? 1.15 : 1.6;
+    few.forEach((points, k) => lock(points, radii.map((r) => r * wide), k % 3 === 1 ? hairLight : k % 3 === 2 ? hairDark : hair, flat));
+  };
   /** Vorhang aus Haar um den Hinterkopf. */
   const curtain = (length: number, open: number, wave: number, curl: number): void => {
     const shape = new Profile([
-      { y: -length, rx: 0.2 + curl, rz: 0.165 + curl, z: -0.05 },
-      { y: -length * 0.55, rx: 0.222, rz: 0.2, z: -0.034 },
-      { y: -0.03, rx: 0.226, rz: 0.222, z: -0.012 },
-      { y: 0.06, rx: 0.212, rz: 0.21, z: -0.008 },
+      { y: -length, rx: 0.184 + curl, rz: 0.15 + curl, z: -0.045 },
+      { y: -length * 0.55, rx: 0.2, rz: 0.186, z: -0.034 },
+      { y: -0.03, rx: 0.198, rz: 0.2, z: -0.016 },
+      { y: 0.08, rx: 0.184, rz: 0.192, z: -0.01 },
     ]);
-    head.add(sheet(60, 14, (u, v, lift) => {
+    head.add(sheet(30, 10, (u, v, lift) => {
       const a = open + (Math.PI * 2 - open * 2) * u;
-      const y = -length + (length + 0.06) * v + (v < 0.1 ? 0.012 * Math.cos(a * 9) : 0);
-      const ripple = 0.0035 * Math.sin(a * 24 + y * 6) + wave * Math.sin(y * 24 + a * 2) * (1 - v);
+      const y = -length + (length + 0.08) * v + (v < 0.1 ? 0.012 * Math.cos(a * 9) : 0);
+      const ripple = 0.004 * Math.sin(a * 5) + wave * Math.sin(y * 24 + a * 2) * (1 - v);
       // Die vorderen Kanten laufen dünn aus und liegen am Gesicht an
       const edge = ramp(0.07, 0, Math.min(u, 1 - u));
-      return shape.point(Math.max(-length, y), a, lift ? ripple - 0.016 * edge : -0.03 + 0.008 * edge).setY(y + edge * 0.014 * (1 - v));
+      return shape.point(Math.max(-length, y), a, lift ? ripple - 0.006 * edge : -0.036).setY(y + edge * 0.014 * (1 - v));
     }), hair);
   };
   const fringe = (from: number, to: number, count: number, low: number, sweep: number, r = 0.026): void => {
@@ -568,7 +548,7 @@ function sculptHair(head: Sculptor, config: AvatarConfig, tone: Tones): void {
 
   if (sculptNewHair(head, style, tone, hat, { cap, curtain, fringe, strands, shaved: mixed(hair, tone.skin, 0.4) })) return;
   if (style === "buzz" || style === "mohawk") {
-    cap(0.002, undefined, style === "buzz" ? mixed(hair, tone.skin, 0.22) : mixed(hair, tone.skin, 0.4), 40);
+    cap(0.002, undefined, style === "buzz" ? mixed(hair, tone.skin, 0.22) : mixed(hair, tone.skin, 0.4));
     if (style === "mohawk" && !hat) {
       for (let k = 0; k < 11; k += 1) {
         const e = 38 + k * 15;
@@ -586,23 +566,23 @@ function sculptHair(head: Sculptor, config: AvatarConfig, tone: Tones): void {
     head.add(headShell(line, (a, t) => {
       const top = hat ? 0.012 * ramp(0.95, 0.75, t) + (t > 0.7 ? (afro ? 0.05 : 0.03) * ramp(0.7, 0.85, t) * ramp(40, 80, Math.abs(a)) : 0) : (afro ? 0.082 : 0.024) * (0.45 + 0.55 * ramp(1.05, 0.6, t));
       return top * ramp(1.12, 0.86, t) + lumps(a, t, line(a) * t) * (hat ? 0.4 : 1) * ramp(1.15, 0.8, t);
-    }, { cols: 104, rows: 32, sink: 0.02, colors: (a, t) => strandTint(hair, (lumps(a, t, line(a) * t) / (afro ? 0.05 : 0.062)) * 1.9 - 0.75) }), hair);
+    }, { cols: 58, rows: 21, sink: 0.02 }), hair);
     return;
   }
   if (style === "short") {
     cap(0.022);
     fringe(-58, 46, 10, 34, 13, 0.037);
   } else if (style === "quiff") {
-    cap(0.006, undefined, hairDark, 40);
+    cap(0.006, undefined, hairDark);
     if (!hat) {
-      cap(0.024, (a) => 46 + 6 * Math.cos(THREE.MathUtils.degToRad(a)) - 8 * ramp(50, 90, Math.abs(a)), hair, 30);
+      cap(0.024, (a) => 46 + 6 * Math.cos(THREE.MathUtils.degToRad(a)) - 8 * ramp(50, 90, Math.abs(a)), hair);
       strands(Array.from({ length: 9 }, (_, k) => {
         const a = -36 + k * 9;
         return [[a, 42, 0.008], [a * 0.9 + 2, 50, 0.05], [a * 0.7 + 6, 66, 0.07 + 0.01 * Math.cos(k)], [a * 0.8 + 20, 84, 0.034]] as [number, number, number][];
       }), [0.016, 0.031, 0.03, 0.008], 0.6);
     }
   } else if (style === "sidepart") {
-    cap(0.022, undefined, hair, 30, 5);
+    cap(0.022);
     if (!hat) {
       strands(Array.from({ length: 8 }, (_, k) => {
         const up = 44 + k * 6.5;
@@ -612,16 +592,16 @@ function sculptHair(head: Sculptor, config: AvatarConfig, tone: Tones): void {
     }
   } else if (style === "bob") {
     cap(0.024);
-    curtain(0.19, 1.02, 0, 0.018);
-    fringe(-52, 52, 11, 28, 0, 0.034);
+    curtain(0.19, 1.12, 0, 0.018);
+    if (!hat) head.add(headPatch(-54, 54, () => 70, (a) => 25 + 0.0046 * a * a, (_, v) => 0.018 + 0.012 * Math.sin(v * 2.6), 28, 9), hair);
   } else if (style === "long") {
     cap(0.024);
-    curtain(0.46, 1.08, 0.008, 0.01);
+    curtain(0.46, 1.15, 0.008, 0.01);
     fringe(4, 58, 7, 22, -10, 0.034);
     fringe(-4, -58, 7, 22, 10, 0.034);
   } else {
     // Zusammengebundenes Haar: glatt nach hinten gezogen
-    cap(0.012, undefined, hair, 26);
+    cap(0.012);
     if (!hat) {
       strands(Array.from({ length: 9 }, (_, k) => {
         const a = -52 + k * 13;
@@ -693,7 +673,7 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
   } else if (kind === "beanie") {
     const line = (a: number): number => 60 + 26 * ramp(40, 150, Math.abs(a));
     const rib = (a: number): number => 0.0032 * Math.abs(Math.sin(THREE.MathUtils.degToRad(a) * 22));
-    head.add(headShell(line, (a, t) => 0.034 + 0.018 * ramp(0.5, 0, t) + rib(a) * ramp(0.05, 0.3, t), { cols: 132, rows: 12 }), tone.shirt);
+    head.add(headShell(line, (a, t) => 0.034 + 0.05 * ramp(0.75, 0, t) + rib(a) * ramp(0.05, 0.3, t), { cols: 132, rows: 12 }), tone.shirt);
     head.add(sheet(132, 5, (u, v, lift) => {
       const a = u * 360 - 180;
       return onHead(a, 90 - line(a) + v * 17, lift ? 0.04 + 0.007 * Math.sin(v * Math.PI) + rib(a) * 1.3 : 0.02);
@@ -726,20 +706,20 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
     const dark = kind === "sunglasses";
     const frame = dark ? 0x1d1b1f : 0x3a2a22;
     for (const side of [-1, 1] as const) {
-      const at: [number, number, number] = [side * 0.071, 0.001, 0.209];
-      const turn: [number, number, number] = [-0.05, side * 0.2, 0];
+      const at: [number, number, number] = [side * 0.058, 0.001, 0.181];
+      const turn: [number, number, number] = [-0.02, side * 0.12, 0];
       if (dark) {
-        head.add(pillow(0.108, 0.076, 0.014, 0.55, 18), frame, { at, turn, finish: "gloss" });
-        head.add(pillow(0.09, 0.06, 0.012, 0.6, 18), 0x2c3f45, { at: [at[0] + side * 0.0008, at[1], at[2] + 0.0035], turn, finish: "gloss" });
-        head.add(strand([[at[0] - 0.026, 0.004, 0.2195], [at[0] - 0.01, 0.019, 0.2195]], [0.003, 0.003], { seg: 5, flat: 0.4 }), 0xdfeaf0, { finish: "gloss" });
+        head.add(pillow(0.096, 0.072, 0.014, 0.55, 18), frame, { at, turn, finish: "gloss" });
+        head.add(pillow(0.08, 0.057, 0.012, 0.6, 18), 0x2c3f45, { at: [at[0] + side * 0.0008, at[1], at[2] + 0.0035], turn, finish: "gloss" });
+        head.add(strand([[at[0] - 0.024, 0.004, 0.1915], [at[0] - 0.01, 0.018, 0.1915]], [0.003, 0.003], { seg: 5, flat: 0.4 }), 0xdfeaf0, { finish: "gloss" });
       } else {
-        head.add(new THREE.TorusGeometry(0.05, 0.0062, 8, 30), frame, { at, turn, finish: "gloss" });
-        head.add(new THREE.CircleGeometry(0.047, 22), 0xe4f4ff, { at, turn, finish: "glass" });
+        head.add(new THREE.TorusGeometry(0.045, 0.0062, 4, 10), frame, { at, turn, finish: "gloss" });
+        head.add(new THREE.CircleGeometry(0.043, 10), 0xe4f4ff, { at, turn, finish: "glass" });
       }
-      const hinge: [number, number, number] = [side * 0.121, 0.008, 0.198];
-      head.add(strand([hinge, [side * 0.176, 0.008, 0.115], [side * 0.212, 0.006, 0.0], [side * 0.213, -0.02, -0.035]], [0.0048, 0.0045, 0.0045, 0.003], { seg: 6, rows: 12 }), frame);
+      const hinge: [number, number, number] = [side * 0.103, 0.008, 0.172];
+      head.add(strand([hinge, [side * 0.146, 0.008, 0.1], [side * 0.176, 0.006, 0.0], [side * 0.174, -0.02, -0.035]], [0.0048, 0.0045, 0.0045, 0.003], { seg: 6, rows: 12 }), frame);
     }
-    head.add(strand([[-0.022, 0.008, 0.214], [0, 0.016, 0.219], [0.022, 0.008, 0.214]], [0.0048, 0.0048], { seg: 6 }), dark ? BRASS : frame, { finish: "gloss" });
+    head.add(strand([[-0.015, 0.008, 0.185], [0, 0.014, 0.188], [0.015, 0.008, 0.185]], [0.0048, 0.0048], { seg: 6 }), dark ? BRASS : frame, { finish: "gloss" });
   } else if (kind === "scarf") {
     const wool = config.shirtColor === 0 ? 0xf0b13a : 0xd9482c;
     const ring = (y: number, r: number, phase: number): THREE.Vector3[] => Array.from({ length: 15 }, (_, k) => {
@@ -764,7 +744,7 @@ function sculptAccessory(head: Sculptor, body: Sculptor, config: AvatarConfig, t
     head.add(strand([-96, -70, -40, 0, 40, 70, 96].map((a) => onHead(a < 0 ? -90 : 90, Math.max(-4, 90 - Math.abs(a)), wide)), [0.013, 0.015, 0.013], { flat: 1.5, seg: 9, rows: 30 }), shell);
     head.add(strand([-45, -20, 0, 20, 45].map((a) => onHead(a < 0 ? -90 : 90, 90 - Math.abs(a), wide - 0.009)), [0.012, 0.015, 0.012], { flat: 1.6, rows: 16 }), tone.shirt);
     for (const side of [-1, 1]) {
-      head.add(pillow(0.04, 0.115, 0.105, 0.75, 16), 0x4a444f, { at: [side * 0.214, -0.004, -0.006] });
+      head.add(pillow(0.04, 0.115, 0.105, 0.75, 16), 0x4a444f, { at: [side * 0.186, -0.004, -0.006] });
       head.add(pillow(0.042, 0.1, 0.09, 0.7, 16), shell, { at: [side * 0.234, -0.004, -0.006], finish: "gloss" });
       head.add(pillow(0.016, 0.052, 0.048, 0.9, 12), tone.shirt, { at: [side * 0.253, -0.004, -0.006], finish: "gloss" });
     }
@@ -1049,10 +1029,12 @@ function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.G
     return s;
   };
   // Offset groups keep every part in the same coordinates with or without hip and spine joints.
-  let hipsParent: THREE.Group = root;
-  let bodyParent: THREE.Group = root;
+  const stand = joint(root, 0, J.rest - J.hipsY);
+  let hipsParent: THREE.Group = stand;
+  let bodyParent: THREE.Group = stand;
   if (options?.articulated) {
-    const hips = joint(root, 0, J.hipsY);
+    root.remove(stand);
+    const hips = joint(root, 0, J.rest);
     hipsParent = joint(hips, 0, -J.hipsY);
     const spine = joint(hipsParent, 0, J.spineY);
     bodyParent = joint(spine, 0, -J.spineY);
@@ -1067,25 +1049,29 @@ function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.G
     const key = side === -1 ? "left" : "right";
     const hip = joint(hipsParent, side * J.hipX, J.hipY);
     const knee = joint(hip, 0, -J.thigh);
+    for (const limb of [hip, knee]) limb.userData.bake = new THREE.Vector3(0.93, J.thigh / MODEL.leg, 0.93);
     const ankle = joint(knee, 0, -J.shin);
     sculptLeg(sculpt(hip), sculpt(knee), bottom, config.shoeStyle === "boots", side, tone);
-    const foot = joint(ankle, side * 0.004, 0.0 - J.ankleY + (J.hipY - J.thigh - J.shin - J.ankleY) * -1);
+    const foot = joint(ankle, side * 0.004, J.thigh + J.shin - J.hipY - (J.rest - J.hipsY));
     foot.rotation.y = side * 0.12;
     sculptFoot(sculpt(foot), config.shoeStyle, tone, bottom !== "shorts" && bottom !== "skirt");
     const arm = joint(bodyParent, side * J.shoulderX, J.shoulderY);
     const elbow = joint(arm, 0, -J.upperArm);
     const hand = joint(elbow, 0, -J.forearm);
+    for (const limb of [arm, elbow]) limb.userData.bake = new THREE.Vector3(0.94, J.forearm / MODEL.arm, 0.94);
     // Locker hängend, leicht vom Körper weg
-    arm.rotation.z = side * 0.13;
+    arm.rotation.z = side * 0.11;
     elbow.rotation.set(-0.16, 0, side * -0.05);
     sculptArm(sculpt(arm), sculpt(elbow), config, tone);
     if (!options?.fighter) sculptHand(sculpt(hand), side, tone);
     Object.assign(root.userData, { [`${key}Leg`]: hip, [`${key}Knee`]: knee, [`${key}Ankle`]: ankle, [`${key}Arm`]: arm, [`${key}Elbow`]: elbow, [`${key}Hand`]: hand });
   }
 
-  const head = joint(bodyParent, 0, 1.375);
+  const head = joint(bodyParent, 0, 1.352);
   // Accessories of riders (goggles, helmets) are modelled for this head size.
-  head.scale.setScalar(0.94);
+  const wide = options?.portraitPose ? 1 : config.build === "slim" ? 0.88 : config.build === "sturdy" ? 1.2 : 1;
+  // Broad and slim bodies carry nearly the same head
+  head.scale.set(0.78 / wide ** 0.8, 0.78, 0.78 / wide ** 0.8);
   if (options?.portraitPose) head.rotation.set(0.02, -0.05, -0.038);
   root.userData.head = head;
   const headForm = sculpt(head);
@@ -1101,7 +1087,6 @@ function sculptAvatar(config: AvatarConfig, options?: AvatarRigOptions): THREE.G
   const figure = new THREE.Group();
   figure.add(...root.children);
   if (!options?.portraitPose) {
-    const wide = config.build === "slim" ? 0.9 : config.build === "sturdy" ? 1.16 : 1;
     const tall = config.height === "small" ? 0.92 : config.height === "tall" ? 1.07 : 1;
     figure.scale.set(wide * tall, tall, wide * tall);
   }
