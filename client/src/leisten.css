@@ -1891,12 +1891,42 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 /* Strom: oben, was erzeugt wird, darunter, was die Stadt braucht */
 #mark-power { flex: none; gap: 5px; padding: 0 14px 0 9px; }
 #mark-power svg { width: 24px; height: 24px; fill: var(--ls-gelb); stroke: var(--ls-gelb-tief); stroke-width: 1.6; stroke-linejoin: round; }
-#mark-power span { display: grid; gap: 2px; text-align: right; }
+#mark-power span { display: grid; gap: 1px; text-align: right; line-height: 1.05; }
 #mark-power b { font-size: 16px; }
 #power-made { color: #2b7a4b; }
-#mark-power[data-tone="near"] #power-need { color: #9a5b00; }
-#mark-power[data-tone="bad"] #power-need { color: var(--ls-rot-text); }
-#mark-power[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--ls-petrol); }
+#power-need { font-size: 12px !important; font-weight: 600; color: var(--ls-tinte-2); white-space: nowrap; }
+#mark-power[data-tone="near"] #power-made { color: #9a5b00; }
+#mark-power[data-tone="bad"] #power-made { color: var(--ls-rot-text); }
+#mark-power[aria-pressed="true"], #mark-power[aria-expanded="true"] { box-shadow: 0 0 0 3px var(--ls-petrol); }
+
+/* Strom-Aufschlüsselung beim Antippen von #mark-power */
+#power-panel {
+  position: fixed; z-index: 62; top: calc(var(--hud-bottom, 74px) + 8px); left: max(12px, env(safe-area-inset-left));
+  width: min(320px, calc(100vw - 24px)); max-height: min(72dvh, 460px); overflow: auto;
+  display: grid; gap: 10px; padding: 12px 14px 14px; border-radius: 14px;
+  background: var(--ls-karte); color: var(--ls-tinte); font-family: var(--cl-text);
+  box-shadow: 0 5px 0 var(--ls-pflaume-tief), 0 14px 32px rgba(40, 28, 36, 0.32);
+}
+#power-panel[hidden] { display: none; }
+.pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pp-head h2 { margin: 0; font: 400 20px/1.1 var(--cl-sign); color: var(--ls-tinte); }
+.pp-close { width: 38px; height: 38px; min-height: 38px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 22px/1 var(--cl-text); cursor: pointer; }
+.pp-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding: 9px 11px; border-radius: 11px; background: var(--ls-karte-2); }
+.pp-summary small { display: block; font-size: 12px; color: var(--ls-tinte-2); }
+.pp-summary b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.pp-summary .pp-bal { grid-column: 1 / -1; padding-top: 5px; border-top: 1px solid rgba(91, 76, 88, 0.16); display: flex; justify-content: space-between; align-items: baseline; }
+.pp-summary[data-tone="good"] .pp-bal b { color: #2b7a4b; }
+.pp-summary[data-tone="near"] .pp-bal b { color: #9a5b00; }
+.pp-summary[data-tone="bad"] .pp-bal b { color: var(--ls-rot-text); }
+.pp-sec h3 { margin: 0 0 5px; font: 700 13px/1.2 var(--cl-text); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ls-tinte-2); }
+.pp-sec ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pp-sec li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 9px; background: #fff; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pp-sec li.pp-empty { color: var(--ls-tinte-2); background: var(--ls-karte-3); justify-content: center; }
+.pp-net { min-height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--ls-pflaume); color: #fff; font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-pflaume-tief); cursor: pointer; }
+.pp-net[aria-pressed="true"] { background: var(--ls-petrol); box-shadow: 0 3px 0 #1f6d6d; }
+@media (max-width: 560px) {
+  #power-panel { left: 8px; right: 8px; width: auto; }
+}
 @media (max-height: 520px) { #mark-power { position: absolute; left: 0; top: 52px; height: 44px; } }
 @media (max-width: 760px) and (min-height: 521px) { #mark-power { order: 1; height: 44px; margin-top: 1px; padding: 0 10px 0 7px; } }
 /* Strom, Glocke, Uhr, Menü und Auftrag passen auch auf schmale Handys in eine Zeile */

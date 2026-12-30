@@ -222,6 +222,13 @@ body #family-dir.family-dir > .fd-head { position: sticky; top: 0; z-index: 2; p
 .roster-away p + p { margin-top: 5px; }
 .roster-away span { font-size: 14px; }
 #lobby .roster-away { margin: 0 0 16px; }
+@media (max-width: 560px) {
+  #lobby .roster-away { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 10px; }
+  #lobby .roster-away h3 { flex: 1 0 100%; margin: 0 0 2px; font-size: 14px; }
+  #lobby .roster-away p { padding: 4px 9px; border-radius: 999px; font-size: 13px; gap: 4px; }
+  #lobby .roster-away p + p { margin-top: 0; }
+  #lobby .roster-away span { font-size: 12px; opacity: 0.85; }
+}
 
 /* Klang schon im Hauptmenü */
 #lobby-sound { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin-left: auto; padding: 0; border: 2px solid var(--ls-reiter); border-radius: var(--cl-r); background: var(--ls-karte-2); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); }

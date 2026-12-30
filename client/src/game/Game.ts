@@ -330,6 +330,7 @@ import {
   POWER_CLASS_LABEL,
   POWER_ORDERS,
   powerBook,
+  powerBreakdown,
   type PowerMood,
   sunAt,
   surgeAt,
@@ -916,6 +917,7 @@ export class Game {
     onToggleOrbit: () => this.setOrbitMode(!this.orbitMode),
     onCycleOverlay: () => this.cycleOverlay(),
     onSelectOverlay: (mode) => this.selectOverlay(mode),
+    onPowerBreakdown: () => powerBreakdown(this.city),
     onZoom: (dir) => {
       if (this.camera.walking) return;
       // One mouse-wheel notch towards or away from the map centre.

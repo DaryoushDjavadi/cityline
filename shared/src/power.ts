@@ -293,6 +293,47 @@ export interface PowerBook {
   mood: PowerMood;
 }
 
+export interface PowerBreakdownRow { label: string; value: number; count?: number; max?: number; note?: string; }
+export interface PowerBreakdown {
+  supply: number;
+  need: number;
+  balance: number;
+  sources: PowerBreakdownRow[];
+  consumers: PowerBreakdownRow[];
+  battery: { count: number; charge: number; max: number; flow: number };
+}
+
+/** On-demand breakdown of power sources and consumer groups for the HUD panel. */
+export function powerBreakdown(city: CityState): PowerBreakdown {
+  const book = powerBook(city);
+  const net = powerNet(city);
+  const byKind = new Map<number, { label: string; count: number; value: number; max: number }>();
+  for (const p of book.plants) {
+    const info = PLANTS[p.kind];
+    if (!info) continue;
+    const cur = byKind.get(p.kind) ?? { label: info.label, count: 0, value: 0, max: 0 };
+    cur.count += 1;
+    cur.value += p.out;
+    cur.max += p.max;
+    byKind.set(p.kind, cur);
+  }
+  const sources: PowerBreakdownRow[] = [...byKind.values()].sort((a, b) => b.value - a.value);
+  if (book.roofs > 0) sources.push({ label: "Solardächer", value: book.roofs });
+  if (book.gift > 0) sources.push({ label: "Festland", value: book.gift });
+  if (book.boost > 0) sources.push({ label: "Notstrom", value: book.boost });
+  const hour = climateAt(city.tick).hour;
+  const seasonFactor = SEASON_INFO[seasonOf(city).id].need;
+  const consumers: PowerBreakdownRow[] = [];
+  for (const as of POWER_CLASSES) {
+    const raw = net.loads[as];
+    if (raw <= 0) continue;
+    const val = Math.round(raw * rhythm(as, hour) * seasonFactor);
+    if (val > 0) consumers.push({ label: POWER_CLASS_LABEL[as], value: val });
+  }
+  consumers.sort((a, b) => b.value - a.value);
+  return { supply: book.supply, need: book.need, balance: book.supply - book.need, sources, consumers, battery: book.battery };
+}
+
 export function powerBook(city: CityState): PowerBook {
   const net = powerNet(city);
   const key = `${city.tick}:${city.revision}`;
