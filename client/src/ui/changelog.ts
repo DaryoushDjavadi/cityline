@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.300.1",
+    at: "30. Dez 2026, 04:25 Uhr",
+    title: "Speichern ohne Ruckler",
+    items: [
+      "Das automatische Speichern macht beim Fahren, Surfen oder Laufen kein Stadtfoto mehr. Das konnte vorher kurz ruckeln, im Koop sogar doppelt.",
+      "In der Städteliste ist dadurch immer die Stadt von oben zu sehen, nicht mehr der Blick vom Brett.",
+    ],
+  },
+  {
     version: "0.300.0",
     at: "30. Dez 2026, 04:13 Uhr",
     title: "Bewohner und Feinschliff",
