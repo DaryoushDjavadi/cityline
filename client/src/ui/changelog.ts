@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.300.2",
+    at: "30. Dez 2026, 09:05 Uhr",
+    title: "Hose sitzt wieder",
+    items: [
+      "Tief in der Hocke, zum Beispiel beim Surfen, schaut hinten keine Haut mehr aus Shorts, Rock oder Kleid.",
+    ],
+  },
+  {
     version: "0.300.1",
     at: "30. Dez 2026, 04:25 Uhr",
     title: "Speichern ohne Ruckler",

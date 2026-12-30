@@ -18,6 +18,7 @@ for (let y = 4; y < 120 && sites.length < 6; y += 6) for (let x = 4; x < 120 && 
 }
 assert.ok(sites.length > 2);
 const camera = new THREE.PerspectiveCamera();
+let insideAll = 0, frames = 0;
 for (const site of sites) {
   const crowd = new SkateCrowd();
   camera.position.set(site.x, site.y + 20, site.z);
@@ -43,10 +44,13 @@ for (const site of sites) {
   if (process.env.LOOK) console.log(whys.join("; "));
   if (!process.env.LOOK) {
     assert.equal(stuck, 0, worst);
-    // A moment at a lip counts as well; how often depends on the dice
-    assert.ok(inside < n * 0.003, "body in the wall");
+    // One long moment at a lip can happen; how often depends on the dice, so the parks count together
+    assert.ok(inside < n * 0.01, "body in the wall");
   }
+  insideAll += inside;
+  frames += n;
 }
+if (!process.env.LOOK) assert.ok(insideAll < frames * 0.002, `body in the wall: ${insideAll} of ${frames}`);
 // Free ramps in the street: riders keep moving there as well, and somebody watches from solid ground
 {
   let set: { k: "kicker" | "rail" | "funbox" | "pyramid"; x: number; z: number; r: number; c: number }[] | null = null;
