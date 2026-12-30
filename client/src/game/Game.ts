@@ -577,6 +577,8 @@ import { CallLayer, type ShownCar } from "../render/callLayer.ts";
 import { loadSticks, stickSize } from "../ui/stickLook.ts";
 import { StickSheet } from "../ui/stickSettings.ts";
 import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
+import { mountWaveDebugUi, paintWaveDebugUi, setWaveDebugSurfMode, updateWaveDebugReadout } from "../ui/waveDebugUi.ts";
+import type { WaveDebugConfig } from "../render/waveDebug.ts";
 
 const AUTO_SAVE_MS = (() => {
   const raw = Number(new URLSearchParams(location.search).get("autosave"));
@@ -1640,6 +1642,43 @@ export class Game {
       this.worker.postMessage({ t: "speed", speed });
     });
     mountTimeBar((text) => this.flash(text));
+    const waveDebugHooks = {
+      getConfig: () => this.view.surfWaves.debug.config,
+      setConfig: (patch: Partial<WaveDebugConfig>) => {
+        this.view.surfWaves.debug.setConfig(patch);
+        paintWaveDebugUi();
+        paintDevMenu();
+      },
+      toggleAll: (on: boolean) => {
+        this.view.surfWaves.debug.toggleAll(on);
+        paintWaveDebugUi();
+        paintDevMenu();
+      },
+      clearBuoys: () => {
+        this.view.surfWaves.debug.clearCustomBuoys();
+        paintWaveDebugUi();
+        paintDevMenu();
+      },
+      readout: () => this.view.surfWaves.debug.readout(this.waveInView()),
+    };
+    mountWaveDebugUi(waveDebugHooks);
+    let buoyDown: { x: number; y: number; id: number } | null = null;
+    this.canvas.addEventListener("pointerdown", (ev) => {
+      if (!this.view.surfWaves.debug.config.placeBuoy || ev.button !== 0) { buoyDown = null; return; }
+      buoyDown = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+    });
+    this.canvas.addEventListener("pointerup", (ev) => {
+      if (!buoyDown || buoyDown.id !== ev.pointerId || !this.view.surfWaves.debug.config.placeBuoy) return;
+      const moved = Math.hypot(ev.clientX - buoyDown.x, ev.clientY - buoyDown.y);
+      buoyDown = null;
+      if (moved > 12) return;
+      const pt = this.pickWorldPoint(ev.clientX, ev.clientY);
+      if (!pt) return;
+      const count = this.view.surfWaves.debug.addCustomBuoy(pt.x, pt.z);
+      paintWaveDebugUi();
+      paintDevMenu();
+      this.flash(`Boje #${count} gesetzt.`);
+    });
     mountDevMenu({
       stats: () => this.devStats(),
       money: () => this.devMoney(),
@@ -1652,6 +1691,7 @@ export class Game {
         const sim = this.waveInView();
         return sim ? { reef: sim.spot.style.name, metres: sim.metres } : null;
       },
+      waveDebug: waveDebugHooks,
     });
     this.initBuildModeUi();
     this.initTerraformBar();
@@ -2227,6 +2267,72 @@ export class Game {
       },
       zooUi() {
         return self.zooView.e2e();
+      },
+      waveDebug(action: string, arg?: unknown) {
+        const sw = self.view.surfWaves;
+        if (action === "spots") {
+          return sw.sims.map((sim, i) => ({
+            i,
+            reef: sim.spot.style.name,
+            monster: sim.monster,
+            calm: sim.calm,
+            originX: sim.spot.originX,
+            originZ: sim.spot.originZ,
+            shoreDirX: sim.spot.shoreDirX,
+            shoreDirZ: sim.spot.shoreDirZ,
+            alongDirX: sim.spot.alongDirX,
+            alongDirZ: sim.spot.alongDirZ,
+            peelDir: sim.spot.peelDir,
+            metres: sim.metres,
+          }));
+        }
+        if (action === "config") {
+          sw.debug.setConfig((arg ?? {}) as Partial<WaveDebugConfig>);
+          paintWaveDebugUi();
+          paintDevMenu();
+          return { ...sw.debug.config };
+        }
+        if (action === "toggleAll") {
+          sw.debug.toggleAll(Boolean(arg));
+          paintWaveDebugUi();
+          paintDevMenu();
+          return { ...sw.debug.config };
+        }
+        if (action === "addBuoy" && arg && typeof arg === "object") {
+          const { x, z } = arg as { x: number; z: number };
+          const n = sw.debug.addCustomBuoy(x, z);
+          paintWaveDebugUi();
+          paintDevMenu();
+          return n;
+        }
+        if (action === "clearBuoys") {
+          sw.debug.clearCustomBuoys();
+          paintWaveDebugUi();
+          paintDevMenu();
+          return 0;
+        }
+        if (action === "readout") return sw.debug.readout(self.waveInView());
+        if (action === "lookSpot") {
+          const idx = typeof arg === "number" ? arg : sw.sims.findIndex((s) => s.monster) >= 0 ? sw.sims.findIndex((s) => s.monster) : 0;
+          const sim = sw.sims[idx] ?? sw.sim;
+          if (!sim) return null;
+          const sp = sim.spot;
+          // Aim camera from slightly offshore/side looking along the breaking face
+          const az = Math.atan2(-sp.shoreDirX * 0.7 - sp.alongDirX * sp.peelDir * 0.7, -sp.shoreDirZ * 0.7 - sp.alongDirZ * sp.peelDir * 0.7);
+          self.camera.target.set(sp.originX, 2, sp.originZ);
+          self.camera.distance = 62;
+          self.camera.polar = 1.18;
+          self.camera.azimuth = az;
+          return { reef: sp.style.name, monster: sim.monster, originX: sp.originX, originZ: sp.originZ };
+        }
+        if (action === "step") {
+          const steps = typeof arg === "number" ? arg : 20;
+          for (const sim of sw.sims) {
+            if (!sim.calm) for (let k = 0; k < steps; k += 1) sim.step(0.05);
+          }
+          return true;
+        }
+        return null;
       },
       parkUi() {
         return self.parkView.e2e();
@@ -3120,6 +3226,8 @@ export class Game {
       this.surfRide.step(dt);
     }
     if (this.waterRide.active) this.waterRide.step(ride);
+    setWaveDebugSurfMode(this.surfRide.active || this.waterRide.active);
+    if (this.view.surfWaves.debug.anyActive) updateWaveDebugReadout();
     this.view.trains.now = Date.now() / 1000;
     if (this.trainRide.active) this.trainRide.step(dt);
     this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active || this.waterRide.active || this.landOn);

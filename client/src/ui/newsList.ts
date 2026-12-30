@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.7", shot: "wellen-helfer", title: "Glattere Wellen & Helfer", text: "Große Wellen brechen sauberer ohne Tube-Flattern, mit weicherem Weißwasser und zuschaltbaren Gitter-, Bojen- und Spline-Overlays." },
   { version: "0.303.2", shot: "strompanel", title: "Strom auf einen Blick", text: "Oben steht dein Überschuss. Tipp auf den Blitz zeigt alle Kraftwerke und Verbraucher." },
   { version: "0.303.1", shot: "windhud", title: "Wind & Tempo beim Kiten", text: "Der Windkompass zeigt sofort deinen Kurs und das Tempo in km/h – jetzt auch am Handy." },
   { version: "0.303.0", shot: "klang", title: "Klang im Hauptmenü", text: "Tipp oben auf den Lautsprecher: Musik und Geräusche einstellen, bevor es losgeht." },

@@ -10,6 +10,7 @@ import { SEASON_INFO, SEASONS, type SeasonId } from "../../../shared/src/season.
 import type { SkyKind } from "../../../shared/src/climate.ts";
 import { plainWave, WAVE_KINDS, WAVE_LIMITS, type DevTune, type WaveTune } from "../../../shared/src/devTune.ts";
 import { metresText } from "../render/surfForecast.ts";
+import type { WaveDebugConfig, WaveDebugReadout } from "../render/waveDebug.ts";
 
 export interface DevHooks {
   stats: () => Record<string, string | number>;
@@ -23,6 +24,14 @@ export interface DevHooks {
   sendWave: () => string;
   /** Break the player looks at: name of the reef and average height. */
   wave: () => { reef: string; metres: number } | null;
+  /** Toggleable 3D wave debug overlays. */
+  waveDebug?: {
+    getConfig: () => Readonly<WaveDebugConfig>;
+    setConfig: (patch: Partial<WaveDebugConfig>) => void;
+    toggleAll: (on: boolean) => void;
+    clearBuoys: () => void;
+    readout: () => WaveDebugReadout | null;
+  };
 }
 
 type Slide = Exclude<keyof WaveTune, "kind">;
@@ -122,6 +131,17 @@ export function mountDevMenu(hooks: DevHooks): void {
           <b data-val="${key}"></b></label>`).join("")}
         <h4>Riff</h4>${chips("kind", [["Wie es ist", -1], ...WAVE_KINDS.map((name, i) => [name, i] as const)])}
         <h4>Vorlagen</h4><div class="dev-chips">${PRESETS.map((p, i) => `<button type="button" data-preset="${i}">${p.name}</button>`).join("")}<button type="button" data-preset="-1">Zurücksetzen</button></div>
+        <h4>Helfer &amp; Overlays</h4>
+        <div class="dev-chips">
+          <button type="button" data-wdbg="grid">Gitter</button>
+          <button type="button" data-wdbg="buoys">Bojen</button>
+          <button type="button" data-wdbg="markers">Sektionen</button>
+          <button type="button" data-wdbg="splines">Splines</button>
+          <button type="button" data-wdbg="placeBuoy">Boje setzen</button>
+          <button type="button" data-wdbg="clear">Bojen leeren</button>
+          <button type="button" data-wdbg="all">Alle an</button>
+          <button type="button" data-wdbg="off">Alle aus</button>
+        </div>
       </section>
       <section data-page="sky">
         <h4>Uhrzeit</h4>${chips("hour", TIMES)}
@@ -179,6 +199,13 @@ export function mountDevMenu(hooks: DevHooks): void {
     for (const b of p.querySelectorAll<HTMLButtonElement>("[data-weather]")) b.classList.toggle("on", (b.dataset.weather || null) === weather);
     for (const b of p.querySelectorAll<HTMLButtonElement>("[data-season]")) b.classList.toggle("on", (b.dataset.season || null) === season);
     for (const b of p.querySelectorAll<HTMLButtonElement>("[data-kind]")) b.classList.toggle("on", Number(b.dataset.kind) === wave.kind);
+    const dbg = hooks.waveDebug?.getConfig();
+    if (dbg) {
+      for (const b of p.querySelectorAll<HTMLButtonElement>("[data-wdbg]")) {
+        const k = b.dataset.wdbg as keyof WaveDebugConfig;
+        if (k in dbg) b.classList.toggle("on", dbg[k]);
+      }
+    }
     paintLive();
   };
   const paintLive = () => {
@@ -256,6 +283,19 @@ export function mountDevMenu(hooks: DevHooks): void {
     else if (weather !== undefined) tune({ weather: (weather || null) as SkyKind | null });
     else if (kind !== undefined) tuneWave({ kind: Number(kind) });
     else if (preset !== undefined) tune({ wave: { ...plainWave(), ...PRESETS[Number(preset)]?.wave } });
+    else if (el.dataset.wdbg && hooks.waveDebug) {
+      const k = el.dataset.wdbg;
+      if (k === "all") hooks.waveDebug.toggleAll(true);
+      else if (k === "off") hooks.waveDebug.toggleAll(false);
+      else if (k === "clear") { hooks.waveDebug.clearBuoys(); say("Eigene Bojen entfernt."); }
+      else {
+        const cur = hooks.waveDebug.getConfig();
+        const key = k as keyof WaveDebugConfig;
+        hooks.waveDebug.setConfig({ [key]: !cur[key] });
+        if (key === "placeBuoy" && !cur.placeBuoy) say("Tippe aufs Wasser, um eine Boje zu setzen.");
+      }
+      paint();
+    }
   });
   for (const type of ["pointerdown", "wheel", "touchstart"]) p.addEventListener(type, (event) => event.stopPropagation(), { passive: true });
 

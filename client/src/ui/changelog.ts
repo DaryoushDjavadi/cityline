@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.7",
+    at: "30. Dez 2026, 23:14 Uhr",
+    title: "Ruhigere Wellen, Weißwasser & Helfer",
+    items: [
+      "Große Wellen brechen sauber entlang des Kamms; Tube bleibt ruhig ohne Flattern.",
+      "Wellen-Zyklus von Aufbau bis Auslaufen geglättet – weiches Ein- und Ausblenden.",
+      "Weißwasser weicher und turbulenter mit feinen Schaumfäden hinter der Brechung.",
+      "Wellen-Helfer zuschaltbar (Dev-Menü & im Wasser): Gitter, Auto- & eigene Bojen, Brechpunkt/Sektionen samt Anzeige sowie 3D-Spline-Profile mit Kontrollpunkten.",
+    ],
+  },
+  {
     version: "0.303.6",
     at: "30. Dez 2026, 22:25 Uhr",
     title: "Freundschafts-Tageslimit",
