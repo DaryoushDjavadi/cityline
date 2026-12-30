@@ -11,6 +11,8 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.296.0", shot: "gespraech", title: "Gespräche mit Leben", text: "Bewohner stehen groß vor dir, sprechen mit eigener Stimme und reagieren auf jede Antwort." },
+  { version: "0.296.0", shot: "zufuss", title: "Aufgeräumt zu Fuß", text: "Oben nur noch runde Symbole und deine Taler. Und die Autos fahren jetzt weich und vernünftig." },
   { version: "0.295.0", shot: "ausblick", title: "Deine Stadt vorm Fenster", text: "Aus deinem Haus siehst du jetzt deine echte Insel. Dazu: Geschenke selbst auspacken." },
   { version: "0.294.0", shot: "hochformat", title: "Schöner im Hochformat", text: "Editor, Lobby, Park und Zuhause sind am Handy übersichtlicher und nichts ist verdeckt." },
   { version: "0.293.0", shot: "villa", title: "Neu: die Villa", text: "Wendeltreppe, drei Zimmer oben und ein Balkon über dem Pool. Das Stadthaus hat jetzt auch oben." },
@@ -47,9 +49,13 @@ export const NEWS: readonly News[] = [
 ];
 
 export const NEWS_MAX = 5;
+/** After a longer break there is more to catch up with. */
+export const NEWS_MISSED = 12;
 /** The latest pictures once more, from the settings. */
 export const latest = (count = 10): News[] => NEWS.filter((one) => !newer(one.version, VERSION)).slice(0, count);
 /** What somebody has not seen yet. Without a memory: the latest few. */
 export function unseen(seen: string | null, list: readonly News[] = NEWS, now: string = VERSION): News[] {
-  return list.filter((one) => !newer(one.version, now) && (!seen || newer(one.version, seen))).slice(0, NEWS_MAX);
+  return list.filter((one) => !newer(one.version, now) && (!seen || newer(one.version, seen))).slice(0, seen ? NEWS_MISSED : NEWS_MAX);
 }
+/** How many there are in all since then. */
+export const missed = (seen: string | null, list: readonly News[] = NEWS, now: string = VERSION): number => (seen ? list.filter((one) => !newer(one.version, now) && newer(one.version, seen)).length : 0);

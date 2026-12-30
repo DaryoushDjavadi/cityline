@@ -1,0 +1,61 @@
+/* Talking to somebody: they stand behind the card, speak in a bubble and move while they do. */
+#talk-card { position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 60; display: grid; grid-template-columns: 206px minmax(0, 1fr); width: min(660px, calc(100vw - 20px)); transform: translateX(-50%); color: #3c2f3a; animation: tk-in 0.34s cubic-bezier(0.2, 1.2, 0.4, 1); }
+#talk-card[hidden] { display: none; }
+@keyframes tk-in { from { opacity: 0; transform: translate(-50%, 46px); } }
+.tk-face { position: relative; align-self: end; height: 226px; margin-bottom: -14px; pointer-events: none; filter: drop-shadow(0 3px 5px rgba(56, 40, 48, 0.4)); }
+.tk-face canvas, .tk-face img { display: block; width: 100%; height: 100%; }
+.tk-fly { position: absolute; left: calc(50% + var(--x)); top: 40%; width: 16px; height: 15px; background: #d9482c; clip-path: path("M8 15 1 8C-1 5 1 0 4 0c2 0 3 1 4 3 1-2 2-3 4-3 3 0 5 5 3 8Z"); opacity: 0; animation: tk-fly 1.2s ease-out forwards; }
+@keyframes tk-fly { 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-64px) scale(1.25); } }
+
+.tk-bubble { position: relative; align-self: end; justify-self: start; display: grid; gap: 4px; min-width: 150px; max-width: 100%; margin: 0 0 58px 2px; padding: 14px 18px; border-radius: 22px; background: #fffaf0; box-shadow: 0 5px 0 rgba(56, 40, 48, 0.34); transform-origin: -10px 80%; cursor: pointer; }
+.tk-bubble::before { content: ""; position: absolute; left: -19px; bottom: 16px; width: 26px; height: 24px; background: #fffaf0; clip-path: polygon(100% 0, 0 78%, 100% 100%); }
+.tk-bubble small { justify-self: start; padding: 2px 10px; border-radius: 10px; background: #2f7f7f; color: #fff; font: 700 14px/1.35 var(--cl-text); }
+.tk-line { margin: 0; font: 600 20px/1.3 var(--cl-text); }
+.tk-rest { visibility: hidden; }
+.tk-whole { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
+.tk-panel { position: relative; grid-column: 1 / -1; display: grid; gap: 10px; padding: 14px; border-radius: 20px; background: var(--ls-karte); box-shadow: 0 6px 0 rgba(56, 40, 48, 0.4); }
+.tk-panel header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; }
+.tk-panel header b { justify-self: start; margin: -30px 0 0 -4px; padding: 7px 14px 6px; border-radius: 10px; background: var(--ls-rot); box-shadow: 0 4px 0 var(--ls-rot-tief); color: #fff; font: 400 20px/1.1 var(--cl-sign); transform: rotate(-1.5deg); }
+.tk-panel header span { grid-column: 2 / -1; justify-self: end; }
+.tk-panel header :is(span, em) { font-size: 15px; font-style: normal; }
+.tk-panel header span { white-space: nowrap; }
+.tk-panel header span u { text-decoration: none; }
+.tk-panel header em { grid-column: 3; }
+.tk-bar { position: relative; grid-column: 1 / 3; height: 12px; border-radius: 6px; background: #e6d6bb; overflow: hidden; }
+.tk-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: #d9482c; transition: width 0.5s; }
+.tk-bar u { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--ls-karte); }
+.tk-list, .tk-more { display: flex; flex-wrap: wrap; gap: 8px; }
+.tk-list:empty { display: none; }
+.tk-list p { margin: 0; }
+#talk-card button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 14px; background: #2f7f7f; box-shadow: 0 4px 0 #245f60; color: #fff; font: 700 16px/1.15 var(--cl-text); cursor: pointer; }
+#talk-card button:active { transform: translateY(3px); box-shadow: 0 1px 0 #245f60; }
+#talk-card button:disabled { opacity: 0.45; }
+#talk-card .tk-more button { min-height: 44px; background: #efe1ca; box-shadow: none; color: #3c2f3a; }
+#talk-card .tk-more .big { background: var(--ls-rot); color: #fff; }
+.tk-list button { animation: tk-pop 0.26s ease-out backwards; }
+.tk-list button:nth-child(2) { animation-delay: 70ms; }
+.tk-list button:nth-child(3) { animation-delay: 140ms; }
+@keyframes tk-pop { from { opacity: 0; transform: translateY(12px); } }
+
+/* Nothing else in front of whoever talks */
+body[data-talk] :is(.walk-hud, #dock, #timebar, #pass-chip, #mini-map, #map-fold, .event-chip) { visibility: hidden; }
+
+@media (max-width: 560px) {
+  #talk-card { grid-template-columns: 136px minmax(0, 1fr); }
+  .tk-face { height: 176px; margin-left: -6px; }
+  .tk-bubble { margin-bottom: 42px; padding: 11px 14px; border-radius: 18px; }
+  .tk-line { font-size: 18px; }
+  .tk-panel header b { font-size: 18px; }
+  .tk-list { display: grid; }
+  .tk-panel header span u { display: none; }
+}
+@media (max-height: 460px) {
+  #talk-card { grid-template-columns: 150px minmax(0, 1fr); width: min(720px, calc(100vw - 20px)); }
+  .tk-face { height: 158px; margin-bottom: -10px; }
+  .tk-bubble { margin-bottom: 34px; padding: 9px 14px; }
+  .tk-line { font-size: 17px; }
+  .tk-panel { gap: 8px; padding: 10px 12px; }
+  #talk-card :is(button, .tk-more button) { min-height: 44px; padding: 6px 12px; }
+}
+@media (prefers-reduced-motion: reduce) { #talk-card, .tk-list button { animation: none; } }

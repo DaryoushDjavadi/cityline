@@ -28,7 +28,7 @@ tools.push(...DIRT_KINDS.map((kind) => `skate_${kind}`), ...SKATE_KINDS.map((kin
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
-tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "tour", "friend", "fest", "calls"].map((kind) => `rad_${kind}`));
+tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "tour", "friend", "fest", "calls", "digger"].map((kind) => `rad_${kind}`));
 /** Karte der Einsätze. */
 tools.push(...["feuer", "rtw", "streife", "flucht"].map((id) => `einsatz_${id}`));
 tools.push(...["board", "powder", "twintip", "racer", "blades"].map((id) => `kit_${id}`));
@@ -172,6 +172,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
   // Auswahl-Rad
   const { buildAvatarRig } = await load("/src/render/avatarBuilder.ts");
   const { defaultAvatarForSeed } = await load("/src/ui/avatarConfig.ts");
+  const { buildExcavatorRig } = await load("/src/render/excavatorModel.ts");
   const { buildSkateboard } = await load("/src/render/skateRider.ts");
   const { buildBoardModel } = await load("/src/render/boardModel.ts");
   const { buildResearchBoatGeometry } = await load("/src/render/boatModels.ts");
@@ -198,6 +199,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     rig.rotation.y = 0.75; g.add(rig);
   };
   SCENES.rad_skate = (g) => { const b = buildSkateboard(); b.rotation.set(-0.35, 1.9, 0.5); g.add(b); };
+  SCENES.rad_digger = (g) => { const { root } = buildExcavatorRig(); root.rotation.y = 0.9; g.add(root); };
   SCENES.rad_pitbike = SCENES.pk_pitbike!;
   SCENES.rad_snow = (g) => stand(g, buildSnowboard(0xd9482c), -0.45);
   SCENES.rad_ski = (g) => stand(g, buildSkis(SNOW_KITS[2], 0xd9482c), -0.45);

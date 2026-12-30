@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.296.0",
+    at: "30. Dez 2026, 01:47 Uhr",
+    title: "Gespräche mit Leben",
+    items: [
+      "Gespräche: Die Bewohner stehen groß vor dir, sprechen Wort für Wort mit eigener Stimme und reagieren mit Gesten und Mimik",
+      "Beim Reden dreht sich die Kamera weich zur Person und kommt näher heran",
+      "Autos: Sie bremsen weich, fahren sanft an, halten Abstand, beachten die Vorfahrt und wenden nicht mehr mitten auf der Straße",
+      "Zu Fuß: Oben eine schlanke Reihe mit runden Symbolen und deinen Talern, der Bagger steckt jetzt bei den Fahrzeugen",
+      "Zu Fuß: Der Hinweis zur Steuerung liegt nicht mehr hinter der kleinen Karte, das Graffiti-Zeichen ist kleiner",
+      "Neu im Update: Nach einer Pause siehst du bis zu 12 Neuheiten, mit „Alle überspringen“ bist du sofort durch",
+    ],
+  },
+  {
     version: "0.295.0",
     at: "30. Dez 2026, 01:21 Uhr",
     title: "Deine Stadt vorm Fenster",

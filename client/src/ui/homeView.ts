@@ -88,6 +88,8 @@ export class HomeView {
   private readonly ways = new HomeWays();
   private dogs: HomeDog[] = [];
   private matesKey = "";
+  /** So long the view still turns to whoever talks. */
+  private talkTurn = 1.2;
   private matesWait = 0;
   private readonly known = new Set<string>();
   private levelWait = 0;
@@ -244,7 +246,9 @@ export class HomeView {
       folks.talkTo(with_, 0.6);
       const mate = folks.list.find((one) => one.mate.id === with_);
       if (!mate || Math.hypot(mate.x - me.x, mate.z - me.z) > 4) this.host.hush();
+      else if ((this.talkTurn -= dt) > 0) this.walk.turnTo(mate.x, mate.z, -0.12, dt);
     }
+    else this.talkTurn = 1.2;
     const night = this.host.night() > 0.5;
     folks.update(dt, this.room.party && this.room.song >= 0, night, me);
     for (const dog of this.dogs) dog.update(dt, me, night);

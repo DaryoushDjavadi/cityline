@@ -49,6 +49,7 @@ class Grimace {
   private readonly skin = new THREE.MeshStandardMaterial({ roughness: 0.62 });
   private readonly lipSkin = new THREE.MeshStandardMaterial({ roughness: 0.4 });
   private readonly cover: THREE.Mesh;
+  private readonly mouth: THREE.Mesh;
   private readonly lips: THREE.Mesh[] = [];
   private readonly cheeks: THREE.Mesh[] = [];
   private readonly group = new THREE.Group();
@@ -63,6 +64,7 @@ class Grimace {
     };
     this.tongue = make(new THREE.MeshStandardMaterial({ color: 0xe06a6a, roughness: 0.35 }));
     this.cover = make(this.skin);
+    this.mouth = make(new THREE.MeshStandardMaterial({ color: 0x5d1f1f, roughness: 0.7 }));
     this.lips.push(make(this.lipSkin), make(this.lipSkin));
     this.cheeks.push(make(this.skin), make(this.skin));
   }
@@ -74,7 +76,8 @@ class Grimace {
     this.lipSkin.color.copy(tone).lerp(new THREE.Color(0xb8403c), 0.6);
   }
 
-  show(tongue: number, pout: number, cheeks: number, t: number): void {
+  /** `open` 0..1: the mouth of somebody who speaks. */
+  show(tongue: number, pout: number, cheeks: number, t: number, open = 0): void {
     const place = (mesh: THREE.Mesh, on: number, at: THREE.Vector3, x: number, y: number, z: number): void => {
       mesh.visible = on > 0.02;
       if (!mesh.visible) return;
@@ -85,6 +88,10 @@ class Grimace {
     this.tongue.rotation.set(0.3, 0, Math.sin(t * 9) * 0.25);
     place(this.cover, pout, onHead(0, -22.5, -0.022), 0.066 * Math.min(1, pout * 3), 0.036 * Math.min(1, pout * 3), 0.03);
     this.lips.forEach((lip, i) => place(lip, pout, onHead(0, i ? -26.5 : -21.5, 0.008 + 0.01 * pout), 0.027, 0.0115, 0.008 + 0.012 * pout));
+    if (open > 0.02 && pout < 0.02) {
+      place(this.cover, 1, onHead(0, -23.5, -0.021), 0.07, 0.04, 0.03);
+      place(this.mouth, 1, onHead(0, -23.5, 0.004), 0.034 - open * 0.007, 0.004 + open * 0.021, 0.006);
+    } else this.mouth.visible = false;
     this.cheeks.forEach((cheek, i) => place(cheek, cheeks, onHead(i ? 31 : -31, -19, -0.05 + 0.022 * cheeks), 0.05, 0.046, 0.04));
   }
 
@@ -92,6 +99,7 @@ class Grimace {
     this.group.removeFromParent();
     this.tongue.geometry.dispose();
     (this.tongue.material as THREE.Material).dispose();
+    (this.mouth.material as THREE.Material).dispose();
     this.skin.dispose();
     this.lipSkin.dispose();
   }
@@ -129,7 +137,17 @@ export class AvatarPreviewStage {
   private readonly glance = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0 };
   private readonly calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  constructor(private readonly host: HTMLElement, initial: AvatarConfig) {
+  /** Words are coming out right now. */
+  speaking = false;
+  private mouth = 0;
+
+  /** `bust`: head and shoulders without the turntable, on whatever is behind; `rest` stops the clock. */
+  constructor(private readonly host: HTMLElement, initial: AvatarConfig, private readonly bust?: AvatarView) {
+    if (bust) {
+      this.goal = bust;
+      Object.assign(this.now, { y: bust.y, d: bust.d });
+      this.yaw = bust.yaw;
+    }
     const key = new THREE.DirectionalLight(0xfff7e8, 1.45);
     key.position.set(1.6, 2.6, 3.2);
     const fill = new THREE.DirectionalLight(0xfbe9cf, 0.55);
@@ -158,6 +176,7 @@ export class AvatarPreviewStage {
     shadow.position.y = 0.003;
     this.shadow = shadow;
     this.turntable.add(disc(0.5, 0.05, -0.025, 0xfaf3e4), disc(0.56, 0.09, -0.09, 0x5b4c58), shadow);
+    if (bust) for (const part of this.turntable.children) part.visible = false;
     this.scene.add(this.turntable);
 
     let renderer: THREE.WebGLRenderer | null = null;
@@ -177,6 +196,10 @@ export class AvatarPreviewStage {
     this.renderer = renderer;
     this.setConfig(initial);
     this.resize();
+    if (bust) {
+      if (renderer) this.raf = requestAnimationFrame(this.tick);
+      return;
+    }
     host.addEventListener("pointerdown", this.onDown);
     host.addEventListener("pointermove", this.onDrag);
     host.addEventListener("pointerup", this.onUp);
@@ -265,6 +288,15 @@ export class AvatarPreviewStage {
     this.yaw = view.yaw + (((this.yaw - view.yaw + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
   }
 
+  /** Out of sight nothing is drawn. */
+  rest(on: boolean): void {
+    cancelAnimationFrame(this.raf);
+    this.last = 0;
+    this.move = null;
+    this.speaking = false;
+    if (!on && this.renderer) this.raf = requestAnimationFrame(this.tick);
+  }
+
   play(kind: AvatarMove): void {
     if (!this.calm) this.move = { kind, at: 0 };
   }
@@ -276,7 +308,7 @@ export class AvatarPreviewStage {
 
   setConfig(config: AvatarConfig): void {
     const { glowHex, hex, edgeHex } = avatarBackdrop(config);
-    this.host.style.background = `radial-gradient(circle at 50% 38%, ${glowHex} 0, ${hex} 58%, ${edgeHex} 130%)`;
+    if (!this.bust) this.host.style.background = `radial-gradient(circle at 50% 38%, ${glowHex} 0, ${hex} 58%, ${edgeHex} 130%)`;
     if (this.fallback) this.fallback.src = renderAvatarPortraitSvg(config);
     if (!this.renderer) return;
     const old = this.rig;
@@ -390,7 +422,11 @@ export class AvatarPreviewStage {
     this.blinkIn -= dt;
     if (this.blinkIn < -0.13) this.blinkIn = Math.random() < 0.15 ? 0.12 : 2 + Math.random() * 3;
     j.eyes.forEach((eye, i) => { eye.scale.y = this.blinkIn < 0 && act.wink === 0 ? 0.1 : i === 1 ? 1 - act.wink * 0.92 : 1; });
-    this.face.show(act.tongue, act.pout, act.cheeks, t);
+    // Syllables: the mouth opens and closes, never twice the same
+    const word = this.speaking && !this.calm ? Math.max(0.08, 0.5 + 0.5 * Math.sin(t * 19 + Math.sin(t * 5.3) * 2)) : 0;
+    this.mouth += (word - this.mouth) * Math.min(1, dt * 22);
+    this.face.show(act.tongue, act.pout, act.cheeks, t, this.mouth);
+    if (this.speaking && !this.calm) headX += Math.sin(t * 6.1) * 0.035;
 
     this.turntable.rotation.y = this.yaw;
     rig.rotation.y = turn;

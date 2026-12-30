@@ -445,6 +445,10 @@ class Engine {
     this.foley.play(sound, level, pan);
   }
 
+  speak(pitch: number, vowel: number): void {
+    this.foley.speak(pitch, vowel);
+  }
+
   loop(sound: LoopSound, level: number, speed: number): void {
     this.foley.loop(sound, level, speed);
   }
@@ -2218,6 +2222,7 @@ export function createAudioEngine(settings: AudioSettings): {
   surf: (sample: SurfAudio | null) => void;
   snowboard: (sample: SnowboardAudio | null) => void;
   sound: (sound: Sound, level: number, pan: number) => void;
+  speak: (pitch: number, vowel: number) => void;
   loop: (sound: LoopSound, level: number, speed: number) => void;
   song: (song: number, since: number) => void;
   songLevel: (loud: number, clear: number) => void;
@@ -2239,6 +2244,7 @@ export function createAudioEngine(settings: AudioSettings): {
     surf: (sample) => engine.surf(sample),
     snowboard: (sample) => engine.snowboard(sample),
     sound: (sound, level, pan) => engine.sound(sound, level, pan),
+    speak: (pitch, vowel) => engine.speak(pitch, vowel),
     loop: (sound, level, speed) => engine.loop(sound, level, speed),
     song: (song, since) => engine.song(song, since),
     songLevel: (loud, clear) => engine.songLevel(loud, clear),

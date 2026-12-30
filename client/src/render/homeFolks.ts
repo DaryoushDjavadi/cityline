@@ -106,6 +106,8 @@ export class HomeFolks {
     folk.sign.visible = apart < 5.5;
     folk.sign.scale.set(folk.wide * size, folk.tall * size, 1);
     folk.talk = Math.max(0, folk.talk - dt);
+    // Shown on the talk card meanwhile
+    folk.root.visible = folk.talk <= 0;
     const turnTo = (yaw: number, pace: number): void => { root.rotation.y += wrap(yaw - root.rotation.y) * (1 - Math.exp(-dt * pace)); };
     const next = folk.way[0];
     if (next && folk.talk <= 0) {

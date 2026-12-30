@@ -41,6 +41,18 @@ export class Foley {
 
   constructor(private readonly ctx: AudioContext, private readonly bus: Bus, private readonly noise: AudioBuffer, private readonly rand: () => number) {}
 
+  /** One syllable of somebody talking: a hum through a mouth that opens. `pitch` in hertz, `vowel` 0..1. */
+  speak(pitch: number, vowel: number): void {
+    const t = this.ctx.currentTime;
+    const mouth = this.ctx.createBiquadFilter();
+    mouth.type = "bandpass";
+    mouth.Q.value = 1.6;
+    mouth.frequency.setValueAtTime(420 + vowel * 500, t);
+    mouth.frequency.linearRampToValueAtTime(700 + vowel * 900, t + 0.05);
+    mouth.connect(this.place(this.bus.near, 1, 0));
+    this.tone(mouth, t, [[0, pitch * 1.04], [0.05, pitch], [0.1, pitch * 0.93]], 0.11, 0.1, "sawtooth", 0.014);
+  }
+
   /** Short burst of noise in a band. */
   private hit(out: AudioNode, at: number, freq: number, q: number, loud: number, length: number, end = freq, rise = 0.003): void {
     const ctx = this.ctx;
