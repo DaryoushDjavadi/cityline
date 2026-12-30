@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.0",
+    at: "30. Dez 2026, 19:24 Uhr",
+    title: "Klang im Hauptmenü",
+    items: [
+      "Neuer Lautsprecher-Knopf oben im Hauptmenü: Ton, Musik und Geräusche einstellen, bevor du spielst.",
+    ],
+  },
+  {
     version: "0.302.0",
     at: "30. Dez 2026, 18:20 Uhr",
     title: "Maus frei am PC",

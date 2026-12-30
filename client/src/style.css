@@ -1990,11 +1990,11 @@ body[data-look="shot"] #life { display: none !important; }
 /* Not reached yet: greyed out, but the rank it needs stays easy to read */
 
 /* Klang settings */
-#demand .audio-settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(91, 76, 88, 0.22); }
-#demand .audio-head { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ls-tinte-2); }
-#demand label.audio-row.master span { font-weight: 700; }
-#demand .audio-row input:disabled { opacity: 0.45; }
-#demand p.audio-note { margin: 4px 0 0; font-size: 11px; line-height: 1.35; color: var(--ls-tinte-2); letter-spacing: 0; text-transform: none; }
+:is(#demand, #klang) .audio-settings { margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(91, 76, 88, 0.22); }
+:is(#demand, #klang) .audio-head { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ls-tinte-2); }
+:is(#demand, #klang) label.audio-row.master span { font-weight: 700; }
+:is(#demand, #klang) .audio-row input:disabled { opacity: 0.45; }
+:is(#demand, #klang) p.audio-note { margin: 4px 0 0; font-size: 11px; line-height: 1.35; color: var(--ls-tinte-2); letter-spacing: 0; text-transform: none; }
 
 @media (max-width: 1100px), (max-height: 520px) {
   #life {

@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.0", shot: "klang", title: "Klang im Hauptmenü", text: "Tipp oben auf den Lautsprecher: Musik und Geräusche einstellen, bevor es losgeht." },
   { version: "0.302.0", shot: "tasten", title: "Maus frei am PC", text: "Zu Fuß: Tab oder Esc holt die Maus zurück, du bleibst drin. F öffnet die Fahrzeuge." },
   { version: "0.302.0", shot: "symbol", title: "Cityline als App", text: "Auf dem Startbildschirm vom Handy hat das Spiel jetzt sein eigenes Symbol." },
   { version: "0.301.0", shot: "helfer", title: "Leichter Einstieg", text: "Neue Spieler werden Schritt für Schritt geführt: Knopf drücken, Platz ansehen, bauen." },

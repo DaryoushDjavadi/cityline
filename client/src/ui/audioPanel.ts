@@ -79,6 +79,8 @@ export function bindAudioControls(): void {
     });
   }
 
+  bindLobbySound();
+
   // Soft click for every HUD button; first gesture anywhere unlocks audio.
   document.addEventListener(
     "pointerdown",
@@ -94,4 +96,36 @@ export function bindAudioControls(): void {
     },
     { capture: true },
   );
+}
+
+/** The same sliders as in the settings, already in the main menu: they move into a small window and back. */
+function bindLobbySound(): void {
+  const open = document.getElementById("lobby-sound");
+  const box = document.getElementById("klang");
+  const done = document.getElementById("klang-ok");
+  const panel = document.querySelector<HTMLElement>('.audio-settings[aria-label="Klang"]');
+  if (!open || !box || !done || !panel) return;
+  const home = document.createComment("Klang");
+  const close = (): void => {
+    box.hidden = true;
+    home.replaceWith(panel);
+    window.removeEventListener("keydown", key, true);
+    open.focus();
+  };
+  const key = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    close();
+  };
+  open.addEventListener("click", () => {
+    if (!box.hidden) return;
+    panel.replaceWith(home);
+    done.before(panel);
+    box.hidden = false;
+    window.addEventListener("keydown", key, true);
+    done.focus();
+  });
+  done.addEventListener("click", close);
+  box.addEventListener("click", (event) => { if (event.target === box) close(); });
 }
