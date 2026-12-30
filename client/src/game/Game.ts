@@ -31,7 +31,7 @@ import { WedSheet, type WedPlace } from "../ui/wedSheet.ts";
 import { SONGS } from "../audio/songs.ts";
 import { TalkCard, type TalkPartner } from "../ui/talkCard.ts";
 import { avatarOfLook } from "../render/personLook.ts";
-import { allNews, showNews } from "../ui/news.ts";
+import { allNews, showIntro, showNews, skipNews } from "../ui/news.ts";
 import { checkForUpdate, updateComing, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
 import { RaceDirector } from "../race/raceDirector.ts";
@@ -61,6 +61,8 @@ import { SignalLayer } from "../render/signalLayer.ts";
 import { coastPath } from "../ui/coastPath.ts";
 import { playVoyage, setVoyageIsland, showVoyagePath, stopVoyage, voyageIslandPath, voyageIslandShown, voyageActive, voyageArrive, voyageFrame, voyageHolding, voyageNeedsIsland, setVoyageFacts, type VoyageFact } from "../ui/voyage.ts";
 import { initQuestNudge } from "../ui/questNudge.ts";
+import { Coach } from "../ui/coach.ts";
+import { COACHED } from "../ui/coachText.ts";
 import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CloudProfile, type CloudStatus } from "./cloudProfile.ts";
@@ -227,7 +229,10 @@ import {
   cleanChat,
   cleanStreetNews,
   goalProgress,
+  giftSpot,
   goalStep,
+  supplyPath,
+  darkBuilding,
   type GoalStep,
   brushCells,
   buildMeta,
@@ -948,6 +953,7 @@ export class Game {
           this.flash(reason);
         },
         onSelectConstructionTool: () => this.setTool("construction"),
+        onConnect: () => this.layWire(this.wireTo(this.selected ?? -1)),
         onFocusCell: (cell) => this.focusLogisticsDepot(cell),
     onSelectTruck: (id) => this.showTruckById(id),
     onFollowTruck: (id) => this.toggleFollowTruck(id),
@@ -1980,6 +1986,7 @@ export class Game {
       close: () => this.seaPanel.hide(),
     });
     initQuestNudge(() => this.hud.playerName());
+    this.coach = new Coach(document.querySelector<HTMLElement>("#quest")!, (step) => this.goalStep(step));
     document.querySelector("#roster-ping")?.addEventListener("click", () => this.sendPing());
     this.diveWalk = new WalkMode({
       eye: 0,
@@ -2964,7 +2971,6 @@ export class Game {
       dismissUi() {
         self.hud.closeOverlays();
         self.hud.clearToast();
-        document.querySelector<HTMLButtonElement>("#quest-hint-ok")?.click();
         const quest = document.querySelector<HTMLElement>("#quest");
         if (quest) {
           quest.hidden = true;
@@ -3649,12 +3655,13 @@ export class Game {
     this.startSkating(site.x + best.x, site.z + best.z, best.yaw);
   }
 
-  /** Off with car, BMX or snowmobile; `at.yaw` as for walking (0 looks along -Z). */
   /** The first petrol station is a present for the city, as soon as it has streets. */
   private giveStation(time: number): void {
     if (time < this.giftAt) return;
     this.giftAt = time + 20_000;
     if (!this.playing || this.playKind === "level" || !this.activeCityId || this.city.progress?.gasGift || (this.mode === "multi" && !this.socket)) return;
+    // Before there are enough streets nobody hears about it
+    if (!this.city.services.includes(ServiceKind.GasStation) && giftSpot(this.city) === -1) return;
     const got = this.applyLocal({ type: "fuel", act: "gift", cell: 0, litres: 0 }, true);
     const cell = got.ok ? got.applied[0] : undefined;
     if (cell === undefined) return;
@@ -3664,6 +3671,7 @@ export class Game {
     this.flash("Geschenk für die Stadt: eine Tankstelle!");
   }
 
+  /** Off with car, BMX or snowmobile; `at.yaw` as for walking (0 looks along -Z). */
   startLandRide(kind: LandKind, at?: { x: number; z: number; yaw: number }, duty?: number, truck?: { model: number; then?: "unload" | "load" }): void {
     const from = at ?? (this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw } : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z));
     if (!from) return void this.flash("Hier ist kein Platz zum Losfahren.");
@@ -5855,6 +5863,7 @@ export class Game {
     const water = this.pickWaterSpot(x, y);
     const at = water ?? (cell ? cellToWorld(this.city, cell.x, cell.y) : null);
     if (!at) return;
+    this.funFound();
     const { items, more } = water ? this.waterItems(water) : { items: this.landItems(cell!, at), more: [] };
     const mate = this.mode === "multi" ? this.peers.find((peer) => peer.id !== this.playerId) : undefined;
     // Seven fields at most, so pictures and names stay large
@@ -7286,6 +7295,7 @@ export class Game {
   }
 
   private renderCityConfirmBar(): void {
+    this.coachNow();
     const anchor = this.cityPlacement.anchor;
     if (!anchor || !isCityConfirmTool(this.tool)) {
       this.cityConfirmBar?.hide();
@@ -8224,6 +8234,7 @@ export class Game {
     this.hud.setOverlays(live);
     this.tellSeason();
     this.hud.setStats(meta, (bit) => goalProgress(this.city, bit), (bit) => (this.briefOpen ? goalStep(this.city, bit) : null));
+    this.coachNow();
     this.hud.setBuildUnlock(Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population)), this.playKind === "level");
     this.lastStats = meta.stats;
     this.watchPower();
@@ -9251,17 +9262,129 @@ export class Game {
     this.greetAt = level ? 0 : performance.now() + 3500;
     this.leftAt = 0;
     this.setBriefOpen(level && !isCompactHud());
-    if (!level && !this.city.relaxed) this.hud.showQuestIntro();
   }
 
   private goalStep(step: GoalStep): void {
     this.setBriefOpen(false);
     playSfx("click");
-    if (step.tool) this.setTool(step.tool as ToolId);
-    else if (step.staff) this.hireAll(-1);
+    if (step.fun) this.showFunWheel();
+    else if (step.wire) this.layWire(step.wire);
+    else if (step.tool) {
+      this.setTool(step.tool as ToolId);
+      this.offerSpot();
+    } else if (step.staff) this.hireAll(-1);
     else if (step.cell !== undefined && step.cell >= 0) {
       this.focusLogisticsDepot(step.cell);
     }
+  }
+
+  /** The building chosen for a contract already stands where it fits: one tap on "Bauen" is enough. */
+  private offerSpot(): void {
+    if (!isCityConfirmTool(this.tool) || this.buildsAtOnce) return;
+    const city = this.city;
+    const isHome = (cell: number): boolean => city.levels[cell]! > 0 && city.zones[cell] === Zone.Residential;
+    // Plants belong next to a house that is still without, everything else where supply already reaches
+    const plant = this.tool === "power" || this.tool === "water";
+    const dark = plant ? city.levels.findIndex((_, cell) => isHome(cell) && city.utility[cell] !== 3) : -1;
+    const home = dark >= 0 ? dark : city.levels.findIndex((_, cell) => isHome(cell));
+    const near = home >= 0 ? cellCoords(city, home) : worldToCell(city, this.camera.target.x, this.camera.target.z) ?? { x: city.width / 2, y: city.height / 2 };
+    let best = -1;
+    let least = Infinity;
+    for (let index = 0; index < city.roads.length; index += 1) {
+      const { x, y } = cellCoords(city, index);
+      let far = Math.hypot(x - near.x, y - near.y);
+      if (far >= least || !this.canUse(index)) continue;
+      if (!([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).some(([dx, dy]) => inBounds(city, x + dx, y + dy) && isRoad(city, cellIndex(city, x + dx, y + dy)))) continue;
+      if (!plant && home >= 0 && !this.ghostSupplied(index)) far += 40;
+      if (far >= least) continue;
+      best = index;
+      least = far;
+    }
+    if (best < 0) return;
+    const cell = cellCoords(city, best);
+    const at = cellToWorld(city, cell.x, cell.y);
+    const from = Math.min(this.camera.distance, 150);
+    // Beside the card with the price and above the open build menu, so the place itself is in view
+    const free = window.innerWidth < 860 && window.innerHeight > 520 ? null
+      : window.innerHeight <= 520 ? { left: -0.4, right: 0.1, bottom: -0.35, top: 0.1 } : { left: 0.36, right: 0.7, bottom: 0.15, top: 0.55 };
+    if (free) this.camera.frame([new THREE.Vector3(at.x, streetY(city, at.x, at.z), at.z)], free, from);
+    else this.camera.focusNear(at.x, at.z, from);
+    this.placeCityPreview(cell);
+  }
+
+  private get wireAge(): string {
+    return `${this.city.revision}:${this.city.tick >> 2}`;
+  }
+
+  private funHint = localStorage.getItem(FUN_KEY) === "offer";
+  private funFound(): void {
+    if (!this.funHint) return;
+    this.funHint = false;
+    localStorage.setItem(FUN_KEY, "found");
+    this.coachNow();
+  }
+
+  /** What there is to ride, all in one wheel, as a long press on the map shows it place by place. */
+  private showFunWheel(): void {
+    const { target } = this.camera;
+    const cell = worldToCell(this.city, target.x, target.z);
+    const harbor = this.city.services.indexOf(ServiceKind.Harbor);
+    const lift = this.city.services.indexOf(ServiceKind.SkiLift);
+    const items: WheelItem[] = [
+      { id: "surf", label: "Surfen", image: "surf", note: "Sofort an die Wellen", onPick: () => this.startSurfing(harbor) },
+      { id: "wake", label: "Wakeboard", image: "wake", note: "Hinter dem Boot", onPick: () => this.startWakeboarding(harbor) },
+      ...(lift >= 0 ? [{ id: "snow", label: "Snowboard", image: "snow", note: "Oben am Gipfel starten", onPick: () => { pickSort(false); this.startSnowboarding(lift); } }] : []),
+      ...(cell ? this.landItems(cell, target).filter((item) => item.id !== "snow" && item.id !== "ski") : []),
+    ];
+    this.funFound();
+    this.wheel.show(window.innerWidth / 2, window.innerHeight / 2, { title: "Was jetzt?", note: "", items });
+  }
+
+  private wireMemo = { rev: "", cell: -2, path: null as number[] | null };
+  /** The line a building needs for power and water, worked out once per change of the town and every other second. */
+  private wireTo(cell: number): number[] | null {
+    const memo = this.wireMemo;
+    if (memo.rev !== this.wireAge || memo.cell !== cell) {
+      this.wireMemo = { rev: this.wireAge, cell, path: cell >= 0 ? supplyPath(this.city, cell) : null };
+    }
+    return this.wireMemo.path;
+  }
+
+  private darkMemo = { rev: "", path: null as number[] | null };
+  private darkWire(): number[] | null {
+    if (this.darkMemo.rev !== this.wireAge) {
+      const young = this.city.levels.reduce((sum, level) => sum + (level > 0 ? 1 : 0), 0) <= 16;
+      this.darkMemo = { rev: this.wireAge, path: young ? darkBuilding(this.city)?.path ?? null : null };
+    }
+    return this.darkMemo.path;
+  }
+
+  private connectOffer(index: number): { text: string; label: string } | null {
+    if (this.city.levels[index] === 0 || (this.city.utility[index]! & 3) === 3) return null;
+    const path = this.wireTo(index);
+    if (!path) return null;
+    const missing = [(this.city.utility[index]! & POWER_BIT) === 0 ? "Strom" : "", (this.city.utility[index]! & WATER_BIT) === 0 ? "Wasser" : ""].filter(Boolean);
+    return { text: `${missing.join(" und ")} ${missing.length > 1 ? "fehlen" : "fehlt"} hier.`, label: `Anschließen · ${path.length * COST.line} €` };
+  }
+
+  private layWire(path: number[] | null): void {
+    if (!path) return;
+    this.applyLocal({ type: "line", cells: path });
+  }
+
+  private coach!: Coach;
+  /** Step-by-step help for the first contracts of a city. */
+  private coachNow(): void {
+    const goal = this.city.relaxed || this.playKind === "level" || !this.playing ? null : currentGoal(this.city.goals);
+    let step = goal && (goal.bit & COACHED) !== 0 ? goalStep(this.city, goal.bit) : null;
+    // A young town with a dark building: that comes first
+    if (goal && goal.bit >= 16 && !this.cityPlacement.hasPending && this.tool !== "line") {
+      const wire = this.darkWire();
+      if (wire) step = { label: `Anschließen · ${wire.length * COST.line} €`, wire };
+    }
+    // Everybody new finds the rides once
+    if (!step && this.funHint && this.playing && this.playKind !== "level") step = { label: "Zeig mir", fun: true };
+    this.coach.show(step ? { bit: goal?.bit ?? 0, text: goal?.text ?? "", step, tool: this.tool, placing: this.cityPlacement.hasPending } : null, !goal);
   }
 
   private setBriefOpen(open: boolean): void {
@@ -9749,6 +9872,7 @@ export class Game {
 
   private showProfilePicker(): void {
     const profiles = listProfiles(localStorage);
+    if (profiles.length === 0 && !new URLSearchParams(location.search).has("e2e")) showIntro(() => document.querySelector<HTMLButtonElement>("#profile-new-btn")?.click());
     this.hud.setLobby(true);
     this.hud.setLobbyStage("profiles");
     this.hud.setProfiles(profiles, this.profileId);
@@ -9809,7 +9933,13 @@ export class Game {
       this.hud.setProfileError(reason);
       return;
     }
-    if (listProfiles(localStorage).length === 1) adoptLegacyLibrary(localStorage, profile.id);
+    if (listProfiles(localStorage).length === 1) {
+      adoptLegacyLibrary(localStorage, profile.id);
+      // Somebody new does not know the old version either
+      skipNews();
+      localStorage.setItem(FUN_KEY, "offer");
+      this.funHint = true;
+    }
     this.hud.setProfileError("");
     this.applyProfile(profile);
   }
@@ -10854,6 +10984,7 @@ export class Game {
           { icon: "truck" as const, label: "Spedition", value: "+20 % Lieferbonus", tone: "good" as const },
         ] : []),
       ],
+      connect: this.connectOffer(index),
       dwelling: this.dwellingOf(index),
       families: families.map((family) => ({
         surname: family.surname,
@@ -11443,15 +11574,18 @@ export class Game {
     }
   }
 
+  private giftOffered = false;
   /** `asked`: from the bell, for the present alone. */
   private greet(asked: boolean): void {
     const meta = this.currentMeta();
     const old = this.activeCityId ? leftBehind(localStorage, this.activeCityId) : null;
     const back = !asked && old !== null && Date.now() - old.at > AWAY_MS;
     // Nobody gets a card in the very first minutes of an island
-    const gift = wallet.hasGift && (asked || meta.stats.population > 0 || old !== null);
+    // and it comes by itself once: put off, it waits at the bell, also after the connection was gone for a moment
+    const gift = wallet.hasGift && (asked || (!this.giftOffered && (meta.stats.population > 0 || old !== null)));
     if (asked) this.bell.drop("gift");
     if (!back && !gift && !asked) return;
+    if (gift) this.giftOffered = true;
     const goal = back && !this.city.relaxed ? currentGoal(this.city.goals) : null;
     const me = this.myName().toLocaleLowerCase("de-DE");
     this.welcome.show({
@@ -14025,6 +14159,7 @@ export class Game {
   }
 }
 
+const FUN_KEY = "cityline-fun";
 const MARK_SPORTS: Record<string, string> = { skate: "Skate", snow: "Schnee", wake: "Wakeboard", surf: "Surfen", bike: "Pitbike", water: "Wasser", bmx: "BMX", drive: "Auto" };
 
 const OVERLAY_KEY = "cityline.overlays";

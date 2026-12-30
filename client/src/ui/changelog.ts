@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.301.0",
+    at: "30. Dez 2026, 17:49 Uhr",
+    title: "Leichter Einstieg",
+    items: [
+      "Wer zum ersten Mal spielt, sieht drei Bilder mit dem Besten aus Cityline und wird dann Schritt für Schritt durch die ersten Aufträge geführt.",
+      "Unter dem Auftrag steht immer der nächste Schritt mit Knopf: Er holt das richtige Werkzeug und zeigt einen guten Platz.",
+      "Haus ohne Strom oder Wasser: Antippen und auf „Anschließen“ drücken, dann wird die Leitung gelegt.",
+      "Neue Spieler bekommen einmal gezeigt, wie man das Rad für Surfen, Skaten und Autofahren öffnet.",
+      "Kraftwerke, Schulen und andere Gebäude lassen sich nicht mehr aus Versehen auf ein bewohntes Haus setzen.",
+      "„Später auspacken“ gilt jetzt auch, wenn die Verbindung kurz weg war: Das Tagesgeschenk wartet dann an der Glocke.",
+      "Skater im Skatepark fahren nicht mehr durch die Rampen.",
+    ],
+  },
+  {
     version: "0.300.2",
     at: "30. Dez 2026, 09:05 Uhr",
     title: "Hose sitzt wieder",

@@ -1196,23 +1196,6 @@ body:has(#zoo-shop:not([hidden])) #timebar {
 /* Status-Leiste am unteren Rand: knackige Emaille-Plakette statt runder Pille */
 
 /* Quest-Hinweis (Erst-Tipp): Emaille-Creme-Schild mit signalrotem Bestätigen-Knopf */
-.quest-hint {
-  background: var(--cl-paper);
-  color: var(--ls-tinte);
-  border: 2px solid var(--ls-reiter);
-  border-radius: var(--cl-r-lg);
-  box-shadow: inset 0 0 0 2px var(--cl-paper), inset 0 0 0 3px rgba(60, 42, 30, 0.08), 0 4px 0 var(--ls-kante), 0 14px 28px rgba(60, 42, 30, 0.19);
-}
-.quest-hint p b { color: var(--cl-red-deep); font-family: var(--cl-sign); font-weight: 400; letter-spacing: 0.04em; }
-#quest-hint-ok {
-  background: var(--cl-red);
-  color: var(--cl-paper);
-  border: 0;
-  border-radius: var(--cl-r);
-  box-shadow: 0 3px 0 var(--cl-red-deep);
-  font-weight: 700;
-}
-#quest-hint-ok:hover { background: #ee5238; }
 
 /* Stadt-Baumenü (#rail): Parkschild-Kategorien & Werkzeug-Karten */
 

@@ -687,7 +687,8 @@ export function placeBlockReason(
     if (extra.kind === ServiceKind.SnowCannon && isOnRun(city, skiRuns(city), index)) return "Schneekanonen stehen neben der Piste, nicht darauf.";
     return "Hier geht das Gebäude nicht.";
   }
-  if (!orthogonalRoad(city, index)) return "Öffentliche Gebäude brauchen eine Straße direkt daneben (orthogonal).";
+  if (city.levels[index]! > 0) return "Hier steht schon ein Gebäude. Tippe auf ein freies Feld.";
+  if (!orthogonalRoad(city, index)) return "Braucht ein Feld direkt an einer Straße.";
   return "Hier geht das Gebäude nicht.";
 }
 
@@ -814,6 +815,8 @@ export function canPlace(
   if (isBeach(city, index) && skiKind(extra?.kind)) return false;
   // 0.198: Normal 1x1 land services can overbuild utility lines/pipes cleanly.
   if (isRoad(city, index) || city.services[index] !== ServiceKind.None) return false;
+  // Nobody loses a house because a school was put on top of it
+  if (city.levels[index]! > 0) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
   if (isDeco(extra?.kind) || isOwnHome(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;

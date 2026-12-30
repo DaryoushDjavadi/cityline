@@ -18,7 +18,7 @@
 #pp-stamp b { display: block; font: 400 21px/1.15 var(--cl-sign); }
 @keyframes pp-land { 0% { transform: scale(2.1) rotate(5deg); opacity: 0; } 60% { transform: scale(0.94); opacity: 1; } 100% { transform: none; } }
 @keyframes pp-off { to { opacity: 0; } }
-@media (max-width: 560px) { #pp-stamp { width: max-content; max-width: calc(100vw - 24px); bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 260px); } }
+@media (max-width: 560px) { #pp-stamp { width: max-content; max-width: calc(100vw - 24px); bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 292px); } }
 @media (prefers-reduced-motion: reduce) { #pp-stamp { animation: none; } }
 
 /* Der Pass direkt im Bild: am PC oben neben dem Strom, am Handy rund über der Lupe */

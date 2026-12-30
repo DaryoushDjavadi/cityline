@@ -19,7 +19,7 @@ export interface CityGoal {
 export const GOALS: CityGoal[] = [
   { bit: 1, title: "Erste Straße", text: "Zieh eine Straße über die Wiese, mindestens sechs Felder lang.", reward: 2_000 },
   { bit: 2, title: "Erstes Dach", text: "Bau ein Wohnhaus direkt an die Straße.", reward: 2_500 },
-  { bit: 4, title: "Licht und Wasser", text: "Bau Kraftwerk und Wasserwerk, dann zieh eine Leitung zum Haus.", reward: 6_000 },
+  { bit: 4, title: "Licht und Wasser", text: "Bau ein Kraftwerk und ein Wasserwerk direkt neben das Haus.", reward: 6_000 },
   { bit: 8, title: "Erste Stelle", text: "Stell im Betrieb eine Person ein.", reward: 4_000 },
   { bit: 16, title: "Dorf", text: "Bring die Stadt auf 48 Einwohner.", reward: 8_000 },
   { bit: 32, title: "Markt und Werk", text: "Bau ein Gewerbe und eine Industrie.", reward: 5_000 },
@@ -157,6 +157,10 @@ export interface GoalStep {
   tool?: string;
   cell?: number;
   staff?: boolean;
+  /** Cells of a line that brings a dark building power and water. */
+  wire?: number[];
+  /** Opens the choice of rides. */
+  fun?: boolean;
 }
 
 export function goalStep(city: CityState, bit: number): GoalStep | null {

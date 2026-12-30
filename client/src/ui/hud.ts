@@ -350,6 +350,8 @@ export interface InspectView {
   tracksSummary?: string | null;
   trade?: InspectTrade[];
   supplyLine?: { text: string; boosted: boolean } | null;
+  /** Something is missing that one tap can bring: what, and the button for it. */
+  connect?: { text: string; label: string } | null;
   logistics?: InspectLogistics | null;
   construction?: InspectConstruction | null;
   houseUpgrades?: InspectHouseUpgrades | null;
@@ -426,6 +428,7 @@ export interface HudControls {
   onHouseUpgrade?: (upgrade: HouseUpgradeId) => void;
   onBlockedAction?: (reason: string) => void;
   onSelectConstructionTool?: () => void;
+  onConnect?: () => void;
   onFocusCell?: (cell: number) => void;
   onSelectTruck?: (id: number) => void;
   onFollowTruck?: (id: number) => void;
@@ -481,7 +484,6 @@ export interface HudControls {
 }
 
 const money = new Intl.NumberFormat("de-DE");
-const QUEST_HINT_KEY = "cityline-quest-hint";
 
 export function compactMoney(value: number): string {
   const abs = Math.abs(value);
@@ -498,7 +500,6 @@ export interface Hud {
   setStats: (meta: SimMeta, progress?: QuestProgress, step?: (bit: number) => GoalStep | null) => void;
   /** New city or room: forget seen quests so loading a save does not celebrate old ones. */
   resetQuests: () => void;
-  showQuestIntro: () => void;
   setStatus: (text: string) => void;
   setHint: (text: string) => void;
   /** Important feedback (rejections, refunds): shows the slim status line for a moment even while building. */
@@ -704,10 +705,8 @@ export function createHud(events: HudControls): Hud {
   const questFill = required<HTMLElement>("#quest-fill");
   const questRing = required<SVGCircleElement>("#quest-ring");
   const questCount = required("#quest-count");
-  const questHint = required("#quest-hint");
   let questKey = "";
   let questStateTimer = 0;
-  let questHintTimer = 0;
   let seenLevelDone: number | null = null;
   const saveToast = required("#save-toast");
   const rank = required("#rank");
@@ -802,7 +801,6 @@ export function createHud(events: HudControls): Hud {
     }
     menuOpen = !menuOpen;
     paintMenu();
-    if (menuOpen && isCompactHud()) hideQuestHint(false);
     if (menuOpen) events.onCompactPanel("menu");
   });
   toggleDemand.addEventListener("click", () => {
@@ -1201,7 +1199,6 @@ export function createHud(events: HudControls): Hud {
     questCollapse.title = label;
   };
   questMain.addEventListener("click", () => {
-    hideQuestHint(false);
     if (quest.dataset.collapsed === "on" && isCompactHud()) {
       setQuestCollapsed(false);
       return;
@@ -1211,12 +1208,10 @@ export function createHud(events: HudControls): Hud {
   questCollapse.addEventListener("click", (event) => {
     event.stopPropagation();
     setQuestCollapsed(quest.dataset.collapsed !== "on");
-    hideQuestHint(false);
   });
   onCompactHudChange((compact) => {
     if (!compact) setQuestCollapsed(false);
   });
-  requiredButton("#quest-hint-ok").addEventListener("click", () => hideQuestHint(true));
   const topbar = required("#topbar");
   const dock = required("#dock");
   mountHudLayout({
@@ -1284,17 +1279,6 @@ export function createHud(events: HudControls): Hud {
     events.onBudget(Number(budget.value));
   });
 
-  function hideQuestHint(remember: boolean): void {
-    window.clearTimeout(questHintTimer);
-    questHint.hidden = true;
-    if (!remember) return;
-    try {
-      localStorage.setItem(QUEST_HINT_KEY, "1");
-    } catch {
-      // Without storage the hint simply shows again next time.
-    }
-  }
-
   function paintQuest(view: { key: string; kicker: string; title: string; text: string; pay: string; ratio: number; count: string; mini: string }): void {
     questKicker.textContent = view.kicker;
     questTitle.textContent = view.title;
@@ -1346,19 +1330,6 @@ export function createHud(events: HudControls): Hud {
       seenGoals = null;
       seenLevelDone = null;
       questKey = "";
-    },
-    showQuestIntro() {
-      if (document.body.dataset.relaxed === "on" || mapRelaxed.checked) return;
-      let seen = false;
-      try {
-        seen = localStorage.getItem(QUEST_HINT_KEY) === "1";
-      } catch {
-        seen = false;
-      }
-      if (seen) return;
-      questHint.hidden = false;
-      window.clearTimeout(questHintTimer);
-      questHintTimer = window.setTimeout(() => hideQuestHint(false), 12_000);
     },
     setCompass: (view) => werte.setCompass(view),
     setTool(tool) {
@@ -1432,7 +1403,6 @@ export function createHud(events: HudControls): Hud {
       if (levelMode) return;
       if (relaxed) {
         quest.hidden = true;
-        hideQuestHint(false);
         seenGoals = meta.goals ?? 0;
         return;
       }
@@ -1441,7 +1411,6 @@ export function createHud(events: HudControls): Hud {
       const reached = Math.max(meta.progress?.rank ?? 0, rankFor(meta.stats.population));
       // Everything done: the banner is gone for good
       quest.hidden = currentGoal(goals) === null && !RANKS[reached + 1];
-      if (quest.hidden) hideQuestHint(false);
       const done = GOALS.filter((goal) => (goals & goal.bit) !== 0).length;
       const goal = currentGoal(goals);
       briefGoals.hidden = true;
@@ -1982,7 +1951,6 @@ export function createHud(events: HudControls): Hud {
     clearToast() {
       toast.hidden = true;
       window.clearTimeout(toastTimer);
-      hideQuestHint(false);
     },
     setPanMode(on) {
       togglePan.classList.toggle("active", on);
@@ -2230,6 +2198,24 @@ export function createHud(events: HudControls): Hud {
           trackNodes.push(trackRow(row, (role) => events.onTourismTrack?.(row.home, row.slot, role)));
         }
         tracks.replaceChildren(...trackNodes);
+      }
+      const connectSig = JSON.stringify(view.connect ?? null);
+      if (sigCache.connect !== connectSig) {
+        sigCache.connect = connectSig;
+        inspector.querySelector("#insp-connect")?.remove();
+        if (view.connect) {
+          const row = document.createElement("div");
+          row.id = "insp-connect";
+          const text = document.createElement("span");
+          text.textContent = view.connect.text;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "insp-upg-alert-btn";
+          button.textContent = view.connect.label;
+          button.addEventListener("click", () => events.onConnect?.());
+          row.append(text, button);
+          stats.before(row);
+        }
       }
       let logiHost = inspector.querySelector<HTMLElement>("#insp-logistics");
       if (!logiHost) {

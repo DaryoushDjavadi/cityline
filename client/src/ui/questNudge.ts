@@ -42,8 +42,8 @@ export function initQuestNudge(playerName: () => string): void {
       document.querySelector("#avatar-editor:not([hidden])") !== null ||
       document.querySelector(".sea-book:not([hidden])") !== null ||
       document.querySelector("[role='dialog']:not([hidden])") !== null ||
-      // The first-run tip under the banner already explains it; the sign would cover its title.
-      (document.querySelector<HTMLElement>("#quest-hint-ok")?.offsetParent ?? null) !== null;
+      // The coach under the banner already says what to do.
+      (document.querySelector<HTMLElement>("#coach")?.offsetParent ?? null) !== null;
     const show = hidden ? "off" : "on";
     if (sign.dataset.on !== show) sign.dataset.on = show;
     if (hidden) return;
