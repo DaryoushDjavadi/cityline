@@ -8505,7 +8505,7 @@ export class Game {
     if (!this.activeCityId) return;
     if (performance.now() - this.lastSave < AUTO_SAVE_MS) return;
     this.lastSave = performance.now();
-    if (this.persistActiveCity()) this.hud.showSaveToast("Stadt gespeichert");
+    if (this.persistActiveCity(undefined, true)) this.hud.showSaveToast("Stadt gespeichert");
   }
 
   private describe(cell: { x: number; y: number } | null): void {
@@ -9021,19 +9021,20 @@ export class Game {
     return listCitySlots(localStorage, this.profileId);
   }
 
-  private persistActiveCity(displayName?: string): boolean {
+  private persistActiveCity(displayName?: string, auto = false): boolean {
     if (this.playKind === "level" || !this.activeCityId) return false;
     // Joined a room whose city has not arrived yet: memory holds some other city.
     if (!this.cityReady) return false;
     const id = this.activeCityId;
     // Shared and kept on the server: no copy that fills up this device (over half a megabyte each)
     if (this.mode === "multi" && readyTown(id)) {
-      this.publishRoomThumb();
+      this.publishRoomThumb(auto);
       return true;
     }
     const existing = loadCitySlot(id, localStorage);
     const name = (displayName && displayName.trim()) || existing?.name || id;
-    const thumb = this.captureCityThumb() ?? existing?.thumb;
+    const shot = this.thumb?.url;
+    const thumb = this.captureCityThumb(auto) ?? existing?.thumb;
     const save = cityToSave(this.city, name, id, thumb);
     const written = writeCitySlotResult(id, save, localStorage, this.profileId ?? undefined);
     if (written !== "ok") {
@@ -9046,7 +9047,7 @@ export class Game {
     } catch {
       /* storage full or blocked */
     }
-    if (this.mode === "multi") this.publishRoomThumb();
+    if (this.mode === "multi" && thumb !== shot) this.publishRoomThumb();
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
     if (this.profileId) this.cloud.citySaved(this.profileId, id);
     return true;
@@ -10072,15 +10073,29 @@ export class Game {
     if (error) this.flash(error);
   }
 
-  private captureCityThumb(): string | undefined {
-    return this.view.captureThumb(this.camera.camera) ?? undefined;
+  private thumb: { city: string; url: string; at: number } | null = null;
+
+  /**
+   * Picture of the city for the lists. Reading it back from the graphics card stops the game for a moment: not while
+   * somebody rides or walks (the view from the seat is no picture of the city either), and rarely on its own.
+   */
+  private captureCityThumb(auto = false): string | undefined {
+    const city = `${this.mode}|${this.room}|${this.activeCityId}`;
+    const last = this.thumb?.city === city ? this.thumb : null;
+    const busy = this.walk.active || this.ridePose() !== null || this.surfRide.active || this.wakeboardRide.active || this.waterRide.active || this.landRide.active || this.trainRide.active || this.parkView.isOpen;
+    if (last && (busy || performance.now() - last.at < (auto ? 180_000 : 4000))) return last.url;
+    const url = this.view.captureThumb(this.camera.camera) ?? undefined;
+    if (url) this.thumb = { city, url, at: performance.now() };
+    return url;
   }
 
   /** Push a small lobby screenshot so others see the live city with a preview. */
-  private publishRoomThumb(): void {
+  private publishRoomThumb(auto = false): void {
     if (this.mode !== "multi" || !this.socket || this.playKind === "level") return;
-    const thumb = this.captureCityThumb();
-    if (!thumb) return;
+    const before = this.thumb?.url;
+    const thumb = this.captureCityThumb(auto);
+    // The same picture need not go out again
+    if (!thumb || (auto && thumb === before)) return;
     this.socket.emit("roomThumb", { thumb });
   }
 
