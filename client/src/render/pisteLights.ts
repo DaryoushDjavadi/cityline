@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { localSnowDepthMeters, pisteDownYaw, pisteNear, pistePoint, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
+import { distanceToLiftLine, localSnowDepthMeters, pisteDownYaw, pisteNear, pistePoint, sampleLiveTerrainHeight, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 import { cellTaken } from "./skiLiftModels.ts";
@@ -103,10 +103,7 @@ export class PisteLights {
         if (along < 2 || along > route.path.length - 2) return false;
         const at = pistePoint(route, along, side);
         // Not under the ropes of the lift
-        const dx = at.x - route.valley.x;
-        const dz = at.z - route.valley.z;
-        const up = dx * Math.sin(route.upYaw) + dz * Math.cos(route.upYaw);
-        if (up > -6 && up < route.length + 6 && Math.abs(dx * Math.cos(route.upYaw) - dz * Math.sin(route.upYaw)) < 9) return false;
+        if (distanceToLiftLine(route, at.x, at.z) < 9) return false;
         return !cellTaken(city, at.x, at.z) && all.every((other) => pisteNear(other, at.x, at.z).dist > PISTE_HALF + 1);
       });
       if (!spot) continue;

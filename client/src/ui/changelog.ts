@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.9",
+    at: "31. Dez 2026, 00:22 Uhr",
+    title: "Sessellift-Strecke: Basis für Pfosten & Zwischenstationen",
+    items: [
+      "Sessellifte unterstützen jetzt mehrteilige Strecken mit eigenen Pfosten und Zwischenstationen (abwärtskompatibel zu alten Spielständen).",
+      "Seil, Stützen, Fahrt-Kamera, Flutlicht und Pistenabstand folgen geknickten Liftstrecken; Prüfung bis 540 m pro Abschnitt und anteilige Kosten.",
+    ],
+  },
+  {
     version: "0.303.8",
     at: "30. Dez 2026, 23:35 Uhr",
     title: "Kitesurfen: Zwei Sticks & Wakeboard-Obstacles",

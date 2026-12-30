@@ -114,6 +114,7 @@ import {
   serviceNearby,
   sampleLiveTerrainHeight,
   computeSkiRunRoute,
+  liftLineSegments,
   liftRuns,
   isSkiService,
   activeSnowCannonSprays,
@@ -1964,13 +1965,9 @@ gl_Position = projectionMatrix * mvPosition;`,
       const sk = city.services[i];
       if (sk === ServiceKind.SkiLift) {
         const route = computeSkiRunRoute(city, i);
-        pisteSegments.push({
-          x0: route.valley.x,
-          z0: route.valley.z,
-          x1: route.summit.x,
-          z1: route.summit.z,
-          rSq: 14 * 14,
-        });
+        for (const seg of liftLineSegments(route)) {
+          pisteSegments.push({ x0: seg.x0, z0: seg.z0, x1: seg.x1, z1: seg.z1, rSq: 14 * 14 });
+        }
         for (const { path: { x, z } } of liftRuns(city, i)) {
           for (let a = 0; a < x.length - 1; a += 8) {
             const b = Math.min(x.length - 1, a + 8);
@@ -3125,8 +3122,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     valid: boolean,
     model = 0,
     moving: "valley" | "summit" | null = null,
+    nodes?: readonly number[] | null,
   ): void {
-    this.skiResort.setPreview(city, valleyCell, summitCell, valid, model, moving);
+    this.skiResort.setPreview(city, valleyCell, summitCell, valid, model, moving, nodes);
   }
 
   setLocks(city: CityState, cells: number[]): void {

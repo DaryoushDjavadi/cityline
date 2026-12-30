@@ -1,6 +1,6 @@
 import { seasonOf } from "./season.ts";
 import { cellsWith } from "./cells.ts";
-import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds } from "./grid.ts";
+import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
 import { sampleLiveTerrainHeight, subGridCols, TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV } from "./terraforming.ts";
@@ -349,12 +349,47 @@ export function liftOfSummit(city: CityState, cell: number): number {
   return -1;
 }
 
-/** A summit station stands on this cell although no building is stored there. */
-export function isLiftSummit(city: CityState, cell: number): boolean {
+/** Cell index of each intermediate station (type === 1) stored on a lift's nodes. */
+export function liftMidStationCells(city: CityState, liftCell: number): number[] {
+  const nodes = city.progress?.skiLifts?.[liftCell]?.nodes;
+  if (!nodes || nodes.length < 3) return [];
+  const out: number[] = [];
+  for (let i = 0; i < nodes.length; i += 3) {
+    if (nodes[i + 2] !== 1) continue;
+    const c = worldToCell(city, nodes[i]!, nodes[i + 1]!);
+    if (c) out.push(cellIndex(city, c.x, c.y));
+  }
+  return out;
+}
+
+/** Valley station of the lift that has an intermediate station on `cell`, or -1. */
+export function liftOfMidStation(city: CityState, cell: number, ignoreLiftCell = -1): number {
+  const lifts = city.progress?.skiLifts;
+  if (!lifts) return -1;
+  for (const key in lifts) {
+    const valley = Number(key);
+    if (valley === ignoreLiftCell || city.services[valley] !== ServiceKind.SkiLift) continue;
+    const nodes = lifts[valley]!.nodes;
+    if (!nodes) continue;
+    for (let i = 0; i < nodes.length; i += 3) {
+      if (nodes[i + 2] !== 1) continue;
+      const c = worldToCell(city, nodes[i]!, nodes[i + 1]!);
+      if (c && cellIndex(city, c.x, c.y) === cell) return valley;
+    }
+  }
+  return -1;
+}
+
+/** A summit (or mid) station stands on this cell although no building is stored there. */
+export function isLiftSummit(city: CityState, cell: number, ignoreLiftCell = -1): boolean {
   const lifts = city.progress?.skiLifts;
   if (!lifts) return false;
-  for (const key in lifts) if (lifts[key]!.summitCell === cell) return true;
-  return false;
+  for (const key in lifts) {
+    const valley = Number(key);
+    if (valley === ignoreLiftCell) continue;
+    if (lifts[valley]!.summitCell === cell) return true;
+  }
+  return liftOfMidStation(city, cell, ignoreLiftCell) >= 0;
 }
 
 export interface SkiPistePole {
@@ -365,12 +400,22 @@ export interface SkiPistePole {
   color: "red" | "blue";
 }
 
+export interface LiftNode {
+  x: number;
+  y: number;
+  z: number;
+  /** 0 = pylon (Pfosten), 1 = intermediate station (Zwischenstation). */
+  type: 0 | 1;
+}
+
 export interface SkiRunRoute {
   liftCell: number;
   /** Which run of this lift: missing = the first, 1 and up = the ones the players added. */
   run?: number;
   valley: { x: number; y: number; z: number };
   summit: { x: number; y: number; z: number };
+  /** Optional intermediate anchor nodes (valley -> summit). Omitted for classic straight lifts. */
+  nodes?: LiftNode[];
   /** Yaw facing from valley UP to summit (lift direction). */
   upYaw: number;
   /** Yaw facing from summit DOWN to valley (snowboard drop-in direction). */
@@ -379,6 +424,30 @@ export interface SkiRunRoute {
   poles: SkiPistePole[];
   /** The run as a curve, 0 = valley (piste.ts). */
   path: RunPath;
+}
+
+/** Polyline segments of a lift line in world XZ coordinates. */
+export function liftLineSegments(route: Pick<SkiRunRoute, "valley" | "summit" | "nodes">): Array<{ x0: number; z0: number; x1: number; z1: number }> {
+  const pts: Array<{ x: number; z: number }> = [route.valley, ...(route.nodes ?? []), route.summit];
+  const segs: Array<{ x0: number; z0: number; x1: number; z1: number }> = [];
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    segs.push({ x0: pts[i]!.x, z0: pts[i]!.z, x1: pts[i + 1]!.x, z1: pts[i + 1]!.z });
+  }
+  return segs;
+}
+
+/** Shortest horizontal distance from (x, z) to any segment of the lift line. */
+export function distanceToLiftLine(route: Pick<SkiRunRoute, "valley" | "summit" | "nodes">, x: number, z: number): number {
+  let best = Infinity;
+  for (const seg of liftLineSegments(route)) {
+    const dx = seg.x1 - seg.x0;
+    const dz = seg.z1 - seg.z0;
+    const lenSq = dx * dx + dz * dz;
+    const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - seg.x0) * dx + (z - seg.z0) * dz) / lenSq)) : 0;
+    const d = Math.hypot(x - (seg.x0 + dx * t), z - (seg.z0 + dz * t));
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 /** Middle of the run beside the lift line, in world units. */
@@ -535,11 +604,21 @@ export function suggestSkiLiftPartner(city: CityState, first: number, allowed: (
   return null;
 }
 
+/** Minimum horizontal distance between two consecutive lift anchor points (pylons / stations). */
+export const SKI_LIFT_MIN_NODE_GAP = 12;
+
 /**
- * 0.211: Validate an explicit 2-point chairlift span (Talstation -> Gipfelstation).
- * Returns clear German reason if invalid, plus live terraformed heights, gain & span.
+ * Validate a chairlift route with optional intermediate nodes (pylons + mid stations).
+ * All span rules (35–540 m, no water, >= 5 m uphill gain, no higher ridge between) apply PER SEGMENT between stations.
+ * `ignoreLiftCell` lets an existing lift keep its own current summit/mid-station cells during editing.
  */
-export function validateSkiLiftSpan(city: CityState, valleyCell: number, summitCell: number): SkiLiftSpanValidation {
+export function validateSkiLiftRoute(
+  city: CityState,
+  valleyCell: number,
+  summitCell: number,
+  nodes?: readonly number[] | null,
+  ignoreLiftCell = -1,
+): SkiLiftSpanValidation {
   const total = city.width * city.height;
   if (!Number.isInteger(valleyCell) || valleyCell < 0 || valleyCell >= total) {
     return { ok: false, reason: "Ungültige Talstation.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
@@ -556,7 +635,7 @@ export function validateSkiLiftSpan(city: CityState, valleyCell: number, summitC
   if (city.terrain[summitCell] === 1 || city.terrain[summitCell] === 2) {
     return { ok: false, reason: "Gipfelstation muss auf festem Land stehen.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
   }
-  if (city.services[summitCell] !== ServiceKind.None || city.levels[summitCell] > 0 || (city.roads[summitCell] & 0b10000) !== 0 || isLiftSummit(city, summitCell)) {
+  if (city.services[summitCell] !== ServiceKind.None || city.levels[summitCell] > 0 || (city.roads[summitCell] & 0b10000) !== 0 || isLiftSummit(city, summitCell, ignoreLiftCell)) {
     return { ok: false, reason: "Gipfelstation-Feld ist bereits belegt.", gain: 0, span: 0, valleyY: 0, summitY: 0 };
   }
   const vc = cellCoords(city, valleyCell);
@@ -565,32 +644,170 @@ export function validateSkiLiftSpan(city: CityState, valleyCell: number, summitC
   const sw = cellToWorld(city, sc.x, sc.y);
   const valleyY = sampleLiveTerrainHeight(city, vw.x, vw.z);
   const summitY = sampleLiveTerrainHeight(city, sw.x, sw.z);
-  const span = Math.hypot(sw.x - vw.x, sw.z - vw.z);
   const gain = summitY - valleyY;
 
-  if (span < SKI_LIFT_MIN_SPAN_WORLD) {
-    return { ok: false, reason: `Strecke zu kurz (${Math.round(span)} m · min. ${SKI_LIFT_MIN_SPAN_WORLD} m).`, gain, span, valleyY, summitY };
+  const verts: Array<{ x: number; z: number; y: number; type: 0 | 1 | 2; cell: number }> = [
+    { x: vw.x, z: vw.z, y: valleyY, type: 2, cell: valleyCell },
+  ];
+  const usedStationCells = new Set<number>([valleyCell, summitCell]);
+
+  if (nodes && nodes.length > 0) {
+    if (nodes.length % 3 !== 0) {
+      return { ok: false, reason: "Ungültige Liftpunkte.", gain, span: 0, valleyY, summitY };
+    }
+    for (let i = 0; i < nodes.length; i += 3) {
+      const nx = nodes[i]!;
+      const nz = nodes[i + 1]!;
+      const kind = nodes[i + 2] === 1 ? 1 : 0;
+      const nc = worldToCell(city, nx, nz);
+      if (!nc) {
+        return { ok: false, reason: "Liftpunkt liegt außerhalb der Insel.", gain, span: 0, valleyY, summitY };
+      }
+      const cell = cellIndex(city, nc.x, nc.y);
+      if (city.terrain[cell] === 1 || city.terrain[cell] === 2) {
+        return { ok: false, reason: kind === 1 ? "Zwischenstation muss auf festem Land stehen." : "Pfosten muss auf festem Land stehen.", gain, span: 0, valleyY, summitY };
+      }
+      if (kind === 1) {
+        if (usedStationCells.has(cell)) {
+          return { ok: false, reason: "Zwischenstation liegt auf derselben Zelle wie eine andere Station.", gain, span: 0, valleyY, summitY };
+        }
+        if (city.services[cell] !== ServiceKind.None || city.levels[cell] > 0 || city.zones[cell] !== 0 || (city.roads[cell] & 0b10000) !== 0 || isLiftSummit(city, cell, ignoreLiftCell)) {
+          return { ok: false, reason: "Feld für Zwischenstation ist bereits belegt.", gain, span: 0, valleyY, summitY };
+        }
+        usedStationCells.add(cell);
+      } else {
+        if (city.services[cell] !== ServiceKind.None || city.levels[cell] > 0 || city.zones[cell] !== 0 || (city.roads[cell] & 0b10000) !== 0 || isLiftSummit(city, cell, ignoreLiftCell)) {
+          return { ok: false, reason: "Pfosten-Feld ist bereits belegt.", gain, span: 0, valleyY, summitY };
+        }
+      }
+      verts.push({ x: nx, z: nz, y: sampleLiveTerrainHeight(city, nx, nz), type: kind, cell });
+    }
   }
-  if (span > SKI_LIFT_MAX_SPAN_WORLD) {
-    return { ok: false, reason: `Strecke zu lang (${Math.round(span)} m · max. ${SKI_LIFT_MAX_SPAN_WORLD} m).`, gain, span, valleyY, summitY };
+  verts.push({ x: sw.x, z: sw.z, y: summitY, type: 2, cell: summitCell });
+
+  let totalSpan = 0;
+  for (let i = 0; i < verts.length - 1; i += 1) {
+    const a = verts[i]!;
+    const b = verts[i + 1]!;
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (d < SKI_LIFT_MIN_NODE_GAP) {
+      return { ok: false, reason: `Pfosten/Stationen liegen zu nah beieinander (min. ${SKI_LIFT_MIN_NODE_GAP} m).`, gain, span: totalSpan, valleyY, summitY };
+    }
+    totalSpan += d;
+    if (skiLiftCrossesWater(city, a, b)) {
+      return { ok: false, reason: "Strecke führt über Wasser — Lift und Piste brauchen durchgehend Land.", gain, span: totalSpan, valleyY, summitY };
+    }
   }
-  if (skiLiftCrossesWater(city, vw, sw)) {
-    return { ok: false, reason: "Strecke führt über Wasser — Lift und Piste brauchen durchgehend Land.", gain, span, valleyY, summitY };
+
+  // Check bend angles at interior nodes so the cable never kinks onto itself
+  for (let i = 1; i < verts.length - 1; i += 1) {
+    const prev = verts[i - 1]!;
+    const cur = verts[i]!;
+    const next = verts[i + 1]!;
+    const ax = cur.x - prev.x;
+    const az = cur.z - prev.z;
+    const bx = next.x - cur.x;
+    const bz = next.z - cur.z;
+    const al = Math.hypot(ax, az) || 1;
+    const bl = Math.hypot(bx, bz) || 1;
+    const dot = (ax * bx + az * bz) / (al * bl);
+    if (cur.type === 0 && dot < 0.5) {
+      return { ok: false, reason: "Knick am Pfosten zu scharf (über 60°) — setze dort eine Zwischenstation oder biege weicher.", gain, span: totalSpan, valleyY, summitY };
+    }
+    if (cur.type === 1 && dot < -0.45) {
+      return { ok: false, reason: "Knick an der Zwischenstation zu scharf.", gain, span: totalSpan, valleyY, summitY };
+    }
   }
-  if (gain <= 0.2) {
-    return { ok: false, reason: "Gipfelstation muss höher liegen als die Talstation.", gain, span, valleyY, summitY };
+
+  // Validate each station-to-station segment (Valley -> Mid1 -> ... -> Summit)
+  const stationIdx: number[] = [];
+  for (let i = 0; i < verts.length; i += 1) if (verts[i]!.type !== 0) stationIdx.push(i);
+  for (let s = 0; s < stationIdx.length - 1; s += 1) {
+    const i0 = stationIdx[s]!;
+    const i1 = stationIdx[s + 1]!;
+    const from = verts[i0]!;
+    const to = verts[i1]!;
+    let segSpan = 0;
+    let peak = -Infinity;
+    for (let k = i0; k < i1; k += 1) {
+      const a = verts[k]!;
+      const b = verts[k + 1]!;
+      segSpan += Math.hypot(b.x - a.x, b.z - a.z);
+      peak = Math.max(peak, highestBetween(city, a, b));
+      if (k > i0) peak = Math.max(peak, a.y);
+    }
+    const segGain = to.y - from.y;
+    if (segSpan < SKI_LIFT_MIN_SPAN_WORLD) {
+      return { ok: false, reason: `Strecke zu kurz (${Math.round(segSpan)} m · min. ${SKI_LIFT_MIN_SPAN_WORLD} m).`, gain, span: totalSpan, valleyY, summitY };
+    }
+    if (segSpan > SKI_LIFT_MAX_SPAN_WORLD) {
+      return { ok: false, reason: `Abschnitt zu lang (${Math.round(segSpan)} m · max. ${SKI_LIFT_MAX_SPAN_WORLD} m pro Abschnitt).`, gain, span: totalSpan, valleyY, summitY };
+    }
+    if (segGain <= 0.2) {
+      return { ok: false, reason: stationIdx.length > 2 ? "Jede Station muss höher liegen als die vorherige." : "Gipfelstation muss höher liegen als die Talstation.", gain, span: totalSpan, valleyY, summitY };
+    }
+    if (segGain < SKI_LIFT_MIN_ELEVATION_GAIN) {
+      return { ok: false, reason: `Zu flach: +${segGain.toFixed(1).replace(".", ",")} m Höhenunterschied, es fehlen noch ${(SKI_LIFT_MIN_ELEVATION_GAIN - segGain).toFixed(1).replace(".", ",")} m.`, gain, span: totalSpan, valleyY, summitY };
+    }
+    if (peak > to.y + 0.6) {
+      return { ok: false, reason: "Dazwischen liegt ein höherer Punkt. Die obere Station muss ganz oben stehen.", gain, span: totalSpan, valleyY, summitY };
+    }
   }
-  if (gain < SKI_LIFT_MIN_ELEVATION_GAIN) {
-    return { ok: false, reason: `Zu flach: +${gain.toFixed(1).replace(".", ",")} m Höhenunterschied, es fehlen noch ${(SKI_LIFT_MIN_ELEVATION_GAIN - gain).toFixed(1).replace(".", ",")} m.`, gain, span, valleyY, summitY };
-  }
-  if (highestBetween(city, vw, sw) > summitY + 0.6) {
-    return { ok: false, reason: "Dazwischen liegt ein höherer Punkt. Die Gipfelstation muss ganz oben stehen.", gain, span, valleyY, summitY };
-  }
+
   const minSummit = skiLiftMinSummitY(city);
   if (summitY < minSummit) {
-    return { ok: false, reason: `Gipfel zu niedrig: ${summitY.toFixed(1).replace(".", ",")} m hoch, es fehlen noch ${(minSummit - summitY).toFixed(1).replace(".", ",")} m.`, gain, span, valleyY, summitY };
+    return { ok: false, reason: `Gipfel zu niedrig: ${summitY.toFixed(1).replace(".", ",")} m hoch, es fehlen noch ${(minSummit - summitY).toFixed(1).replace(".", ",")} m.`, gain, span: totalSpan, valleyY, summitY };
   }
-  return { ok: true, reason: null, gain, span, valleyY, summitY };
+  return { ok: true, reason: null, gain, span: totalSpan, valleyY, summitY };
+}
+
+/**
+ * 0.211: Validate an explicit 2-point chairlift span (Talstation -> Gipfelstation).
+ * Returns clear German reason if invalid, plus live terraformed heights, gain & span.
+ */
+export function validateSkiLiftSpan(city: CityState, valleyCell: number, summitCell: number): SkiLiftSpanValidation {
+  return validateSkiLiftRoute(city, valleyCell, summitCell);
+}
+
+/** Polyline length and mid-station count of a lift configuration. */
+function liftMetrics(city: CityState, valleyCell: number, summitCell: number, nodes?: readonly number[] | null): { length: number; mids: number } {
+  const vc = cellCoords(city, valleyCell);
+  const sc = cellCoords(city, summitCell);
+  const vw = cellToWorld(city, vc.x, vc.y);
+  const sw = cellToWorld(city, sc.x, sc.y);
+  let px = vw.x;
+  let pz = vw.z;
+  let length = 0;
+  let mids = 0;
+  if (nodes && nodes.length >= 3) {
+    for (let i = 0; i < nodes.length; i += 3) {
+      const nx = nodes[i]!;
+      const nz = nodes[i + 1]!;
+      length += Math.hypot(nx - px, nz - pz);
+      px = nx;
+      pz = nz;
+      if (nodes[i + 2] === 1) mids += 1;
+    }
+  }
+  length += Math.hypot(sw.x - px, sw.z - pz);
+  return { length, mids };
+}
+
+/**
+ * Prorated cost for editing an existing lift (extending to summit / adding mid stations).
+ * Moving existing pylons without lengthening or adding mid stations is free (0 €).
+ */
+export function liftEditCost(city: CityState, liftCell: number, summitCell: number, nodes?: readonly number[] | null): number {
+  const oldSpan = city.progress?.skiLifts?.[liftCell];
+  const oldSummit = oldSpan?.summitCell ?? liftCell;
+  const before = oldSpan ? liftMetrics(city, liftCell, oldSummit, oldSpan.nodes) : { length: computeSkiRunRoute(city, liftCell, true).length, mids: 0 };
+  const after = liftMetrics(city, liftCell, summitCell, nodes);
+  const addedLen = Math.max(0, after.length - before.length);
+  const addedMids = Math.max(0, after.mids - before.mids);
+  if (addedLen < 1 && addedMids === 0) return 0;
+  const base = liftModelOf(city, liftCell).cost;
+  const raw = (addedLen / 220) * base * 0.55 + addedMids * base * 0.3;
+  return Math.max(50, Math.round(raw / 50) * 50);
 }
 
 /**
@@ -617,8 +834,14 @@ export function skiLiftPlacementBlockReason(city: CityState, cell: number): stri
   return null;
 }
 
-/** Route between two fixed stations; also used for the preview before anything is built. */
-export function skiSpanRoute(city: CityState, liftCell: number, summitCell: number, throughCannons = false): SkiRunRoute {
+/** Route between two fixed stations (with optional intermediate nodes); also used for previews. */
+export function skiSpanRoute(
+  city: CityState,
+  liftCell: number,
+  summitCell: number,
+  throughCannons = false,
+  nodesOverride?: readonly number[] | null,
+): SkiRunRoute {
   const at = cellCoords(city, liftCell);
   const startSpot = cellToWorld(city, at.x, at.y);
   const startY = sampleLiveTerrainHeight(city, startSpot.x, startSpot.z);
@@ -627,12 +850,31 @@ export function skiSpanRoute(city: CityState, liftCell: number, summitCell: numb
   const summitY = sampleLiveTerrainHeight(city, summitSpot.x, summitSpot.z);
   const valley = { x: startSpot.x, y: startY, z: startSpot.z };
   const summit = { x: summitSpot.x, y: summitY, z: summitSpot.z };
+  const rawNodes = nodesOverride !== undefined ? nodesOverride : (city.services[liftCell] === ServiceKind.SkiLift ? city.progress?.skiLifts?.[liftCell]?.nodes : undefined);
+  let nodes: LiftNode[] | undefined;
+  let length = Math.max(24, Math.hypot(summit.x - valley.x, summit.z - valley.z));
+  if (rawNodes && rawNodes.length >= 3 && rawNodes.length % 3 === 0) {
+    nodes = [];
+    let px = valley.x;
+    let pz = valley.z;
+    let sum = 0;
+    for (let i = 0; i < rawNodes.length; i += 3) {
+      const nx = rawNodes[i]!;
+      const nz = rawNodes[i + 1]!;
+      const type: 0 | 1 = rawNodes[i + 2] === 1 ? 1 : 0;
+      nodes.push({ x: nx, y: sampleLiveTerrainHeight(city, nx, nz), z: nz, type });
+      sum += Math.hypot(nx - px, nz - pz);
+      px = nx;
+      pz = nz;
+    }
+    sum += Math.hypot(summit.x - px, summit.z - pz);
+    length = Math.max(24, sum);
+  }
   const dx = summit.x - valley.x;
   const dz = summit.z - valley.z;
-  const length = Math.max(24, Math.hypot(dx, dz));
   const upYaw = Math.atan2(dx, dz);
   const downYaw = Math.atan2(-dx, -dz);
-  return withPoles(city, { liftCell, valley, summit, upYaw, downYaw, length, poles: [] }, throughCannons);
+  return withPoles(city, { liftCell, valley, summit, ...(nodes ? { nodes } : {}), upYaw, downYaw, length, poles: [] }, throughCannons);
 }
 
 /** Adds the curve of the run and the marker poles beside it. */

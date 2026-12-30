@@ -177,8 +177,8 @@ export interface CityProgress {
   fests?: Fest[];
   /** Fires, injured people and thieves (calls.ts). */
   calls?: CallBoard;
-  /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. */
-  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number }>;
+  /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
+  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number; nodes?: number[] }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -208,8 +208,24 @@ const str = (value: unknown, max = 160): string => (typeof value === "string" ? 
 
 export const LIFT_NAME_MAX = 20;
 
+/** Max intermediate anchor nodes (pylons + mid stations) on one chairlift. */
+export const LIFT_MAX_NODES = 24;
+
 /** So many runs a lift may have besides its first. */
 export const MORE_RUNS = 3;
+
+/** Sanitize flat lift nodes [x, z, type, ...] (type 0 = pylon, 1 = mid station). Returns [] for empty, null if invalid. */
+export function cleanLiftNodes(raw: unknown): number[] | null {
+  if (!Array.isArray(raw) || raw.length % 3 !== 0 || raw.length > LIFT_MAX_NODES * 3) return null;
+  const out: number[] = [];
+  for (let i = 0; i < raw.length; i += 3) {
+    const [x, z, kind] = [raw[i], raw[i + 1], raw[i + 2]] as unknown[];
+    if (typeof x !== "number" || typeof z !== "number" || !Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > 2000 || Math.abs(z) > 2000) return null;
+    if (kind !== 0 && kind !== 1) return null;
+    out.push(Math.round(x * 10) / 10, Math.round(z * 10) / 10, kind);
+  }
+  return out;
+}
 
 /** Name of a lift as the player typed it, without line breaks and the like. */
 export function cleanLiftName(value: unknown): string {
@@ -235,7 +251,8 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
     const run = isRun(rawRun) ? [...rawRun] : null;
     const rawMore = (v as { more?: unknown }).more;
     const more = Array.isArray(rawMore) ? rawMore.filter(isRun).slice(0, MORE_RUNS).map((it) => [...it]) : [];
-    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(more.length > 0 ? { more } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
+    const nodes = cleanLiftNodes((v as { nodes?: unknown }).nodes);
+    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(more.length > 0 ? { more } : {}), ...(nodes && nodes.length > 0 ? { nodes } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
     any = true;
   }
   return any ? out : undefined;

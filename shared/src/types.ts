@@ -313,6 +313,7 @@ export type Command =
   /** Buy the next stage of floodlight for the run of this lift. */
   | { type: "liftLight"; index: number }
   | { type: "liftStyle"; index: number; name?: string; color?: number }
+  | { type: "liftEdit"; index: number; summitCell: number; nodes?: number[] | null }
   | { type: "piste"; index: number; points: number[] | null; run?: number }
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   /** Free ramps and rails: only what changed, so two may build at once. */
