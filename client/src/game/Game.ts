@@ -112,6 +112,7 @@ import { ANIMAL_NAMES, AnimalPhoto } from "../ui/animalPhoto.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import { WaterRide, openWaterNear } from "../walk/waterRide.ts";
 import { LandRide } from "../walk/landRide.ts";
+import { behindTruck, ParkedTruck, type TruckSpot } from "../walk/parkedTruck.ts";
 import { LandGuestRide } from "../walk/landGuestRide.ts";
 import type { LandKind } from "../walk/landPhysics.ts";
 import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
@@ -1205,6 +1206,22 @@ export class Game {
       this.arrest(station);
     },
   });
+  /** The own pickup while one is out on the motocross bike or on foot. */
+  private readonly parked: ParkedTruck = new ParkedTruck({
+    city: () => this.city,
+    key: () => (this.playing ? `${this.mode}|${this.room}|${this.activeCityId}|${this.levelId}` : ""),
+    scene: () => this.view.getScene(),
+    me: () => (this.pitbikeRide.active ? { ...this.pitbikeRide.place, bike: true, speed: this.pitbikeRide.pose?.speed ?? 0 } : this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active ? { x: this.walk.x, z: this.walk.z, bike: false, speed: 0 } : null),
+    drive: (spot, then) => this.startLandRide("car", { x: spot.x, z: spot.z, yaw: spot.yaw - Math.PI }, undefined, { model: spot.model, ...(then ? { then } : {}) }),
+    bike: (at) => this.startCityPitbike(at),
+    others: () => this.callLayer.trucks(),
+    tell: (cars) => {
+      if (this.mode !== "multi" || this.duty.active || !this.netPeers.some((player) => !this.isSelfPlayer(player.id))) return false;
+      this.socket?.emit("peer", { k: "v", cars: cars.map((car) => [car.x, car.z, car.yaw, car.kind]) });
+      return true;
+    },
+  });
+  private giftAt = 0;
   private readonly callCard: CallCard = new CallCard({
     list: () => this.city.progress?.calls?.list ?? [],
     left: (call) => { const s = Math.max(0, Math.round((call.until - this.city.tick) / 2)); return s >= 90 ? `${Math.round(s / 60)} Minuten` : `${s} Sekunden`; },
@@ -1770,7 +1787,7 @@ export class Game {
         this.selected = -1;
       },
     });
-    useDrawnSolids((city, x, z) => (city === this.view.shownCity() ? this.solids.at(x, z) : undefined));
+    useDrawnSolids((city, x, z) => (city === this.view.shownCity() ? (this.parked.covers(x, z) || this.solids.at(x, z)) : undefined));
     this.walk = new WalkMode({
       eye: WALK_EYE,
       speed: CITY_WALK_SPEED,
@@ -3074,6 +3091,8 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.callLayer.update(this.city, dt, this.view.nightNow);
+    this.parked.step(dt);
+    this.giveStation(time);
     this.plane.update(dt, this.city);
     this.races.step(dt);
     // Before the start of a race everything stands still
@@ -3624,7 +3643,21 @@ export class Game {
   }
 
   /** Off with car, BMX or snowmobile; `at.yaw` as for walking (0 looks along -Z). */
-  startLandRide(kind: LandKind, at?: { x: number; z: number; yaw: number }, duty?: number): void {
+  /** The first petrol station is a present for the city, as soon as it has streets. */
+  private giveStation(time: number): void {
+    if (time < this.giftAt) return;
+    this.giftAt = time + 20_000;
+    if (!this.playing || this.playKind === "level" || !this.activeCityId || this.city.progress?.gasGift || (this.mode === "multi" && !this.socket)) return;
+    const got = this.applyLocal({ type: "fuel", act: "gift", cell: 0, litres: 0 }, true);
+    const cell = got.ok ? got.applied[0] : undefined;
+    if (cell === undefined) return;
+    const { x, y } = cellCoords(this.city, cell);
+    const at = cellToWorld(this.city, x, y);
+    this.bell.add({ icon: "gift", title: "Eure erste Tankstelle", text: "Ein Geschenk für die Stadt. Antippen und hinschauen", open: () => { this.exitSpecialModes(); this.camera.focusNear(at.x, at.z, 70); } });
+    this.flash("Geschenk für die Stadt: eine Tankstelle!");
+  }
+
+  startLandRide(kind: LandKind, at?: { x: number; z: number; yaw: number }, duty?: number, truck?: { model: number; then?: "unload" | "load" }): void {
     const from = at ?? (this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw } : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z));
     if (!from) return void this.flash("Hier ist kein Platz zum Losfahren.");
     const { x, z } = from;
@@ -3642,7 +3675,8 @@ export class Game {
       return d;
     };
     let yaw = from.yaw + Math.PI;
-    if (free(yaw) < 18) yaw = Array.from({ length: 16 }, (_, k) => yaw + (k * Math.PI) / 8).reduce((a, b) => (free(b) > free(a) + 1 ? b : a));
+    if (!truck && free(yaw) < 18) yaw = Array.from({ length: 16 }, (_, k) => yaw + (k * Math.PI) / 8).reduce((a, b) => (free(b) > free(a) + 1 ? b : a));
+    if (kind === "car") this.parked.clear();
     this.view.setWalking(true);
     this.landRide.begin(kind, {
       scene: this.view.getScene(),
@@ -3653,6 +3687,9 @@ export class Game {
       night: () => this.view.nightNow,
       traffic: (px, pz) => this.duty.carAt(px, pz) ?? this.view.carAt(px, pz),
       ...(duty !== undefined ? { duty } : {}),
+      ...(truck ? { truck } : {}),
+      onFuel: (act, cell, litres) => void this.applyLocal({ type: "fuel", act, cell, litres }, true),
+      onUnload: (spot) => this.onToBike(spot),
       onHit: (hard, car) => {
         this.duty.bumped(hard);
         if (!car || hard < 0.6 || kind !== "car" || duty !== undefined || this.duty.active || performance.now() - this.fledAt < 240_000 || !this.city.services.includes(ServiceKind.Police)) return;
@@ -3661,8 +3698,20 @@ export class Game {
         this.duty.flee();
       },
       street: this.solids,
-      onStop: (px, pz, dir) => this.landDone(px, pz, dir),
+      onStop: (px, pz, dir, spot) => {
+        // Out on the left side, the pickup waits
+        if (spot) this.parked.park(spot);
+        this.landDone(px + (spot ? Math.cos(dir) * 1.9 : 0), pz - (spot ? Math.sin(dir) * 1.9 : 0), dir);
+      },
     });
+  }
+
+  /** From the pickup straight onto the motocross bike. */
+  private onToBike(spot: TruckSpot): void {
+    this.landRide.stop(false);
+    this.view.setWalking(false);
+    this.parked.park(spot);
+    this.startCityPitbike(behindTruck(spot));
   }
 
   /** Out of the car and on foot. */
@@ -5117,6 +5166,7 @@ export class Game {
       }
       return;
     }
+    if (event.code === "KeyF" && !event.repeat && this.parked.press(event.code)) return;
     if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(event.code)) {
       if (this.walk.active || this.balloon.active) return;
       event.preventDefault();
@@ -5914,7 +5964,7 @@ export class Game {
         if (pos) mates.push({ id: peer.id, name: peer.name, color: `#${slotColor(peer.slot).toString(16).padStart(6, "0")}`, x: pos.x, y: pos.y, z: pos.z });
       }
     }
-    const duty = this.duty.target;
+    const duty = this.duty.target ?? this.landRide.station;
     if (duty) mates.push({ id: `duty:${duty.name}`, name: duty.name, color: "#d9482c", x: duty.x, y: cityGroundY(this.city, duty.x, duty.z) + 3.4, z: duty.z, pin: true });
     this.mateArrows.update(mates, this.camera.camera, this.canvas.clientWidth, this.canvas.clientHeight);
   }
@@ -6402,7 +6452,7 @@ export class Game {
       { title: "Segeln", also: "Segelboot Wind Wasser Boot", note: "Mit dem Wind ums Eiland", run: () => this.startWaterRide("sail") },
       { title: "Auf einem Delfin reiten", also: "Delfin Tier Meer tauchen", note: "Tauchen und springen", run: () => this.startWaterRide("dolphin") },
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
-      { title: "Auto fahren", also: "Wagen Cabrio Driften Handbremse Donut mitnehmen Fahrzeug Garage", note: "Driften und Freunde mitnehmen", run: () => this.startLandRide("car") },
+      { title: "Auto fahren", also: "Wagen Cabrio Pickup Motocross Tanken Sprit Driften Handbremse Donut mitnehmen Fahrzeug Garage", note: "Driften und Freunde mitnehmen", run: () => this.startLandRide("car") },
       { title: "BMX fahren", also: "Fahrrad Rad Tailwhip Bunny Hop Rampe", note: "Tricks auf Rampen", run: () => this.startLandRide("bmx") },
       { title: "Schneemobil fahren", also: "Motorschlitten Schnee ziehen Schlitten", note: "Über den Schnee, Freunde ziehen", run: () => this.startLandRide("sled") },
       { title: "Einschienenbahn", also: "Bahn Zug Monorail Linie Haltestelle Schwebebahn mitfahren fahren", note: "Linien bauen, mitfahren, selbst steuern", run: () => this.trainCard.show(null) },

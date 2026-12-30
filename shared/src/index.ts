@@ -78,6 +78,7 @@ export * from "./home.ts";
 export * from "./homeRoom.ts";
 export * from "./bonds.ts";
 export * from "./passes.ts";
+export * from "./fuel.ts";
 export * from "./wedding.ts";
 export * from "./boatRoutes.ts";
 export * from "./snowKits.ts";

@@ -273,6 +273,8 @@ export interface GearChoice {
   label: string;
   names: readonly string[];
   notes: readonly string[];
+  /** What stands behind the name, such as a price. */
+  tags?: (index: number) => string;
   worn: () => number;
   pick: (index: number) => void;
 }
@@ -498,7 +500,9 @@ class SportGoals {
     from.names.forEach((name, index) => {
       const button = document.createElement("button");
       button.type = "button";
+      const tag = from.tags?.(index) ?? "";
       button.textContent = name;
+      if (tag) button.append(Object.assign(document.createElement("small"), { textContent: tag }));
       button.title = from.notes[index] ?? "";
       button.setAttribute("aria-pressed", String(index === from.worn()));
       button.addEventListener("click", (event) => {

@@ -62,6 +62,9 @@ assert.equal(a.last("mine")?.z, -2, "the friend in the mine arrives");
 a.send("dive", { p: [1, -4, 2, 0, 0], fish: ["s1:2"] });
 await wait(300);
 assert.deepEqual(b.last("dive")?.fish, ["s1:2"], "what a diver catches arrives");
+a.send("peer", { k: "v", cars: [[-25, -175, 1.57, 176]] });
+await wait(300);
+assert.deepEqual(b.last("peer")?.cars, [[-25, -175, 1.57, 176]], "the pickup a friend left at the roadside arrives");
 assert.ok(JSON.stringify(b.last("chat")).includes("Hallo Bo"), "chat arrives");
 
 // Ada builds a road: Bo gets the same city

@@ -6,6 +6,8 @@ import { wallet } from "../game/wallet.ts";
 import { drawAvatarThumb } from "../render/avatarBuilder.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { RANK_STYLES, styleCanvas } from "../walk/boardStyles.ts";
+import { CIVIL_CARS } from "../render/landCraft.ts";
+import { pickCar, pickedCar } from "../walk/landRide.ts";
 import { wornEverywhere, wearEverywhere } from "../walk/sportGoals.ts";
 import type { AvatarAccessory, AvatarConfig } from "./avatarConfig.ts";
 
@@ -17,8 +19,9 @@ export interface ShopHooks {
   say: (text: string) => void;
 }
 
-type Tab = "board" | "wear" | "city";
-const TABS: readonly [Tab, string][] = [["board", "Designs"], ["wear", "Klamotten"], ["city", "Spenden"]];
+const carOf = (item: string): number => CIVIL_CARS.findIndex((car) => car.item === item);
+type Tab = "board" | "wear" | "car" | "city";
+const TABS: readonly [Tab, string][] = [["board", "Designs"], ["wear", "Klamotten"], ["car", "Autos"], ["city", "Spenden"]];
 const GIFTS = [50, 200, 1000] as const;
 const number = (n: number): string => n.toLocaleString("de-DE");
 export const coins = (n: number, sign = ""): string => `<span class="coins">${sign}${number(n)}</span>`;
@@ -82,7 +85,7 @@ export class Shop {
       ? city
         ? `<p>Dein Geld für ${escape(city.name)}. Alle dort sehen die Spende.</p><div class="sh-give">${GIFTS.map((n) => `<button type="button" data-gift="${n}">${coins(n)}<small>${number(n * CITY_RATE)} € für die Stadt</small></button>`).join("")}</div>`
         : "<p>Spenden geht, sobald du in einer Stadt bist.</p>"
-      : `<p>${this.tab === "board" ? "Passt auf Skateboard, Snowboard, Surfbrett und Wakeboard. Pitbike und Jetski bekommen die Farbe." : "Zum Anziehen auf Kopf oder Rücken."} Geld gibt es für Tricks, Ziele und Tierfotos.</p><div class="sh-grid">${items.map((item) => `<div class="sh-item"><canvas width="300" height="300" aria-hidden="true"></canvas><b>${item.name}</b><button type="button" data-item="${item.id}"></button></div>`).join("")}</div>`;
+      : `<p>${this.tab === "board" ? "Passt auf Skateboard, Snowboard, Surfbrett und Wakeboard. Pitbike und Jetski bekommen die Farbe." : this.tab === "car" ? "Pickups mit Motocross auf der Ladefläche. Den Oldtimer hast du schon." : "Zum Anziehen auf Kopf oder Rücken."} Geld gibt es für Tricks, Ziele und Tierfotos.</p><div class="sh-grid">${items.map((item) => `<div class="sh-item"><canvas width="300" height="300" aria-hidden="true"></canvas><b>${item.name}</b><button type="button" data-item="${item.id}"></button></div>`).join("")}</div>`;
     body.scrollTop = 0;
     this.paint();
     if (this.tab !== "city") this.pictures(items, body);
@@ -108,11 +111,11 @@ export class Shop {
     for (const button of this.root.querySelectorAll<HTMLButtonElement>("[data-item]")) {
       const item = SHOP.find((entry) => entry.id === button.dataset.item)!;
       const mine = wallet.owns(item.id);
-      const on = mine && (item.kind === "board" ? wornEverywhere(this.boardIndex(item)) : this.hooks.avatar()?.accessory === item.id.slice(2));
+      const on = mine && (item.kind === "car" ? pickedCar() === carOf(item.id) : item.kind === "board" ? wornEverywhere(this.boardIndex(item)) : this.hooks.avatar()?.accessory === item.id.slice(2));
       const missing = item.price - wallet.coins;
       button.dataset.state = on ? "on" : mine ? "mine" : missing > 0 ? "poor" : this.sure === item.id ? "sure" : "buy";
       button.disabled = on;
-      button.innerHTML = on ? (item.kind === "board" ? "Ist drauf" : "Hast du an") : mine ? (item.kind === "board" ? "Drauf damit" : "Anziehen") : this.sure === item.id && missing <= 0 ? "Wirklich kaufen?" : missing > 0 ? `${coins(item.price)}` : coins(item.price);
+      button.innerHTML = on ? (item.kind === "board" ? "Ist drauf" : item.kind === "car" ? "Dein Auto" : "Hast du an") : mine ? (item.kind === "board" ? "Drauf damit" : item.kind === "car" ? "Auswählen" : "Anziehen") : this.sure === item.id && missing <= 0 ? "Wirklich kaufen?" : missing > 0 ? `${coins(item.price)}` : coins(item.price);
       if (missing > 0 && !mine) button.setAttribute("aria-label", `${item.name}, ${item.price} Taler, dir fehlen ${missing}`);
       else button.removeAttribute("aria-label");
     }
@@ -148,6 +151,7 @@ export class Shop {
         playSfx("cash");
       }
       if (item.kind === "board") wearEverywhere(this.boardIndex(item));
+      else if (item.kind === "car") pickCar(carOf(id));
       else this.hooks.wear(item.id.slice(2) as AvatarAccessory);
       this.paint();
     }
@@ -171,7 +175,11 @@ const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</
 /** A design on a board, or the figure with the thing on. */
 export function paintShopItem(canvas: HTMLCanvasElement, item: ShopItem, me: AvatarConfig | null): void {
   if (item.kind === "board") paintBoard(canvas, RANK_STYLES + SHOP_BOARDS.indexOf(item));
-  else if (me) {
+  else if (item.kind === "car") {
+    const image = new Image();
+    image.onload = () => canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.src = `/cars/${item.id.slice(2)}.webp`;
+  } else if (me) {
     const id = item.id.slice(2) as AvatarAccessory;
     drawAvatarThumb(canvas, { ...me, accessory: id, build: "normal", height: "medium", backdrop: 0 }, wearView(id));
   }

@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.299.0",
+    at: "30. Dez 2026, 03:42 Uhr",
+    title: "Pickups und Sprit",
+    items: [
+      "Drei Pickups mit Motocross auf der Ladefläche: Oldtimer (kostenlos), Geländemonster (800 Taler, schnell im Gelände) und Teamwagen (1.500 Taler, zwei Maschinen). Kaufen im Laden unter „Autos“ oder direkt in der Autoliste.",
+      "Motocross abladen: anhalten und Knopf drücken. Klappe und Rampe gehen auf, die Maschine rollt herunter und du fährst los. Zurück am Pickup lädst du sie wieder auf.",
+      "Der Pickup bleibt stehen, wenn du aussteigst. Freunde sehen ihn und können sich dort eine Maschine nehmen.",
+      "Autos haben jetzt eine Tankuhr. Wird es knapp, zeigt ein Pfeil mit Metern zur nächsten Tankstelle. Bezahlt wird aus der Stadtkasse.",
+      "Tank leer: Das Auto rollt im Schritttempo weiter. Dann hilft der rote Kanister oder der Abschleppwagen, der dich zur Tankstelle bringt.",
+      "Jede Stadt mit Straßen bekommt eine Tankstelle geschenkt. Weitere baust du selbst.",
+    ],
+  },
+  {
     version: "0.298.0",
     at: "30. Dez 2026, 03:05 Uhr",
     title: "Verkehrsansicht",
