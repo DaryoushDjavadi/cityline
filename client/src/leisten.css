@@ -1910,7 +1910,7 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 #insp-dwelling { padding: 12px 16px 2px; }
 
 #walk-hud-home .walk-gesture-btn { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 58px); bottom: auto; transform: none; }
-#walk-hud-home .walk-gestures { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 112px); bottom: auto; transform: none; }
+#walk-hud-home .walk-gestures { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 112px); bottom: auto; transform: none; translate: none; justify-content: flex-start; }
 body[data-mine="on"] .hud-btn[data-tool="bulldoze"] { display: none !important; }
 
 /* ---------- Handy hochkant: zwei feste Zeilen oben, Fenster beginnen darunter ---------- */
@@ -1995,3 +1995,7 @@ body:is(.skate-mode, .wakeboard-mode, .surf-mode, .pitbike-mode, .snowboard-acti
   .build-confirm-bar.bcb--city .bcb-ok { flex-basis: 60%; }
   .build-confirm-bar.bcb--city :is(.bcb-cancel, .bcb-rotate) { width: 44px; min-width: 44px; padding: 0; }
 }
+/* Zu Fuß am PC: die Taste steht am runden Knopf */
+#walk-hud-city .walk-bar button { position: relative; inset: auto; }
+#walk-hud-city .walk-bar kbd { position: absolute; right: -3px; bottom: -5px; min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box; border-radius: 6px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 14px/20px var(--cl-text); text-align: center; }
+@media (pointer: coarse) { #walk-hud-city .walk-bar kbd { display: none; } }

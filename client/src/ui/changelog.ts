@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.302.0",
+    at: "30. Dez 2026, 18:20 Uhr",
+    title: "Maus frei am PC",
+    items: [
+      "Zu Fuß am PC: Tab oder Esc gibt die Maus frei, ohne dass du aussteigst. Erst ein zweites Esc beendet.",
+      "Neue Tasten zu Fuß: F Fahrzeuge, K Skateboard. Die Taste steht am Knopf.",
+      "Eigenes Symbol, wenn du das Spiel auf den Startbildschirm legst.",
+      "Tippen während einer Fahrt öffnet keine Gebäude-Karte mehr.",
+      "Einsatz endet, wenn du aus dem Auto steigst.",
+      "Große Karte schließt mit Esc.",
+      "Stadtrundfahrt bricht nicht mehr sofort ab.",
+    ],
+  },
+  {
     version: "0.301.0",
     at: "30. Dez 2026, 17:49 Uhr",
     title: "Leichter Einstieg",
