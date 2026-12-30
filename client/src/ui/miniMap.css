@@ -4,11 +4,17 @@
 #mini-map.small { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; border-width: 0; }
 #mini-map.small canvas { display: none; }
 #mini-map.small svg { display: block; }
+#map-fold { position: fixed; left: calc(max(12px, env(safe-area-inset-left)) + 98px); top: calc(176px + env(safe-area-inset-top)); z-index: 43; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+#map-fold i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ls-karte); box-shadow: 0 3px 0 var(--ls-kante); color: var(--ls-tinte); font: 700 22px/1 var(--cl-text); }
+#map-fold[hidden] { display: none; }
+#map-fold:focus-visible i { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
+@media (max-width: 760px), (max-height: 520px) { #map-fold { left: calc(max(12px, env(safe-area-inset-left)) + 60px); top: calc(136px + env(safe-area-inset-top)); } }
+@media (max-width: 560px) { #map-fold { top: calc(186px + env(safe-area-inset-top)); } }
 #mini-map:focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
 #mini-map[hidden] { display: none; }
 @media (max-width: 760px), (max-height: 520px) { #mini-map:not(.small) { width: 92px; height: 92px; border-width: 3px; } }
 @media (max-width: 560px) { #mini-map { top: calc(132px + env(safe-area-inset-top)); } }
-body:is(.replaying, [data-photo]) #mini-map { visibility: hidden; }
+body:is(.replaying, [data-photo]) :is(#mini-map, #map-fold) { visibility: hidden; }
 
 /* The trick goals make room: beside the map on its side, below it upright */
 body.has-map #sport-goals { left: calc(160px + env(safe-area-inset-left)); top: calc(82px + env(safe-area-inset-top)); }

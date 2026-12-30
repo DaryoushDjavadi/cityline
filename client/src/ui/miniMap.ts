@@ -199,6 +199,8 @@ export class MiniMap {
   small: boolean;
   private readonly root = document.createElement("button");
   private readonly disc = document.createElement("canvas");
+  /** On the rim of the round map: folds it into a small button. */
+  private readonly fold = document.createElement("button");
   private readonly big: BigMap;
   private stamp = "";
   private paintedAt = -1e9;
@@ -219,13 +221,27 @@ export class MiniMap {
     this.root.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-2.500 6 2.500 6-2.500V18l-6 2.500L9 18l-6 2.500Z"/><path d="M9 3.500V18M15 6v14.500"/></svg>';
     this.root.prepend(this.disc);
     this.root.classList.toggle("small", this.small);
-    document.body.append(this.root);
+    this.fold.type = "button";
+    this.fold.id = "map-fold";
+    this.fold.hidden = true;
+    this.fold.innerHTML = "<i>–</i>";
+    this.fold.setAttribute("aria-label", "Karte kleiner machen");
+    this.fold.title = "Kleiner machen";
+    document.body.append(this.root, this.fold);
+    this.name();
     this.big = new BigMap(this);
+    this.fold.addEventListener("pointerdown", (event) => event.stopPropagation());
+    this.fold.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.fold.blur();
+      this.shrink();
+    });
     this.root.addEventListener("pointerdown", (event) => event.stopPropagation());
     this.root.addEventListener("click", (event) => {
       event.stopPropagation();
       this.root.blur();
-      this.open();
+      if (this.small) this.shrink();
+      else this.open();
     });
   }
 
@@ -236,6 +252,12 @@ export class MiniMap {
     this.small = !this.small;
     localStorage.setItem(KEY, this.small ? "klein" : "rund");
     this.root.classList.toggle("small", this.small);
+    this.name();
+  }
+  private name(): void {
+    this.root.setAttribute("aria-label", this.small ? "Karte zeigen" : "Karte öffnen");
+    this.root.title = this.small ? "Karte zeigen" : "Karte (M)";
+    this.fold.hidden = this.small || !this.shown;
   }
 
   setGoal(at: { x: number; z: number } | null): void {
@@ -292,6 +314,7 @@ export class MiniMap {
     if (on !== this.shown) {
       this.shown = on;
       this.root.hidden = !on;
+      this.fold.hidden = !on || this.small;
       document.body.classList.toggle("has-map", on);
     }
     if (!on || this.small || (this.frame++ & 1) === 1) return;

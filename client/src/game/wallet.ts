@@ -75,6 +75,13 @@ export class PlayerWallet {
     return result;
   }
 
+  dev(amount: number): boolean {
+    if (!this.profile || this.run({ op: "dev" }).result !== "ok") return false;
+    this.onEarn?.(amount);
+    this.soon(300);
+    return true;
+  }
+
   get hasGift(): boolean { return this.profile !== null && giftToday(this.kept.wallet, Date.now()) !== null; }
 
   /** The present of the day, once. */
@@ -119,6 +126,8 @@ export class PlayerWallet {
     }
     const last = ops.at(-1)?.n ?? 0;
     this.kept.wallet = cleanWallet(reply.wallet);
+    // A second tab of this browser may have counted on
+    this.kept.n = Math.max(this.kept.n, this.kept.wallet.seen[this.kept.device] ?? 0);
     this.kept.waiting = this.kept.waiting.filter((op) => op.n > last);
     for (const op of this.kept.waiting) applyWallet(this.kept.wallet, op, this.kept.device, Date.now(), () => false);
     this.save();

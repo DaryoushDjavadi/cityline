@@ -14,6 +14,7 @@ import { metresText } from "../render/surfForecast.ts";
 export interface DevHooks {
   stats: () => Record<string, string | number>;
   money: () => string;
+  coins: () => string;
   cameraInfo: () => string;
   resetCamera: () => void;
   /** New settings for the whole room. */
@@ -137,6 +138,7 @@ export function mountDevMenu(hooks: DevHooks): void {
       </section>
       <section data-page="test">
         <button type="button" class="dev-btn dev-main primary" data-dev="money">+50.000 €</button>
+        <button type="button" class="dev-btn dev-main primary" data-dev="coins">+1.000 Taler</button>
         <label class="dev-check"><input type="checkbox" data-dev="stats" /> Bildrate und Zahlen anzeigen</label>
       </section>
       <p class="dev-note" data-dev="note" role="status"></p>
@@ -246,6 +248,7 @@ export function mountDevMenu(hooks: DevHooks): void {
     else if (dev === "reset-sens") setDevPrefs({ orbit: DEV_DEFAULTS.orbit, pan: DEV_DEFAULTS.pan, zoom: DEV_DEFAULTS.zoom, look: DEV_DEFAULTS.look });
     else if (dev === "cam-reset") hooks.resetCamera();
     else if (dev === "money") say(hooks.money());
+    else if (dev === "coins") say(hooks.coins());
     else if (dev === "go") say(hooks.sendWave());
     else if (page) showTab(page as Tab);
     else if (hour !== undefined) tune({ hour: hour === "" ? null : Number(hour) });

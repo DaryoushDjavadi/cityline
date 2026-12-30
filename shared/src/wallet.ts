@@ -84,10 +84,13 @@ export interface Wallet {
   seen: Record<string, number>;
 }
 
+export const DEV_COINS = 1000;
 export type WalletOp =
   | { n: number; op: "earn"; kind: EarnKind; amount: number }
   | { n: number; op: "buy"; item: string }
   | { n: number; op: "gift" }
+  /** From the dev menu, for trying things out. */
+  | { n: number; op: "dev" }
   | { n: number; op: "give"; city: string; amount: number };
 
 export const freshWallet = (): Wallet => ({ coins: START_COINS, owned: [], day: "", today: 0, giftDay: "", gifts: 0, seen: {} });
@@ -119,6 +122,7 @@ export function cleanWalletOps(raw: unknown): WalletOp[] {
     if (op.op === "earn" && typeof op.kind === "string" && Object.hasOwn(EARN_CAP, op.kind)) out.push({ n, op: "earn", kind: op.kind as EarnKind, amount: whole(op.amount, EARN_CAP[op.kind as EarnKind]) });
     else if (op.op === "buy" && shopItem(op.item)) out.push({ n, op: "buy", item: op.item as string });
     else if (op.op === "gift") out.push({ n, op: "gift" });
+    else if (op.op === "dev") out.push({ n, op: "dev" });
     else if (op.op === "give" && typeof op.city === "string") out.push({ n, op: "give", city: op.city.slice(0, 40), amount: whole(op.amount, 100_000) });
   }
   return out.sort((a, b) => a.n - b.n);
@@ -179,6 +183,10 @@ export function applyWallet(wallet: Wallet, op: WalletOp, device: string, now: n
     wallet.today += op.amount;
     wallet.coins += paid;
     return { result: "ok", change: paid };
+  }
+  if (op.op === "dev") {
+    wallet.coins += DEV_COINS;
+    return { result: "ok", change: DEV_COINS };
   }
   if (op.op === "gift") {
     const gift = giftToday(wallet, now);

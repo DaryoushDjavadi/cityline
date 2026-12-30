@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.295.0",
+    at: "30. Dez 2026, 01:21 Uhr",
+    title: "Deine Stadt vorm Fenster",
+    items: [
+      "Zuhause: Vor Fenstern, Garten und Balkon steht jetzt deine echte Stadt, mit Tageszeit und Wetter",
+      "Tagesgeschenk: Es wartet, bis du auf „Auspacken“ tippst. Dann wackelt es, der Deckel fliegt weg und du siehst, was drin ist",
+      "Entdeckerpass: Eigener Knopf direkt im Bild mit deinem Stand, bis der Pass voll ist",
+      "Kleine Karte: Mit dem Minus am Rand machst du sie klein, ein Tippen holt sie zurück",
+      "Leiste unten aufgeräumt: Familien öffnest du über die Einwohnerzahl, die Städte über „Hauptmenü“ oben rechts",
+      "Zu Fuß startest du mit langem Drücken auf die Straße oder über die Suche",
+      "Dev-Menü: +1.000 Taler zum Ausprobieren",
+    ],
+  },
+  {
     version: "0.294.0",
     at: "30. Dez 2026, 00:43 Uhr",
     title: "Schöner im Hochformat",

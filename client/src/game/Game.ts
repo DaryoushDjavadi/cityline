@@ -141,6 +141,7 @@ import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
 import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
+import { DEV_COINS } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
 import { HomePictures, type Cup } from "../render/homeScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
@@ -1174,11 +1175,12 @@ export class Game {
   private readonly bell = new Bell();
   private readonly welcome = new Welcome({
     take: () => this.unpackGift(),
-    closed: (giftLeft) => { if (giftLeft) this.bell.add({ key: "gift", icon: "gift", title: "Dein Tagesgeschenk wartet", text: "Antippen zum Auspacken", open: () => this.greet(true) }); },
+    closed: (giftLeft) => { if (giftLeft) this.bell.add({ key: "gift", icon: "gift", title: "Dein Tagesgeschenk wartet", text: "Antippen und auspacken", open: () => this.greet(true) }); },
   });
   private readonly pass: Passport = new Passport(() => localStorage, (stamp, full) => {
     const coins = wallet.earn("goal", STAMP_COINS) + (full ? wallet.earn("rank", FULL_COINS) : 0);
     showStamp(stamp, this.pass.count, full, coins);
+    this.paintPass();
     this.bell.add({ icon: "good", title: `Stempel: ${stamp.title}`, text: `${this.pass.count} von ${STAMPS.length} im Entdeckerpass`, open: () => this.passCard.show() });
   });
   private readonly callLayer = new CallLayer();
@@ -1216,6 +1218,14 @@ export class Game {
   private tourCover: (() => void) | null = null;
   private callEnd = 0;
   private fledAt = -1e9;
+  /** The passport's own button beside the picture, until it is full. */
+  private paintPass(): void {
+    const chip = document.querySelector<HTMLElement>("#pass-chip");
+    if (!chip) return;
+    chip.hidden = !this.pass.next;
+    chip.querySelector("b")!.textContent = `${this.pass.count}/${STAMPS.length}`;
+    chip.setAttribute("aria-label", `Entdeckerpass, ${this.pass.count} von ${STAMPS.length} Stempeln`);
+  }
   private readonly passCard = new PassportCard(this.pass, (id) => this.tryOut(id));
   private passAt = 0;
   /** When this city may greet; 0 = done. */
@@ -1598,6 +1608,7 @@ export class Game {
     mountDevMenu({
       stats: () => this.devStats(),
       money: () => this.devMoney(),
+      coins: () => (wallet.dev(DEV_COINS) ? `+${DEV_COINS} Taler.` : "Dafür brauchst du ein Profil."),
       cameraInfo: () => this.devCameraInfo(),
       resetCamera: () => this.devResetCamera(),
       tune: (next) => this.shareTune(next),
@@ -2053,7 +2064,9 @@ export class Game {
     });
     mountCoinNote(() => this.shop.open());
     loadSticks();
+    for (const [from, to] of [["#menu-lobby", "#open-lobby"], ["#mark-pop", "#open-families"]] as const) document.querySelector(from)?.addEventListener("click", () => document.querySelector<HTMLButtonElement>(to)?.click());
     document.querySelector("#open-pass")?.addEventListener("click", () => this.passCard.show());
+    document.querySelector("#pass-chip")?.addEventListener("click", () => this.passCard.show());
     let sticks: StickSheet | null = null;
     document.querySelector("#open-sticks")?.addEventListener("click", () => (sticks ??= new StickSheet()).show());
     coopLog.add = (name, text, open) => this.bell.add({ key: `${name}|${text}`, icon: "friend", title: name, text, open });
@@ -9744,6 +9757,7 @@ export class Game {
   private applyProfile(profile: PlayerProfile): void {
     this.profileId = profile.id;
     this.pass.use(profile.id);
+    this.paintPass();
     wallet.use(profile.id, { send: (id, body) => this.cloud.wallet(id, body) });
     this.hud.setPlayerName(profile.name);
     this.hud.setLobby(true);
@@ -11351,7 +11365,6 @@ export class Game {
       friends: back ? this.lastPlayed.filter((friend) => friend.seen && friend.seen.at > old.at && friend.seen.city === this.cityLabel() && friend.name.toLocaleLowerCase("de-DE") !== me).map((friend) => friend.name).slice(0, 3) : [],
       next: !goal && back && this.pass.next ? { title: `Schon probiert? ${this.pass.next.title}`, text: `${this.pass.next.text} Noch ${STAMPS.length - this.pass.count} Stempel fehlen dir.`, open: () => this.passCard.show() } : goal ? { title: `Dran ist: ${goal.title}`, text: goal.text, open: () => this.setBriefOpen(true) } : null,
       gift: gift || (asked ? "gone" : false),
-      unpack: asked,
     });
   }
 
@@ -12319,6 +12332,7 @@ export class Game {
     this.focus = null;
     showCoopInvite(null);
     this.homeCame = came;
+    this.outlook.cell = -1;
     this.homeExposure = this.view.renderer.toneMappingExposure;
     this.view.renderer.toneMappingExposure = 1;
     document.body.dataset.mine = "on";
@@ -12342,6 +12356,46 @@ export class Game {
     playSfx("toggle");
   }
 
+  /** What stands outside the windows of a home: pictures of the town from its place, one in each frame, now and then new ones. */
+  private readonly outlook = { side: 0, next: 0, cell: -1, turn: 0, at: new THREE.Vector3(), picture: null as HTMLCanvasElement | null };
+  private lookOutside(): void {
+    const o = this.outlook;
+    const view = this.homeView!;
+    const renderer = this.view.renderer;
+    const now = performance.now();
+    if (o.cell !== view.home.cell) {
+      const spot = cellCoords(this.city, view.home.cell);
+      const { x, z } = cellToWorld(this.city, spot.x, spot.y);
+      const street = this.atHome(view.home.cell);
+      const turn = street ? Math.round(Math.atan2(street.x - x, street.z - z) / (Math.PI / 2)) * (Math.PI / 2) : 0;
+      Object.assign(o, { side: 0, next: 0, cell: view.home.cell, turn });
+      o.at.set(x, cityGroundY(this.city, x, z) + 7.5, z);
+    }
+    if (now < o.next || view.editing || document.hidden) return;
+    const low = this.view.gfxLevel().level === "low";
+    const size = low ? 512 : 1024;
+    if (o.picture?.height !== size) {
+      o.picture = document.createElement("canvas");
+      o.picture.width = size * 4;
+      o.picture.height = size;
+      o.side = 0;
+    }
+    const [bright, shadows] = [renderer.toneMappingExposure, renderer.shadowMap.needsUpdate];
+    renderer.toneMappingExposure = this.homeExposure;
+    if (o.side === 0) {
+      this.view.update(0.05, o.at);
+      this.homeExposure = renderer.toneMappingExposure;
+    }
+    this.view.lookAround(o.at, o.side, o.picture);
+    renderer.toneMappingExposure = bright;
+    if (shadows) renderer.shadowMap.needsUpdate = true;
+    o.side += 1;
+    if (o.side < 4) return;
+    o.side = 0;
+    o.next = now + (low ? 90_000 : 30_000);
+    view.scene?.outside(o.picture, o.turn);
+  }
+
   private frameHome(dt: number, time: number): void {
     const view = this.homeView!;
     const home = this.city.progress?.homes?.find((entry) => entry.owner === view.home.owner && entry.kind === view.home.kind);
@@ -12354,6 +12408,7 @@ export class Game {
       return;
     }
     if (home && !gone) view.sync(home);
+    this.lookOutside();
     view.frame(dt);
     this.emitFigure(time);
     this.emitPresence(time, false);
