@@ -3,6 +3,8 @@
   .sk-pads, .wakeboard-hud .wb-bottom, .walk-stick, .plane-stick, .balloon-stick, .mine-stick { translate: 0 calc(var(--stick-lift, 0px) * -1); }
   .walk-stick, .plane-stick, .balloon-stick, .mine-stick, .wakeboard-hud .wb-stick-base { scale: var(--stick-size, 1); transform-origin: 0 100%; opacity: var(--stick-ink, 1); }
   [data-stick-swap="on"] :is(.sk-pads, .sk-right, .wakeboard-hud .wb-bottom) { flex-direction: row-reverse; }
+  [data-stick-swap="on"] :is(.walk-stick, .plane-stick, .balloon-stick, .mine-stick) { left: auto; right: max(18px, env(safe-area-inset-right)); transform-origin: 100% 100%; }
+  [data-stick-swap="on"] .walk-tricks { right: auto; left: max(14px, env(safe-area-inset-left)); transform-origin: 0 100%; }
 }
 .sk-stick { scale: var(--stick-size, 1); transform-origin: 0 100%; opacity: var(--stick-ink, 1); }
 .sk-right .sk-stick, .wb-trick-pad .sk-stick, .walk-tricks { transform-origin: 100% 100%; }

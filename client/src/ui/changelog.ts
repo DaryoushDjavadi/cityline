@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.5",
+    at: "30. Dez 2026, 22:20 Uhr",
+    title: "Snowboard, Sticks & Zuhause",
+    items: [
+      "Snowboard auf Winterwiesen: Freie Starts lösen nicht mehr sofort „Im Ziel · 0,1 s“ aus; unmögliche Bestzeiten unter 3 s werden ignoriert.",
+      "Sticks „Lenken rechts“: Spiegelt jetzt auch Geh- und Trick-Stick sowie Flugzeug-, Ballon- und Minen-Stick.",
+      "Zuhause: Basketball-Wurfpose endet nach dem Wurf wieder von selbst.",
+      "Zuhause: 3rd-Person-Kamera zieht beim Liegen in der Hängematte nicht mehr ins Möbel.",
+    ],
+  },
+  {
     version: "0.303.4",
     at: "30. Dez 2026, 22:09 Uhr",
     title: "Profil-Städtezahl, Polizeiwache, Update-Banner & Jahreszeiten-Taler",
