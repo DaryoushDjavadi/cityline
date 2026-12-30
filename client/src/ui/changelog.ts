@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.6",
+    at: "30. Dez 2026, 22:25 Uhr",
+    title: "Freundschafts-Tageslimit",
+    items: [
+      "Bewohner-Gespräche: Das Tageslimit von 3 Gesprächsrunden pro Bewohner lässt sich nicht mehr durch Schließen und erneutes Ansprechen umgehen.",
+    ],
+  },
+  {
     version: "0.303.5",
     at: "30. Dez 2026, 22:20 Uhr",
     title: "Snowboard, Sticks & Zuhause",

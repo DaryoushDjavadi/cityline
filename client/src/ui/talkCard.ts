@@ -1,6 +1,6 @@
 /** Talking to somebody of the city: a face, a few words, three answers, presents and an invitation to move in. */
 import {
-  answerTo, bondWord, HEARTS, HEARTS_WED, hello, MEAL, MEAL_WED, natureOf, PRESENTS, talkGain, TALK_ROUNDS, TOPICS, topicsFor, type Bond, type Topic,
+  answerTo, bondWord, HEARTS, HEARTS_WED, hello, MEAL, MEAL_WED, natureOf, PRESENTS, talkedRounds, talkGain, TALK_ROUNDS, TOPICS, topicsFor, type Bond, type Topic,
 } from "../../../shared/src/index.ts";
 import "./talkCard.css";
 import { playSfx, playSound, speak } from "../audio/sfx.ts";
@@ -87,14 +87,14 @@ export class TalkCard {
   show(partner: TalkPartner): void {
     if (this.partner) this.close(true);
     this.partner = partner;
-    this.round = 0;
     this.view = "talk";
     this.now = null;
     const bond = this.bond(partner.id);
     const today = this.host.day();
+    this.round = talkedRounds(bond, today);
     const cooked = this.canEat(bond);
     this.line = cooked ? `Ich habe ${natureOf(partner.id).dish} gekocht! Hast du Hunger?` : hello(partner.name.split(" ")[0]!, bond?.hearts ?? 0, today, partner.id);
-    if (bond && bond.talked === today && !cooked) this.line = "Wir haben ja vorhin erst geredet. Morgen erzähle ich dir mehr!";
+    if (this.round >= TALK_ROUNDS && !cooked) this.line = "Wir haben ja vorhin erst geredet. Morgen erzähle ich dir mehr!";
     window.addEventListener("keydown", this.key, true);
     this.box.hidden = false;
     document.body.dataset.talk = "on";
@@ -174,7 +174,7 @@ export class TalkCard {
       this.act(by > 2 ? MOVES[topic as Topic] : by > 0 ? "nod" : "shrug");
       if (by < 0) this.shake();
       playSound("tap");
-      change(by, { talked: this.round >= TALK_ROUNDS ? today : bond?.talked ?? -1 });
+      change(by, { talked: today, rounds: Math.min(TALK_ROUNDS, this.round) });
     }
     if (gift) {
       const present = PRESENTS.find((one) => one.id === gift)!;
@@ -294,7 +294,7 @@ export class TalkCard {
     const bond = this.bond(partner.id);
     const hearts = bond?.hearts ?? 0;
     const wed = this.host.wed(partner.id);
-    const told = bond?.talked === today || this.round >= TALK_ROUNDS;
+    const told = talkedRounds(bond, today) >= TALK_ROUNDS || this.round >= TALK_ROUNDS;
     const list: string[] = [];
     if (this.view === "gift") {
       for (const one of PRESENTS) list.push(`<button type="button" data-gift="${one.id}"${this.busy || wallet.coins < one.price ? " disabled" : ""}><span>${one.name}</span><span class="coins">${one.price}</span></button>`);

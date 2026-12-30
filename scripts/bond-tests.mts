@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { DOING_TIME, doingAt, HomeWays, placeAt } from "../client/src/walk/folkMind.ts";
 import {
-  answerTo, applyCommand, BONDS_EACH, changeBonds, cleanBond, cleanBonds, createCity, freshHome, freshPieces, HEARTS, HOUSEMATES, homeBlocked, homeProblem, NATURES, natureOf, parseCommand, talkGain, TOPICS, topicsFor, type Bond, type HomePiece, type Topic,
+  answerTo, applyCommand, BONDS_EACH, changeBonds, cleanBond, TALK_ROUNDS, talkedRounds, cleanBonds, createCity, freshHome, freshPieces, HEARTS, HOUSEMATES, homeBlocked, homeProblem, NATURES, natureOf, parseCommand, talkGain, TOPICS, topicsFor, type Bond, type HomePiece, type Topic,
 } from "../shared/src/index.ts";
 
 let checks = 0;
@@ -84,3 +84,11 @@ ok(cleanBonds([bond(), bond({ hearts: 2 }), 4]).length === 1, "everybody once");
   ok(homeProblem({ k: "hund", x: -8, z: 3, r: 0, c: 0 }, pieces) === null || homeProblem({ k: "hund", x: 2, z: 1.75, r: 0, c: 0 }, pieces) === null, "a basket fits in");
 }
 console.log(`bond-tests: ${checks} ok`);
+
+// #311: closing after 1-2 rounds must not reset daily talk limit
+const partial = cleanBond(bond({ talked: 5, rounds: 2 }));
+assert.equal(partial?.rounds, 2);
+assert.equal(talkedRounds(partial, 5), 2);
+assert.equal(talkedRounds(partial, 6), 0);
+assert.equal(talkedRounds(cleanBond(bond({ talked: 5 })), 5), TALK_ROUNDS);
+console.log("bond-tests #311: 4 ok");
