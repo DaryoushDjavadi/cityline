@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.4",
+    at: "30. Dez 2026, 22:09 Uhr",
+    title: "Profil-Städtezahl, Polizeiwache, Update-Banner & Jahreszeiten-Taler",
+    items: [
+      "Profilauswahl zeigt jetzt auch für lokale Profile die richtige Anzahl gespeicherter Städte statt „Noch keine Stadt“.",
+      "Nach einer Festnahme beim Graffiti-Sprühen stehst du direkt vor der Polizeiwache statt weit weg an einem Wohnhaus.",
+      "Update-Banner verdeckt am PC nicht mehr die Auftragskarte und am Handy nicht mehr die oberen Lauf-, Fahrzeug- und Einsatzknöpfe.",
+      "Alle 10 Jahreszeiten-Funde bringen nach dem Abgleich wieder die vollen 60 Taler (10 + 50 Bonus) statt gekürzter 50.",
+    ],
+  },
+  {
     version: "0.303.3",
     at: "30. Dez 2026, 22:06 Uhr",
     title: "Atelier-Schrift, Gebäudefenster & mobile Leisten",

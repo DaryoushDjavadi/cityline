@@ -4506,7 +4506,8 @@ export class Game {
     this.view.seasonDecor.setFinds(this.finds.open);
     playSfx(got.last ? "achievement" : "cash");
     const coins = FIND_COINS + (got.last ? FIND_ALL_COINS : 0);
-    wallet.earn("goal", coins);
+    wallet.earn("goal", FIND_COINS);
+    if (got.last) wallet.earn("goal", FIND_ALL_COINS);
     const text = got.last ? `Alle ${got.found} ${names[1]} gefunden! +${coins} Taler` : `${names[0]} gefunden, ${got.found} von ${this.finds.total}. +${coins} Taler`;
     if (this.walk.active) this.walk.say(text);
     else this.flash(text);
@@ -11724,7 +11725,7 @@ export class Game {
       this.flash(broke ? "Ausgebrochen! Nichts wie weg." : "Du bist wieder frei.");
       const at = station >= 0 ? cellCoords(this.city, station) : null;
       const spot = at ? cellToWorld(this.city, at.x, at.y) : { x, z };
-      const start = cityStreetStart(this.city, spot.x, spot.z, 14) ?? cityStart(this.city, spot.x, spot.z);
+      const start = cityStart(this.city, spot.x, spot.z) ?? cityStreetStart(this.city, spot.x, spot.z, 4);
       this.view.setWalking(false);
       if (start) this.commitWalkStart(start.x, start.z, Math.atan2(start.x - spot.x, start.z - spot.z));
     });

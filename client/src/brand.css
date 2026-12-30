@@ -6410,6 +6410,13 @@ body[data-inspect="on"] .walk-offer { display: none; }
 .cl-note.small > * { display: none; }
 .cl-note.small .ci-small { display: block; }
 
+@media (min-width: 761px) {
+  #update-banner:not(.small) { left: auto; right: max(16px, env(safe-area-inset-right)); transform: none; max-width: min(540px, calc(100vw - 380px)); }
+}
+@media (max-width: 760px) {
+  body:is([data-walk="on"], .skate-mode, .land-mode, .water-mode, .on-duty) #update-banner:not(.small) { top: calc(max(12px, env(safe-area-inset-top)) + 116px); }
+}
+
 /* Kurz vor einem Update */
 #update-banner.ub-soon { background: var(--ls-gelb); padding-bottom: 14px; overflow: hidden; }
 #update-banner .ub-wait { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: repeating-linear-gradient(115deg, var(--cl-red) 0 10px, var(--cl-paper) 10px 20px); background-size: 22px 100%; animation: ub-wait 0.9s linear infinite; }
