@@ -1,9 +1,8 @@
-# Every new version on main goes live on Cloudflare by itself (docs/CLOUDFLARE.md).
+# Spare way only: Cloudflare builds every new version on main by itself (docs/CLOUDFLARE.md). Start this by hand
+# if that ever fails.
 # Needs the repository secret CLOUDFLARE_API_TOKEN (template "Edit Cloudflare Workers").
 name: Spiel hochladen
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

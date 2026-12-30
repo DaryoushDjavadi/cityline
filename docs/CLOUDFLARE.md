@@ -27,4 +27,4 @@ Ist eine Grenze erreicht, pausiert Koop bis 0 Uhr UTC. Es entstehen keine Kosten
 
 ## Automatisch hochladen
 
-`.github/workflows/deploy.yml` lädt jede neue Version auf `main` hoch. Dafür braucht das Repository unter **Settings → Secrets and variables → Actions** das Secret `CLOUDFLARE_API_TOKEN` (Cloudflare-Vorlage „Edit Cloudflare Workers“, nur Konto „Silicon Marjoram“).
+Cloudflare baut jede neue Version auf `main` selbst (cityline → Settings → Builds). Ersatz, falls das hängt: `.github/workflows/deploy.yml` unter **Actions** von Hand starten. Dafür braucht das Repository unter **Settings → Secrets and variables → Actions** das Secret `CLOUDFLARE_API_TOKEN` (Cloudflare-Vorlage „Edit Cloudflare Workers“, nur Konto „Silicon Marjoram“).
