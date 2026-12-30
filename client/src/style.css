@@ -3205,7 +3205,7 @@ body[data-walk="on"] .walk-pick { display: none !important; }
 @media (pointer: coarse) { .walk-stick { display: block; } .walk-cross { display: none; } }
 .walk-hud.touched .walk-stick { display: block; }
 /* Zu Fuß: Bau- und Auswählen bleibt möglich — Baumenü sichtbar, Kamera-HUD weg. */
-body[data-walk="on"]:not([data-park="on"]) :is(#topbar, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing) { display: none !important; }
+body[data-walk="on"]:not([data-park="on"]) :is(#topbar > :not(.marken), #mark-funds, #mark-pop, #demand, #brief, #roster, #chat, #build-cursor, #notes, #save-toast, #peer-doing) { display: none !important; }
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-bar,
 body[data-walk="on"]:not([data-park="on"]) #dock .dock-look { display: none !important; }
 body[data-walk="on"][data-park="on"] #park-view :is(.pk-top, .pk-hint, .pk-stats) { display: none !important; }
@@ -4642,25 +4642,6 @@ body[data-balloon="on"] .city-undo-pill { display: none !important; }
   border-color: #fff3cf;
 }
 
-.walk-excavator-btn {
-  position: fixed;
-  top: calc(var(--topbar-h, 52px) + 56px);
-  right: 14px;
-  z-index: 46;
-  appearance: none;
-  background: #e0a82e;
-  color: #332530;
-  border: 2px solid #f5edd6;
-  border-radius: 8px;
-  padding: 7px 12px;
-  font-family: var(--cl-sign);
-  font-size: 12px;
-  letter-spacing: 0.03em;
-  box-shadow: 0 3px 0 #32252f;
-  cursor: pointer;
-  pointer-events: auto;
-}
-.walk-excavator-btn:active { transform: translateY(1px); }
 
 body.excavator-mode #topbar,
 body.excavator-mode #rail,

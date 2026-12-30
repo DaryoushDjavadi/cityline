@@ -138,6 +138,7 @@ interface EngineApi {
   surf: (sample: SurfAudio | null) => void;
   snowboard: (sample: SnowboardAudio | null) => void;
   sound: (sound: Sound, level: number, pan: number) => void;
+  speak: (pitch: number, vowel: number) => void;
   loop: (sound: LoopSound, level: number, speed: number) => void;
   song: (song: number, since: number) => void;
   songLevel: (loud: number, clear: number) => void;
@@ -194,6 +195,11 @@ let heard = 0;
 export function playSound(sound: Sound, level = 1, pan = 0): void {
   heard = performance.now();
   if (!settings.muted) engine?.sound(sound, level, pan);
+}
+
+/** A syllable of somebody talking. */
+export function speak(pitch: number, vowel: number): void {
+  if (!settings.muted) engine?.speak(pitch, vowel);
 }
 
 export function loopSound(sound: LoopSound, level: number, speed = 0): void {

@@ -5,7 +5,7 @@ import { attachUpdates, cleanVersion, NOTICE_MS } from "../server/src/updates.ts
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { newer } from "../client/src/version.ts";
 import { CHANGELOG } from "../client/src/ui/changelog.ts";
-import { NEWS, NEWS_MAX, unseen } from "../client/src/ui/newsList.ts";
+import { missed, NEWS, NEWS_MAX, NEWS_MISSED, unseen } from "../client/src/ui/newsList.ts";
 
 let ok = 0;
 const check = (what: string, right: boolean): void => {
@@ -38,6 +38,7 @@ for (const one of NEWS) {
 check("Neueste zuerst", NEWS.every((one, i) => i === 0 || !newer(one.version, NEWS[i - 1]!.version)));
 check("Ohne Gedächtnis die letzten paar", unseen(null, NEWS, "0.278.0").length === NEWS_MAX);
 check("Nur Neues", unseen("0.277.0", NEWS, "0.278.0").map((one) => one.shot).join() === "graffiti");
+check("Nach langer Pause mehr als sonst", unseen("0.270.0", NEWS, "0.295.0").length === NEWS_MISSED && missed("0.270.0", NEWS, "0.295.0") > NEWS_MISSED);
 check("Alles gesehen", unseen("0.278.0", NEWS, "0.278.0").length === 0);
 check("Nichts aus der Zukunft", unseen("0.275.0", NEWS, "0.276.0").map((one) => one.shot).join() === "gestalten");
 console.log(`update-tests: ${ok} ok`);

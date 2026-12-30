@@ -2,9 +2,10 @@
 import {
   answerTo, bondWord, HEARTS, HEARTS_WED, hello, MEAL, MEAL_WED, natureOf, PRESENTS, talkGain, TALK_ROUNDS, TOPICS, topicsFor, type Bond, type Topic,
 } from "../../../shared/src/index.ts";
-import { playSfx, playSound } from "../audio/sfx.ts";
+import "./talkCard.css";
+import { playSfx, playSound, speak } from "../audio/sfx.ts";
 import { wallet } from "../game/wallet.ts";
-import { renderAvatarPortrait } from "../render/avatarBuilder.ts";
+import { AvatarPreviewStage, type AvatarMove } from "../render/avatarStage.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
 
 export interface TalkPartner { id: string; name: string; look: AvatarConfig; /** What they are up to, or their job. */ note: string }
@@ -28,6 +29,14 @@ export interface TalkHost {
   closed(): void;
 }
 
+/** How somebody shows that a topic is just right. */
+const MOVES: Record<Topic, AvatarMove> = { sport: "flex", essen: "cheeks", musik: "dance", tiere: "cheer", witz: "shake", stadt: "nod", natur: "stretch", lob: "wink" };
+/** Head and shoulders, with room for a hat. */
+const BUST = { y: 1.28, d: 1.62, yaw: 0.2 } as const;
+/** Letters per second. */
+const PACE = 42;
+const still = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
 export class TalkCard {
   private readonly box = document.createElement("section");
   private partner: TalkPartner | null = null;
@@ -37,6 +46,15 @@ export class TalkCard {
   private busy = false;
   /** As it stands after the last answer: a state of the city from before may still come in. */
   private now: Bond | null = null;
+  private figure: AvatarPreviewStage | null = null;
+  private readonly face = document.createElement("div");
+  private readonly bubble = document.createElement("div");
+  private readonly panel = document.createElement("div");
+  /** What the player said last. */
+  private mine = "";
+  private spoken = "";
+  private timer = 0;
+  private voice = 200;
   private readonly key = (event: KeyboardEvent): void => {
     const n = ["Digit1", "Digit2", "Digit3"].indexOf(event.code);
     if (event.code !== "Escape" && n < 0) return;
@@ -50,6 +68,13 @@ export class TalkCard {
     this.box.id = "talk-card";
     this.box.hidden = true;
     this.box.setAttribute("role", "dialog");
+    this.face.className = "tk-face";
+    this.bubble.className = "tk-bubble";
+    this.panel.className = "tk-panel";
+    this.box.append(this.face, this.bubble, this.panel);
+    // A tap on the words shows all of them at once
+    this.bubble.addEventListener("click", () => this.endLine());
+    window.addEventListener("resize", () => { if (this.partner) this.figure?.resize(); });
     document.body.append(this.box);
     this.box.addEventListener("click", (event) => {
       const button = (event.target as HTMLElement).closest("button");
@@ -72,6 +97,16 @@ export class TalkCard {
     if (bond && bond.talked === today && !cooked) this.line = "Wir haben ja vorhin erst geredet. Morgen erzähle ich dir mehr!";
     window.addEventListener("keydown", this.key, true);
     this.box.hidden = false;
+    document.body.dataset.talk = "on";
+    this.mine = this.spoken = "";
+    const tune = Math.abs([...partner.id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) | 0, 7)) % 90;
+    this.voice = ["beard", "mustache"].includes(partner.look.facialDetail) ? 105 + tune * 0.3 : 150 + tune;
+    if (this.figure) {
+      this.figure.setConfig(partner.look);
+      this.figure.rest(false);
+      this.figure.resize();
+    } else this.figure = new AvatarPreviewStage(this.face, partner.look, BUST);
+    this.figure.play(cooked || (bond?.hearts ?? 0) >= HEARTS.friend ? "cheer" : "wave");
     playSound("open");
     this.paint();
   }
@@ -80,6 +115,9 @@ export class TalkCard {
     if (!this.partner) return;
     this.partner = null;
     this.box.hidden = true;
+    delete document.body.dataset.talk;
+    window.clearInterval(this.timer);
+    this.figure?.rest(true);
     window.removeEventListener("keydown", this.key, true);
     if (quiet) return;
     playSound("close");
@@ -119,6 +157,7 @@ export class TalkCard {
     }
     if (act === "parted") {
       this.host.part(partner);
+      this.act("pout");
       this.view = "talk";
       this.line = "Schade. Aber Freunde bleiben wir, versprochen?";
       return this.paint();
@@ -131,6 +170,9 @@ export class TalkCard {
       const by = talkGain(partner.id, topic as Topic);
       this.line = answerTo(partner.id, topic as Topic, today + this.round);
       this.round += 1;
+      this.mine = `${TOPICS[topic as Topic]}`;
+      this.act(by > 2 ? MOVES[topic as Topic] : by > 0 ? "nod" : "shrug");
+      if (by < 0) this.shake();
       playSound("tap");
       change(by, { talked: this.round >= TALK_ROUNDS ? today : bond?.talked ?? -1 });
     }
@@ -146,6 +188,8 @@ export class TalkCard {
       if (paid) {
         this.line = present.id === "blumen" ? "Für mich? Die riechen ja wunderbar!" : present.id === "kuchen" ? "Kuchen! Du weißt, wie man Freunde macht." : "Nein! Karten für das Konzert? Ich fasse es nicht!";
         playSfx("goal");
+        this.mine = `${present.name} für dich!`;
+        this.act("cheer");
         change(present.gain, { gave: today });
       } else this.line = "Der Laden hat gerade keine Verbindung. Versuch es gleich noch mal.";
     }
@@ -155,6 +199,7 @@ export class TalkCard {
       if (this.keep(partner, { lives, hearts })) {
         this.line = lives >= 0 ? "Wirklich? Ich packe sofort meine Koffer! Bis gleich zu Hause." : "Schade. Aber wir bleiben Freunde, ja?";
         playSfx(lives >= 0 ? "win" : "toggle");
+        this.act(lives >= 0 ? "cheer" : "pout");
       } else this.line = "Das klappt leider nicht. Vielleicht ist kein Platz mehr frei.";
     }
     if (data.eat !== undefined) {
@@ -162,17 +207,75 @@ export class TalkCard {
       wallet.treat(meal.minutes, meal.more);
       this.line = `${meal === MEAL_WED ? "Mit ganz viel Liebe gekocht!" : "Lass es dir schmecken!"} ${meal.minutes} Minuten lang bekommst du ${Math.round(meal.more * 100)} % mehr Taler.`;
       playSfx("upgrade");
+      this.act("cheeks");
       change(2, { ate: today });
     }
     this.paint();
   }
 
+  private act(kind: AvatarMove): void { this.figure?.play(kind); }
+  private shake(): void {
+    if (!still()) this.bubble.animate([0, -7, 6, -4, 3, 0].map((x) => ({ transform: `translateX(${x}px)` })), 320);
+  }
+
+  /** The words come one letter after the other, in a voice of their own. */
+  private say(): void {
+    if (this.spoken === this.line) return;
+    this.spoken = this.line;
+    window.clearInterval(this.timer);
+    const { line } = this;
+    const said = document.createElement("span");
+    const rest = document.createElement("span");
+    rest.className = "tk-rest";
+    rest.textContent = line;
+    const words = document.createElement("p");
+    words.className = "tk-line";
+    words.append(said, rest);
+    // Read out as a whole, not letter by letter
+    words.setAttribute("aria-hidden", "true");
+    const whole = document.createElement("p");
+    whole.className = "tk-whole";
+    whole.setAttribute("aria-live", "polite");
+    whole.textContent = line;
+    const mine = document.createElement("small");
+    mine.textContent = this.mine;
+    this.bubble.replaceChildren(...(this.mine ? [mine] : []), words, whole);
+    if (still()) return this.endLine();
+    this.bubble.animate([{ transform: "scale(0.86)", opacity: 0.2 }, { transform: "scale(1.03)", opacity: 1, offset: 0.7 }, { transform: "none" }], { duration: 260, easing: "ease-out" });
+    const start = performance.now() + 180;
+    let done = 0;
+    let syllable = 0;
+    if (this.figure) this.figure.speaking = true;
+    this.timer = window.setInterval(() => {
+      const now = performance.now();
+      const n = Math.max(0, Math.min(line.length, Math.floor(((now - start) / 1000) * PACE)));
+      if (n === done) return;
+      const letters = line.slice(done, n);
+      done = n;
+      said.textContent = line.slice(0, n);
+      rest.textContent = line.slice(n);
+      const vowel = [..."uoaeiöüä"].findIndex((c) => letters.toLowerCase().includes(c));
+      if (vowel >= 0 && now - syllable > 85) {
+        syllable = now;
+        // Up at the end of a question
+        speak(this.voice * (0.94 + ((n * 7) % 5) * 0.03) * (line.endsWith("?") && n > line.length - 9 ? 1.22 : 1), Math.min(1, vowel / 4));
+      }
+      if (n >= line.length) this.endLine();
+    }, 24);
+  }
+  private endLine(): void {
+    window.clearInterval(this.timer);
+    if (this.figure) this.figure.speaking = false;
+    const [said, rest] = this.bubble.querySelectorAll<HTMLElement>(".tk-line span");
+    if (!said || !rest?.textContent) return;
+    said.textContent = this.line;
+    rest.textContent = "";
+  }
+
   /** Little hearts float up beside the face. */
   private hearts(count: number): void {
-    const face = this.box.querySelector(".tk-face");
-    if (!face) return;
     window.setTimeout(() => {
-      const at = this.box.querySelector(".tk-face");
+      const at = this.face;
       for (let i = 0; i < Math.min(5, count); i += 1) {
         const heart = document.createElement("i");
         heart.className = "tk-fly";
@@ -185,7 +288,7 @@ export class TalkCard {
   }
 
   private paint(): void {
-    const { partner, box } = this;
+    const { partner, box, panel } = this;
     if (!partner) return;
     const today = this.host.day();
     const bond = this.bond(partner.id);
@@ -213,10 +316,9 @@ export class TalkCard {
       more.push('<button type="button" data-act="close">Tschüss</button>');
     }
     box.setAttribute("aria-label", `Gespräch mit ${partner.name}`);
-    box.innerHTML = `<div class="tk-face${wed === "me" ? " wed" : ""}"><img src="${renderAvatarPortrait(partner.look)}" alt=""></div>
-      <header><b>${partner.name}</b><span>${partner.note} · ${natureOf(partner.id).name}</span>
+    panel.innerHTML = `<header><b>${partner.name}</b><span><u>${partner.note} · </u>${natureOf(partner.id).name}</span>
       <div class="tk-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${hearts}" aria-label="Freundschaft"><i style="width:${hearts}%"></i><u style="left:${HEARTS.friend}%"></u><u style="left:${HEARTS.move}%"></u></div><em>${wed === "me" ? "Mit dir verheiratet" : bondWord(hearts)}${bond && bond.lives >= 0 ? " · wohnt bei dir" : ""}</em></header>
-      <p class="tk-line" aria-live="polite">${this.line}</p>
       <div class="tk-list">${list.join("")}</div><div class="tk-more">${more.join("")}</div>`;
+    this.say();
   }
 }

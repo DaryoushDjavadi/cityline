@@ -6226,8 +6226,6 @@ body[data-plane="on"] #family-dir { display: none !important; }
 
 /* Handy: Statuszeile über den unteren Werkzeugknöpfen statt dahinter. */
 /* Zu Fuß: „Bagger rufen“ und der Tempo-Knopf untereinander statt aufeinander. */
-body[data-walk="on"] .walk-excavator-btn { top: calc(max(12px, env(safe-area-inset-top)) + 108px); }
-body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env(safe-area-inset-top)) + 162px); }
 
 /* ---------- 0.213: Einstellungen – Schnellzugriff & Bug-Melder ---------- */
 #demand .settings-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; pointer-events: auto; }
@@ -6398,12 +6396,14 @@ body[data-walk="on"]:has(.walk-excavator-btn) #timebar { top: calc(max(12px, env
 }
 
 /* Zu Fuß: was man direkt vor sich machen kann (Lift, Skibar, Verleih) */
-.walk-offer { position: absolute; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 16px/1.1 var(--cl-text); white-space: nowrap; box-shadow: 0 4px 0 rgba(56, 45, 54, 0.35); pointer-events: auto; cursor: pointer; }
+.walk-offer { position: absolute; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 0 18px; border: 0; border-radius: 23px; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.3); color: var(--ls-tinte); font: 700 16px/1.1 var(--cl-text); white-space: nowrap; pointer-events: auto; cursor: pointer; }
 .walk-offer[hidden] { display: none; }
 .walk-offer:active { transform: translate(-50%, 2px); }
+.walk-offer svg { display: none; width: 36px; height: 36px; padding: 6px; border-radius: 50%; background: var(--ls-gelb); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.walk-offer[data-kind="spray"] svg { display: block; }
 .walk-offer kbd { padding: 3px 8px; border-radius: 6px; background: rgba(56, 45, 54, 0.16); font: 700 14px/1.2 var(--cl-text); }
-@media (pointer: coarse) { .walk-offer kbd { display: none; } }
-@media (max-width: 760px) and (min-height: 521px) { .walk-offer { bottom: calc(340px + env(safe-area-inset-bottom)); } }
+@media (pointer: coarse) { .walk-offer kbd { display: none; } .walk-offer svg { margin-left: -13px; } }
+@media (max-width: 760px) and (min-height: 521px) { .walk-offer { bottom: calc(272px + env(safe-area-inset-bottom)); } }
 @media (max-height: 520px) { .walk-offer { bottom: calc(126px + env(safe-area-inset-bottom)); } }
 /* Skibar in der Berghütte */
 .insp-treats { display: grid; gap: 8px; margin-top: 12px; }

@@ -51,8 +51,6 @@ export interface WalkHost {
   exitLabel?: string;
   /** 0.203: Optional "Pitbike rufen" button in City Walk Mode. */
   onCallPitbike?: () => void;
-  /** 0.205: Optional "Bagger rufen" button in City Walk Mode. */
-  onCallExcavator?: () => void;
   onCallSkateboard?: () => void;
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
@@ -83,6 +81,20 @@ if (typeof document !== "undefined" && typeof document.exitPointerLock === "func
     release();
   };
 }
+
+const pic = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+const WALK_ICONS = {
+  skate: pic('<path d="M2.500 9c1.500 2.500 3 3 5 3h9c2 0 3.500-.500 5-3"/><circle cx="7.500" cy="16" r="2"/><circle cx="16.500" cy="16" r="2"/>'),
+  car: pic('<path d="M3 16v-4l2.500-1 2-4h8l3 4 2.500 1v4h-2.500M9.500 16h5M3 16h1.500"/><circle cx="7" cy="16.500" r="2"/><circle cx="17" cy="16.500" r="2"/><path d="M6 11h12"/>'),
+  hand: pic('<path d="M8 13V6.500a1.500 1.500 0 0 1 3 0V11 5a1.500 1.500 0 0 1 3 0v6-4.500a1.500 1.500 0 0 1 3 0V14c0 4-2 6.500-5.500 6.500-3 0-4.500-1.500-6-4.500l-1.700-3a1.500 1.500 0 0 1 2.500-1.500L8 13"/>'),
+  eye: pic('<path d="M2.500 12c2.500-4.500 5.700-6.500 9.500-6.500s7 2 9.500 6.500c-2.500 4.500-5.700 6.500-9.500 6.500S5 16.500 2.500 12Z"/><circle cx="12" cy="12" r="3"/>'),
+  close: pic('<path d="M6 6l12 12M18 6 6 18"/>'),
+  can: pic('<path d="M7 10.500c0-2 1.500-3 3-3h2c1.500 0 3 1 3 3V21H7Z"/><path d="M9.500 7.500V4.500h3v3M7 14h8M17.500 4.500h.01M20.500 3h.01M20.500 6h.01"/>'),
+} as const;
+/** On foot in the city: small round buttons like above the city. */
+const WALK_BAR = [
+  ["walk-skate-btn", "skate", "Skateboard"], ["walk-pitbike-btn", "car", "Fahrzeuge und Bagger"], ["walk-gesture-btn", "hand", "Gesten (G)"], ["walk-cam-btn", "eye", "Ansicht wechseln (V)"], ["walk-exit", "close", "Zu Fuß beenden (Esc)"],
+] as const;
 
 export class WalkMode {
   active = false;
@@ -130,12 +142,12 @@ export class WalkMode {
     this.hud.className = "walk-hud";
     this.hud.hidden = true;
     this.hud.innerHTML = `
+      ${where === "city" ? '<div class="walk-bar" role="group" aria-label="Zu Fuß"></div>' : ""}
       <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
       ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Fahrzeug rufen">Fahrzeuge</button>' : ""}
-      ${host.onCallExcavator ? '<button type="button" class="walk-excavator-btn" aria-label="Bagger rufen">Bagger rufen</button>' : ""}
       ${host.onCallSkateboard ? '<button type="button" class="walk-skate-btn">Skateboard</button>' : ""}
       ${host.body ? '<button type="button" class="walk-cam-btn" title="Ansicht wechseln (V)"></button>' : ""}
-      ${host.onOffer ? '<button type="button" class="walk-offer" hidden><kbd>E</kbd><span></span></button>' : ""}
+      ${host.onOffer ? `<button type="button" class="walk-offer" hidden><kbd>E</kbd>${WALK_ICONS.can}<span></span></button>` : ""}
       <p class="walk-note" role="status"></p>
       <i class="walk-cross" aria-hidden="true"></i>
       <div class="walk-stick" aria-label="${host.swim ? "Schwimmen" : "Laufen"}"><i class="walk-knob"></i></div>
@@ -165,7 +177,6 @@ export class WalkMode {
     this.offerBtn = this.hud.querySelector(".walk-offer");
     this.offerBtn?.addEventListener("click", () => host.onOffer?.());
     this.hud.querySelector(".walk-pitbike-btn")?.addEventListener("click", () => host.onCallPitbike?.());
-    this.hud.querySelector(".walk-excavator-btn")?.addEventListener("click", () => host.onCallExcavator?.());
     this.hud.querySelector(".walk-skate-btn")?.addEventListener("click", () => host.onCallSkateboard?.());
     this.camBtn = this.hud.querySelector(".walk-cam-btn");
     this.camBtn?.addEventListener("click", () => this.switchView());
@@ -223,6 +234,15 @@ export class WalkMode {
       });
       this.hud.append(open, bar);
       this.gestureBar = bar;
+    }
+    const row = this.hud.querySelector(".walk-bar");
+    if (row) for (const [name, icon, label] of WALK_BAR) {
+      const button = this.hud.querySelector<HTMLElement>(`.${name}`);
+      if (!button) continue;
+      button.innerHTML = WALK_ICONS[icon];
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      row.append(button);
     }
     document.body.append(this.hud);
   }
@@ -374,7 +394,7 @@ export class WalkMode {
   }
 
   private syncView(): void {
-    if (this.camBtn) this.camBtn.textContent = this.third ? "1. Person" : "3. Person";
+    if (this.camBtn && !this.camBtn.closest(".walk-bar")) this.camBtn.textContent = this.third ? "1. Person" : "3. Person";
     this.body?.dispose();
     const own = this.third && this.active ? this.host.body?.() : null;
     this.body = own ? new WalkBody(own.parent, own.avatar, this.x, this.z, this.yaw) : null;
@@ -399,9 +419,10 @@ export class WalkMode {
   }
 
   /** What can be done with the thing in front, null hides the button. */
-  offer(text: string | null): void {
+  offer(text: string | null, kind = ""): void {
     if (!this.offerBtn) return;
     this.offerBtn.hidden = !text;
+    this.offerBtn.dataset.kind = kind;
     const word = this.offerBtn.lastElementChild!;
     if (text && word.textContent !== text) word.textContent = text;
   }
@@ -613,6 +634,14 @@ export class WalkMode {
     const k = k0 * lookSens();
     this.yaw -= dx * k;
     this.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, this.pitch - dy * k));
+  }
+
+  /** Turns the view softly towards a place. */
+  turnTo(x: number, z: number, pitch: number, dt: number): void {
+    const k = 1 - Math.exp(-dt * 6);
+    const way = Math.atan2(this.x - x, this.z - z) - this.yaw;
+    this.yaw += Math.atan2(Math.sin(way), Math.cos(way)) * k;
+    this.pitch += (pitch - this.pitch) * k;
   }
 
   // ------------------------------------------------------------ per frame

@@ -142,6 +142,7 @@ import { GlowMap, glowCompile, neonAt, QUARTER_TINTS } from "./nightGlow.ts";
 import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { guardBloom } from "./pixelGuard.ts";
+import { CLEAR, CORNER_SPEED, driveSpeed, HALT, heading, laneLength, waysMeet } from "./carDrive.ts";
 import { lanePose, TURN } from "./carLane.ts";
 import {
   BAG_COLORS, CURB, DOG_COLORS, DOOR_DEPTH, UMBRELLA_COLORS, besideLead, dogGeometry, handUmbrellaGeometry, shoppingBagGeometry, sideOf, talkTexture, wayFromDoor, wayToDoor, type Vec,
@@ -264,8 +265,8 @@ const CORNER_ROT: Record<number, number> = {
 };
 
 const CAP = GRID_SIZE * GRID_SIZE;
-const CAR_GAP = 5.2;
-const CAR_GAP_SQ = CAR_GAP * CAR_GAP;
+/** So far a car looks ahead. */
+const CAR_SIGHT = 15;
 /** Lazily filled cell-centre cache for point(). */
 const CELL_POINTS: Array<{ x: number; z: number } | undefined> = [];
 
@@ -344,13 +345,16 @@ interface Walker {
   px?: number;
   pz?: number;
   trip?: number;
-  turned?: boolean;
   /** Cell before `from` and the one after `to` (known shortly before the junction): both shape the corner. */
   prev?: number;
   next?: number;
   yaw?: number;
-  /** Throttle 0..1: cars pull away and brake instead of switching between full speed and standing. */
-  pull?: number;
+  /** Units per second right now. */
+  going?: number;
+  /** Junction cell the car has entered (or is still leaving). */
+  inside?: number;
+  /** Half its length. */
+  half?: number;
   /** Smoothed on-screen pose. */
   vx?: number;
   vz?: number;
@@ -3403,7 +3407,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     // 0.137: parking search (small towns don't search yet).
     this.parking.step(dt, this.walkers, target, this.walkers.length >= 4 && this.population >= 60);
-    this.carNear.fill(this.walkers, CAR_GAP + 3);
+    this.carNear.fill(this.walkers, CAR_SIGHT);
     this.pedNear.fill(this.pedestrians, PED_GAP + 1.5);
     const roadList = this.roadList;
     for (const walker of this.walkers) {
@@ -3421,7 +3425,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       walker.px = walker.x;
       walker.pz = walker.z;
       walker.stuck = movedC < 0.01 ? (walker.stuck ?? 0) + dt : 0;
-      if (walker.stuck > 14) {
+      if (walker.stuck > 20) {
         // 0.209.1: never teleport a car that is still on a valid road (looked like a mid-street despawn).
         if (this.edgeGone(walker.from, walker.to)) this.rehome(walker, roadList);
         else {
@@ -3433,24 +3437,15 @@ gl_Position = projectionMatrix * mvPosition;`,
         walker.route = undefined;
         if (!walker.leaving) walker.goal = undefined;
         walker.stuck = 0;
-      } else if (walker.stuck > 7 && !walker.turned) {
-        walker.route = undefined;
-        walker.goal = undefined;
-        // Turn around if possible, otherwise just head back.
-        const links = this.graph.get(walker.to) ?? [];
-        if (walker.t > 0.5 && links.includes(walker.from)) {
-          this.turnCar(walker);
-        }
-        walker.turned = true;
       }
-      if (walker.stuck < 7) walker.turned = false;
-      // Soft pull-away and braking; slower round the corner.
-      const blocked = this.carBlocked(walker);
-      walker.pull = blocked ? Math.max(0, (walker.pull ?? 1) - dt * 6) : Math.min(1, (walker.pull ?? 1) + dt * 1.6);
-      if (walker.pull <= 0) continue;
-      if (walker.next === undefined && walker.t > 1 - TURN - 0.06) walker.next = this.nextOnRoute(walker, false) ?? undefined;
-      const turning = this.carTurning(walker);
-      walker.t += dt * walker.speed * pace * walker.pull * (turning ? 0.72 : 1);
+      if (walker.next === undefined && walker.t > HALT - 0.18) walker.next = this.nextOnRoute(walker, false) ?? undefined;
+      const wish = walker.speed * pace * CELL_SIZE * (this.carTurning(walker, 0.12) ? CORNER_SPEED : 1);
+      walker.going = driveSpeed(walker.going ?? wish, wish, this.carRoom(walker), dt);
+      if (walker.going < 0.02) continue;
+      const near = (cell: number | undefined): { x: number; z: number } | null => (cell === undefined ? null : this.point(cell));
+      const before = walker.t < TURN ? near(walker.prev) : null;
+      const length = laneLength(this.point(walker.from), this.point(walker.to), walker.t, before && { x: before.x, z: before.z }, near(walker.next));
+      walker.t += (dt * walker.going) / length;
       if (walker.t >= 1) this.advance(walker);
       this.placeCar(walker);
       this.advanceWheelSpin(walker);
@@ -3846,8 +3841,20 @@ gl_Position = projectionMatrix * mvPosition;`,
       const goal = pool[Math.abs(seed * 31 + k * 7919 + k * k * 17) % pool.length]!;
       const path = this.roadPath(at, goal);
       if (!path || path.length === 0) continue;
-      if (path.length >= minSteps && !(path.length === 1 && path[0] === prev && links.length > 1)) return { goal, path };
-      if (!fallback) fallback = { goal, path };
+      const back = path[0] === prev && links.length > 1;
+      if (path.length >= minSteps && !back) return { goal, path };
+      if (!back) fallback ??= { goal, path };
+      else if (!fallback) {
+        // Nobody turns round in the middle of the road: once around the block instead
+        for (const first of links) {
+          if (first === prev) continue;
+          const round = this.roadPath(first, goal);
+          if (!round || round[0] === at) continue;
+          fallback = { goal, path: [first, ...round] };
+          break;
+        }
+        fallback ??= { goal, path };
+      }
     }
     return fallback;
   }
@@ -4023,6 +4030,9 @@ gl_Position = projectionMatrix * mvPosition;`,
   /** Clothes of a resident, on the street or not. */
   lookOfPerson(id: string): CrowdLook { return civilianLook(civilianVariantFor(Math.abs(hashCode(id)), false)); }
   /** Stands still and looks at the player for that long. False = not there any more. */
+  /** Stands on the talk card right now, so not on the street as well. */
+  talkingTo: string | null = null;
+
   holdPerson(id: string, seconds: number, x: number, z: number): { x: number; z: number } | null {
     const ped = this.pedestrians.find((one) => one.id === id);
     if (!ped || ped.visit?.hidden) return null;
@@ -4347,8 +4357,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     walker.yaw = this.lanePoint.yaw;
   }
 
-  private carTurning(walker: Walker): boolean {
-    const cell = walker.t < TURN ? walker.prev : walker.t > 1 - TURN ? walker.next : undefined;
+  private carTurning(walker: Walker, early = 0): boolean {
+    const cell = walker.t < TURN ? walker.prev : walker.t > 1 - TURN - early ? walker.next : undefined;
     if (cell === undefined) return false;
     const width = this.shown?.width ?? 1;
     const line = (a: number, b: number) => Math.abs(a - b) >= width;
@@ -4371,65 +4381,81 @@ gl_Position = projectionMatrix * mvPosition;`,
     walker.vyaw += Math.atan2(Math.sin(yaw - walker.vyaw), Math.cos(yaw - walker.vyaw)) * (1 - Math.exp(-dt * 11));
   }
 
-  /** Hold if another car is too close ahead (or overlapping). */
-  private carBlocked(walker: Walker): boolean {
-    if (this.incidents.accidentCells().has(walker.to)) return true;
-    const from = this.point(walker.from);
-    const to = this.point(walker.to);
-    const fx = to.x - from.x;
-    const fz = to.z - from.z;
+  private carHalf(walker: Walker): number {
+    return (walker.half ??= Math.max(1.6, (this.fleetMeshes.get(fleetKeyFor(walker))?.size[2] ?? 3.9) / 2));
+  }
+
+  /** The way over the junction at the end of the edge. */
+  private carWay(walker: Walker): { in: number; out: number } | null {
+    if (walker.next === undefined) return null;
+    const { x, z } = this.point(walker.to);
+    const before = heading(this.point(walker.from), { x, z });
+    return { in: before, out: heading({ x, z }, this.point(walker.next)) };
+  }
+
+  /** So far the car can still go before it has to stand. */
+  private carRoom(walker: Walker): number {
+    const a = this.point(walker.from);
+    const [ax, az] = [a.x, a.z];
+    const b = this.point(walker.to);
+    const fx = b.x - ax;
+    const fz = b.z - az;
     const len = Math.hypot(fx, fz) || 1;
     const nx = fx / len;
     const nz = fz / len;
+    const stuck = walker.stuck ?? 0;
+    const half = this.carHalf(walker);
+    let room = CAR_SIGHT;
+    const toLine = (HALT - walker.t) * len;
+    if (this.incidents.accidentCells().has(walker.to)) room = Math.max(0, toLine);
     const me = this.traveller;
-    if (me && (walker.stuck ?? 0) < 9) {
+    if (me && stuck < 9) {
       // Der Spieler steht oder fährt vor der Stoßstange: anhalten statt durchfahren.
       const px = me.x - walker.x;
       const pz = me.z - walker.z;
-      const ahead = px * nx + pz * nz;
-      if (ahead > 1.4 && ahead < 5.6 + me.wide && Math.abs(px * nz - pz * nx) < 1.1 + me.wide) return true;
+      const front = px * nx + pz * nz;
+      if (front > 1.4 && front < 14 && Math.abs(px * nz - pz * nx) < 1.1 + me.wide) room = Math.min(room, front - half - 2 - me.wide);
     }
-    if (this.pedCrossing) {
-      for (const ped of this.pedNear.near(walker.x + nx * 2.6, walker.z + nz * 2.6)) {
+    if (this.pedCrossing && stuck < 4) {
+      for (let step = 2.6; step < 9; step += PED_GAP + 1.5) for (const ped of this.pedNear.near(walker.x + nx * step, walker.z + nz * step)) {
         // Somebody standing at the edge of the lane lets the car pass; after four seconds it creeps on anyway.
-        if (!ped.crossing || (walker.stuck ?? 0) > 4) continue;
+        if (!ped.crossing) continue;
         const px = ped.x - walker.x;
         const pz = ped.z - walker.z;
-        const ahead = px * nx + pz * nz;
+        const front = px * nx + pz * nz;
         // Stop in front of the crossing; whoever has the bonnet on it already drives on and clears it.
-        if (ahead > 2.3 && ahead < 5.4 && Math.abs(px * nz - pz * nx) < ((ped.pace ?? 0) > 0.15 ? 2.4 : 1.2)) return true;
+        if (front > 2.3 && front < 11 && Math.abs(px * nz - pz * nx) < ((ped.pace ?? 0) > 0.15 ? 2.4 : 1.2)) room = Math.min(room, front - half - 1.4);
       }
     }
+    // A junction with three or four roads: in one after the other, only ways that do not meet at the same time
+    const links = this.graph.get(walker.to)?.length ?? 0;
+    if (walker.inside === walker.from && walker.t > CLEAR) walker.inside = undefined;
+    const asks = links > 2 && walker.inside !== walker.to && toLine < 9;
+    const way = asks ? this.carWay(walker) : null;
+    let free = true;
     for (const other of this.carNear.near(walker.x, walker.z)) {
-      if (other.id === walker.id) continue;
-      if (this.parking.isParked(other.id)) continue;
-      const dx = other.x - walker.x;
-      const dz = other.z - walker.z;
-      const distSq = dx * dx + dz * dz;
-      if (distSq >= CAR_GAP_SQ) continue;
-      const ahead = dx * nx + dz * nz;
-      const of = this.point(other.from);
-      const ot = this.point(other.to);
-      const ofx = ot.x - of.x;
-      const ofz = ot.z - of.z;
-      const olen = Math.hypot(ofx, ofz) || 1;
-      const along = (ofx * nx + ofz * nz) / olen;
-      const sameWay = along >= 0.5;
-      const beside = Math.abs(dx * nz - dz * nx);
-      // Two lanes: whoever comes towards us on the other side of the line is no obstacle.
-      if (beside > (sameWay ? 1.7 : along <= -0.5 ? 1.9 : 3.6)) continue;
-      if (ahead > 0.2) {
-        // Following: wait for the car in front on the same lane.
-        if (sameWay) return true;
-        // 0.141.1: oncoming/crossing cars meeting at a junction used to block each other
-        // head-on forever. Only the car with the higher id gives way.
-        return walker.id > other.id;
-      }
-      // 0.141.1: overlapping cars side by side: only the one with the higher id waits;
-      // a car behind never blocks.
-      if (Math.sqrt(distSq) < CAR_GAP * 0.55 && Math.abs(ahead) <= 0.2 && walker.id > other.id) return true;
+      if (other.id === walker.id || this.parking.isParked(other.id)) continue;
+      // The same way: whoever is in front, up to the road after the next cell
+      let gap = Infinity;
+      if (other.from === walker.from && other.to === walker.to) {
+        if (other.t > walker.t || (other.t === walker.t && other.id < walker.id)) gap = (other.t - walker.t) * len;
+      } else if (other.from === walker.to && other.to !== walker.from && (other.to === walker.next || (other.prev === walker.from && other.t < TURN))) gap = (1 - walker.t + other.t) * len;
+      if (gap < Infinity) room = Math.min(room, gap - half - this.carHalf(other) - 0.9);
+      if (!asks || !free || other.inside !== walker.to || stuck > 8) continue;
+      const theirs = other.to === walker.to ? this.carWay(other) : other.prev === undefined ? null : { in: this.carHeading(other.prev, other.from), out: this.carHeading(other.from, other.to) };
+      if (!way || !theirs || waysMeet(way, theirs)) free = false;
     }
-    return false;
+    if (asks) {
+      // In only when the car fits out on the other side
+      if (free && way && toLine < 2.5 && (stuck > 8 || room > (1 - HALT + 0.2) * len - 2 || room >= CAR_SIGHT)) walker.inside = walker.to;
+      else if (toLine > -1.2) room = Math.min(room, Math.max(0, toLine));
+    }
+    return room;
+  }
+
+  private carHeading(from: number, to: number): number {
+    const { x, z } = this.point(from);
+    return heading({ x, z }, this.point(to));
   }
 
   private paintCars(): void {
@@ -5462,7 +5488,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let dogs = 0;
     let bubbles = 0;
     for (const ped of this.pedestrians) {
-      if (ped.gone || (ped.visit?.stage === "stay" && ped.visit.hidden)) continue;
+      if (ped.gone || ped.id === this.talkingTo || (ped.visit?.stage === "stay" && ped.visit.hidden)) continue;
       if (ped.with === undefined && !ped.visit && (!ped.waypoints || ped.waypoints.length === 0)) this.placePed(ped);
       const from = this.point(ped.from);
       const to = this.point(ped.to);

@@ -1250,7 +1250,7 @@ export class Game {
     use: (kind, id) => {
       if (kind === "tag") {
         if (!id) this.scrubWall();
-        else if (this.walk.active && this.graffiti.start(id)) this.walk.offer("Aufhören");
+        else if (this.walk.active && this.graffiti.start(id)) this.walk.offer("Aufhören", "spray");
         else return this.flash("Geh zu Fuß nah an eine Hauswand, dann kannst du sprühen.");
         this.atelier.close();
         return;
@@ -1771,7 +1771,9 @@ export class Game {
       footing: (x, z) => this.footing(x, z),
       pose: (x, y, z, yaw, pitch) => {
         this.view.setWalking(true);
-        this.camera.setWalkPose(x, y, z, yaw, pitch);
+        // In a talk the camera comes closer
+        const wide = this.camera.camera.aspect < 0.8 ? 78 : 70;
+        this.camera.setWalkPose(x, y, z, yaw, pitch, this.talkNear > 0.01 ? wide * (1 - 0.34 * this.talkNear) : undefined);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
       parkour: {
@@ -1792,8 +1794,7 @@ export class Game {
       onShow: (x, z) => this.view.applaud(x, z),
       pick: (clientX, clientY) => this.walkAct(clientX, clientY),
       escape: () => this.walkEscape(),
-      onCallPitbike: () => this.wheel.show(window.innerWidth / 2, window.innerHeight / 2, { title: "Fahrzeuge", items: this.garage({ x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw }) }),
-      onCallExcavator: () => this.startCityExcavator(),
+      onCallPitbike: () => this.wheel.show(window.innerWidth / 2, window.innerHeight / 2, { title: "Fahrzeuge", items: [...this.garage({ x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw }), { id: "digger", label: "Bagger", image: "digger", note: "Gelände formen", onPick: () => this.startCityExcavator() }] }),
       body: () => ({ parent: this.view.stage, avatar: this.ownAvatar() ?? defaultAvatarForSeed(this.myName()) }),
       gestures: true,
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
@@ -3107,7 +3108,7 @@ export class Game {
     } else {
       this.walk.update(ride);
       if (this.walk.active) {
-        this.frameTalk();
+        this.frameTalk(dt);
         this.graffiti.step(ride, { x: this.walk.x, z: this.walk.z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
         this.walk.spray(this.graffiti.spraying);
         this.lookForOffer(dt);
@@ -4354,7 +4355,7 @@ export class Game {
     const wall = this.offer ? null : this.graffiti.offer({ x, z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
     if (wall) {
       this.offer = { cell: -1, act: "wall" };
-      this.walk.offer(wall);
+      this.walk.offer(wall, "spray");
       return;
     }
     if ((!this.offer || this.offer.act === "wall") && this.profileId && !this.talkCard.open) {
@@ -12299,12 +12300,23 @@ export class Game {
   }
 
   private person: TalkPartner | null = null;
+  /** 0..1 how close the camera is, and how long it still turns to whoever talks. */
+  private talkNear = 0;
+  private talkTurn = 1.2;
   /** Whoever is talked to stands still; walking away ends it. */
-  private frameTalk(): void {
+  private frameTalk(dt: number): void {
     const id = this.talkCard.open;
+    const near = id ? 1 : 0;
+    this.view.talkingTo = id;
+    this.talkNear = Math.abs(near - this.talkNear) < 0.004 ? near : this.talkNear + (near - this.talkNear) * (1 - Math.exp(-dt * 5));
+    if (!id) this.talkTurn = 1.2;
     if (!id || this.homeView?.active) return;
     const at = this.walk.active ? this.view.holdPerson(id, 1.2, this.walk.x, this.walk.z) : null;
-    if (!at || Math.hypot(at.x - this.walk.x, at.z - this.walk.z) > 6) this.talkCard.close();
+    if (!at || Math.hypot(at.x - this.walk.x, at.z - this.walk.z) > 6) return this.talkCard.close();
+    // Look over to them once, after that the view is free again
+    if (this.talkTurn <= 0) return;
+    this.talkTurn -= dt;
+    this.walk.turnTo(at.x, at.z, -0.12, dt);
   }
 
   private homeExposure = 1;
