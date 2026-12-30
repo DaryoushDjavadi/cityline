@@ -167,6 +167,8 @@ export interface CityProgress {
   bonds?: Bond[];
   /** Explorer's passports of the players (passes.ts). */
   passes?: Pass[];
+  /** The first petrol station was a present (fuel.ts). */
+  gasGift?: 1;
   /** Married (couples.ts). */
   couples?: Couple[];
   /** Rounds of the wakeboard boat with their obstacles (boatRoutes.ts). */
@@ -315,6 +317,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.homes?.length ? { homes: cleanHomes(p.homes) } : {}),
     ...(p.bonds?.length ? { bonds: cleanBonds(p.bonds) } : {}),
     ...(p.passes?.length ? { passes: cleanPasses(p.passes) } : {}),
+    ...(p.gasGift ? { gasGift: 1 as const } : {}),
     ...(p.couples?.length ? { couples: cleanCouples(p.couples) } : {}),
     ...(p.routes?.length ? { routes: cleanRoutes(p.routes) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),

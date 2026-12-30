@@ -41,6 +41,7 @@ import type { BuildLook } from "./looks.ts";
 import { addTag, type WallTag } from "./tags.ts";
 import { changeHomes } from "./home.ts";
 import { changeBonds } from "./bonds.ts";
+import { fuelCost, giftSpot } from "./fuel.ts";
 import { stampPass } from "./passes.ts";
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
@@ -1608,6 +1609,27 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     ensureProgress(city).passes = passes;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "fuel") {
+    if (command.act !== "gift") {
+      const cost = fuelCost(city, command.act, command.cell, command.litres);
+      city.funds -= cost;
+      if (cost > 0) city.revision += 1;
+      return { ok: true, spent: cost, applied: [], rejected: [] };
+    }
+    if (city.progress?.gasGift) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    const cell = city.services.includes(ServiceKind.GasStation) ? -2 : giftSpot(city);
+    if (cell === -1) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    ensureProgress(city).gasGift = 1;
+    city.revision += 1;
+    if (cell < 0) return { ok: true, spent: 0, applied: [], rejected: [] };
+    city.services[cell] = ServiceKind.GasStation;
+    releaseWork(city, cell);
+    city.budget[cell] = 100;
+    city.skills[cell] = 0;
+    clearBuildingRot(city, cell);
+    return { ok: true, spent: 0, applied: [cell], rejected: [] };
   }
 
   if (command.type === "flag") {

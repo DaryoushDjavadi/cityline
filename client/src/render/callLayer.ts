@@ -4,6 +4,8 @@ import { cellCoords, cellHeight, cellIndex, cellToWorld, cityBuildingHeight, cit
 import { defaultAvatarForSeed } from "../ui/avatarConfig.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { fleetObject, fleetWheelRadius } from "./cityFleet.ts";
+import { parkedTruck } from "./landCraft.ts";
+import { readTruckKind, TRUCK_KIND } from "../walk/parkedTruck.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { blueLights } from "./landCraft.ts";
 import { poseSitting } from "./riderRig.ts";
@@ -192,8 +194,25 @@ export class CallLayer {
     else this.cars.delete(who);
   }
 
+  /** Pickups of friends that stand somewhere. */
+  trucks(): { x: number; z: number; yaw: number; bikes: number }[] {
+    const out: { x: number; z: number; yaw: number; bikes: number }[] = [];
+    for (const cars of this.cars.values()) for (const { to } of cars) {
+      const truck = to.kind >= TRUCK_KIND ? readTruckKind(to.kind) : null;
+      if (truck) out.push({ x: to.x, z: to.z, yaw: to.yaw, bikes: truck.bikes });
+    }
+    return out;
+  }
+
   private build(to: ShownCar): Car {
     const root = new THREE.Group();
+    const truck = to.kind >= TRUCK_KIND ? readTruckKind(to.kind) : null;
+    if (truck) {
+      const model = parkedTruck(truck.model, 0, truck.bikes, truck.open);
+      root.add(model);
+      this.group.add(root);
+      return { root, model, lamps: null, kind: to.kind, x: to.x, z: to.z, yaw: to.yaw, to };
+    }
     const model = fleetObject(to.kind === 1 ? "streife" : "sport", 0x5b4c58) ?? new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.3, 4.1).translate(0, 0.8, 0), new THREE.MeshStandardMaterial({ color: to.kind === 1 ? 0xf6ebd9 : 0x5b4c58 }));
     model.traverse((node) => { if ((node as THREE.Mesh).isMesh) node.castShadow = true; });
     root.add(model);
@@ -206,6 +225,7 @@ export class CallLayer {
   private scrap(car: Car): void {
     this.group.remove(car.root);
     car.lamps?.dispose();
+    if (car.kind >= TRUCK_KIND) disposeObject3D(car.root);
   }
 
   private roll(city: CityState, car: Car, dt: number): void {

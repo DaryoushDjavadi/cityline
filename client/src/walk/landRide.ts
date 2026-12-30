@@ -7,7 +7,11 @@ import * as THREE from "three";
 import { cellIndex, inBounds, isRoad, isWater, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, ServiceKind, type CityState } from "../../../shared/src/index.ts";
 import { loopSound, playSfx, playSound, updatePitbikeAudio } from "../audio/sfx.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
-import { CIVIL_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
+import { CIVIL_CARS, LAND_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
+import { wallet } from "../game/wallet.ts";
+import { shopItem } from "../../../shared/src/wallet.ts";
+import { CarService, type FuelAct } from "./carService.ts";
+import type { TruckSpot } from "./parkedTruck.ts";
 import { PointPool } from "../render/surfWaves.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { BoardStick } from "./boardStick.ts";
@@ -31,11 +35,18 @@ export interface LandRideStart {
   traffic: (x: number, z: number) => { x: number; z: number } | null;
   /** Benches, walls and boxes of the city, for the pegs of the BMX. */
   street?: StreetProps;
-  onStop: (x: number, z: number, yaw: number) => void;
+  /** `spot` = the pickup that stays there. */
+  onStop: (x: number, z: number, yaw: number, spot?: TruckSpot | null) => void;
   /** A car with a job instead of the own one, index in LAND_CARS. */
   duty?: number;
   /** Hit something: 0 … 1, and whether that was another car. */
   onHit?: (hard: number, car: boolean) => void;
+  /** Petrol and towing, paid by the city. */
+  onFuel?: (act: FuelAct, cell: number, litres: number) => void;
+  /** Gets back into the pickup that stands there, and what happens first. */
+  truck?: { model: number; then?: "unload" | "load" };
+  /** The bike is off, the pickup stays: the rider changes over. */
+  onUnload?: (spot: TruckSpot) => void;
 }
 
 type View = "hinten" | "tief" | "weit" | "oben" | "ich";
@@ -43,19 +54,33 @@ const HALF: Record<LandKind, number> = { car: 0.8, bmx: 0.3, sled: 0.55 };
 const CAR_KEY = "cityline-land-auto";
 const UP = new THREE.Vector3(0, 1, 0);
 
+const mine = (index: number): boolean => !CIVIL_CARS[index]?.item || wallet.owns(CIVIL_CARS[index]!.item!);
 const pickedCar = (): number => {
   try {
-    return Math.max(0, Math.min(CIVIL_CARS.length - 1, Number(localStorage.getItem(CAR_KEY)) || 0));
+    const index = Math.max(0, Math.min(CIVIL_CARS.length - 1, Number(localStorage.getItem(CAR_KEY)) || 0));
+    return mine(index) ? index : 0;
   } catch {
     return 0;
   }
 };
+export const pickCar = (index: number): void => {
+  try {
+    localStorage.setItem(CAR_KEY, String(index));
+  } catch {
+    // storage blocked: it still counts for this ride
+  }
+};
+export { pickedCar };
 
 /** Streets, parks, ramps, grass and snow of the city. */
 export class CityLandWorld implements LandWorld {
   private readonly base: CitySkateWorld;
   /** Where the own vehicle is: a car that already touches it only stops it from coming closer. */
   own = { x: 0, z: 0 };
+  /** Share of the speed left for a car with an empty tank. */
+  limp = 1;
+  /** Huge tyres: earth and snow hardly slow it down. */
+  rugged = false;
   constructor(public city: CityState, private readonly traffic: LandRideStart["traffic"] = () => null, street: StreetProps | null = null) {
     this.base = new CitySkateWorld(city, street);
   }
@@ -106,9 +131,10 @@ export class CityLandWorld implements LandWorld {
   ground(x: number, z: number, kind: LandKind): { pace: number; grip: number } {
     const snow = this.snow(x, z);
     if (kind === "sled") return snow >= 0.12 ? { pace: 1, grip: 1 } : { pace: 0.24, grip: 2 };
-    if (snow >= 0.12) return kind === "car" ? { pace: 0.6, grip: 0.24 } : { pace: 0.6, grip: 0.7 };
+    if (kind === "car" && this.limp < 1) return { pace: this.limp, grip: 1 };
+    if (snow >= 0.12) return kind === "car" ? this.rugged ? { pace: 0.85, grip: 0.45 } : { pace: 0.6, grip: 0.24 } : { pace: 0.6, grip: 0.7 };
     if (!this.base.rough(x, z)) return { pace: 1, grip: 1 };
-    return kind === "car" ? { pace: 0.66, grip: 0.45 } : { pace: 0.8, grip: 0.8 };
+    return kind === "car" ? this.rugged ? { pace: 0.94, grip: 0.7 } : { pace: 0.66, grip: 0.45 } : { pace: 0.8, grip: 0.8 };
   }
 
   surface(x: number, z: number): "rollStreet" | "rollWood" | "rollRough" {
@@ -213,6 +239,10 @@ export class LandRide {
   private noSnow = 0;
   private hornWait = 0;
   private siren = false;
+  private aside = 0;
+  private service: CarService | null = null;
+  /** Tapped once in the list; the next tap buys. */
+  private sure = -1;
   private sirenWait = 0;
 
   begin(kind: LandKind, opts: LandRideStart): void {
@@ -221,7 +251,8 @@ export class LandRide {
     this.opts = opts;
     this.world = new CityLandWorld(opts.city(), opts.traffic, kind === "bmx" ? opts.street : null);
     this.body = new LandBody(kind);
-    this.model = opts.duty ?? (kind === "car" ? pickedCar() : 0);
+    this.model = opts.duty ?? (kind === "car" ? opts.truck?.model ?? pickedCar() : 0);
+    this.sure = -1;
     this.siren = opts.duty !== undefined;
     this.sirenWait = 0;
     this.start = opts.at;
@@ -242,6 +273,16 @@ export class LandRide {
     if (this.beams) opts.scene.add(this.beams);
     document.body.classList.add("skate-mode", "land-mode");
     this.mountHud();
+    if (kind === "car" && opts.duty === undefined) {
+      this.service = new CarService({
+        city: opts.city, scene: opts.scene, avatar: opts.avatar ?? defaultAvatarForSeed("land-ride"), body: this.body, craft: () => this.craft!,
+        pay: (act, cell, litres) => opts.onFuel?.(act, cell, litres),
+        unloaded: () => opts.onUnload?.({ x: this.body.x, z: this.body.z, yaw: this.body.yaw, model: this.model, design: sportGoals.worn, bikes: Math.max(0, this.craft!.bikes - 1), open: true }),
+        say: (text, tone, seconds) => this.say(text, tone, seconds),
+        moved: () => { this.camInit = false; },
+      }, this.hud!, this.model);
+      if (opts.truck?.then) this.service.begin(opts.truck.then);
+    }
     this.views.attach();
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
@@ -262,6 +303,7 @@ export class LandRide {
 
   stop(notify: boolean): void {
     if (!this.active) return;
+    const spot = notify ? this.truckSpot : null;
     this.active = false;
     this.views.detach();
     window.removeEventListener("keydown", this.onKeyDown);
@@ -271,6 +313,8 @@ export class LandRide {
     this.hud?.remove();
     this.hud = null;
     this.stick = this.right = null;
+    this.service?.dispose();
+    this.service = null;
     sportGoals.end();
     updatePitbikeAudio(null);
     const { scene, onStop } = this.opts!;
@@ -285,7 +329,7 @@ export class LandRide {
     }
     this.craft = this.beams = null;
     const b = this.body;
-    if (notify) onStop(b.x, b.z, b.yaw);
+    if (notify) onStop(b.x, b.z, b.yaw, spot);
     this.opts = this.world = null;
   }
 
@@ -313,8 +357,14 @@ export class LandRide {
       world.follow(b.x, b.z);
     }
     this.readPad();
-    const input = this.input();
+    const held = this.service?.step(dt) ?? false;
+    // Unloading ends with the change to the bike
+    if (!this.active) return;
+    const input = held ? { steer: 0, gas: 0, jump: false, grab: false } : this.input();
+    world.limp = this.service?.pace ?? 1;
+    world.rugged = b.kind === "car" && LAND_CARS[this.model]?.truck === "baja";
     b.step(dt, input, world);
+    this.service?.after(dt, input.gas);
     for (const e of b.events) this.onEvent(e);
     b.events.length = 0;
     if (b.grind) this.combo.run(dt * (Math.abs(b.grind.hub) > 0.5 ? 210 : 130));
@@ -521,7 +571,7 @@ export class LandRide {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
-    if (/^(Arrow|Space|Key[WASDECRTHIJKL]$|Escape|Digit[1-5]$)/.test(e.code)) {
+    if (/^(Arrow|Space|Key[WASDECRTHIJKLF]$|Escape|Digit[1-5]$)/.test(e.code)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -531,6 +581,7 @@ export class LandRide {
     else if (e.code === "KeyR") this.reset();
     else if (e.code === "KeyT") this.mark();
     else if (e.code === "KeyH") this.horn();
+    else if (this.service?.key(e.code)) e.stopPropagation();
     else if (e.code === "Escape") this.stop(true);
     else if (/^Digit[1-5]$/.test(e.code)) {
       this.views.pick(this.views.all[Number(e.code[5]) - 1]!.id);
@@ -563,6 +614,14 @@ export class LandRide {
     this.start = { x: body.x, z: body.z, yaw: body.yaw };
     playSfx("toggle");
     this.say("Marker gesetzt", "good");
+  }
+
+  /** Next petrol station once the tank is low, for the arrow. */
+  get station(): { name: string; x: number; z: number } | null { return this.active ? this.service?.target ?? null : null; }
+  /** Where the pickup stays when one gets out, null for all other cars. */
+  get truckSpot(): TruckSpot | null {
+    const { craft, body: b } = this;
+    return craft?.truck && b.mode === "ground" && !this.service?.busy ? { x: b.x, z: b.z, yaw: b.yaw, model: this.model, design: sportGoals.worn, bikes: craft.bikes, open: false } : null;
   }
 
   get models(): THREE.Object3D[] {
@@ -598,7 +657,7 @@ export class LandRide {
     if (view === "ich") {
       craft.rider.visible = false;
       // Without open seats one looks over the bonnet
-      const at = b.kind === "car" ? (craft.model === 0 ? this.pos.set(0.4, 1.34, -0.12) : this.pos.set(0, 1.5, 0.75)) : b.kind === "sled" ? this.pos.set(0, 1.42, -0.2) : this.pos.set(0, 1.5, -0.02);
+      const at = b.kind === "car" ? (craft.truck ? this.pos.set(...craft.truck.eye) : craft.model === 0 ? this.pos.set(0.4, 1.34, -0.12) : this.pos.set(0, 1.5, 0.75)) : b.kind === "sled" ? this.pos.set(0, 1.42, -0.2) : this.pos.set(0, 1.5, -0.02);
       at.applyAxisAngle(UP, b.yaw);
       camera.position.set(b.x + at.x, b.y + at.y, b.z + at.z);
       const dir = b.yaw - cam.yaw;
@@ -610,14 +669,17 @@ export class LandRide {
     }
     craft.rider.visible = true;
     const wide = 1 + Math.max(0, Math.min(0.45, (1.1 - camera.aspect) * 0.7));
-    const more = b.kind === "bmx" ? 0.72 : 1;
+    this.aside += ((this.service?.aside ?? 0) - this.aside) * (cut ? 1 : 1 - Math.exp(-dt * 3));
+    const more = b.kind === "bmx" ? 0.72 : 1 + this.aside * 0.45;
     const pull = b.kind === "sled" && this.guests > 0 ? 3.5 : 0;
     const [far, high, ahead, lens] = view === "tief" ? [5.4, 1.2, 2.4, 64] : view === "weit" ? [13, 5.6, 3, 50] : view === "oben" ? [8, 17, 2, 50] : [7.6, 3, 2.6, 56];
     this.camY = cut ? b.y : this.camY + (b.y - this.camY) * (1 - Math.exp(-(b.mode === "air" ? 5 : 9) * dt));
-    const [fx, fz] = [Math.sin(this.camYaw), Math.cos(this.camYaw)];
+    const round = this.camYaw + this.aside * 0.75;
+    const [fx, fz] = [Math.sin(round), Math.cos(round)];
     this.pivot.set(b.x, this.camY + size.eye * 0.75, b.z);
     this.pos.set(b.x - fx * (far * more + pull), this.camY + high * more + pull * 0.4, b.z - fz * (far * more + pull));
-    this.look.set(b.x + fx * ahead, this.camY + size.eye * 0.7, b.z + fz * ahead);
+    const shift = ahead * (1 - this.aside);
+    this.look.set(b.x + fx * shift - Math.sin(b.yaw) * 2.6 * this.aside, this.camY + size.eye * 0.7, b.z + fz * shift - Math.cos(b.yaw) * 2.6 * this.aside);
     cam.apply(this.pos, this.look, this.pivot, -Infinity);
     if (cam.yaw !== 0) this.look.lerp(this.pivot, Math.min(1, Math.abs(cam.yaw)));
     this.pos.sub(this.pivot).multiplyScalar(wide).add(this.pivot);
@@ -710,16 +772,27 @@ export class LandRide {
     sportGoals.begin(kind === "bmx" ? "bmx" : "drive", (design) => this.craft?.wear(design), car && this.opts!.duty === undefined ? {
       label: "Auto",
       names: CIVIL_CARS.map((entry) => entry.name),
-      notes: CIVIL_CARS.map((entry) => (entry.model ? "" : "Offen, Platz für drei Freunde")),
+      tags: (index) => (mine(index) ? "" : this.sure === index ? "Wirklich kaufen?" : `${shopItem(CIVIL_CARS[index]!.item!)?.price.toLocaleString("de-DE")} Taler`),
+      notes: CIVIL_CARS.map((entry) => entry.note ?? (entry.model ? "" : "Offen, Platz für drei Freunde")),
       worn: () => this.model,
       pick: (index) => {
-        this.model = index;
-        try {
-          localStorage.setItem(CAR_KEY, String(index));
-        } catch {
-          // storage blocked: it still counts for this ride
+        if (this.service?.busy) return;
+        if (!mine(index)) {
+          const item = shopItem(CIVIL_CARS[index]!.item!)!;
+          if (wallet.coins < item.price) return this.say(`Dafür fehlen dir noch ${(item.price - wallet.coins).toLocaleString("de-DE")} Taler`, "bad", 2);
+          if (this.sure !== index) {
+            this.sure = index;
+            return this.say(CIVIL_CARS[index]!.note ?? CIVIL_CARS[index]!.name, "", 2.6);
+          }
+          if (wallet.buy(item.id) !== "ok") return;
+          playSfx("cash");
+          this.say(`${item.name} gehört dir`, "good", 2.2);
         }
+        this.sure = -1;
+        this.model = index;
+        pickCar(index);
         this.build();
+        this.service?.enter(index);
       },
     } : null);
   }

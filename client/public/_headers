@@ -10,3 +10,5 @@
   Cache-Control: public, max-age=604800
 /news/*
   Cache-Control: public, max-age=86400
+/cars/*
+  Cache-Control: public, max-age=86400

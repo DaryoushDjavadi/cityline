@@ -10,8 +10,8 @@
 #shop .sh-close { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--cl-r); background: var(--ls-karte-2); font: 700 30px/1 system-ui, sans-serif; }
 .coins { display: inline-flex; align-items: center; gap: 7px; font: 700 18px/1 var(--cl-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .coins::before { content: ""; width: 1.1em; height: 1.1em; border-radius: 50%; background: radial-gradient(circle at 50% 50%, var(--ls-gelb-tief, #c98a17) 0 24%, var(--ls-gelb, #f5b83a) 26% 58%, var(--ls-gelb-tief, #c98a17) 60%); }
-.sh-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 0 14px; border-bottom: 4px solid var(--ls-rot); }
-#shop .sh-tabs button { min-height: 44px; border-radius: 10px 10px 0 0; background: var(--ls-reiter); font-size: 16px; }
+.sh-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0 14px; border-bottom: 4px solid var(--ls-rot); }
+#shop .sh-tabs button { min-height: 44px; padding-inline: 4px; border-radius: 10px 10px 0 0; background: var(--ls-reiter); font-size: 16px; }
 #shop .sh-tabs button[aria-selected="true"] { background: var(--ls-rot); color: #fff; }
 .sh-body { overflow: hidden auto; overscroll-behavior: contain; padding: 16px 20px 20px; }
 .sh-body p { margin: 0 0 14px; font-size: 16px; line-height: 1.35; color: var(--ls-tinte-2); }

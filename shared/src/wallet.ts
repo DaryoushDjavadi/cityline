@@ -13,7 +13,7 @@ export const START_COINS = 100;
 /** What one Taler is worth to a city. */
 export const CITY_RATE = 20;
 
-export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house"; name: string; price: number }
+export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house" | "car"; name: string; price: number }
 
 /** Paintings for all boards and vehicles (index 4 and up in BOARD_STYLES), and things to wear. */
 export const SHOP: readonly ShopItem[] = [
@@ -39,6 +39,9 @@ export const SHOP: readonly ShopItem[] = [
   { id: "b_berg", kind: "house", name: "Berghütte", price: 600 },
   { id: "b_stadt", kind: "house", name: "Stadthaus", price: 900 },
   { id: "b_villa", kind: "house", name: "Villa", price: 1800 },
+  // Pickups for the motocross bike (LAND_CARS in the client); the first one is everybody's
+  { id: "a_monster", kind: "car", name: "Geländemonster", price: 800 },
+  { id: "a_team", kind: "car", name: "Teamwagen", price: 1500 },
   // For the own home (home.ts), bought once and put up as often as one likes
   { id: "h_kaktus", kind: "home", name: "Kaktus", price: 60 },
   { id: "h_zwerg", kind: "home", name: "Gartenzwerg", price: 60 },
@@ -157,7 +160,7 @@ export function giftToday(wallet: Wallet, now: number): Gift | null {
   let luck = n * 7919;
   for (const c of day) luck = (Math.imul(luck, 31) + c.charCodeAt(0)) >>> 0;
   if (n % 5 === 0) {
-    const things = SHOP.filter((item) => item.kind !== "house" && item.price <= GIFT_ITEM_PRICE && !wallet.owned.includes(item.id));
+    const things = SHOP.filter((item) => item.kind !== "house" && item.kind !== "car" && item.price <= GIFT_ITEM_PRICE && !wallet.owned.includes(item.id));
     if (things.length > 0) return { item: things[luck % things.length]!.id };
   }
   return { coins: luck % 8 === 0 ? 300 : 60 + (luck % 5) * 20 };

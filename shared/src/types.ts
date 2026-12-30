@@ -278,6 +278,8 @@ export type Command =
   | { type: "bond"; bond: Bond }
   /** Somebody did a thing from the explorer's passport for the first time here (passes.ts). */
   | { type: "stamp"; who: string; id: string }
+  /** Petrol for a player's car, paid by the city, or the first station as a present (fuel.ts). */
+  | { type: "fuel"; act: "pump" | "tow" | "gift"; cell: number; litres: number }
   /** Two get married at a place (wedding.ts), or whoever it is goes their own way again. */
   | { type: "wed"; pair: Couple; x: number; z: number }
   | { type: "part"; who: string }

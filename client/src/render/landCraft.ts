@@ -5,6 +5,9 @@ import type { LandKind } from "../walk/landPhysics.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { fleetObject, fleetWheelRadius } from "./cityFleet.ts";
+import { disposeObject3D } from "./dispose3d.ts";
+import { BIKE_OUT, buildTruck, loadBed, poseBed, rollBike, type Truck, type TruckKind } from "./pickupModel.ts";
+export { BIKE_OUT };
 import { loft, makeWheel } from "./pitbikeModel.ts";
 import { buildMxHelmet, buildSkateHelmet } from "./riderGear.ts";
 import { poseSitting, type SittingPose } from "./riderRig.ts";
@@ -16,6 +19,11 @@ export interface LandCar {
   /** Model of the city traffic; the convertible is an own one with open seats. */
   model: string | null;
   color: number;
+  /** Pickup with a motocross bike in the bed (pickupModel.ts). */
+  truck?: TruckKind;
+  /** What it is called in the shop (SHOP), if it has to be bought. */
+  item?: string;
+  note?: string;
   /** Only for calls, not in the garage. */
   duty?: true;
 }
@@ -23,9 +31,11 @@ export const LAND_CARS: readonly LandCar[] = [
   { name: "Cabrio", model: null, color: HUE.brick },
   { name: "Sportwagen", model: "sport", color: HUE.yellow },
   { name: "Geländewagen", model: "gelaende", color: HUE.teal },
-  { name: "Pickup", model: "pickup", color: HUE.orange },
+  { name: "Oldtimer-Pickup", model: null, color: HUE.brick, truck: "retro", note: "Motocross auf der Ladefläche" },
   { name: "Kleinwagen", model: "klein", color: HUE.cream },
   { name: "Taxi", model: "taxi", color: 0xffffff },
+  { name: "Geländemonster", model: null, color: HUE.teal, truck: "baja", item: "a_monster", note: "Riesige Reifen, fast so schnell durchs Gelände wie auf der Straße" },
+  { name: "Teamwagen", model: null, color: HUE.yellow, truck: "team", item: "a_team", note: "Vier Sitze und zwei Motocross-Maschinen" },
   { name: "Löschzug", model: "feuer", color: 0xffffff, duty: true },
   { name: "Rettungswagen", model: "rtw", color: 0xffffff, duty: true },
   { name: "Streifenwagen", model: "streife", color: 0xffffff, duty: true },
@@ -92,11 +102,13 @@ export const LAND_SIZE: Record<LandKind, { eye: number; top: number }> = {
 export const GUEST_ROOM: Record<LandKind, number> = { car: 3, bmx: 0, sled: 2 };
 /** Driver first; +X is the left side seen by the driver. */
 const SEATS: readonly P3[] = [[0.4, 0.12, -0.02], [-0.4, 0.12, -0.02], [0.38, 0.2, -0.98], [-0.38, 0.2, -0.98]];
-const BED: readonly P3[] = [[-0.4, 0.62, -1.05], [0.4, 0.62, -1.05], [0, 0.62, -1.6]];
 const ROPE = 5.2;
 
 const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
+/** The cab is open sheet metal: seen from both sides. */
+const truckPaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
 const glass = new THREE.MeshStandardMaterial({ color: HUE.glass, transparent: true, opacity: 0.32, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+truckPaint.userData.shared = glass.userData.shared = true;
 const DRIVE: SittingPose = { foot: [0.13, 0.28, 0.46], hand: [0.17, 0.92, 0.4], bend: -0.04, kneesOut: 0.12 };
 const LOUNGE: SittingPose = { foot: [0.13, 0.28, 0.42], hand: [0.16, 0.68, 0.32], bend: -0.08, kneesOut: 0.12 };
 const CHEER: SittingPose = { ...LOUNGE, hand: [0.32, 1.62, 0.05] };
@@ -263,6 +275,9 @@ export class LandCraft {
   /** Everything but the person, tips and shakes. */
   readonly body = new THREE.Group();
   readonly model: number;
+  truck: Truck | null = null;
+  /** Bikes in the bed right now. */
+  bikes = 0;
   private rig: THREE.Group | null = null;
   private shell: THREE.Mesh | null = null;
   private readonly wheels: { at: THREE.Object3D; front: boolean; radius: number }[] = [];
@@ -279,7 +294,7 @@ export class LandCraft {
   private readonly blue: ReturnType<typeof blueLights> | null = null;
 
   constructor(readonly kind: LandKind, private readonly config: AvatarConfig, model = 0, design = 0) {
-    this.model = LAND_CARS[model]?.model && fleetObject(LAND_CARS[model]!.model!) ? model : 0;
+    this.model = LAND_CARS[model]?.truck || (LAND_CARS[model]?.model && fleetObject(LAND_CARS[model]!.model!)) ? model : 0;
     this.root.add(this.body, this.rider);
     if (kind === "car") this.buildCar();
     else if (kind === "bmx") this.buildBmx();
@@ -293,11 +308,11 @@ export class LandCraft {
 
   /** Friends sit where one sees them. */
   get open(): boolean {
-    return this.kind !== "car" || this.model === 0 || LAND_CARS[this.model]!.model === "pickup";
+    return this.kind !== "car" || this.model === 0 || this.truck !== null;
   }
 
   seat(index: number): P3 {
-    return LAND_CARS[this.model]!.model === "pickup" ? BED[index % BED.length]! : SEATS[1 + (index % 3)]!;
+    return (this.truck?.seats ?? SEATS)[1 + (index % 3)]!;
   }
 
   private part(geometry: THREE.BufferGeometry, into: THREE.Object3D = this.body): THREE.Mesh {
@@ -308,6 +323,24 @@ export class LandCraft {
 
   wear(design: number, art?: string): void {
     const main = design > 0 ? bikeTone(design, art) : null;
+    const kind = LAND_CARS[this.model]!.truck;
+    if (this.kind === "car" && kind) {
+      const old = this.truck;
+      if (old) {
+        this.body.remove(old.root);
+        disposeObject3D(old.root);
+      }
+      this.truck = buildTruck(kind, truckPaint, glass, main ?? undefined);
+      this.truck.root.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (mesh.isMesh && mesh.material !== glass) mesh.castShadow = mesh.receiveShadow = true;
+      });
+      this.body.add(this.truck.root);
+      this.wheels.length = 0;
+      this.wheels.push(...this.truck.wheels);
+      this.load(old ? this.bikes : this.truck.bikes.length);
+      return;
+    }
     if (this.kind === "car" && this.model > 0) {
       const { model, color } = LAND_CARS[this.model]!;
       const old = this.body.children[0];
@@ -330,7 +363,31 @@ export class LandCraft {
     } else this.shell = this.part(shape);
   }
 
+  /** So many bikes stand in the bed, gate closed. */
+  load(count: number): void {
+    if (!this.truck) return;
+    this.bikes = Math.max(0, Math.min(this.truck.bikes.length, count));
+    loadBed(this.truck, this.bikes);
+  }
+
+  /** Taking the last bike off: 0 … 1, gate, ramp and then the bike. Backwards it goes on again. */
+  unloading(way: number): void {
+    if (!this.truck) return;
+    poseBed(this.truck, Math.min(1, way / 0.2), Math.min(1, Math.max(0, (way - 0.14) / 0.26)));
+    rollBike(this.truck, this.bikes - 1, bikeWay(way), Math.max(0, (way - 0.88) / 0.12));
+  }
+
   private buildCar(): void {
+    const kind = LAND_CARS[this.model]!.truck;
+    if (kind) {
+      // The seats are the same in every colour
+      const probe = buildTruck(kind, truckPaint, glass);
+      this.rig = figure(this.config, 0.92, DRIVE);
+      this.rig.position.set(...probe.seats[0]!);
+      disposeObject3D(probe.root);
+      this.rider.add(this.rig);
+      return;
+    }
     if (this.model > 0) return;
     for (const [x, z] of [[0.8, 1.28], [-0.8, 1.28], [0.8, -1.3], [-0.8, -1.3]] as const) {
       const w = new Yard();
@@ -490,8 +547,61 @@ export class LandCraft {
 
   dispose(): void {
     // Shared geometry of the city traffic must stay
-    if (this.kind === "car" && this.model > 0) this.body.clear();
+    if (this.kind === "car" && this.model > 0 && !this.truck) this.body.clear();
   }
+}
+
+/** How far the bike has rolled at this moment of unloading. */
+const bikeWay = (way: number): number => {
+  const k = Math.min(1, Math.max(0, (way - 0.42) / 0.44));
+  return k * k * (3 - 2 * k);
+};
+
+/** Pickup without anybody in it, for the roadside. */
+export function parkedTruck(model: number, design: number, bikes: number, open: boolean): THREE.Group {
+  const kind = LAND_CARS[model]?.truck ?? "retro";
+  const truck = buildTruck(kind, truckPaint, glass, design > 0 ? (bikeTone(design) ?? undefined) : undefined);
+  loadBed(truck, bikes);
+  if (open) poseBed(truck, 1, 1);
+  truck.root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh && mesh.material !== glass) mesh.castShadow = mesh.receiveShadow = true;
+  });
+  return truck.root;
+}
+
+/** Who walks the bike down the ramp. */
+export function bikeFigure(config: AvatarConfig): THREE.Group {
+  const rig = figure(config, 0.92, { foot: [0.1, 0.03, 0], hand: [0.12, 0.95, 0.36], bend: 0.14 });
+  rig.traverse((node) => { node.castShadow = true; });
+  return rig;
+}
+
+export function stepBikeFigure(rig: THREE.Object3D, craft: LandCraft, way: number, time: number): void {
+  const bike = craft.truck?.bikes[craft.bikes - 1];
+  if (!bike) return;
+  const rolling = way > 0.42 && way < 0.88;
+  const swing = rolling ? Math.sin(time * 9) * 0.24 : 0;
+  poseSitting(rig, { foot: [0.1, 0.03 + Math.max(0, swing) * 0.3, swing], footLeft: [0.1, 0.03 + Math.max(0, -swing) * 0.3, -swing], hand: way > 0.3 ? [0.12, 0.95, 0.36] : [0.16, 0.8, 0.3], bend: 0.14 });
+  // Beside the ramp first, then along with the bike
+  const { x, y, z } = bike.at.position;
+  const beside = Math.min(1, Math.max(0, (way - 0.3) / 0.12));
+  const gone = Math.max(0, (way - 0.88) / 0.12);
+  const start = BIKE_OUT + 1.6;
+  const [bx, bz] = [x - 0.62 - gone * 0.45, z + 0.12];
+  rig.position.set(-1.25 + (bx + 1.25) * beside, beside * (y - (y > 0.4 ? 0.02 : 0)) + 0.02, start + (bz - start) * beside);
+  rig.rotation.y = gone * 0.9;
+}
+
+/** The red canister. */
+export function fuelCan(): THREE.Group {
+  const y = new Yard();
+  y.block([0, 0, 0], [0.34, 0.44, 0.17], HUE.brick, 0.04).box([0, 0.2, 0.09], [0.24, 0.05, 0.02], HUE.brickDark, [0, 0, 0.7]).box([0, 0.2, 0.09], [0.24, 0.05, 0.02], HUE.brickDark, [0, 0, -0.7]);
+  y.bar([-0.12, 0.5, 0], [0.06, 0.5, 0], 0.018, HUE.brickDark, 5).bar([-0.12, 0.42, 0], [-0.12, 0.5, 0], 0.018, HUE.brickDark, 5).bar([0.06, 0.42, 0], [0.06, 0.5, 0], 0.018, HUE.brickDark, 5);
+  y.bar([0.12, 0.42, 0], [0.24, 0.56, 0], 0.028, HUE.yellow, 6);
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(y.done(), paint));
+  return root;
 }
 
 const smoothStep = (dt: number): number => 1 - Math.exp(-dt * 9);
