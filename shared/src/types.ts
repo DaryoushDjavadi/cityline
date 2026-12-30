@@ -276,6 +276,8 @@ export type Command =
   | { type: "home"; owner: string; home: Home; place?: true; rot?: number }
   /** Friendship with a resident after a talk, a present or moving in (bonds.ts). */
   | { type: "bond"; bond: Bond }
+  /** Somebody did a thing from the explorer's passport for the first time here (passes.ts). */
+  | { type: "stamp"; who: string; id: string }
   /** Two get married at a place (wedding.ts), or whoever it is goes their own way again. */
   | { type: "wed"; pair: Couple; x: number; z: number }
   | { type: "part"; who: string }

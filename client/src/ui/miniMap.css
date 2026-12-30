@@ -1,7 +1,10 @@
 #mini-map { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(82px + env(safe-area-inset-top)); z-index: 42; width: 136px; height: 136px; padding: 0; border: 4px solid var(--ls-karte); border-radius: 50%; background: var(--ls-karte); box-shadow: 0 4px 0 rgba(60, 44, 56, 0.35); overflow: hidden; touch-action: manipulation; cursor: pointer; }
 #mini-map canvas { display: block; width: 100%; height: 100%; border-radius: 50%; }
 #mini-map svg { display: none; width: 26px; height: 26px; fill: none; stroke: var(--ls-tinte); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-#mini-map.small { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; border-width: 0; }
+#mini-map.small { display: grid; place-items: center; width: 34px; height: 34px; border-width: 0; overflow: visible; }
+/* Small to look at, 44 px to touch */
+#mini-map.small::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+#mini-map.small svg { width: 19px; height: 19px; }
 #mini-map.small canvas { display: none; }
 #mini-map.small svg { display: block; }
 #map-fold { position: fixed; left: calc(max(12px, env(safe-area-inset-left)) + 98px); top: calc(176px + env(safe-area-inset-top)); z-index: 43; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
@@ -18,9 +21,9 @@ body:is(.replaying, [data-photo]) :is(#mini-map, #map-fold) { visibility: hidden
 
 /* The trick goals make room: beside the map on its side, below it upright */
 body.has-map #sport-goals { left: calc(160px + env(safe-area-inset-left)); top: calc(82px + env(safe-area-inset-top)); }
-body.has-map:has(#mini-map.small) #sport-goals { left: calc(70px + env(safe-area-inset-left)); }
+body.has-map:has(#mini-map.small) #sport-goals { left: calc(56px + env(safe-area-inset-left)); }
 @media (max-height: 520px) { body.has-map:not(:has(#mini-map.small)) #sport-goals { left: calc(114px + env(safe-area-inset-left)); } }
-@media (max-width: 560px) { body.has-map #sport-goals { left: max(12px, env(safe-area-inset-left)); top: calc(236px + env(safe-area-inset-top)); } body.has-map:has(#mini-map.small) #sport-goals { top: calc(190px + env(safe-area-inset-top)); left: 12px; } }
+@media (max-width: 560px) { body.has-map #sport-goals { left: max(12px, env(safe-area-inset-left)); top: calc(236px + env(safe-area-inset-top)); } body.has-map:has(#mini-map.small) #sport-goals { top: calc(176px + env(safe-area-inset-top)); left: 12px; } }
 
 .bm .rc { width: min(94vw, 720px); max-height: 96dvh; }
 .bm .rc-body { gap: 10px; }

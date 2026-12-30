@@ -36,7 +36,7 @@ const GONE_MS = 8000;
 export const GHOST_ID = "geist";
 /** The own figure in a slow-motion replay. */
 export const REPLAY_ID = "zeitlupe";
-const PARKOUR: readonly ParkourMode[] = ["air", "climb", "wall", "roll", "crash"];
+const PARKOUR: readonly ParkourMode[] = ["air", "climb", "hang", "mantle", "wall", "roll", "crash"];
 /** Same first look as the bike of the player. */
 const BIKE_PAINT = 0xd94b26;
 
@@ -514,8 +514,8 @@ export class PeerFigures {
         if (peer.surfer) {
           peer.stand += ((lying ? 0 : 1) - peer.stand) * Math.min(1, dt * 7);
           const s = peer.stand;
-          peer.surfer.position.set(0, 0.24 - 0.15 * s, -0.48 + 0.38 * s);
-          peer.surfer.rotation.set(Math.PI * 0.44 * (1 - s), -Math.PI * 0.5 * s, 0);
+          peer.surfer.position.set(0, 0.075 + 0.015 * s, -0.56 + 0.46 * s);
+          peer.surfer.rotation.set(Math.PI * 0.47 * (1 - s), -Math.PI * 0.5 * s, 0);
           peer.stride += dt * 3.4;
         }
         const hand = peer.gear === "snow" ? this.pullPeer(peer, dt) : null;

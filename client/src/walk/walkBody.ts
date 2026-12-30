@@ -1,11 +1,12 @@
 /** The own figure while walking in third person, and the camera that follows it. */
 import * as THREE from "three";
-import { buildAvatarRig } from "../render/avatarBuilder.ts";
+import { RIDER_JOINTS, buildAvatarRig } from "../render/avatarBuilder.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
+import { armStep, legStep } from "../render/gait.ts";
 import { SKATE_SCALE } from "../render/skateRider.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { gesturePose, type GestureId } from "./gestures.ts";
-import type { ParkourMode } from "./parkour.ts";
+import { MANTLE_TIME, type ParkourMode } from "./parkour.ts";
 
 const STEP = 0.25;
 export const WALK_CAM_MIN = 2.2;
@@ -16,25 +17,40 @@ export interface Gait {
   pace: number;
 }
 
-/** Arms and legs swing with the way that was really walked (`speed` in world units per second). */
+const LEG = RIDER_JOINTS.thigh + RIDER_JOINTS.shin;
+const FOOT = RIDER_JOINTS.ankleY;
+
+/** Walks and runs the way that was really covered (`speed` in world units per second): the standing foot holds the ground. */
 export function walkGait(rig: THREE.Group, gait: Gait, speed: number, dt: number): void {
   const joints = rig.userData as Record<string, THREE.Object3D | undefined>;
-  gait.pace += (Math.min(1, speed / 4.5) - gait.pace) * Math.min(1, dt * 8);
+  gait.pace += (Math.min(1, speed / 2.2) - gait.pace) * Math.min(1, dt * 8);
   const k = gait.pace;
-  gait.stride += dt * (4 + Math.min(10, speed * 1.5));
+  const run = THREE.MathUtils.smoothstep(speed, 6.4, 9.5);
+  const size = rig.scale.y;
+  // Half a turn is one step; running adds the way through the air
+  const step = 2 * LEG * size * Math.sin(0.44 + 0.36 * run) * (1.25 + run * 0.75);
+  gait.stride += dt * Math.min(15, speed > 0.05 ? Math.max(3.2, (speed / step) * Math.PI) : 0);
   const breath = Math.sin(performance.now() / 600) * 0.02;
-  joints.spine?.rotation.set(0.1 * k + breath * 0.4, 0, 0);
+  const lean = (0.05 + 0.19 * run) * k;
+  const twist = -Math.sin(gait.stride) * (0.09 + 0.07 * run) * k;
+  joints.hips?.rotation.set(0, twist, Math.cos(gait.stride) * 0.035 * k);
+  joints.spine?.rotation.set(lean + breath * 0.4, -twist * 2.1, -Math.cos(gait.stride) * 0.045 * k);
+  joints.head?.rotation.set(-lean * 0.75, twist * 1.1, 0);
+  let reach = 0;
   for (const [side, s] of [["left", -1], ["right", 1]] as const) {
-    const step = gait.stride + (s === 1 ? 0 : Math.PI);
-    const swing = Math.sin(step) * 0.62 * k;
-    const back = (0.12 + Math.max(0, Math.cos(step)) * 0.85) * k;
-    joints[`${side}Leg`]?.rotation.set(-swing, 0, s * 0.035);
-    joints[`${side}Knee`]?.rotation.set(back, 0, 0);
-    joints[`${side}Ankle`]?.rotation.set((swing - back) * 0.4, 0, -s * 0.035);
-    joints[`${side}Arm`]?.rotation.set(-0.04 + swing * 0.9, 0, s * (0.15 + breath));
-    joints[`${side}Elbow`]?.rotation.set(-0.26 - 0.5 * k, 0, -s * 0.05);
+    const phase = gait.stride + (s === 1 ? 0 : Math.PI);
+    const leg = legStep(phase, run, k);
+    const arm = armStep(phase, run, k);
+    joints[`${side}Leg`]?.rotation.set(-leg.hip, -twist, s * 0.035);
+    joints[`${side}Knee`]?.rotation.set(leg.knee, 0, 0);
+    joints[`${side}Ankle`]?.rotation.set(leg.ankle, 0, -s * 0.035);
+    joints[`${side}Arm`]?.rotation.set(-0.03 - arm.swing, 0, s * (0.13 + 0.06 * run + breath));
+    joints[`${side}Elbow`]?.rotation.set(-arm.bend, 0, -s * (0.05 + 0.3 * run * k));
+    // How far down this foot comes: ball or heel, whichever is lower
+    const sole = FOOT * Math.cos(leg.foot) + Math.max(0.14 * Math.sin(leg.foot), -0.07 * Math.sin(leg.foot));
+    reach = Math.max(reach, RIDER_JOINTS.thigh * Math.cos(leg.hip) + RIDER_JOINTS.shin * Math.cos(leg.knee - leg.hip) + sole);
   }
-  rig.position.y = Math.abs(Math.sin(gait.stride)) * 0.035 * k;
+  rig.position.y = (reach - LEG - FOOT + run * k * 0.06 * Math.sin(gait.stride) ** 2) * size;
 }
 
 /** What the figure does besides walking. */
@@ -70,7 +86,50 @@ export function parkourPose(rig: THREE.Group, move: FigureMove, dt: number): voi
   const { mode, time } = move;
   let flip = move.flip;
   let low = 0;
-  if (mode === "climb") {
+  set("hips", 0);
+  set("head", mode === "climb" || mode === "hang" ? -0.3 : 0);
+  both("Ankle", mode === "hang" || mode === "air" ? 0.45 : mode === "climb" ? 0.2 : 0);
+  if (mode === "hang") {
+    // Long arms, the legs swing out and settle
+    const sway = Math.exp(-time * 1.6) * Math.sin(time * 6.5);
+    set("spine", 0.06 + sway * 0.12, Math.sin(time * 1.7) * 0.03);
+    both("Arm", -2.92, 0.12);
+    both("Elbow", -0.22);
+    set("leftLeg", -0.16 - sway * 0.5, -0.05);
+    set("rightLeg", -0.05 - sway * 0.42, 0.05);
+    set("leftKnee", 0.42 + Math.max(0, sway) * 0.4);
+    set("rightKnee", 0.24);
+  } else if (mode === "mantle") {
+    const t = Math.min(1, time / MANTLE_TIME);
+    if (t < 0.38) {
+      // Pulls the chest up to the edge
+      set("spine", 0.22);
+      both("Arm", -2.35, 0.35);
+      both("Elbow", -1.75);
+      set("leftLeg", -0.95, -0.1);
+      set("leftKnee", 1.35);
+      set("rightLeg", 0.12, 0.06);
+      set("rightKnee", 0.35);
+    } else if (t < 0.74) {
+      // Presses down on straight arms, one knee over the edge
+      set("spine", 0.72);
+      both("Arm", -0.62, 0.14);
+      both("Elbow", -0.18);
+      set("leftLeg", -1.95, -0.18);
+      set("leftKnee", 2.05);
+      set("rightLeg", 0.1, 0.05);
+      set("rightKnee", 0.5);
+    } else {
+      set("spine", 0.3);
+      both("Arm", 0.1, 0.25);
+      both("Elbow", -0.5);
+      set("leftLeg", -0.75);
+      set("leftKnee", 0.95);
+      set("rightLeg", -0.35);
+      set("rightKnee", 0.9);
+      low = 0.1 * (1 - (t - 0.74) / 0.26);
+    }
+  } else if (mode === "climb") {
     const pace = time * (move.quick ? 15 : 6.5);
     set("spine", 0.1);
     for (const [side, s] of [["left", 0], ["right", Math.PI]] as const) {

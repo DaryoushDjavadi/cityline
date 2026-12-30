@@ -33,6 +33,8 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     set(`left${part}`, x, -z);
     set(`right${part}`, x, z);
   };
+  set("hips", 0);
+  set("head", 0);
   let low = 0;
   let turn = 0;
   let side = 0;
@@ -89,6 +91,7 @@ export function gesturePose(rig: THREE.Group, id: GestureId, time: number, dt: n
     set("leftElbow", -1.5);
   } else if (id === "chair") {
     // The place itself carries the hips, see homeSeats
+    low = 0.09;
     set("spine", -0.06 + Math.sin(time * 1.4) * 0.015);
     both("Leg", -1.5, 0.12);
     both("Knee", 1.42);

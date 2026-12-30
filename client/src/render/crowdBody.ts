@@ -4,7 +4,7 @@
  * Blickrichtung +z, Füße auf y = 0, Erwachsene ca. 1,5 m.
  */
 import * as THREE from "three";
-import { EXACT, Profile, Sculptor, curveOf, headPatch, headShell, headSkin, mirrored, onHead, pillow, ramp, sheet, strand, withGrain } from "./figureShapes.ts";
+import { EXACT, Profile, Sculptor, curveOf, headPatch, headShell, headSkin, mirrored, onHead, pillow, ramp, sheet, solid, strand, withGrain } from "./figureShapes.ts";
 
 export interface CrowdPalette {
   skin: number;
@@ -36,7 +36,7 @@ export const CROWD = { thigh: 0.31, shin: 0.31, ankle: 0.085, upper: 0.245, fore
 export const isChild = (body: CrowdBody): boolean => body.size < 0.85;
 /** Kinder: kürzere Beine und Arme, größerer Kopf. */
 export function crowdScale(body: CrowdBody): { legs: number; arms: number; head: number } {
-  return isChild(body) ? { legs: 0.86, arms: 0.88, head: 1.04 } : { legs: 1, arms: 1, head: 0.86 };
+  return isChild(body) ? { legs: 0.86, arms: 0.88, head: 1.04 } : { legs: 1, arms: 1, head: 0.76 };
 }
 
 const mixed = (a: number, b: number, k: number): number => new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
@@ -44,8 +44,8 @@ const PI = Math.PI;
 
 // Rumpf ab Hüfte (y = 0) nach oben
 const TRUNK = new Profile([
-  { y: -0.02, rx: 0.149, rz: 0.105, e: 2.3 },
-  { y: 0.08, rx: 0.133, rz: 0.09, e: 2.3 },
+  { y: -0.02, rx: 0.157, rz: 0.12, e: 2.3 },
+  { y: 0.08, rx: 0.14, rz: 0.1, e: 2.3 },
   { y: 0.2, rx: 0.15, rz: 0.1, e: 2.4 },
   { y: 0.3, rx: 0.166, rz: 0.104, e: 2.2 },
   // Schultern fallen schräg ab wie bei den Spielfiguren
@@ -55,12 +55,12 @@ const TRUNK = new Profile([
 const SEAT = new Profile([
   { y: -0.05, rx: 0.085, rz: 0.06 },
   { y: -0.015, rx: 0.13, rz: 0.082, e: 2.3 },
-  { y: 0.06, rx: 0.135, rz: 0.092, e: 2.3 },
+  { y: 0.06, rx: 0.122, rz: 0.076, e: 2.3 },
 ]);
 const tube = (list: [number, number, number, number?][]): Profile => new Profile(list.map(([y, rx, rz, z]) => ({ y, rx, rz, z: z ?? 0 })));
 const UPPER = tube([[-0.25, 0.034, 0.036], [-0.12, 0.044, 0.048], [-0.02, 0.046, 0.053], [0.022, 0.018, 0.024]]);
 const FORE = tube([[-0.21, 0.025, 0.028], [-0.08, 0.037, 0.038], [0.02, 0.035, 0.037]]);
-const THIGH = tube([[-0.33, 0.045, 0.047], [-0.17, 0.058, 0.063], [-0.03, 0.069, 0.08], [0.05, 0.05, 0.068]]);
+const THIGH = tube([[-0.33, 0.045, 0.047], [-0.17, 0.058, 0.063], [-0.04, 0.066, 0.078], [0.035, 0.03, 0.034]]);
 const SHIN = tube([[-0.29, 0.034, 0.037, -0.004], [-0.12, 0.046, 0.051, -0.008], [0.02, 0.045, 0.048]]);
 const HAIRLINE = curveOf([[0, 50], [40, 52], [62, 80], [76, 98], [90, 80], [108, 84], [135, 112], [180, 118]]);
 
@@ -78,20 +78,22 @@ function head(body: CrowdBody, colors: CrowdPalette): THREE.BufferGeometry {
   const base = new THREE.Color(skin);
   const blush = new THREE.Color(mixed(skin, 0xe2604c, 0.5));
   s.add(headSkin((d, color) => {
-    color.copy(base).lerp(blush, 0.8 * Math.exp(-((Math.abs(d.x) - 0.62) ** 2 + (d.y + 0.24) ** 2 + (d.z - 0.74) ** 2) / 0.05));
-  }, 14, 9), 0);
-  s.add(round(...(onHead(0, -9, 0.006).toArray() as [number, number, number]), 0.021, 0.021, 0.022, 6, 4), mixed(skin, 0xcf5b43, 0.12));
+    color.copy(base).lerp(blush, 0.45 * Math.exp(-((Math.abs(d.x) - 0.62) ** 2 + (d.y + 0.24) ** 2 + (d.z - 0.74) ** 2) / 0.05));
+  }), 0);
+  const [bridge, tip, left, right] = [onHead(0, 5, 0.001), onHead(0, -9.6, 0.034), onHead(-5.4, -11.5, 0.001), onHead(5.4, -11.5, 0.001)];
+  s.add(solid([bridge, tip, right], [[0, 1, 2]]), mixed(skin, 0xffe6c8, 0.14)).add(solid([bridge, left, tip, right], [[0, 1, 2], [1, 3, 2]]), mixed(skin, 0xcf5b43, 0.2));
+  const disc = (): THREE.BufferGeometry => new THREE.CircleGeometry(1, 6);
   const cross = body.mood === "angry" ? 1 : 0;
   const brow = mixed(hair, 0x2d2018, 0.35);
+  const browUp = cross ? 0 : -1.5;
   for (const side of [-1, 1]) {
-    const eye = onHead(side * 20.5, 0, -0.002);
-    s.add(round(0, 0, 0, 0.035, 0.041, 0.012, 7, 4), 0xfdfaf3, { at: eye, turn: [0, side * 0.3, 0] });
-    s.add(round(0, 0, 0, 0.022, 0.0275, 0.009, 6, 4), 0x2a1c15, { at: onHead(side * 19.3, -0.6, 0.0085), turn: [0, side * 0.3, 0] });
-    s.add(round(0, 0, 0, 0.0072, 0.0078, 0.004, 4, 3), 0xffffff, { at: onHead(side * 19.3 + 2.2, 2.6, 0.0175) });
-    s.add(strand([onHead(side * 10.5, 19 - cross * 5, 0.004), onHead(side * 21, 21.6 - cross * 2, 0.005), onHead(side * 32, 17.5 + cross * 5, 0.002)], [0.006, 0.0078, 0.003], { seg: 3, rows: 2 }), brow);
+    const eye = onHead(side * 19.5, 0, 0.006);
+    s.add(disc(), 0x2b1d18, { at: eye, turn: [0, side * 0.07, 0], size: [0.0195, 0.0275, 1] });
+    s.add(disc(), 0xfffaf0, { at: [eye.x + 0.006, 0.0095, eye.z + 0.003], size: [0.0055, 0.0065, 1] });
+    s.add(strand([onHead(side * 9.5, 19.5 - cross * 5 + browUp, 0.004), onHead(side * 19, 21.6 - cross * 2 + browUp, 0.005), onHead(side * 28, 19 + cross * 5 + browUp, 0.005)], [0.006, 0.0078, 0.003], { seg: 3, rows: 2 }), brow);
     if (body.hair !== "long" && !has("headphones")) s.add(round(...(onHead(side * 93, -3, 0.004).toArray() as [number, number, number]), 0.02, 0.04, 0.027, 6, 4), mixed(skin, 0xcf5b43, 0.1));
   }
-  s.add(strand([[-16, -19], [-8, -23.6], [0, -25], [8, -23.6], [16, -19]].map(([a, e]) => onHead(a!, cross ? -46 - e! : e!, 0.002)), [0.003, 0.0066, 0.003], { seg: 3, rows: 4 }), mixed(skin, 0x9a2f2c, 0.66));
+  s.add(strand([[-11, -19.4], [-5, -22.8], [5, -22.8], [11, -19.4]].map(([a, e]) => onHead(a!, cross ? -46 - e! : e!, 0.002)), [0.003, 0.0066, 0.003], { seg: 3, rows: 4 }), mixed(skin, 0x9a2f2c, 0.66));
   if (has("beard")) {
     const top = curveOf([[0, -29], [18, -21], [32, -24], [60, -14], [84, 6]]);
     const low = curveOf([[0, -78], [45, -72], [84, -20]]);
@@ -117,7 +119,7 @@ function head(body: CrowdBody, colors: CrowdPalette): THREE.BufferGeometry {
   } else if (body.hair !== "bald") {
     cap(body.hair === "long" ? 0.026 : 0.014, zigzag(body.hair === "long" ? 9 : 2, body.hair === "long" ? 10 : 6));
     if (body.hair === "long") {
-      const fall = new Profile([{ y: -0.36, rx: 0.2, rz: 0.17, z: -0.05 }, { y: -0.12, rx: 0.222, rz: 0.205, z: -0.026 }, { y: 0.05, rx: 0.214, rz: 0.212, z: -0.008 }]);
+      const fall = new Profile([{ y: -0.36, rx: 0.17, rz: 0.15, z: -0.05 }, { y: -0.12, rx: 0.185, rz: 0.182, z: -0.026 }, { y: 0.07, rx: 0.177, rz: 0.19, z: -0.01 }]);
       s.add(sheet(12, 3, (u, v, lift) => {
         const a = 1.08 + (PI * 2 - 2.16) * u;
         return fall.point(-0.36 + 0.41 * v, a, (lift ? 0.004 : -0.03) + 0.006 * Math.sin(a * 6));
@@ -155,7 +157,7 @@ function head(body: CrowdBody, colors: CrowdPalette): THREE.BufferGeometry {
     if (high) s.add(round(...(onHead(0, 41, 0.055).toArray() as [number, number, number]), 0.028, 0.03, 0.012, 6, 4), 0xf2c94c);
   } else if (body.hat === "beanie") {
     const line: Line = (a) => 60 + 24 * ramp(40, 150, Math.abs(a));
-    crown(line, (_, t) => 0.036 + 0.018 * ramp(0.5, 0, t), hat);
+    crown(line, (_, t) => 0.036 + 0.05 * ramp(0.75, 0, t), hat);
     s.add(sheet(16, 2, (u, v, lift) => onHead(u * 360 - 180, 90 - line(u * 360 - 180) + v * 16, lift ? 0.042 + 0.008 * Math.sin(v * PI) : 0.02)), mixed(hat, 0x2a1626, 0.3));
     s.add(round(0, 0.3, -0.012, 0.055, 0.052, 0.055, 7, 5), 0xf4f0e4);
   } else if (body.hat === "sunhat" || body.hat === "ranger") {
@@ -169,21 +171,21 @@ function head(body: CrowdBody, colors: CrowdPalette): THREE.BufferGeometry {
     s.add(strand([55, 90, 125].map((e) => onHead(0, e, 0.054)), [0.012, 0.02, 0.012], { seg: 4, rows: 4 }), mixed(hat, 0xffffff, 0.25));
     brim(-180, 180, () => 24, (a) => 0.045 + 0.04 * ramp(80, 20, Math.abs(a)), 0.18, hat, 16);
   } else if (body.hat === "tophat") {
-    const pipe = new Profile([{ y: 0.1, rx: 0.2, rz: 0.202 }, { y: 0.22, rx: 0.178, rz: 0.182 }, { y: 0.4, rx: 0.194, rz: 0.198 }]);
+    const pipe = new Profile([{ y: 0.1, rx: 0.176, rz: 0.19 }, { y: 0.22, rx: 0.158, rz: 0.168 }, { y: 0.4, rx: 0.172, rz: 0.184 }]);
     s.add(pipe.skin({ seg: 18, rows: 2, round: 0.05 }), hat);
     s.add(pipe.band(0.13, 0.18, 0.006, 18, 1), colors.top2);
     brim(-180, 180, () => 33, () => 0.105, -0.05, hat, 16);
   }
   if (has("glasses")) {
     for (const side of [-1, 1]) {
-      s.add(new THREE.TorusGeometry(0.05, 0.0075, 3, 10), 0x2f2622, { at: [side * 0.071, 0, 0.21], turn: [0, side * 0.22, 0] });
-      s.add(strand([[side * 0.12, 0.008, 0.196], [side * 0.212, 0.006, 0]], [0.006, 0.005], { seg: 3, rows: 1 }), 0x2f2622);
+      s.add(new THREE.TorusGeometry(0.044, 0.0075, 3, 8), 0x2f2622, { at: [side * 0.057, 0, 0.176], turn: [0, side * 0.12, 0] });
+      s.add(strand([[side * 0.1, 0.008, 0.166], [side * 0.172, 0.006, 0]], [0.006, 0.005], { seg: 3, rows: 1 }), 0x2f2622);
     }
-    s.add(strand([[-0.024, 0.008, 0.215], [0.024, 0.008, 0.215]], [0.006, 0.006], { seg: 3, rows: 1 }), 0x2f2622);
+    s.add(strand([[-0.016, 0.008, 0.18], [0.016, 0.008, 0.18]], [0.006, 0.006], { seg: 3, rows: 1 }), 0x2f2622);
   }
   if (has("headphones")) {
     s.add(strand([-90, -45, 0, 45, 90].map((a) => onHead(a < 0 ? -90 : 90, 90 - Math.abs(a), 0.045)), [0.016, 0.017, 0.016], { seg: 4, rows: 8 }), 0x2f2b33);
-    for (const side of [-1, 1]) s.add(round(side * 0.225, 0, -0.005, 0.034, 0.062, 0.056, 8, 5), colors.top2);
+    for (const side of [-1, 1]) s.add(round(side * 0.185, 0, -0.005, 0.034, 0.062, 0.056, 8, 5), colors.top2);
   }
   return s.merge()!;
 }
@@ -357,7 +359,7 @@ export function crowdJoints(body: CrowdBody, colors: CrowdPalette): CrowdJoints 
       if (body.legs === "skirt") s.add(SHIN.band(-0.29, -0.21, 0.007, 7, 1), 0xf7f0e0);
     });
     const upper = pair((s) => {
-      s.add(...limb(UPPER, short ? skin : top, short ? 0 : 0.006));
+      s.add(...(short ? [UPPER.skin({ to: -0.03 }), skin] as const : limb(UPPER, top, 0.006)));
       if (short) s.add(UPPER.skin({ from: -0.115, seg: 7, rows: 2, off: 0.01, round: 0.05 }), top);
     });
     const fore = pair((s, side) => {

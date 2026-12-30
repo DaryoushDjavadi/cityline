@@ -114,6 +114,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
 
   // Erlebnispark
   const vertex = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  const people = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86 });
   const { parkObjectGeometry } = await load("/src/render/parkModels.ts");
   const { flatShowGroup } = await load("/src/render/flatLayer.ts");
   const { carGeometry, raftBoatGeometry } = await load("/src/render/coasterLayer.ts");
@@ -146,7 +147,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     animal.rotation.y = -0.12; g.add(animal);
   };
   for (const kind of ["food", "water", "toy", "shelter", "plant", "rock", "tree", "pool", "hay"]) SCENES[`moebel_${kind}`] = (g) => g.add(new T.Mesh(itemGeometry(kind), vertex));
-  for (const role of ["janitor", "mechanic"]) SCENES[`pk_${role}`] = (g) => { const rig = buildArticulatedStaffRig(STAFF_LOOKS[role], vertex); rig.root.rotation.y = 0.3; g.add(rig.root); };
+  for (const role of ["janitor", "mechanic"]) SCENES[`pk_${role}`] = (g) => { const rig = buildArticulatedStaffRig(STAFF_LOOKS[role], people); rig.root.rotation.y = 0.3; g.add(rig.root); };
   for (const kind of ["artist", "mascot"]) SCENES[`pk_act_${kind}`] = (g) => {
     const layer = new StaffLayer(new T.Scene(), vertex, false) as any;
     layer.buildActs({ acts: [{ id: 1, kind, tile: 1830 }] });
@@ -264,7 +265,7 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     g.rotation.set(0.12, 0.5, 0);
   };
   SCENES.rad_friend = (g) => {
-    for (const [name, x, wave] of [["Mila", -0.42, -2.6], ["Jonas", 0.42, 2.6]] as const) { const rig = buildAvatarRig(defaultAvatarForSeed(name), { articulated: true }); const u = rig.userData as any; const arm = u[wave < 0 ? "rightArm" : "leftArm"]; if (arm) arm.rotation.z = wave; rig.position.x = x; g.add(rig); }
+    for (const [name, x, wave] of [["Mila", -0.42, -2.1], ["Jonas", 0.42, 2.1]] as const) { const rig = buildAvatarRig(defaultAvatarForSeed(name), { articulated: true }); const u = rig.userData as any; const arm = u[wave < 0 ? "rightArm" : "leftArm"]; if (arm) arm.rotation.z = wave; rig.position.x = x; g.add(rig); }
     g.rotation.y = 0.35;
   };
   SCENES.rad_fest = (g) => {

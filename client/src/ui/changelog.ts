@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.297.0",
+    at: "30. Dez 2026, 02:47 Uhr",
+    title: "Neue Figuren",
+    items: [
+      "Figuren: Du und alle Bewohner sehen neu aus, kantig wie die Stadt, mit freundlichen, einfachen Gesichtern",
+      "Körper: schmal, normal und kräftig gemischt, im Charakter-Editor wählbar",
+      "Gehen und Laufen: Alle rollen den Fuß ab, schwingen die Arme mit und lehnen sich beim Rennen nach vorn",
+      "Klettern: An einer Kante hältst du dich fest und hangelst zur Seite. Nach vorn oder Sprung zieht dich hoch, zurück lässt los",
+      "Entdeckerpass: Jeder Spieler hat jetzt in jeder Stadt einen eigenen Pass, auf Handy und PC gleich. Die Stempel sammelst du neu und bekommst wieder Taler",
+      "Kleine Karte: Eingeklappt ist sie jetzt ein kleines rundes Symbol",
+      "Surfen: Beim Paddeln liegst du auf dem Brett statt darüber zu schweben",
+    ],
+  },
+  {
     version: "0.296.0",
     at: "30. Dez 2026, 01:47 Uhr",
     title: "Gespräche mit Leben",

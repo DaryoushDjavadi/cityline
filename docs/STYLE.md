@@ -38,9 +38,12 @@ Eine Farbfamilie für alles. Neue Farben kommen aus `STYLE` und `WALL_PAINTS` in
 - Etwa jedes fünfte Fenster ist auch am Tag warm beleuchtet, nachts fast alle.
 
 ## 5. Figuren
-- Weiche Übergänge und richtige Körperformen: Hals, Schultern, Hände mit Fingern, Schuhe, Frisuren mit Volumen. Keine Klötze.
-- Kopf etwas größer als in echt, Gesichter klar lesbar (Augen, Brauen, Mund). Unterschiedliche Größen, Körper, Haut- und Haarfarben.
+- Kantig wie die Stadt: große, klare Flächen (Achteck-Rumpf, Kopf aus wenigen Flächen, flache Schattierung), dazu ein weicher Farbverlauf nach unten. Keine runden Kugelköpfe, keine feinen Rillen oder Strähnen.
+- Erwachsene Maße: kleiner Kopf, lange Beine. Schmal, normal und kräftig gemischt.
+- Gesichter schlicht und freundlich: dunkle Augen mit einem Lichtpunkt, kurze Brauen, ein einfacher Mund. Keine weißen Augäpfel, Lider oder einzelnen Zähne, das wirkt unheimlich.
+- Haare, Hüte und Kleidung sitzen als ganze Blöcke auf den Flächen des Körpers (`Profile`, `headShell` in `figureShapes.ts`).
 - Kleidung aus der Palette, eine kräftige Farbe pro Figur.
+- Gehen und Laufen kommen für alle aus `client/src/render/gait.ts`: Ferse zuerst, der stehende Fuß hält den Boden.
 
 ## 6. Schrift und Oberfläche
 - Schilder und Überschriften in „CL Sign“ (Bungee), Text in „CL Text“.

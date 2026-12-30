@@ -1,5 +1,4 @@
 /** The explorer's passport: one stamp for everything somebody does for the first time, so a newcomer finds it all. */
-import type { KeyValueStore } from "../../../shared/src/index.ts";
 
 export interface Stamp {
   id: string;
@@ -30,46 +29,48 @@ export const STAMPS: readonly Stamp[] = [
 export const STAMP_COINS = 40;
 export const FULL_COINS = 250;
 
-const KEY = "cityline-pass:";
+/** Where the stamps of the player in the open city are kept. */
+export interface PassHost {
+  /** Player and city; "" = nobody or no city. */
+  key(): string;
+  got(): readonly string[];
+  add(id: string): void;
+  stamped(stamp: Stamp, full: boolean): void;
+}
 
+/** One for each player in each city; the city itself keeps it (shared/src/passes.ts). */
 export class Passport {
-  private owner = "";
-  private readonly got = new Set<string>();
+  private key = "";
+  /** Given since the city was opened: the city may only know a moment later. */
+  private readonly fresh = new Set<string>();
   private readonly secs = new Map<string, number>();
 
-  constructor(private readonly store: () => KeyValueStore, private readonly stamped: (stamp: Stamp, full: boolean) => void) {}
+  constructor(private readonly host: PassHost) {}
 
-  use(profile: string | null): void {
-    if ((profile ?? "") === this.owner) return;
-    this.owner = profile ?? "";
-    this.got.clear();
-    this.secs.clear();
-    if (!this.owner) return;
-    try {
-      const raw = JSON.parse(this.store().getItem(KEY + this.owner) ?? "[]") as unknown;
-      if (Array.isArray(raw)) for (const id of raw) if (STAMPS.some((stamp) => stamp.id === id)) this.got.add(id as string);
-    } catch {
-      // Unreadable: an empty passport
+  /** Another player or another city starts from what is kept there. */
+  private look(): string {
+    const key = this.host.key();
+    if (key !== this.key) {
+      this.key = key;
+      this.fresh.clear();
+      this.secs.clear();
     }
+    return key;
   }
 
-  has(id: string): boolean { return this.got.has(id); }
-  get count(): number { return this.got.size; }
-  get next(): Stamp | null { return STAMPS.find((stamp) => !this.got.has(stamp.id)) ?? null; }
+  has(id: string): boolean { return this.look() !== "" && (this.fresh.has(id) || this.host.got().includes(id)); }
+  get count(): number { return STAMPS.reduce((sum, stamp) => sum + Number(this.has(stamp.id)), 0); }
+  get next(): Stamp | null { return STAMPS.find((stamp) => !this.has(stamp.id)) ?? null; }
 
   /** `seconds`: how long it went on since the last call. */
   did(id: string, seconds = 0): void {
     const stamp = STAMPS.find((one) => one.id === id);
-    if (!stamp || !this.owner || this.got.has(id)) return;
+    if (!stamp || !this.look() || this.has(id)) return;
     const sum = (this.secs.get(id) ?? 0) + seconds;
     this.secs.set(id, sum);
     if (sum < stamp.hold) return;
-    this.got.add(id);
-    try {
-      this.store().setItem(KEY + this.owner, JSON.stringify([...this.got]));
-    } catch {
-      // Private mode: it holds until the page is closed
-    }
-    this.stamped(stamp, this.got.size === STAMPS.length);
+    this.fresh.add(id);
+    this.host.add(id);
+    this.host.stamped(stamp, this.count === STAMPS.length);
   }
 }

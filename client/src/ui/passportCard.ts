@@ -16,7 +16,7 @@ export class PassportCard extends Sheet {
       const got = this.pass.has(stamp.id);
       return `<button type="button" class="pp-cell${got ? " got" : ""}${stamp === next ? " next" : ""}" data-act="go" data-id="${stamp.id}" style="--turn:${((i * 37) % 17) - 8}deg"${got ? ` aria-label="${escapeText(stamp.title)}, gestempelt"` : ""}><img src="/karten/${stamp.picture}.webp" alt="" loading="lazy"><b>${escapeText(stamp.title)}</b><span>${escapeText(stamp.text)}</span></button>`;
     };
-    this.fill("Entdeckerpass", false, `<p class="pp-sum">${next ? `<b>${this.pass.count} von ${STAMPS.length} Stempeln.</b> Jeder bringt ${STAMP_COINS} Taler, der volle Pass noch einmal ${FULL_COINS}. Tipp an, was du ausprobieren willst.` : "<b>Alle Stempel gesammelt.</b> Du kennst die ganze Insel."}</p><div class="pp-grid">${STAMPS.map(cell).join("")}</div>`);
+    this.fill("Entdeckerpass", false, `<p class="pp-sum">${next ? `<b>${this.pass.count} von ${STAMPS.length} Stempeln in dieser Stadt.</b> Jeder bringt ${STAMP_COINS} Taler, der volle Pass noch einmal ${FULL_COINS}. Tipp an, was du ausprobieren willst.` : "<b>Alle Stempel gesammelt.</b> Du kennst diese Stadt in- und auswendig."}</p><div class="pp-grid">${STAMPS.map(cell).join("")}</div>`);
     this.reveal();
   }
 

@@ -4,6 +4,7 @@
  * alle Farbvarianten eines Körpers teilen sich Position und Normalen. Körper: `crowdBody.ts`.
  */
 import * as THREE from "three";
+import { armStep, legStep } from "./gait.ts";
 import { CROWD, crowdJoints, crowdScale, type CrowdBody as Body, type CrowdJoints, type CrowdPalette as Palette } from "./crowdBody.ts";
 import { mergeShapes } from "./figureShapes.ts";
 import { VISITOR_POSE_KEYS, type RoleLookKey } from "./visitorModels.ts";
@@ -95,6 +96,8 @@ export interface Limb {
   bend: number;
   /** Seitliches Abspreizen nach außen. */
   out?: number;
+  /** Neigung des Fußes zum Boden, + Ferse hoch. */
+  foot?: number;
 }
 
 export interface FigurePose {
@@ -102,6 +105,8 @@ export interface FigurePose {
   arms: [Limb, Limb];
   lean: number;
   lift: number;
+  /** Becken dreht mit dem Schritt, der Oberkörper dagegen. */
+  twist?: number;
   work?: boolean;
 }
 
@@ -131,10 +136,16 @@ function poseFor(key: string): FigurePose {
   }
   if (name === "walk" || name === "run") {
     const t = (i / 6) * Math.PI * 2;
-    const run = name === "run";
-    const leg = (p: number): Limb => ({ a: Math.sin(t + p) * (run ? 0.85 : 0.46), bend: (run ? 0.35 : 0.06) + Math.max(0, Math.cos(t + p)) * (run ? 1.25 : 0.7) });
-    const arm = (p: number): Limb => ({ a: -Math.sin(t + p) * (run ? 1.05 : 0.64), bend: run ? 1.45 : 0.5, out: 0.16 });
-    return { legs: [leg(0), leg(Math.PI)], arms: [arm(0), arm(Math.PI)], lean: run ? 0.22 : 0.05 + Math.sin(t) * 0.045, lift: Math.abs(Math.sin(t)) * (run ? 0.08 : 0.05) };
+    const run = name === "run" ? 1 : 0;
+    const leg = (p: number): Limb => {
+      const step = legStep(t + p, run);
+      return { a: step.hip, bend: step.knee, foot: step.foot };
+    };
+    const arm = (p: number): Limb => {
+      const step = armStep(t + p, run);
+      return { a: step.swing, bend: step.bend, out: 0.14 };
+    };
+    return { legs: [leg(0), leg(Math.PI)], arms: [arm(0), arm(Math.PI)], lean: run ? 0.22 : 0.05, lift: run * Math.sin(t) ** 2 * 0.07, twist: Math.sin(t) * (run ? 0.17 : 0.1) };
   }
   if (name === "work") {
     const swing = [1, 0.55, 0, 0.45][i]!;
@@ -175,10 +186,12 @@ function jointMatrices(body: Body, pose: FigurePose): THREE.Matrix4[] {
   const move = (x: number, y: number, z: number): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(x, y, z);
   const tilt = (a: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationX(a);
   const seated = pose.legs[0].a > 1.2;
-  const seat = move(0, hip, 0);
-  const trunk = seat.clone().multiply(tilt(pose.lean));
-  const head = trunk.clone().multiply(move(0, CROWD.headY + (k.head - 0.86) * 0.16, 0)).multiply(tilt(-pose.lean * 0.7));
-  const skirt = seat.clone();
+  const turn = (a: number): THREE.Matrix4 => new THREE.Matrix4().makeRotationY(a);
+  const twist = pose.twist ?? 0;
+  const seat = move(0, hip, 0).multiply(turn(twist));
+  const trunk = move(0, hip, 0).multiply(turn(-twist * 1.1)).multiply(tilt(pose.lean));
+  const head = trunk.clone().multiply(move(0, CROWD.headY + (k.head - 0.86) * 0.16, 0)).multiply(tilt(-pose.lean * 0.7)).multiply(turn(twist * 1.1));
+  const skirt = move(0, hip, 0);
   // Im Sitzen liegt der Rock auf den Oberschenkeln
   if (seated) skirt.multiply(move(0, 0.03, 0.1)).multiply(new THREE.Matrix4().makeScale(1, 0.42, 1.25));
   // Weite Schritte nehmen den Saum mit, sonst stehen die Beine durch den Stoff
@@ -191,7 +204,7 @@ function jointMatrices(body: Body, pose: FigurePose): THREE.Matrix4[] {
     const upperLeg = move(side * CROWD.hipX * w, hip, 0).multiply(tilt(-l.a));
     const lowerLeg = upperLeg.clone().multiply(move(0, -thigh, 0)).multiply(tilt(l.bend));
     const ankle = new THREE.Vector3(0, -shin, 0).applyMatrix4(lowerLeg);
-    const foot = move(ankle.x, ankle.y, ankle.z).multiply(new THREE.Matrix4().makeRotationY(side * 0.12)).multiply(tilt(-(l.a - l.bend) * (seated ? 0 : 0.42)));
+    const foot = move(ankle.x, ankle.y, ankle.z).multiply(new THREE.Matrix4().makeRotationY(side * 0.12)).multiply(tilt(l.foot ?? -(l.a - l.bend) * (seated ? 0 : 0.42)));
     const a = pose.arms[n];
     const upperArm = trunk.clone().multiply(move(side * CROWD.shoulderX * w, CROWD.shoulderY, 0)).multiply(tilt(-a.a)).multiply(new THREE.Matrix4().makeRotationZ(side * (a.out ?? 0)));
     const lowerArm = upperArm.clone().multiply(move(0, -CROWD.upper * k.arms, 0)).multiply(tilt(-a.bend));

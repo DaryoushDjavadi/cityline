@@ -431,9 +431,10 @@ export function bakeFigure(root: THREE.Object3D): THREE.BufferGeometry {
     if (!mesh.isMesh || !mesh.visible) return;
     const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
     source.applyMatrix4(mesh.matrixWorld);
-    if (!source.getAttribute("normal")) source.computeVertexNormals();
-    const count = source.getAttribute("position").count;
     const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    // Flat faces stay flat under a shared smooth material
+    if (material.flatShading || !source.getAttribute("normal")) source.computeVertexNormals();
+    const count = source.getAttribute("position").count;
     tint.copy(material.color ?? new THREE.Color(0xffffff));
     const own = material.vertexColors ? source.getAttribute("color") : undefined;
     const colors = new Float32Array(count * 3);

@@ -2,7 +2,8 @@
 import * as THREE from "three";
 import { AVATAR_SKINS, avatarBackdrop, renderAvatarPortraitSvg, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { onHead } from "./figureShapes.ts";
-import { buildAvatarRig, disposeObjectTree, type AvatarView } from "./avatarBuilder.ts";
+import { armStep, legStep } from "./gait.ts";
+import { RIDER_JOINTS, buildAvatarRig, disposeObjectTree, type AvatarView } from "./avatarBuilder.ts";
 
 export type AvatarMove = "wave" | "hop" | "spin" | "look" | "nod" | "cheer" | "run"
   | "wink" | "tongue" | "pout" | "cheeks" | "chin" | "shake" | "comb" | "tug" | "shrug" | "flex" | "hitch" | "shoes" | "tap" | "glasses" | "hat" | "scarf" | "behind" | "stretch" | "dance";
@@ -432,10 +433,10 @@ export class AvatarPreviewStage {
     rig.rotation.y = turn;
     // Knees bend and the hips come down by the same amount, so the feet stay on the disc
     const knee = Math.min(1, crouch) * 0.55;
-    const drop = 0.48 * (1 - Math.cos(knee));
+    const drop = (RIDER_JOINTS.thigh + RIDER_JOINTS.shin) * (1 - Math.cos(knee));
     rig.position.set(away * Math.cos(this.yaw), lift, away * Math.sin(this.yaw));
     this.shadow.position.set(rig.position.x, away > 0.5 ? -0.13 : 0.003, rig.position.z);
-    j.hips!.position.y = 0.6 - drop;
+    j.hips!.position.y = RIDER_JOINTS.rest - drop;
     j.hips!.rotation.y = Math.sin(t * 0.55) * 0.035;
     j.spine!.rotation.set(0.012 * breath + knee * 0.25, -Math.sin(t * 0.55) * 0.02, Math.sin(t * 0.8) * 0.012);
     j.head!.rotation.set(headX + this.glance.pitch - breath * 0.008, this.glance.yaw, headZ + Math.sin(t * 0.6) * 0.015);
@@ -447,13 +448,13 @@ export class AvatarPreviewStage {
       j[`${side}Ankle`]!.rotation.set(-knee, 0, -s * 0.035);
       if (run === 0) continue;
       const step = t * 11 + (s === 1 ? 0 : Math.PI);
-      const swing = Math.sin(step) * 0.85;
-      const back = 0.35 + Math.max(0, Math.cos(step)) * 1.2;
-      j[`${side}Leg`]!.rotation.x = -swing * run;
-      j[`${side}Knee`]!.rotation.x = back * run;
-      j[`${side}Ankle`]!.rotation.x = (swing - back) * 0.4 * run;
-      j[`${side}Arm`]!.rotation.x = swing * 1.1 * run;
-      j[`${side}Elbow`]!.rotation.x = -0.26 - 1.2 * run;
+      const leg = legStep(step, 1, run);
+      const swing = armStep(step, 1, run);
+      j[`${side}Leg`]!.rotation.x = -leg.hip;
+      j[`${side}Knee`]!.rotation.x = leg.knee;
+      j[`${side}Ankle`]!.rotation.x = leg.ankle;
+      j[`${side}Arm`]!.rotation.x = -swing.swing;
+      j[`${side}Elbow`]!.rotation.x = -swing.bend;
     }
     if (run > 0) j.spine!.rotation.x += 0.2 * run;
     if (act.on > 0) {

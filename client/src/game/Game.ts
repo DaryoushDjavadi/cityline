@@ -1177,11 +1177,16 @@ export class Game {
     take: () => this.unpackGift(),
     closed: (giftLeft) => { if (giftLeft) this.bell.add({ key: "gift", icon: "gift", title: "Dein Tagesgeschenk wartet", text: "Antippen und auspacken", open: () => this.greet(true) }); },
   });
-  private readonly pass: Passport = new Passport(() => localStorage, (stamp, full) => {
-    const coins = wallet.earn("goal", STAMP_COINS) + (full ? wallet.earn("rank", FULL_COINS) : 0);
-    showStamp(stamp, this.pass.count, full, coins);
-    this.paintPass();
-    this.bell.add({ icon: "good", title: `Stempel: ${stamp.title}`, text: `${this.pass.count} von ${STAMPS.length} im Entdeckerpass`, open: () => this.passCard.show() });
+  private readonly pass: Passport = new Passport({
+    key: () => (this.playing && this.profileId ? `${this.profileId}|${this.mode === "multi" ? this.room : this.activeCityId ?? ""}|${this.levelId}` : ""),
+    got: () => this.city.progress?.passes?.find((pass) => pass.who === this.profileId)?.got ?? [],
+    add: (id) => void this.applyLocal({ type: "stamp", who: this.profileId!, id }, true),
+    stamped: (stamp, full) => {
+      const coins = wallet.earn("goal", STAMP_COINS) + (full ? wallet.earn("rank", FULL_COINS) : 0);
+      showStamp(stamp, this.pass.count, full, coins);
+      this.paintPass();
+      this.bell.add({ icon: "good", title: `Stempel: ${stamp.title}`, text: `${this.pass.count} von ${STAMPS.length} im Entdeckerpass`, open: () => this.passCard.show() });
+    },
   });
   private readonly callLayer = new CallLayer();
   private readonly duty: Duty = new Duty({
@@ -1218,13 +1223,17 @@ export class Game {
   private tourCover: (() => void) | null = null;
   private callEnd = 0;
   private fledAt = -1e9;
+  private passShown = -1;
   /** The passport's own button beside the picture, until it is full. */
   private paintPass(): void {
     const chip = document.querySelector<HTMLElement>("#pass-chip");
     if (!chip) return;
-    chip.hidden = !this.pass.next;
-    chip.querySelector("b")!.textContent = `${this.pass.count}/${STAMPS.length}`;
-    chip.setAttribute("aria-label", `Entdeckerpass, ${this.pass.count} von ${STAMPS.length} Stempeln`);
+    const { count } = this.pass;
+    if (count === this.passShown) return;
+    this.passShown = count;
+    chip.hidden = count === STAMPS.length;
+    chip.querySelector("b")!.textContent = `${count}/${STAMPS.length}`;
+    chip.setAttribute("aria-label", `Entdeckerpass, ${count} von ${STAMPS.length} Stempeln`);
   }
   private readonly passCard = new PassportCard(this.pass, (id) => this.tryOut(id));
   private passAt = 0;
@@ -9757,8 +9766,6 @@ export class Game {
 
   private applyProfile(profile: PlayerProfile): void {
     this.profileId = profile.id;
-    this.pass.use(profile.id);
-    this.paintPass();
     wallet.use(profile.id, { send: (id, body) => this.cloud.wallet(id, body) });
     this.hud.setPlayerName(profile.name);
     this.hud.setLobby(true);
@@ -11285,7 +11292,9 @@ export class Game {
     const now = performance.now();
     const dt = Math.min(1.5, (now - this.passAt) / 1000);
     this.passAt = now;
-    if (!this.playing || this.pass.count >= STAMPS.length || this.replay.active) return;
+    if (!this.playing) return;
+    this.paintPass();
+    if (!this.pass.next || this.replay.active) return;
     const doing: [string, boolean][] = [
       ["walk", this.walk.active],
       ["car", this.landRide.active && this.landRide.body.kind === "car"],

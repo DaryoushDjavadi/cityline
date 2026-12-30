@@ -261,6 +261,7 @@ const NO_CELLS: ReadonlySet<number> = new Set();
 
 export class CityIncidentLayer {
   readonly group = new THREE.Group();
+  private readonly people = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86 });
   private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 });
   private readonly policeCarGeo = buildPoliceCarGeometry();
   private readonly coneGeo = buildConeGeometry();
@@ -450,14 +451,14 @@ export class CityIncidentLayer {
 
     // Two elaborated animated responders stepping out on scene:
     // 1) Police officer directing traffic with paddle (Kelle)
-    const officer = buildAnimatedResponder("police", this.mat);
+    const officer = buildAnimatedResponder("police", this.people);
     officer.root.position.set(1.65, 0, 1.35);
     officer.root.rotation.y = -Math.PI * 0.35;
     officer.root.visible = false;
     group.add(officer.root);
 
     // 2) Emergency helper in hi-vis vest & helmet securing/inspecting the crash site
-    const helper = buildAnimatedResponder("responder", this.mat);
+    const helper = buildAnimatedResponder("responder", this.people);
     helper.root.position.set(-1.75, 0, -0.35);
     helper.root.rotation.y = Math.PI * 0.45;
     helper.root.visible = false;
@@ -676,6 +677,7 @@ export class CityIncidentLayer {
 
   dispose(): void {
     this.mat.dispose();
+    this.people.dispose();
     this.policeCarGeo.dispose();
     this.coneGeo.dispose();
     this.hazardMat.dispose();

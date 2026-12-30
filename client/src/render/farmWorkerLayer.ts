@@ -72,7 +72,7 @@ export class FarmWorkerLayer {
   private time = 0;
 
   constructor() {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.04 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.04 });
     this.fallbackMesh = new THREE.InstancedMesh(buildFallbackFarmerGeometry(), mat, MAX_FARMERS);
     this.fallbackMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FARMERS * 3), 3);
     this.fallbackMesh.count = 0;
@@ -93,7 +93,7 @@ export class FarmWorkerLayer {
 
   refreshExternalModels(): void {
     if (this.extReady || !externalPeopleReady()) return;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.04 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.65, metalness: 0.04 });
     let built = 0;
     for (const roleKey of FARMER_ROLE_KEYS) {
       for (const pose of FARMER_POSES) {

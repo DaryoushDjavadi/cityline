@@ -1054,7 +1054,7 @@ export class CityRenderer {
       this.scene.add(instances);
     }
     this.people = mesh(new THREE.CapsuleGeometry(0.28, 0.85, 3, 6), lit, 8);
-    const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04 });
+    const personMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.62, metalness: 0.04 });
     const personCap = 192;
     for (const model of buildPersonModels()) {
       const bodies = new THREE.InstancedMesh(model.body, personMat, personCap);

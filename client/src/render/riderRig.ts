@@ -172,7 +172,7 @@ export function solveLimb(
 
 /** How far the hips turn towards the nose for a push (radians). */
 const STRIDE_TURN = 1.12;
-const REST_HIP = RIDER_JOINTS.hipsY;
+const REST_HIP = RIDER_JOINTS.rest;
 const LEG = RIDER_JOINTS.thigh + RIDER_JOINTS.shin;
 
 export class RiderAnimator {
@@ -698,6 +698,8 @@ export function poseSitting(avatar: THREE.Object3D, pose: SittingPose): void {
   const u = avatar.userData as Record<string, THREE.Object3D>;
   const hips = u.hips!;
   const spine = u.spine!;
+  // Seats, saddles and handlebars are measured from here
+  hips.position.y = J.hipsY;
   hips.rotation.set(pose.bend * 0.3, 0, 0);
   spine.rotation.set(pose.bend * 0.7, 0, 0);
   u.head!.rotation.set(-pose.bend * 0.8, 0, 0);

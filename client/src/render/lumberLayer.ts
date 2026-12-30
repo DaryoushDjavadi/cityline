@@ -174,7 +174,7 @@ export class LumberLayer {
 
   constructor(scene: THREE.Scene) {
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
-    const vcolMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04 });
+    const vcolMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.82, metalness: 0.04 });
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xd8e0e6, roughness: 0.35, metalness: 0.65 });
 
     const make = (geo: THREE.BufferGeometry, material: THREE.Material, cap: number): THREE.InstancedMesh => {
@@ -202,7 +202,7 @@ export class LumberLayer {
 
   refreshExternalModels(): void {
     if (this.extReady || !externalPeopleReady()) return;
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0.04 });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.65, metalness: 0.04 });
     const roleKeys: readonly RoleLookKey[] = ["lumber0", "lumber1", "lumber2"];
     const poses = ["idle0", "walk0", "walk1", "walk2", "walk3", "walk4", "walk5", "work0", "work1", "work2", "work3"] as const;
     let built = 0;

@@ -56,8 +56,8 @@ function buildActor(look: number, surf: boolean): Actor {
 /** Lying on the board and standing on it are two places of the same figure. */
 function layDown(actor: Actor, stand: number): void {
   if (!actor.surf) return;
-  actor.avatar.position.set(0, lerp(0.24, 0.09, stand), lerp(-0.48, -0.1, stand));
-  actor.avatar.rotation.set(lerp(Math.PI * 0.44, 0, stand), lerp(0, -Math.PI / 2, stand), 0);
+  actor.avatar.position.set(0, lerp(0.075, 0.09, stand), lerp(-0.56, -0.1, stand));
+  actor.avatar.rotation.set(lerp(Math.PI * 0.47, 0, stand), lerp(0, -Math.PI / 2, stand), 0);
 }
 
 const frozen = new Map<string, THREE.BufferGeometry>();
