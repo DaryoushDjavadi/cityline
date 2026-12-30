@@ -10,12 +10,15 @@ import { disposeObject3D } from "../render/dispose3d.ts";
 import { PointPool, SURF_WATER_Y, type SurfWavesLayer } from "../render/surfWaves.ts";
 import { CRAFT_SIZE, WaterCraft, waterWind } from "../render/waterCraft.ts";
 import { defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
+import { BoardStick, type BoardPop } from "./boardStick.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { PadStick } from "./padStick.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { RideViews } from "./rideViews.ts";
 import { SkateCombo } from "./skateCombo.ts";
 import { sportGoals } from "./sportGoals.ts";
+import { WakeCourse, planWakeCourse, type WakeContact } from "./wakeCourse.ts";
+import { findOpenWaterLoop } from "./wakeboardBoat.ts";
 import { WATER_KINDS, WaterBody, windCourse, wrapTurn, type WaterEvent, type WaterInput, type WaterKind, type WaterWorld } from "./waterPhysics.ts";
 
 export interface WaterRideStart {
@@ -27,6 +30,8 @@ export interface WaterRideStart {
   at: { x: number; z: number; yaw: number };
   /** 0 day … 1 night, for foam and drops. */
   night: () => number;
+  /** Wakeboard obstacles built in the city, drawn by the map. */
+  park?: () => WakeCourse | null;
   onStop: (x: number, z: number) => void;
 }
 
@@ -35,12 +40,17 @@ const TRAIL = 34;
 const TRAIL_GAP = 1.2;
 const COLS = 5;
 const FOAM = [0, 0.62, 0.26, 0.62, 0] as const;
+const EMPTY_BOATS: readonly { x: number; z: number }[] = [];
 
 /** The sea with its swell, and where one may go: open water, not into land, rocks or bridges. */
 class Sea implements WaterWorld {
   readonly wind = waterWind;
   time = 0;
-  constructor(readonly city: CityState, private readonly surf: SurfWavesLayer) {}
+  constructor(
+    readonly city: CityState,
+    private readonly surf: SurfWavesLayer,
+    private readonly obstacleAt?: (x: number, z: number) => WakeContact | null,
+  ) {}
 
   height(x: number, z: number): number {
     return SURF_WATER_Y + this.surf.liftAt(x, z) + 0.05 * Math.sin(x * 0.11 + this.time * 1.4) + 0.04 * Math.cos(z * 0.13 - this.time);
@@ -55,6 +65,10 @@ class Sea implements WaterWorld {
 
   free(x: number, z: number): boolean {
     return this.wet(x, z) && this.wet(x + 1.6, z) && this.wet(x - 1.6, z) && this.wet(x, z + 1.6) && this.wet(x, z - 1.6) && !rockAt(this.city, x, z, 1.6);
+  }
+
+  contact(x: number, z: number): WakeContact | null {
+    return this.obstacleAt?.(x, z) ?? null;
   }
 }
 
@@ -76,6 +90,7 @@ export class WaterRide {
   private opts: WaterRideStart | null = null;
   private sea: Sea | null = null;
   private craft: WaterCraft | null = null;
+  private course: WakeCourse | null = null;
   private readonly spray = new PointPool(420, 0.27, 0.75, 8.5, 0.5);
   private readonly foam = foamStrip();
   private readonly trail = new Float32Array(TRAIL * 2);
@@ -84,8 +99,12 @@ export class WaterRide {
   private readonly keys = new Set<string>();
   private readonly held = new Set<string>();
   private stick: PadStick | null = null;
+  private kiteStick: PadStick | null = null;
+  private readonly boardStick = new BoardStick();
+  private pendingPop: BoardPop | null = null;
   private script: Partial<WaterInput> | null = null;
-  private pad = { x: 0, y: 0, jump: false, grab: false, was: 0 };
+  private pad = { x: 0, y: 0, rx: 0, ry: 0, jump: false, grab: false, was: 0 };
+  private readonly inputBuf: WaterInput = { steer: 0, gas: 0, jump: false, grab: false, kiteX: 0, kiteY: 0, pop: 0, nollie: false };
   private readonly views = new RideViews<View>("cityline-water-cam", [
     { id: "hinten", name: "Hinten" },
     { id: "tief", name: "Tief" },
@@ -113,7 +132,23 @@ export class WaterRide {
     if (this.active) this.stop(false);
     this.active = true;
     this.opts = opts;
-    this.sea = new Sea(opts.city, opts.surf);
+    this.course = null;
+    if (kind === "kite") {
+      const existing = opts.park?.()?.obstacles;
+      if (!existing || existing.length === 0) {
+        const loop = findOpenWaterLoop(opts.city, -1, opts.at);
+        const planned = planWakeCourse(opts.city, loop, 13.5);
+        if (planned.length > 0) {
+          this.course = new WakeCourse(planned);
+          opts.scene.add(this.course.group);
+        }
+      }
+    }
+    this.sea = new Sea(
+      opts.city,
+      opts.surf,
+      kind === "kite" ? (x, z) => this.course?.contact(x, z) ?? this.opts?.park?.()?.contact(x, z) ?? null : undefined,
+    );
     this.body = new WaterBody(kind);
     this.start = opts.at;
     this.body.place(opts.at.x, opts.at.z, opts.at.yaw, this.sea);
@@ -122,6 +157,8 @@ export class WaterRide {
     this.combo.best = 0;
     this.keys.clear();
     this.held.clear();
+    this.boardStick.reset();
+    this.pendingPop = null;
     this.script = null;
     this.camInit = false;
     this.trailCount = 0;
@@ -147,6 +184,11 @@ export class WaterRide {
     this.hud?.remove();
     this.hud = null;
     this.stick = null;
+    this.kiteStick = null;
+    this.boardStick.reset();
+    this.pendingPop = null;
+    this.course?.dispose();
+    this.course = null;
     sportGoals.end();
     updateSurfAudio(null);
     const scene = this.opts!.scene;
@@ -163,9 +205,27 @@ export class WaterRide {
     this.script = input;
   }
 
+  /** Obstacles currently available to ride while kitesurfing. */
+  get obstacles() {
+    return this.course?.obstacles ?? this.opts?.park?.()?.obstacles ?? [];
+  }
+
   get pose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: WaterKind } {
     const b = this.body;
-    return { x: b.x, y: b.y, z: b.z, yaw: wrapTurn(b.yaw + b.spin), pitch: wrapTurn(b.pitch + b.flip), roll: b.roll, speed: b.speed, trick: b.mode === "crash" ? "STURZ" : this.grabbing ? "Grab" : "", grinding: false, airborne: b.mode === "air", lookSeed: 1, gear: b.kind };
+    return {
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      yaw: wrapTurn(b.yaw + b.spin),
+      pitch: wrapTurn(b.pitch + b.flip),
+      roll: b.roll,
+      speed: b.speed,
+      trick: b.mode === "crash" ? "STURZ" : b.grinding ? b.grindMoves.name || "Grind" : this.grabbing ? "Grab" : "",
+      grinding: b.grinding,
+      airborne: b.mode === "air",
+      lookSeed: 1,
+      gear: b.kind,
+    };
   }
 
   private get grabbing(): boolean {
@@ -181,10 +241,11 @@ export class WaterRide {
     this.readPad();
     const input = this.input();
     b.step(dt, input, sea);
+    this.course?.update(dt, b.x, b.z, EMPTY_BOATS);
     for (const e of b.events) this.onEvent(e);
     b.events.length = 0;
     const length = this.combo.factor;
-    const won = this.combo.step(dt, b.mode === "air");
+    const won = this.combo.step(dt, b.mode === "air" || b.grinding);
     if (won > 0) {
       sportGoals.landed();
       sportGoals.hit("combo", won);
@@ -206,13 +267,26 @@ export class WaterRide {
     craft.root.position.set(b.x, b.y, b.z);
     craft.root.rotation.set(b.pitch + b.flip, b.yaw + b.spin, b.roll, "YXZ");
     craft.root.updateMatrixWorld();
-    craft.update(dt, { yaw: b.yaw + b.spin, speed: b.speed, airborne: b.mode === "air", crash: b.mode === "crash" ? Math.max(0.001, 1 - b.crashTime / b.crashAll) : 0, grab: input.grab && b.mode === "air", steer: input.steer, load: b.load, vy: b.vy });
+    craft.update(dt, {
+      yaw: b.yaw + b.spin,
+      speed: b.speed,
+      airborne: b.mode === "air",
+      crash: b.mode === "crash" ? Math.max(0.001, 1 - b.crashTime / b.crashAll) : 0,
+      grab: input.grab && b.mode === "air",
+      steer: input.steer,
+      load: b.load,
+      vy: b.vy,
+      kiteX: b.kiteX,
+      kiteY: b.kiteY,
+      grinding: b.grinding,
+      across: b.boardTurn.angle,
+    });
     this.wake(dt, input);
     this.spray.update(dt);
     this.moveCamera(dt);
     this.paintHud(dt);
     const speed = Math.min(1, b.speed / 20);
-    const wet = b.mode === "water";
+    const wet = b.mode === "water" && !b.onDeck;
     if (b.kind === "jetski") {
       // Out of the water the motor revs up
       loopSound("jetski", 0.55 + speed * 0.45, wet ? speed : Math.min(1, speed + 0.3));
@@ -224,7 +298,7 @@ export class WaterRide {
         playSound("dolphin", 0.9);
       }
     }
-    if (b.kind !== "jetski") updateSurfAudio({ speed, carve: b.mode === "water" ? Math.abs(input.steer) * speed : 0, waveEnergy: 0.25, paddling: false });
+    if (b.kind !== "jetski") updateSurfAudio({ speed, carve: wet ? Math.abs(input.steer) * speed : 0, waveEnergy: 0.25, paddling: false });
   }
 
   private onEvent(e: WaterEvent): void {
@@ -232,6 +306,12 @@ export class WaterRide {
     if (e.type === "jump") {
       this.buzz(12);
       if (b.kind !== "sail") playSfx("whoosh");
+    } else if (e.type === "grindStart") {
+      playSfx("click");
+      this.buzz(10);
+    } else if (e.type === "grind") {
+      this.say(e.name.toUpperCase(), "good", 0.9);
+      if (e.bonus > 0) playSfx("click");
     } else if (e.type === "splash") {
       playSfx("splash");
       const n = Math.round(16 + e.hard * 26);
@@ -243,8 +323,16 @@ export class WaterRide {
     } else if (e.type === "trick") {
       this.combo.add(e.name, e.points);
       sportGoals.tried(e.name);
-      sportGoals.hit(/flip/.test(e.name) ? "flip" : /^\d+$/.test(e.name) ? "spin" : /prung/.test(e.name) ? "jump" : e.name === "Wellenritt" ? "wave" : /^(Wende|Halse)$/.test(e.name) ? "tack" : "grab");
-      if (/prung/.test(e.name)) sportGoals.hit("height", b.peak);
+      sportGoals.hit(
+        /flip/.test(e.name) ? "flip"
+          : /^d+$/.test(e.name) ? "spin"
+          : /prung|Kicker|Nollie/.test(e.name) ? "jump"
+          : /Grind|slide|press|50-50/i.test(e.name) ? "slide"
+          : e.name === "Wellenritt" ? "wave"
+          : /^(Wende|Halse)$/.test(e.name) ? "tack"
+          : "grab",
+      );
+      if (/prung|Kicker/.test(e.name)) sportGoals.hit("height", b.peak);
     } else if (e.type === "land") this.buzz(e.clean ? 15 : 35);
     else if (e.type === "bail") {
       const lost = this.combo.drop();
@@ -260,10 +348,13 @@ export class WaterRide {
   /** White water behind the craft, and drops to the outside of a turn. */
   private wake(dt: number, input: WaterInput): void {
     const b = this.body;
-    const wet = b.mode === "water";
+    const wet = b.mode === "water" && !b.onDeck;
     const fx = Math.sin(b.yaw);
     const fz = Math.cos(b.yaw);
     const back = b.kind === "sail" ? 2.1 : b.kind === "kite" ? 0.7 : 1.5;
+    if (b.grinding && Math.random() < 0.6) {
+      this.spray.emit(b.x, b.y + 0.08, b.z, (Math.random() - 0.5) * 2.4, 1.2 + Math.random() * 1.1, (Math.random() - 0.5) * 2.4, 0.5);
+    }
     if (wet && b.speed > 5) {
       const want = dt * (b.kind === "jetski" ? 46 : b.kind === "sail" ? 10 : 22) * Math.min(1, b.speed / 14);
       for (let n = Math.floor(want + Math.random()); n > 0; n -= 1) {
@@ -309,29 +400,63 @@ export class WaterRide {
   // ---------------------------------------------------------------- input
 
   private input(): WaterInput {
-    if (this.script) return { steer: 0, gas: 0, jump: false, grab: false, ...this.script };
+    const out = this.inputBuf;
+    if (this.script) {
+      out.steer = this.script.steer ?? 0;
+      out.gas = this.script.gas ?? 0;
+      out.jump = this.script.jump ?? false;
+      out.grab = this.script.grab ?? false;
+      out.kiteX = this.script.kiteX ?? 0;
+      out.kiteY = this.script.kiteY ?? 0;
+      out.pop = this.script.pop ?? 0;
+      out.nollie = this.script.nollie ?? false;
+      return out;
+    }
     const k = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
     const s = this.stick;
+    const ks = this.kiteStick;
     const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
-    return {
-      steer: clamp(k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft") + (s && Math.abs(s.x) > 0.12 ? s.x : 0) + this.pad.x),
-      gas: clamp(k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown") + (s && Math.abs(s.y) > 0.12 ? s.y * 1.25 : 0) + this.pad.y),
-      jump: this.keys.has("Space") || this.held.has("jump") || this.pad.jump,
-      grab: this.keys.has("KeyE") || this.held.has("grab") || this.pad.grab,
-    };
+    out.steer = clamp(k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft") + (s && Math.abs(s.x) > 0.12 ? s.x : 0) + this.pad.x);
+    out.gas = clamp(k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown") + (s && Math.abs(s.y) > 0.12 ? s.y * 1.25 : 0) + this.pad.y);
+    out.jump = this.keys.has("Space") || this.held.has("jump") || this.pad.jump;
+    out.grab = this.keys.has("KeyE") || this.held.has("grab") || this.pad.grab;
+    if (this.body.kind === "kite") {
+      out.kiteX = clamp(k("KeyL") - k("KeyJ") + (ks && Math.abs(ks.x) > 0.1 ? ks.x : 0) + this.pad.rx);
+      out.kiteY = clamp(k("KeyI") - k("KeyK") + (ks && Math.abs(ks.y) > 0.1 ? ks.y : 0) + this.pad.ry);
+      if (this.pendingPop) {
+        out.pop = this.pendingPop.power;
+        out.nollie = this.pendingPop.nollie;
+        this.pendingPop = null;
+      } else {
+        out.pop = 0;
+        out.nollie = false;
+      }
+    } else {
+      out.kiteX = 0;
+      out.kiteY = 0;
+      out.pop = 0;
+      out.nollie = false;
+    }
+    return out;
   }
 
   private readPad(): void {
     const p = (navigator.getGamepads?.() ?? []).find((g) => g?.connected && g.axes.length >= 2);
     if (!p) {
-      this.pad.x = this.pad.y = 0;
+      this.pad.x = this.pad.y = this.pad.rx = this.pad.ry = 0;
       this.pad.jump = this.pad.grab = false;
       return;
     }
-    const axis = (i: number): number => (Math.abs(p.axes[i]!) > 0.15 ? p.axes[i]! : 0);
+    const axis = (i: number): number => (i < p.axes.length && Math.abs(p.axes[i]!) > 0.15 ? p.axes[i]! : 0);
     const on = (i: number): boolean => Boolean(p.buttons[i]?.pressed);
     this.pad.x = axis(0);
     this.pad.y = -axis(1) || (p.buttons[7]?.value ?? 0) - (p.buttons[6]?.value ?? 0);
+    this.pad.rx = axis(2);
+    this.pad.ry = -axis(3);
+    if (this.body.kind === "kite" && (this.pad.rx !== 0 || this.pad.ry !== 0)) {
+      const pop = this.boardStick.move(this.pad.rx, this.pad.ry, performance.now() / 1000);
+      if (pop) this.pendingPop = pop;
+    }
     this.pad.jump = on(0);
     this.pad.grab = on(2) || on(3);
     const now = (on(8) ? 1 : 0) | (on(9) || on(13) ? 2 : 0) | (on(1) ? 4 : 0) | (on(12) ? 8 : 0);
@@ -345,13 +470,14 @@ export class WaterRide {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.ctrlKey || e.metaKey) return;
-    if (/^(Arrow|Space|Key[WASDECRT]$|Escape|Digit[1-5]$)/.test(e.code)) {
+    if (/^(Arrow|Space|Key[WASDECRTIJKLN]$|Escape|Digit[1-5]$)/.test(e.code)) {
       e.preventDefault();
       e.stopPropagation();
     }
     if (e.repeat) return;
     this.keys.add(e.code);
-    if (e.code === "KeyC") this.nextView();
+    if (e.code === "KeyN" && this.body.kind === "kite") this.pendingPop = { power: 0.75, nollie: true };
+    else if (e.code === "KeyC") this.nextView();
     else if (e.code === "KeyR") this.reset();
     else if (e.code === "KeyT") this.mark();
     else if (e.code === "Escape") this.stop(true);
@@ -392,6 +518,8 @@ export class WaterRide {
   reset(): void {
     this.combo.drop();
     this.body.place(this.start.x, this.start.z, this.start.yaw, this.sea!);
+    this.boardStick.reset();
+    this.pendingPop = null;
     this.trailCount = 0;
     this.camInit = false;
   }
@@ -463,11 +591,30 @@ export class WaterRide {
 
   private mountHud(): void {
     const kind = this.body.kind;
+    const kite = kind === "kite";
     const windy = WATER_KINDS[kind].wind;
     const jumps = kind !== "sail";
     const word = kind === "dolphin" ? "Tauchen" : "Sprung";
     const hud = document.createElement("div");
     hud.className = "skate-hud";
+    const pads = kite
+      ? `<div class="sk-pads">
+        <div class="sk-stick" data-r="stick" aria-label="Brett lenken, in der Luft Spin und Salto"><i></i><span class="t">Vor</span><span class="b">Bremse</span></div>
+        <div class="sk-right">
+          <div class="sk-holds"><button type="button" class="sk-hold" data-h="grab">Grab</button></div>
+          <div class="sk-stick sk-tricks" data-r="kiteStick" aria-label="Schirm steuern: links/rechts schwenken, runter für Zug, hoch schnippen für Ollie"><i></i><span class="t">Ollie</span><span class="l">Kite</span><span class="r">Kite</span><span class="b">Zug</span></div>
+        </div>
+      </div>`
+      : `<div class="sk-pads">
+        <div class="sk-stick" data-r="stick" aria-label="Lenken und Gas"><i></i><span class="t">${windy ? "Segel dicht" : "Gas"}</span><span class="b">Bremse</span></div>
+        <div class="sk-right">${jumps ? `
+          <button type="button" class="sk-hold" data-h="grab">Grab</button>
+          <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>` : ""}
+        </div>
+      </div>`;
+    const keys = kite
+      ? `<div class="sk-keys"><span><kbd>W A S D</kbd> Brett, in der Luft Spin &amp; Salto</span><span><kbd>I J K L</kbd> Schirm / Rail quer</span><span><kbd>Leertaste</kbd> Ollie</span><span><kbd>N</kbd> Nollie</span><span><kbd>E</kbd> Grab</span><span><kbd>C</kbd> Kamera</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span></div>`
+      : `<div class="sk-keys"><span><kbd>W A S D</kbd> fahren${jumps ? ", in der Luft drehen" : ""}</span>${jumps ? `<span><kbd>Leertaste</kbd> halten, loslassen: ${kind === "dolphin" ? "tauchen, springen" : "Sprung"}</span><span><kbd>E</kbd> Grab</span>` : ""}<span><kbd>C</kbd> Kamera</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span></div>`;
     hud.innerHTML = `
       <div class="sk-top">
         <div class="wr-left">
@@ -486,14 +633,8 @@ export class WaterRide {
         <p data-r="names"></p>
         <div class="sk-worth"><b data-r="base"></b><i data-r="factor"></i></div>
       </div>
-      <div class="sk-pads">
-        <div class="sk-stick" data-r="stick" aria-label="Lenken und Gas"><i></i><span class="t">${windy ? "Segel dicht" : "Gas"}</span><span class="b">Bremse</span></div>
-        <div class="sk-right">${jumps ? `
-          <button type="button" class="sk-hold" data-h="grab">Grab</button>
-          <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>` : ""}
-        </div>
-      </div>
-      <div class="sk-keys"><span><kbd>W A S D</kbd> fahren${jumps ? ", in der Luft drehen" : ""}</span>${jumps ? `<span><kbd>Leertaste</kbd> halten, loslassen: ${kind === "dolphin" ? "tauchen, springen" : "Sprung"}</span><span><kbd>E</kbd> Grab</span>` : ""}<span><kbd>C</kbd> Kamera</span><span><kbd>T</kbd> Start setzen</span><span><kbd>R</kbd> zum Start</span></div>`;
+      ${pads}
+      ${keys}`;
     document.body.append(hud);
     this.hud = hud;
     for (const key of Object.keys(this.el)) delete this.el[key];
@@ -512,6 +653,14 @@ export class WaterRide {
       for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(end, () => set(false));
     }
     this.stick = new PadStick(this.el.stick!, () => {});
+    this.kiteStick = this.el.kiteStick
+      ? new PadStick(this.el.kiteStick, () => {
+          const { x, y } = this.kiteStick ?? { x: 0, y: 0 };
+          if (x === 0 && y === 0) return this.boardStick.reset();
+          const pop = this.boardStick.move(x, y, performance.now() / 1000);
+          if (pop) this.pendingPop = pop;
+        })
+      : null;
     hud.addEventListener("contextmenu", (e) => e.preventDefault());
     sportGoals.begin("water", (design) => this.craft?.wear(design));
   }

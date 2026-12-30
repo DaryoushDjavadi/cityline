@@ -138,5 +138,120 @@ for (const kind of kinds) for (let i = 0; i < 12; i += 1) {
   }
   check(far < 40.001 && Number.isFinite(b.y), `${kind} bleibt im Wasser`);
 }
+
+// --- Kitesurf: two-joystick kite control & wakeboard obstacles ---
+import { wakeContact, type WakeObstacle } from "../client/src/walk/wakeCourse.ts";
+
+// 1. Kite power zone (kiteY < 0) vs zenith depower (kiteY > 0)
+{
+  const sea = flat();
+  const neutral = make("kite", sea);
+  const power = make("kite", sea);
+  const zenith = make("kite", sea);
+  run(neutral, sea, 6, { gas: 1, kiteY: 0 });
+  run(power, sea, 6, { gas: 1, kiteY: -1 });
+  run(zenith, sea, 6, { gas: 1, kiteY: 1 });
+  check(power.speed > neutral.speed * 1.05, `Kite in Powerzone schneller: ${power.speed.toFixed(1)} vs ${neutral.speed.toFixed(1)}`);
+  check(zenith.speed < neutral.speed * 0.85, `Kite im Zenit bremst/depowert: ${zenith.speed.toFixed(1)} vs ${neutral.speed.toFixed(1)}`);
+}
+
+// 2. Right-stick Ollie & Nollie pop + zenith hangtime
+{
+  const popHeight = (power: number, airKiteY: number, nollie = false): { top: number; time: number; events: WaterEvent[] } => {
+    const sea = flat();
+    const b = make("kite", sea);
+    run(b, sea, 4, { gas: 1 });
+    b.step(1 / 60, { ...none, gas: 1, pop: power, nollie }, sea);
+    const events = b.events.splice(0);
+    let top = 0;
+    let time = 0;
+    while (b.mode === "air" && time < 8) {
+      b.step(1 / 60, { ...none, kiteY: airKiteY }, sea);
+      events.push(...b.events.splice(0));
+      top = Math.max(top, b.y);
+      time += 1 / 60;
+    }
+    return { top, time, events };
+  };
+  const small = popHeight(0.35, 0);
+  const big = popHeight(1, 0);
+  const floaty = popHeight(1, 1);
+  const nollie = popHeight(0.75, 0, true);
+  check(big.top > small.top * 1.3, `Ollie aus den Knien höher: ${big.top.toFixed(1)} vs ${small.top.toFixed(1)}`);
+  check(floaty.time > big.time * 1.08 && floaty.top > big.top, `Schirm im Zenit gibt mehr Hangtime: ${floaty.time.toFixed(2)}s vs ${big.time.toFixed(2)}s`);
+  check(nollie.events.some((e) => e.type === "trick" && e.name === "Nollie"), "Nollie zählt als Trick");
+}
+
+// 3. Kitesurfer rides wakeboard kickers (kicker & big)
+{
+  const kicker: WakeObstacle = { kind: "kicker", x: 0, z: 32, yaw: 0, side: 1 };
+  const sea = flat({ contact: (x, z) => wakeContact([kicker], x, z) });
+  const b = make("kite", sea, 0);
+  run(b, sea, 2.2, { gas: 1 });
+  let top = 0;
+  let wentAir = false;
+  const events: WaterEvent[] = [];
+  for (let t = 0; t < 5; t += 1 / 60) {
+    b.step(1 / 60, { ...none, gas: 1 }, sea);
+    events.push(...b.events.splice(0));
+    if (b.mode === "air") wentAir = true;
+    top = Math.max(top, b.y);
+  }
+  check(wentAir && top > 3.2, `Kite springt über Wakeboard-Kicker: ${top.toFixed(1)} m`);
+  check(events.some((e) => e.type === "trick" && e.name === "Kicker"), `Kicker-Trick ausgelöst: ${names(events)}`);
+}
+
+// 4. Kitesurfer grinds wakeboard rails & sliders, turns board across with kiteX, pops off
+{
+  const rail: WakeObstacle = { kind: "slider", x: 0, z: 35, yaw: 0, side: 1 };
+  const sea = flat({ contact: (x, z) => wakeContact([rail], x, z) });
+  const b = make("kite", sea, 0);
+  let groundIt = false;
+  const events: WaterEvent[] = [];
+  for (let t = 0; t < 5; t += 1 / 60) {
+    const kiteX = b.grinding ? 1 : 0;
+    b.step(1 / 60, { ...none, gas: 1, kiteX }, sea);
+    events.push(...b.events.splice(0));
+    if (b.grinding) groundIt = true;
+  }
+  check(groundIt, "Kite grindet Wakeboard-Slider");
+  check(events.some((e) => e.type === "grindStart"), "grindStart ausgelöst");
+  check(events.some((e) => e.type === "grind" && /Boardslide|Lipslide/.test(e.name)), `Boardslide erkannt: ${events.filter((e) => e.type === "grind").map((e) => e.name).join(", ")}`);
+  check(events.some((e) => e.type === "trick" && e.points >= 100), `Grind-Punkte gutgeschrieben: ${names(events)}`);
+}
+
+// 5. Kitesurfer can grind a table from the opposite direction and ollie off the rail
+{
+  const table: WakeObstacle = { kind: "table", x: 0, z: -35, yaw: 0, side: 1 };
+  const sea = flat({ contact: (x, z) => wakeContact([table], x, z) });
+  const b = make("kite", sea, Math.PI);
+  let poppedOff = false;
+  let grindTime = 0;
+  for (let t = 0; t < 5; t += 1 / 60) {
+    const doPop = b.grinding && grindTime > 0.35 && !poppedOff;
+    if (b.grinding) grindTime += 1 / 60;
+    b.step(1 / 60, { ...none, gas: 1, pop: doPop ? 0.8 : 0 }, sea);
+    if (doPop && b.mode === "air") poppedOff = true;
+  }
+  check(grindTime > 0.3 && poppedOff, `Table aus Gegenrichtung gegrindet (${grindTime.toFixed(2)}s) & per Ollie abgesprungen`);
+}
+
+// 6. Kitesurfer can ollie onto a high rail and land directly into a grind
+{
+  const rail: WakeObstacle = { kind: "rail", x: 0, z: 48, yaw: 0, side: 1 };
+  const sea = flat({ contact: (x, z) => wakeContact([rail], x, z) });
+  const b = make("kite", sea, 0);
+  run(b, sea, 2.2, { gas: 1 });
+  let jumped = false;
+  let caughtRail = false;
+  for (let t = 0; t < 4; t += 1 / 60) {
+    const popNow = !jumped && b.z > 24 && b.mode === "water";
+    if (popNow) jumped = true;
+    b.step(1 / 60, { ...none, gas: 1, pop: popNow ? 0.45 : 0 }, sea);
+    if (jumped && b.grinding) caughtRail = true;
+  }
+  check(caughtRail, "Ollie auf ein Rail landet direkt im Grind");
+}
+
 console.log(`water-ride-tests: ${good} ok, ${bad} Fehler`);
 if (bad) process.exit(1);

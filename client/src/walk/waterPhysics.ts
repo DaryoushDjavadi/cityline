@@ -2,7 +2,10 @@
  * Riding on open water: jetski, dolphin, kite and sailing boat move by the same few rules, only the numbers differ.
  * No drawing here, so all of it can be tested. Heading as everywhere: 0 = +Z, +PI/2 = +X.
  */
+import { isKicker, WAKE_SHAPES, type WakeKind } from "../../../shared/src/index.ts";
+import { BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
 import { sportLevel } from "./sportLevel.ts";
+import { WAKE_REST } from "./wakeTrail.ts";
 export type WaterKind = "jetski" | "dolphin" | "kite" | "sail";
 
 export interface WaterInput {
@@ -13,6 +16,31 @@ export interface WaterInput {
   /** Held: load up (dolphin: dive). Let go: jump. */
   jump: boolean;
   grab: boolean;
+  /** Kite right stick X: -1 left … 1 right (steers kite in wind window; turns board across on rails). */
+  kiteX?: number;
+  /** Kite right stick Y: -1 down (power zone / knees) … 1 up (zenith / float). */
+  kiteY?: number;
+  /** One-shot Ollie/Nollie strength (0..1) from the right stick flick or N key. */
+  pop?: number;
+  /** True when the one-shot pop is a Nollie. */
+  nollie?: boolean;
+}
+
+export interface WaterObstacle {
+  kind: WakeKind;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export interface WaterObstacleContact {
+  obstacle: WaterObstacle;
+  /** Height of the obstacle deck above the water surface. */
+  height: number;
+  /** 0 at the entry, 1 at the far end. */
+  along: number;
+  /** Metres beside the centre line, + = right. */
+  beside: number;
 }
 
 export interface WaterWorld {
@@ -20,6 +48,8 @@ export interface WaterWorld {
   free(x: number, z: number): boolean;
   /** Where the wind blows to (unit vector) and how strong, about 0.35 … 1.15. */
   readonly wind: { x: number; z: number; power: number };
+  /** Floating wakeboard obstacle under this point, if any. */
+  contact?(x: number, z: number): WaterObstacleContact | null;
 }
 
 export type WaterEvent =
@@ -28,7 +58,9 @@ export type WaterEvent =
   | { type: "trick"; name: string; points: number }
   | { type: "land"; clean: boolean }
   | { type: "bail"; why: string }
-  | { type: "bump" };
+  | { type: "bump" }
+  | { type: "grindStart" }
+  | { type: "grind"; name: string; bonus: number };
 
 interface Tuning {
   name: string;
@@ -89,6 +121,14 @@ export class WaterBody {
   peak = 0;
   crashTime = 0;
   crashAll = 1;
+  /** Smoothed kite position in the wind window (-1..1). */
+  kiteX = 0;
+  kiteY = 0;
+  /** Wakeboard obstacle currently under the kiteboard, if any. */
+  onDeck: WaterObstacle | null = null;
+  deckAlong = 0;
+  readonly boardTurn = new BoardTurn();
+  readonly grindMoves = new GrindMoves();
   readonly events: WaterEvent[] = [];
   private held = false;
   /** Stick and pedal of the ride have to be let go before they turn anything in the air. */
@@ -101,6 +141,10 @@ export class WaterBody {
   private bumpWait = 0;
   private side = 0;
   private wasUpwind = false;
+  private slidePoints = 0;
+  private slideSide = false;
+  private grindDir: 1 | -1 = 1;
+  private deckCooldown = 0;
 
   constructor(readonly kind: WaterKind) {}
 
@@ -108,15 +152,40 @@ export class WaterBody {
     return WATER_KINDS[this.kind];
   }
 
+  /** True when grinding a wakeboard rail, slider, table or rainbow. */
+  get grinding(): boolean {
+    return this.onDeck !== null && !isKicker(this.onDeck.kind);
+  }
+
   place(x: number, z: number, yaw: number, world: WaterWorld): void {
-    Object.assign(this, { x, z, yaw, y: world.height(x, z), speed: 0, vy: 0, mode: "water", spin: 0, flip: 0, pitch: 0, roll: 0, load: 0, airTime: 0, spinRate: 0, flipRate: 0, held: false, side: 0 });
+    Object.assign(this, {
+      x, z, yaw, y: world.height(x, z), speed: 0, vy: 0, mode: "water",
+      spin: 0, flip: 0, pitch: 0, roll: 0, load: 0, airTime: 0,
+      spinRate: 0, flipRate: 0, held: false, side: 0,
+      kiteX: 0, kiteY: 0, onDeck: null, deckAlong: 0, slidePoints: 0, deckCooldown: 0,
+    });
+    this.boardTurn.reset();
+    this.grindMoves.start("");
   }
 
   step(dt: number, input: WaterInput, world: WaterWorld): void {
     const k = this.tuning;
     const here = world.height(this.x, this.z);
     this.bumpWait -= dt;
+    if (this.deckCooldown > 0) this.deckCooldown = Math.max(0, this.deckCooldown - dt);
+
+    if (this.kind === "kite") {
+      const kx = clamp(input.kiteX ?? 0, -1, 1);
+      const ky = clamp(input.kiteY ?? 0, -1, 1);
+      const follow = 1 - Math.exp(-dt * 4.5);
+      this.kiteX += (kx - this.kiteX) * follow;
+      this.kiteY += (ky - this.kiteY) * follow;
+    }
+
     if (this.mode === "crash") {
+      this.onDeck = null;
+      this.slidePoints = 0;
+      this.boardTurn.reset();
       this.crashTime -= dt;
       this.speed *= Math.exp(-2.4 * dt);
       this.travel(dt, world);
@@ -128,18 +197,51 @@ export class WaterBody {
       return;
     }
 
-    if (this.mode === "air") this.fly(dt, input);
-    else {
+    if (this.mode === "air") {
+      this.fly(dt, input);
+    } else if (this.grinding) {
+      // On a rail/slider: board stays aligned with the obstacle, right stick turns the board across
+      const o = this.onDeck!;
+      const targetYaw = this.grindDir > 0 ? o.yaw : wrapTurn(o.yaw + Math.PI);
+      this.yaw = wrapTurn(this.yaw + wrapTurn(targetYaw - this.yaw) * Math.min(1, dt * 10));
+      const minGrindSpeed = Math.max(this.speed, 6.5);
+      this.speed += (minGrindSpeed - this.speed) * Math.min(1, dt * 4);
+      this.boardTurn.step(dt, input.kiteX ?? 0, 0);
+      this.roll += (clamp((input.steer ?? 0) * 0.25, -0.35, 0.35) - this.roll) * Math.min(1, dt * 8);
+      if (input.pop !== undefined && input.pop > 0) {
+        this.leaveDeck(true, input.pop, Boolean(input.nollie), here);
+      } else {
+        this.press(dt, input.jump, here);
+      }
+    } else {
       const full = this.speed / k.top;
       // A jetski only steers with the jet running, everything else needs a little way
       const bite = Math.min(1, 0.25 + full * 2.2) * (1 - 0.3 * Math.max(0, full - 0.6));
-      this.yaw = wrapTurn(this.yaw - input.steer * k.turn * bite * dt);
+      const kiteSteer = this.kind === "kite" ? this.kiteX * 0.18 : 0;
+      this.yaw = wrapTurn(this.yaw - (input.steer + kiteSteer) * k.turn * bite * dt);
       const push = k.wind ? windCourse(this.yaw, world.wind) * (0.5 + 0.5 * world.wind.power) : 1;
-      const want = k.wind ? Math.max(1.3, k.top * push * (input.gas < -0.2 ? 0.25 : 0.72 + 0.28 * Math.max(0, input.gas))) : input.gas > 0 ? k.top * input.gas * (1 - 0.22 * Math.abs(input.steer)) : 0;
+      const kitePower = this.kind === "kite"
+        ? clamp(1 + (this.kiteY < 0 ? -this.kiteY * 0.28 : -this.kiteY * 0.3) + Math.max(0, Math.abs(this.kiteX) - 0.15) * 0.14, 0.55, 1.32)
+        : 1;
+      const rawWant = k.wind
+        ? Math.max(1.3, k.top * push * kitePower * (input.gas < -0.2 ? 0.25 : 0.72 + 0.28 * Math.max(0, input.gas)))
+        : input.gas > 0 ? k.top * input.gas * (1 - 0.22 * Math.abs(input.steer)) : 0;
+      const want = this.kind === "kite" && kitePower <= 1 ? Math.min(k.top, rawWant) : Math.min(k.top * 1.18, rawWant);
       const pace = want > this.speed ? k.haste : input.gas < -0.2 ? 0.7 : this.kind === "sail" ? 3 : 1.9;
       this.speed += (want - this.speed) * (1 - Math.exp(-dt / pace));
       this.sailTricks(world);
-      this.press(dt, input.jump, here);
+      if (this.kind === "kite") this.boardTurn.step(dt, 0, 0);
+      if (this.kind === "kite" && input.pop !== undefined && input.pop > 0) {
+        if (this.onDeck) this.leaveDeck(true, input.pop, Boolean(input.nollie), here);
+        else this.popWater(input.pop, Boolean(input.nollie), here);
+      } else {
+        this.press(dt, input.jump, here);
+        // Right stick pulled down bends knees visually ready for an Ollie flick
+        if (this.kind === "kite" && !input.jump && !this.held) {
+          const wantLoad = (input.kiteY ?? 0) < -0.45 ? clamp((-(input.kiteY ?? 0) - 0.45) / 0.55, 0, 1) : 0;
+          this.load += (wantLoad - this.load) * Math.min(1, dt * 8);
+        }
+      }
       this.roll += (clamp(input.steer * k.lean * Math.min(1, full * 1.6) + this.heel(world), -0.75, 0.75) - this.roll) * Math.min(1, dt * 5);
     }
     this.travel(dt, world);
@@ -167,6 +269,18 @@ export class WaterBody {
     this.side = side;
   }
 
+  private popWater(power: number, nollie: boolean, here: number): void {
+    const k = this.tuning;
+    this.held = false;
+    const load = clamp(Math.max(power, this.load * 0.8), 0, 1);
+    this.load = 0;
+    const kiteLift = this.kiteY > 0.2 ? 1 + (this.kiteY - 0.2) * 0.15 : 1;
+    const lift = (k.hop[0] + (k.hop[1] - k.hop[0]) * load) * kiteLift;
+    const go = 0.65 + 0.35 * Math.min(1, this.speed / 7);
+    this.leave(Math.max(this.vy, 0) * 0.6 + lift * go, here);
+    if (nollie) this.events.push({ type: "trick", name: "Nollie", points: 90 });
+  }
+
   private press(dt: number, jump: boolean, here: number): void {
     const k = this.tuning;
     if (k.hop[1] === 0) return;
@@ -180,10 +294,50 @@ export class WaterBody {
     this.held = false;
     const load = this.load;
     this.load = 0;
+    if (this.onDeck) {
+      this.leaveDeck(true, load, false, here);
+      return;
+    }
     const lift = k.hop[0] + (k.hop[1] - k.hop[0]) * load;
     // Without speed there is only a small hop
     const go = this.kind === "kite" ? 0.65 + 0.35 * Math.min(1, this.speed / 7) : this.kind === "jetski" ? Math.min(1, this.speed / 9) : 1;
     this.leave(Math.max(this.vy, 0) * 0.6 + lift * go, here);
+  }
+
+  private bankSlide(): void {
+    if (this.slidePoints >= 25) {
+      this.events.push({ type: "trick", name: this.grindMoves.name || "Grind", points: Math.round(this.slidePoints) });
+    }
+    this.slidePoints = 0;
+  }
+
+  private leaveDeck(popped: boolean, power: number, nollie: boolean, here: number): void {
+    const o = this.onDeck;
+    if (!o) return;
+    this.bankSlide();
+    const kicker = isKicker(o.kind);
+    let vy: number;
+    if (kicker) {
+      if (popped) {
+        vy = 5 + this.deckAlong * (o.kind === "big" ? 6.5 : 4.5) + power * 1.6;
+      } else if (this.deckAlong > 0.55) {
+        vy = (o.kind === "big" ? 5.6 : 3.4) + this.speed * 0.27 + (this.load > 0.1 ? 2.2 : 0);
+      } else {
+        vy = 2.0;
+      }
+      if (this.deckAlong > 0.55 || popped) {
+        this.events.push({ type: "trick", name: o.kind === "big" ? "Großer Kicker" : "Kicker", points: o.kind === "big" ? 180 : 120 });
+      }
+    } else {
+      vy = popped ? 5.8 + power * 1.8 : 2.0;
+    }
+    if (popped && nollie) this.events.push({ type: "trick", name: "Nollie", points: 90 });
+    this.onDeck = null;
+    this.deckAlong = 0;
+    this.load = 0;
+    this.held = false;
+    this.deckCooldown = 0.14;
+    this.leave(vy, here);
   }
 
   private leave(vy: number, here: number): void {
@@ -217,6 +371,7 @@ export class WaterBody {
     if (Math.abs(steer) < 0.25) this.spin += rest(this.spin, 1.7);
     if (!rolls) this.flip += rest(this.flip, 2);
     if (input.grab) this.grabTime += dt;
+    if (this.kind === "kite") this.boardTurn.step(dt, input.kiteX ?? 0, 0);
     this.roll *= Math.exp(-2 * dt);
   }
 
@@ -245,15 +400,26 @@ export class WaterBody {
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const here = world.height(this.x, this.z);
-    const slope = (): number => Math.atan2(world.height(this.x + fx * 1.4, this.z + fz * 1.4) - world.height(this.x - fx * 1.4, this.z - fz * 1.4), 2.8);
+    const touch = this.kind === "kite" && this.deckCooldown <= 0 ? (world.contact?.(this.x, this.z) ?? null) : null;
+    const deckAbove = touch ? touch.height - WAKE_REST : -99;
+    const deckY = touch ? here + deckAbove : -99;
+    const carried = touch !== null && deckAbove > -0.05 && (this.onDeck === touch.obstacle || this.y > deckY - 0.55);
+
     if (this.mode === "air") {
       const wet = this.y < here;
-      this.vy -= k.gravity * dt;
+      const airGravity = this.kind === "kite"
+        ? k.gravity * (this.kiteY > 0 ? 1 - 0.22 * this.kiteY : 1 + 0.14 * (-this.kiteY))
+        : k.gravity;
+      this.vy -= airGravity * dt;
       this.y += this.vy * dt;
       if (wet && this.y >= here) this.events.push({ type: "splash", hard: 0.6 });
       this.peak = Math.max(this.peak, this.y - here);
       this.pitch += (clamp(-this.vy * (this.kind === "dolphin" ? 0.13 : 0.05), -1, 0.9) - this.pitch) * Math.min(1, dt * 6);
-      if (this.vy < 0 && this.y <= here) this.touch(here);
+      if (this.vy < 0 && carried && this.y <= deckY) {
+        this.touch(deckY, touch!.obstacle, touch!.beside);
+        return;
+      }
+      if (this.vy < 0 && this.y <= here) this.touch(here, null, 0);
       return;
     }
     if (this.mode === "under") {
@@ -262,6 +428,69 @@ export class WaterBody {
       this.vy = 0;
       return;
     }
+
+    // Wakeboard obstacle deck interaction (kite only)
+    if (this.kind === "kite") {
+      if (touch && !carried && deckY > this.y + 0.55) {
+        // Side wall of a tall obstacle: nudge out to the side instead of snapping up
+        const side = Math.sign(touch.beside) || 1;
+        const rx = -Math.cos(touch.obstacle.yaw);
+        const rz = Math.sin(touch.obstacle.yaw);
+        const px = this.x + rx * side * 0.45;
+        const pz = this.z + rz * side * 0.45;
+        if (world.free(px, pz)) {
+          this.x = px;
+          this.z = pz;
+        }
+      }
+      if (this.onDeck && !carried) {
+        this.leaveDeck(false, 0, false, here);
+        return;
+      }
+      if (carried) {
+        const deck = touch!;
+        if (this.onDeck !== deck.obstacle) {
+          this.onDeck = deck.obstacle;
+          this.slidePoints = 0;
+          this.slideSide = deck.beside >= 0;
+          this.grindMoves.start("");
+          this.grindDir = Math.cos(wrapTurn(this.yaw - deck.obstacle.yaw)) >= 0 ? 1 : -1;
+          this.events.push({ type: "grindStart" });
+        }
+        this.deckAlong = deck.along;
+        this.y = deckY;
+        this.vy = 0;
+        if (!isKicker(deck.obstacle.kind)) {
+          // Gently centre the board onto the rail/slider
+          const rx = -Math.cos(deck.obstacle.yaw);
+          const rz = Math.sin(deck.obstacle.yaw);
+          const pull = -deck.beside * Math.min(1, dt * 5.5);
+          const px = this.x + rx * pull;
+          const pz = this.z + rz * pull;
+          if (world.free(px, pz)) {
+            this.x = px;
+            this.z = pz;
+          }
+          if (deckAbove > 0.35) {
+            this.slidePoints += 190 * dt;
+            const change = this.grindMoves.step(dt, grindName(this.boardTurn.angle, input.kiteY ?? 0, this.slideSide, false));
+            if (change) {
+              const bonus = this.grindMoves.count > 2 && change.fresh ? 150 : 0;
+              this.slidePoints += bonus;
+              this.events.push({ type: "grind", name: change.name, bonus });
+            }
+          }
+          this.pitch += (0 - this.pitch) * Math.min(1, dt * 10);
+        } else {
+          const shape = WAKE_SHAPES[deck.obstacle.kind];
+          const slopeAngle = Math.atan2(shape.height * 1.5 * Math.pow(Math.max(0.05, deck.along), 0.5), shape.length);
+          this.pitch += (-slopeAngle - this.pitch) * Math.min(1, dt * 12);
+        }
+        return;
+      }
+    }
+
+    const slope = (): number => Math.atan2(world.height(this.x + fx * 1.4, this.z + fz * 1.4) - world.height(this.x - fx * 1.4, this.z - fz * 1.4), 2.8);
     this.vy -= k.gravity * dt;
     const y = this.y + this.vy * dt;
     if (k.kick === 0 || y <= here) {
@@ -283,16 +512,21 @@ export class WaterBody {
     void input;
   }
 
-  private touch(here: number): void {
+  private touch(surfaceY: number, ontoDeck: WaterObstacle | null, beside: number): void {
     const hard = -this.vy;
-    this.y = here;
+    this.y = surfaceY;
     this.vy = 0;
     const offSpin = Math.abs(wrapTurn(this.spin));
     const offFlip = Math.abs(wrapTurn(this.flip));
-    if (hard > 1.5) this.events.push({ type: "splash", hard: Math.min(1.6, hard / 6) });
+    const onRail = ontoDeck !== null && !isKicker(ontoDeck.kind);
+    if (!onRail && hard > 1.5) this.events.push({ type: "splash", hard: Math.min(1.6, hard / 6) });
     const e = sportLevel.ease;
-    if (offFlip > e || (offSpin > 1.05 * e && offSpin < Math.PI - 0.74 * e)) {
+    // Landing sideways onto a rail is a boardslide, not a bail
+    const badSpin = !onRail && offSpin > 1.05 * e && offSpin < Math.PI - 0.74 * e;
+    if (offFlip > e || badSpin) {
       this.mode = "crash";
+      this.onDeck = null;
+      this.slidePoints = 0;
       // The higher, the longer under
       this.crashAll = this.crashTime = 1.3 + Math.min(1.4, this.peak * 0.16);
       this.events.push({ type: "bail", why: offFlip > e ? "Kopfüber gelandet" : "Quer gelandet" });
@@ -301,13 +535,24 @@ export class WaterBody {
     this.mode = "water";
     const turns = Math.round(Math.abs(this.spin) / Math.PI) * 180;
     const flips = Math.round(Math.abs(this.flip) / FULL);
-    if (offSpin >= 2.4) this.yaw = wrapTurn(this.yaw + Math.PI);
-    if (offSpin >= 2.4) this.speed *= 0.5;
+    if (!onRail && offSpin >= 2.4) {
+      this.yaw = wrapTurn(this.yaw + Math.PI);
+      this.speed *= 0.5;
+    }
     if (flips > 0) this.events.push({ type: "trick", name: `${flips === 1 ? "" : flips === 2 ? "Doppelter " : `${flips}-facher `}${this.flip < 0 ? "Backflip" : "Frontflip"}`, points: 260 * flips * flips });
     if (turns >= 180) this.events.push({ type: "trick", name: String(turns), points: 0.8 * turns });
     if (this.grabTime > 0.35) this.events.push({ type: "trick", name: this.tuning.grab, points: 90 + 130 * Math.min(2.5, this.grabTime) });
     if (this.peak > 1.6) this.events.push({ type: "trick", name: this.peak > 6 ? `Riesensprung ${Math.round(this.peak)} m` : "Sprung", points: 45 * this.peak });
-    if (this.airTime > 0.35) this.events.push({ type: "land", clean: offSpin < 0.5 && offFlip < 0.5 });
+    if (onRail) {
+      this.onDeck = ontoDeck;
+      this.slidePoints = 120;
+      this.slideSide = beside >= 0;
+      this.grindMoves.start("");
+      this.grindDir = Math.cos(wrapTurn(this.yaw - ontoDeck.yaw)) >= 0 ? 1 : -1;
+      this.events.push({ type: "grindStart" });
+    } else if (this.airTime > 0.35) {
+      this.events.push({ type: "land", clean: offSpin < 0.5 && offFlip < 0.5 });
+    }
     this.spin = this.flip = this.spinRate = this.flipRate = 0;
   }
 }

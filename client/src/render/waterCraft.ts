@@ -26,6 +26,13 @@ export interface CraftPose {
   steer: number;
   load: number;
   vy: number;
+  /** Kite right-stick steering (-1..1). */
+  kiteX?: number;
+  kiteY?: number;
+  /** Riding on a wakeboard rail/slider. */
+  grinding?: boolean;
+  /** Board turned across under the feet (rad). */
+  across?: number;
 }
 
 export const CRAFT_SIZE: Record<WaterKind, { eye: number; top: number }> = {
@@ -100,6 +107,11 @@ export class WaterCraft {
   private readonly hand = new THREE.Vector3();
   private readonly inv = new THREE.Quaternion();
   private readonly m = new THREE.Matrix4();
+  private readonly tipVec = new THREE.Vector3();
+  private readonly noseVec = new THREE.Vector3();
+  private readonly sideVec = new THREE.Vector3();
+  private readonly lineEnd = new THREE.Vector3();
+  private readonly handleVec = new THREE.Vector3();
   private spent = 0;
   private hull: THREE.Mesh | null = null;
 
@@ -259,32 +271,39 @@ export class WaterCraft {
 
   private flyKite(dt: number, pose: CraftPose): void {
     const rig = this.wakeRig!;
-    // Where the wind wants it, higher while jumping, in the space of the turned craft
-    const up = pose.airborne ? 0.72 : 0.4 + 0.07 * Math.sin(this.spent * 0.7);
+    const kiteX = pose.kiteX ?? 0;
+    const kiteY = pose.kiteY ?? 0;
+    // Where the wind and the right stick place the kite: higher toward zenith, lower in the power zone, swept left/right
+    const up = Math.max(0.16, Math.min(0.95, (pose.airborne ? 0.68 : 0.42) + kiteY * 0.28 + 0.04 * Math.sin(this.spent * 0.7)));
     const flat = Math.cos(up * 1.3);
+    const crossX = -waterWind.z;
+    const crossZ = waterWind.x;
     this.inv.copy(this.root.quaternion).invert();
     this.want.set(waterWind.x * flat, Math.sin(up * 1.3), waterWind.z * flat).multiplyScalar(11.5);
-    this.want.x += Math.sin(pose.yaw) * 2.6;
-    this.want.z += Math.cos(pose.yaw) * 2.6;
-    this.kitePos.lerp(this.want, Math.min(1, dt * 2.6));
+    this.want.x += Math.sin(pose.yaw) * 2.6 + crossX * kiteX * 6.5;
+    this.want.z += Math.cos(pose.yaw) * 2.6 + crossZ * kiteX * 6.5;
+    this.kitePos.lerp(this.want, Math.min(1, dt * 4.5));
     const at = this.kite!.position.copy(this.kitePos).applyQuaternion(this.inv);
     const pull = this.want.copy(at).normalize();
     this.hand.set(0, 1.12, 0.08).addScaledVector(pull, 0.34);
-    // The bow faces up and away from the hands, the wing tips to the sides
-    const tip = v(-waterWind.z, 0, waterWind.x).applyQuaternion(this.inv);
-    const nose = v(0, 0, 0).crossVectors(pull, tip).normalize();
-    this.kite!.quaternion.setFromRotationMatrix(this.m.makeBasis(tip.clone().crossVectors(nose, pull).negate(), pull, nose));
+    // The bow faces up and away from the hands, the wing tips bank gently when steered
+    this.tipVec.set(crossX, -kiteX * 0.38, crossZ).normalize().applyQuaternion(this.inv);
+    this.noseVec.crossVectors(pull, this.tipVec).normalize();
+    this.sideVec.crossVectors(this.noseVec, pull).negate();
+    this.kite!.quaternion.setFromRotationMatrix(this.m.makeBasis(this.sideVec, pull, this.noseVec));
     this.kite!.updateMatrix();
     const spots = this.lines!.geometry.getAttribute("position") as THREE.BufferAttribute;
     let i = 0;
     for (const side of [-1, 1]) for (const back of [0.28, -0.55]) {
-      const end = v(side * (back > 0 ? 1.35 : 2.15), back > 0 ? 0.15 : -0.55, back).applyMatrix4(this.kite!.matrix);
+      this.lineEnd.set(side * (back > 0 ? 1.35 : 2.15), back > 0 ? 0.15 : -0.55, back).applyMatrix4(this.kite!.matrix);
       spots.setXYZ(i, this.hand.x + side * 0.16, this.hand.y, this.hand.z);
-      spots.setXYZ(i + 1, end.x, end.y, end.z);
+      spots.setXYZ(i + 1, this.lineEnd.x, this.lineEnd.y, this.lineEnd.z);
       i += 2;
     }
     spots.needsUpdate = true;
-    const handle = rig.avatar.worldToLocal(this.root.localToWorld(this.hand.clone()));
+    this.handleVec.copy(this.hand);
+    this.root.localToWorld(this.handleVec);
+    rig.avatar.worldToLocal(this.handleVec);
     rig.animator.update(dt, {
       mode: pose.crash > 0 ? "crash" : "ride",
       boardY: this.root.position.y,
@@ -295,7 +314,9 @@ export class WaterCraft {
       vy: pose.vy,
       load: pose.load,
       grab: pose.grab ? "indy" : "none",
-      handle,
+      handle: this.handleVec,
+      across: pose.across ?? 0,
+      grinding: pose.grinding ?? false,
     });
     rig.handleGroup.position.copy(this.hand);
     rig.handleGroup.lookAt(this.kite!.getWorldPosition(this.want));
