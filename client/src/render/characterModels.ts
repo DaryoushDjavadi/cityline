@@ -39,10 +39,11 @@ const WORKERS: Record<"builder" | "lumber" | "farmer", Body[]> = {
   ],
 };
 
-const SKINS = [0xf2ceb2, 0xe8c4a0, 0xd8a882, 0xb98058, 0x8d5a3b, 0x5d3b29];
-const HAIRS = [0x1a1512, 0x4a2f1e, 0x7c4728, 0xb5651d, 0xdfb563, 0xc7ccd2, 0x8e2f5a];
-const TOPS = [0xe2533a, 0x2f9a8a, 0xf0c04a, 0x6a5aa8, 0xf4f0e4, 0x2a3e59, 0xd86a9a, 0x7aa84a, 0x3576a8, 0xc46b3a];
-const BOTTOMS = [0x334d6e, 0x363b40, 0x9b8764, 0x4a5c3d, 0x6a2e35, 0x5f4432, 0x2a3e59];
+// The colours of the character editor: whoever comes close on the talk card (personLook.ts) wears exactly the same
+const SKINS = [0xf4d6b8, 0xecc39b, 0xdfb082, 0xc79161, 0x9d6840, 0x6f462c];
+const HAIRS = [0x231d1a, 0x4a3122, 0x7c4728, 0xb8552a, 0xdfb563, 0xc7ccd2, 0xdd8b9c];
+const TOPS = [0xd64527, 0x2f9c9c, 0xe2a634, 0x9a82b8, 0xebe2cc, 0x2a3e59, 0xe59aa0, 0x2f6b47, 0x3576a8, 0xc46b3a];
+const BOTTOMS = [0x334d6e, 0x363b40, 0x9b8764, 0x4a5c3d, 0x6a2e35, 0x5f4432, 0x2f7f86];
 const SHOE_COLORS = [0x2b2420, 0xf0e7d6, 0xb84c3a, 0x4a4a52, 0x7c5838];
 
 export interface CrowdLook {
@@ -63,7 +64,7 @@ export function palette(seed: number, override: Partial<Palette> = {}): Palette 
   return { skin: pick(SKINS), hair: pick(HAIRS), top: pick(TOPS), top2: pick(TOPS), pants: pick(BOTTOMS), shoes: pick(SHOE_COLORS), hat: pick(TOPS), ...override };
 }
 
-const CIVILIAN_LOOKS: CrowdLook[] = Array.from({ length: 24 }, (_, i) => ({ body: CIVILIANS[i % CIVILIANS.length]!, palette: palette(i + 11) }));
+const CIVILIAN_LOOKS: CrowdLook[] = Array.from({ length: 24 }, (_, i) => ({ body: CIVILIANS[i % CIVILIANS.length]!, palette: palette(i + 11, CIVILIANS[i % CIVILIANS.length]!.top === "jacket" ? { top2: 0xebe2cc } : {}) }));
 export const civilianLook = (variant: number): CrowdLook => CIVILIAN_LOOKS[variant] ?? CIVILIAN_LOOKS[0]!;
 export const CHARACTER_LOOK_COUNT = CIVILIAN_LOOKS.length;
 
@@ -358,4 +359,21 @@ export function civilianVariantFor(seed: number, child: boolean): number {
   const list = child ? CHILD_LOOKS : ADULT_LOOKS;
   const i = Math.abs(Math.trunc(seed)) % list.length;
   return list[i]!;
+}
+
+const HER = new Set("Mara Lea Nora Mila Frieda Ida Aylin Carla Elif Hanna Jana Katrin Merle Nadja Petra Rosa Samira Selma Svenja Ulla Wanda Yasmin Zoe Mia Emma Lina Greta Ada Ella Juna Lotte Mina Pia Romy Zeynep Clara".split(" "));
+const HIS = new Set("Jonas Emil Theo Anton Luis Mats Bruno David Fabian Ibrahim Karim Lukas Malik Milan Oskar Ravi Stefan Tarek Tobias Viktor Yusuf Leo Finn Paul Nils Ben Can Fiete Hugo Kian Noah Sami Till Max".split(" "));
+
+/** Seed for `civilianVariantFor` whose look goes with the name: no Nora with a beard, no Jonas in a dress. */
+export function seedForName(seed: number, name: string, child: boolean): number {
+  const first = name.split(" ")[0]!;
+  const [her, his] = [HER.has(first), HIS.has(first)];
+  const start = Math.abs(Math.trunc(seed));
+  for (let at = start; at < start + 24; at += 1) {
+    const { hair, top, legs, extra } = civilianLook(civilianVariantFor(at, child)).body;
+    if (her && (hair === "bald" || extra?.includes("beard"))) continue;
+    if (his && (top === "dress" || legs === "skirt")) continue;
+    return at;
+  }
+  return start;
 }

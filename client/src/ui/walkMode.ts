@@ -454,7 +454,7 @@ export class WalkMode {
     this.hud.hidden = false;
     document.body.dataset.walk = "on";
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.say(coarse ? this.parkour ? "Links laufen · Sprung-Stick: tippen oder hoch, in der Luft jede Richtung ein Trick · an Kanten springen: hängen, nach vorn zieht hoch" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · an Kanten springen: hängen, W zieht hoch · V Ansicht · Esc beendet" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
+    this.say(coarse ? this.parkour ? "Links laufen, rechts springen und Tricks · an Kanten: nach vorn zieht hoch" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · an Kanten springen: hängen, W zieht hoch · V Ansicht · Esc beendet" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
     const canvas = this.canvas;
     const swallow = (event: Event) => {
       event.stopImmediatePropagation();

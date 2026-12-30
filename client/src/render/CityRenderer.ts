@@ -160,7 +160,7 @@ import { PowerLayer } from "./powerLayer.ts";
 import { WIND_GLSL, WindField } from "./windField.ts";
 import { waterWind } from "./waterCraft.ts";
 import { fleetKeyFor, fleetModels, loadFleet, wheelSpinMaterial } from "./cityFleet.ts";
-import { civilianLook, civilianVariantFor, type CrowdLook } from "./characterModels.ts";
+import { civilianLook, civilianVariantFor, seedForName, type CrowdLook } from "./characterModels.ts";
 import { UPGRADE_SPOTS, computeSitePlacement, computeSiteWorkers, gardenPlan, homeShift, type GardenItem } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
@@ -377,6 +377,8 @@ interface Pedestrian {
   home: number;
   name: string;
   child: boolean;
+  /** Decides body and clothes, goes with the name. */
+  look: number;
   from: number;
   to: number;
   t: number;
@@ -4045,10 +4047,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     return best && this.personOf(best);
   }
   private personOf(ped: Pedestrian): { id: string; name: string; note: string; x: number; z: number; look: CrowdLook } {
-    return { id: ped.id, name: ped.name, note: ped.activityLabel ?? "Unterwegs", x: ped.vx ?? ped.x, z: ped.vz ?? ped.z, look: this.lookOfPerson(ped.id) };
+    return { id: ped.id, name: ped.name, note: ped.activityLabel ?? "Unterwegs", x: ped.vx ?? ped.x, z: ped.vz ?? ped.z, look: this.lookOfPerson(ped.id, ped.name) };
   }
   /** Clothes of a resident, on the street or not. */
-  lookOfPerson(id: string): CrowdLook { return civilianLook(civilianVariantFor(Math.abs(hashCode(id)), false)); }
+  lookOfPerson(id: string, name: string): CrowdLook { return civilianLook(civilianVariantFor(seedForName(hashCode(id), name, false), false)); }
   /** Stands still and looks at the player for that long. False = not there any more. */
   /** Stands on the talk card right now, so not on the street as well. */
   talkingTo: string | null = null;
@@ -4385,19 +4387,51 @@ gl_Position = projectionMatrix * mvPosition;`,
     return line(walker.from, walker.to) !== line(cell, walker.t < TURN ? walker.from : walker.to) || cell === (walker.t < TURN ? walker.to : walker.from);
   }
 
+  /** Cars somebody left at the roadside: the traffic steers around them. */
+  leftCars: readonly { x: number; z: number; yaw: number }[] = [];
+
+  /** How far to the right (negative: left) a car goes to get past the cars left there, and how much it turns for that. */
+  private swerve(x: number, z: number, yaw: number): { off: number; turn: number } {
+    const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
+    let off = 0;
+    let turn = 0;
+    for (const left of this.leftCars) {
+      const [dx, dz] = [left.x - x, left.z - z];
+      const along = Math.abs(dx * s + dz * c);
+      const right = -dx * c + dz * s;
+      const across = Math.abs(Math.sin(left.yaw - yaw));
+      const need = 1.2 + 1.05 + across * 1.85 - Math.abs(right);
+      if (along > 13 || need <= 0) continue;
+      const k = Math.min(1, (13 - along) / 8);
+      const way = right < -0.4 ? 1 : -1;
+      const to = way * Math.min(need, way > 0 ? 1.1 : 3);
+      if (Math.abs(to) < Math.abs(off)) continue;
+      off = to * k * k * (3 - 2 * k);
+      turn = (to * 6 * k * (1 - k) / 8) * (dx * s + dz * c > 0 ? -1 : 1);
+    }
+    return { off, turn };
+  }
+
   /** What the camera sees glides after the car, so a lane change or turning round never jumps. */
   private glideCar(walker: Walker): void {
-    const yaw = walker.yaw ?? 0;
-    if (walker.vx === undefined || walker.vz === undefined || walker.vyaw === undefined || Math.hypot(walker.vx - walker.x, walker.vz - walker.z) > 7) {
-      walker.vx = walker.x;
-      walker.vz = walker.z;
+    let yaw = walker.yaw ?? 0;
+    let { x, z } = walker;
+    if (this.leftCars.length > 0) {
+      const { off, turn } = this.swerve(x, z, yaw);
+      x -= Math.cos(yaw) * off;
+      z += Math.sin(yaw) * off;
+      yaw += turn;
+    }
+    if (walker.vx === undefined || walker.vz === undefined || walker.vyaw === undefined || Math.hypot(walker.vx - x, walker.vz - z) > 7) {
+      walker.vx = x;
+      walker.vz = z;
       walker.vyaw = yaw;
       return;
     }
     const dt = Math.max(0.001, Math.min(0.1, this.frameDt));
     const k = 1 - Math.exp(-dt * 14);
-    walker.vx += (walker.x - walker.vx) * k;
-    walker.vz += (walker.z - walker.vz) * k;
+    walker.vx += (x - walker.vx) * k;
+    walker.vz += (z - walker.vz) * k;
     walker.vyaw += Math.atan2(Math.sin(yaw - walker.vyaw), Math.cos(yaw - walker.vyaw)) * (1 - Math.exp(-dt * 11));
   }
 
@@ -4710,6 +4744,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       home: entry.home,
       name: entry.name,
       child: entry.child,
+      look: seedForName(seed, entry.name, entry.child),
       from: nearest,
       to,
       t,
@@ -5576,7 +5611,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const stride = waiting
         ? (ped.mood !== undefined ? this.flightTime * (ped.mood === "scold" ? 1.5 : 0.75) : pose === "cheer" ? ((this.flightTime + (hSeed % 17)) % 11) / 1.5 : this.flightTime * 0.28 + (hSeed % 53) / 53)
         : (walkDist / walkCycleDistance(scale)) * cadence + (hSeed % 53) / 53;
-      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, 0, hSeed, stride, buildW, ped.child);
+      this.placePerson(pose, ped.vx, y + bob, ped.vz, scale, ped.vh + lookSway, 0, ped.look, stride, buildW, ped.child);
       const yaw = ped.vh + lookSway;
       const rx = Math.cos(yaw);
       const rz = -Math.sin(yaw);

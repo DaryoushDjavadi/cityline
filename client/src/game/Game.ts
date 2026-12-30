@@ -1206,6 +1206,7 @@ export class Game {
       this.arrest(station);
     },
   });
+  private leftCarsIn = 0;
   /** The own pickup while one is out on the motocross bike or on foot. */
   private readonly parked: ParkedTruck = new ParkedTruck({
     city: () => this.city,
@@ -3092,6 +3093,12 @@ export class Game {
     this.balloon.update(dt, this.city);
     this.callLayer.update(this.city, dt, this.view.nightNow);
     this.parked.step(dt);
+    if ((this.leftCarsIn -= dt) < 0) {
+      this.leftCarsIn = 0.4;
+      const own = this.parked.spot;
+      const theirs = this.mode === "multi" ? this.callLayer.trucks() : [];
+      this.view.leftCars = own ? [own, ...theirs] : theirs;
+    }
     this.giveStation(time);
     this.plane.update(dt, this.city);
     this.races.step(dt);
@@ -3660,7 +3667,15 @@ export class Game {
   startLandRide(kind: LandKind, at?: { x: number; z: number; yaw: number }, duty?: number, truck?: { model: number; then?: "unload" | "load" }): void {
     const from = at ?? (this.walk.active ? { x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw } : cityStreetStart(this.city, this.camera.target.x, this.camera.target.z));
     if (!from) return void this.flash("Hier ist kein Platz zum Losfahren.");
-    const { x, z } = from;
+    let { x, z } = from;
+    if (kind === "car" && !truck) {
+      // Not into a car that is just passing: a few metres along the road instead
+      const [s, c] = [Math.sin(from.yaw), Math.cos(from.yaw)];
+      const spot = (d: number): [number, number] => [from.x + s * d, from.z + c * d];
+      const step = [0, 6, -6, 12, -12].find((d) => (d === 0 || !cityBlocked(this.city, ...spot(d), 1.2)) && [d - 3, d, d + 3].every((e) => !this.view.carAt(...spot(e)))) ?? 0;
+      x += s * step;
+      z += c * step;
+    }
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -12169,7 +12184,7 @@ export class Game {
         else if (kind === "sled" && from && snowUnder(this.city, from.x, from.z) < 0.12) this.flash("Vor dem Haus liegt kein Schnee.");
         else this.startLandRide(kind, from);
       },
-      mates: (home) => this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).map((bond) => ({ id: bond.id, name: bond.name, look: this.personLook(bond.id), dear: this.pairOf(home.owner) === bond.id })),
+      mates: (home) => this.bondsOf(home.owner).filter((bond) => bond.lives === home.kind).map((bond) => ({ id: bond.id, name: bond.name, look: this.personLook(bond.id, bond.name), dear: this.pairOf(home.owner) === bond.id })),
       talk: (mate) => this.talkCard.show({ ...mate, note: "Wohnt hier" }),
       talking: () => this.talkCard.open,
       hush: () => this.talkCard.close(),
@@ -12188,7 +12203,7 @@ export class Game {
   }
   private bondsOf(owner: string | null): Bond[] { return (this.city.progress?.bonds ?? []).filter((bond) => bond.owner === owner); }
   /** The same clothes as on the street. */
-  private personLook(id: string): AvatarConfig { return avatarOfLook(this.view.lookOfPerson(id), id); }
+  private personLook(id: string, name: string): AvatarConfig { return avatarOfLook(this.view.lookOfPerson(id, name), id); }
   private readonly talkCard = new TalkCard({
     day: () => Math.floor(this.city.tick / DAY_TICKS),
     bond: (id) => this.bondsOf(this.profileId).find((bond) => bond.id === id) ?? null,

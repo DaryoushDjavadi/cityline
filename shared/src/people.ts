@@ -366,7 +366,8 @@ export function streetCars(city: CityState, limit = 72): StreetCar[] {
         zone === Zone.Mine ? "kipper"
         : zone === Zone.Lumber || zone === Zone.Farm ? "pickup"
         : zone === Zone.Industrial ? (["liefer", "mischer", "abschlepp"] as const)[hash(index * 43) % 3]
-        : "liefer",
+        // One post van among the shops' own cars, otherwise the street is full of the same one
+        : (["liefer", "van", "kombi", "van"] as const)[hash(index * 43) % 4],
     });
   }
 

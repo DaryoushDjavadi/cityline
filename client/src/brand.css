@@ -6405,6 +6405,7 @@ body[data-plane="on"] #family-dir { display: none !important; }
 @media (pointer: coarse) { .walk-offer kbd { display: none; } .walk-offer svg { margin-left: -13px; } }
 @media (max-width: 760px) and (min-height: 521px) { .walk-offer { bottom: calc(272px + env(safe-area-inset-bottom)); } }
 @media (max-height: 520px) { .walk-offer { bottom: calc(126px + env(safe-area-inset-bottom)); } }
+@media (min-width: 761px) and (min-height: 521px) { body[data-menu="open"]:not([data-park="on"]) .walk-offer { bottom: calc(208px + env(safe-area-inset-bottom)); } }
 /* Skibar in der Berghütte */
 .insp-treats { display: grid; gap: 8px; margin-top: 12px; }
 .insp-treat { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; align-items: center; min-height: 54px; padding: 6px 12px; border: 0; border-radius: 11px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1.2 var(--cl-text); text-align: left; cursor: pointer; box-shadow: 0 3px 0 rgba(56, 45, 54, 0.25); }

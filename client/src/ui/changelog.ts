@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.300.0",
+    at: "30. Dez 2026, 04:13 Uhr",
+    title: "Bewohner und Feinschliff",
+    items: [
+      "Bewohner sehen jetzt so aus, wie sie heißen, und tragen im Gespräch dieselbe Kleidung wie auf der Straße.",
+      "Autos fahren um einen abgestellten Pickup herum. Dein Auto startet nicht mehr in einem anderen Auto.",
+      "Weniger Postautos: Läden fahren jetzt auch Transporter und Kombis.",
+      "Städteliste: „Spielen“ ist auf jedem Bildschirm der große Knopf, Löschen ist nur noch der Mülleimer.",
+      "Zu Fuß bei offener Bauleiste ist „Mit … reden“ wieder zu sehen, und der Hinweis am Anfang ist kürzer.",
+    ],
+  },
+  {
     version: "0.299.0",
     at: "30. Dez 2026, 03:42 Uhr",
     title: "Pickups und Sprit",
