@@ -388,7 +388,7 @@ class Builder {
       let tries = 0;
       const found = pairs.slice(0, 9000).find((pair) => {
         let clear = true;
-        this.alongLift(pair, (i) => { if (isRoad(city, i)) clear = false; }, -2, 2);
+        this.alongLift(pair, (i) => { if (isRoad(city, i) || city.terrain[i] === 1) clear = false; }, -2, 2);
         if (!clear || tries >= 260 || !validateSkiLiftSpan(city, pair.valley, pair.summit).ok) return false;
         tries += 1;
         return this.route(this.around(pair.valley).filter((i) => this.dry(i))) !== null;
