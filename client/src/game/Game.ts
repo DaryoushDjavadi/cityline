@@ -1827,7 +1827,7 @@ export class Game {
       onShow: (x, z) => this.view.applaud(x, z),
       pick: (clientX, clientY) => this.walkAct(clientX, clientY),
       escape: () => this.walkEscape(),
-      onCallPitbike: () => this.wheel.show(window.innerWidth / 2, window.innerHeight / 2, { title: "Fahrzeuge", items: [...this.garage({ x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw }), { id: "digger", label: "Bagger", image: "digger", note: "Gelände formen", onPick: () => this.startCityExcavator() }] }),
+      onCallPitbike: () => this.callVehicle(),
       body: () => ({ parent: this.view.stage, avatar: this.ownAvatar() ?? defaultAvatarForSeed(this.myName()) }),
       gestures: true,
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
@@ -3739,6 +3739,7 @@ export class Game {
 
   /** Out of the car and on foot. */
   private landDone(x: number, z: number, dir: number): void {
+    this.duty.stop();
     this.view.setWalking(false);
     this.camera.lookAt(x, z);
     const spot = cityBlocked(this.city, x, z, 0.35) ? cityStreetStart(this.city, x, z, 14) : { x, z };
@@ -4362,8 +4363,37 @@ export class Game {
     return true;
   }
 
+  private walkKey(event: KeyboardEvent): boolean {
+    if (!this.walk.active || event.repeat || this.wheel.open || (event.code !== "KeyF" && event.code !== "KeyK")) return false;
+    // F also belongs to the own pickup, right beside it
+    if (event.code === "KeyF" && this.parked.press(event.code)) return true;
+    event.preventDefault();
+    if (event.code === "KeyF") this.callVehicle();
+    else this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI);
+    return true;
+  }
+
+  private callVehicle(): void {
+    this.walk.releaseLock();
+    this.wheel.show(window.innerWidth / 2, window.innerHeight / 2, {
+      title: "Fahrzeuge",
+      items: [...this.garage({ x: this.walk.x, z: this.walk.z, yaw: this.walk.yaw }), { id: "digger", label: "Bagger", image: "digger", note: "Gelände formen", onPick: () => this.startCityExcavator() }],
+      onClose: () => window.setTimeout(() => { if (!this.wheel.open) this.walk.relock(); }, 60),
+    });
+    // A lock asked for just before may still arrive
+    window.setTimeout(() => { if (this.wheel.open) this.walk.releaseLock(); }, 250);
+  }
+
   /** Escape while walking: close inspect/overlays first, then leave walk. */
   private walkEscape(): boolean {
+    if (this.wheel.open) {
+      this.wheel.hide();
+      return true;
+    }
+    if (this.miniMap.opened) {
+      this.miniMap.open();
+      return true;
+    }
     if (this.cityFb.isOpen) {
       this.cityFb.toggle(false);
         this.familyDir.toggle(false);
@@ -5114,6 +5144,8 @@ export class Game {
         this.rotateInspectedBuilding();
         return;
       }
+      // On foot the round buttons have keys: the mouse is busy looking around
+      if (this.walkKey(event)) return;
       const picked = event.key.length === 1 ? this.hud.paletteTool(event.key) : null;
       if (picked) {
         event.preventDefault();
@@ -5599,6 +5631,8 @@ export class Game {
 
     /** Prefer buildings/services over cars when the cell under the pointer is occupied. */
   private pickInspect(): void {
+    // A tap during a ride belongs to the ride, not to the house behind it
+    if (this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active) return;
     if (this.view.pickNoticeBoard(this.camera.camera, this.pointer.x, this.pointer.y)) {
       playSfx("click");
       this.cityFb.toggle(true);

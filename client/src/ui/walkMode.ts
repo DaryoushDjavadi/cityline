@@ -3,7 +3,7 @@
  * WASD + mouse look (pointer lock) on the desktop, a virtual joystick + drag-to-look on touch. The host
  * (city or park) says what is solid, how high the ground is, where to put the camera and what a click
  * does (inspect, place a tile, open a panel). Canvas look/move stay owned by walk mode; the build menu
- * stays usable as normal DOM. Tool hotkeys pass through. Escape or the HUD button leaves.
+ * stays usable as normal DOM. Tool hotkeys pass through. Escape frees the mouse, a second one or the HUD button leaves.
  */
 import { stickSize } from "./stickLook.ts";
 import { GESTURES, GESTURE_TAG, type GestureId } from "../walk/gestures.ts";
@@ -93,7 +93,7 @@ const WALK_ICONS = {
 } as const;
 /** On foot in the city: small round buttons like above the city. */
 const WALK_BAR = [
-  ["walk-skate-btn", "skate", "Skateboard"], ["walk-pitbike-btn", "car", "Fahrzeuge und Bagger"], ["walk-gesture-btn", "hand", "Gesten (G)"], ["walk-cam-btn", "eye", "Ansicht wechseln (V)"], ["walk-exit", "close", "Zu Fuß beenden (Esc)"],
+  ["walk-skate-btn", "skate", "Skateboard", "K"], ["walk-pitbike-btn", "car", "Fahrzeuge und Bagger", "F"], ["walk-gesture-btn", "hand", "Gesten", "G"], ["walk-cam-btn", "eye", "Ansicht wechseln", "V"], ["walk-exit", "close", "Zu Fuß beenden", ""],
 ] as const;
 
 export class WalkMode {
@@ -115,6 +115,8 @@ export class WalkMode {
   /** Up/down buttons (touch): +1 rise, −1 sink. */
   private vert = 0;
   private locked = false;
+  /** When the player got the mouse back with Esc: that same press must not end the walk as well. */
+  private freedAt = -1e9;
   private canvas: HTMLCanvasElement | null = null;
   private third = localStorage.getItem(CAM_KEY) === "3p";
   private camBack = 4.2;
@@ -236,11 +238,11 @@ export class WalkMode {
       this.gestureBar = bar;
     }
     const row = this.hud.querySelector(".walk-bar");
-    if (row) for (const [name, icon, label] of WALK_BAR) {
+    if (row) for (const [name, icon, label, key] of WALK_BAR) {
       const button = this.hud.querySelector<HTMLElement>(`.${name}`);
       if (!button) continue;
-      button.innerHTML = WALK_ICONS[icon];
-      button.title = label;
+      button.innerHTML = WALK_ICONS[icon] + (key ? `<kbd aria-hidden="true">${key}</kbd>` : "");
+      button.title = key ? `${label} (${key})` : label;
       button.setAttribute("aria-label", label);
       row.append(button);
     }
@@ -454,7 +456,7 @@ export class WalkMode {
     this.hud.hidden = false;
     document.body.dataset.walk = "on";
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    this.say(coarse ? this.parkour ? "Links laufen, rechts springen und Tricks · an Kanten: nach vorn zieht hoch" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · an Kanten springen: hängen, W zieht hoch · V Ansicht · Esc beendet" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Esc beendet");
+    this.say(coarse ? this.parkour ? "Links laufen, rechts springen und Tricks · an Kanten: nach vorn zieht hoch" : "Links laufen · rechts wischen · tippen baut oder wählt" : this.parkour ? "WASD laufen · Leertaste springt, in der Luft Salto, Q/E Schraube · an Kanten springen: hängen, W zieht hoch · Tab oder Esc: Maus frei" : "WASD laufen · Maus umsehen · V Ansicht · Klick baut/wählt · Tab oder Esc: Maus frei");
     const canvas = this.canvas;
     const swallow = (event: Event) => {
       event.stopImmediatePropagation();
@@ -523,10 +525,21 @@ export class WalkMode {
     const was = this.locked;
     this.locked = now;
     if (!now && was) {
-      // Esc ends the walk; a card that needs the mouse does not
+      // Esc only gives the mouse back, for the buttons and the map; a second Esc ends the walk
       if (byGame) byGame = false;
-      else this.exit();
+      else this.free();
     }
+  }
+
+  private free(): void {
+    this.freedAt = performance.now();
+    this.keys.clear();
+    this.say("Maus frei: Knöpfe anklicken · ins Bild klicken: weiter umsehen · Esc: beenden");
+  }
+
+  /** The mouse looks around again, after a card or wheel is closed. */
+  relock(): void {
+    if (this.active && !this.locked) this.lock();
   }
 
   // ------------------------------------------------------------ input
@@ -538,8 +551,22 @@ export class WalkMode {
     if (down && event.code === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (performance.now() - this.freedAt < 350) return;
       if (this.host.escape?.()) return;
-      this.exit();
+      if (this.locked) {
+        this.releaseLock();
+        this.free();
+      } else this.exit();
+      return;
+    }
+    if (event.code === "Tab" && !this.host.swim) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!down || event.repeat) return;
+      if (this.locked) {
+        this.releaseLock();
+        this.free();
+      } else this.lock();
       return;
     }
     if (WALK_KEYS.has(event.code) || (this.host.swim && SWIM_KEYS.has(event.code))) {

@@ -272,6 +272,10 @@ export class MiniMap {
     this.big.show();
   }
 
+  get opened(): boolean {
+    return this.big.open;
+  }
+
   /** A new city: the old goal means nothing there. */
   reset(): void {
     this.goal = null;
@@ -313,6 +317,7 @@ export class MiniMap {
   step(on: boolean): void {
     if (on !== this.shown) {
       this.shown = on;
+      if (!on) this.big.close();
       this.root.hidden = !on;
       this.fold.hidden = !on || this.small;
       document.body.classList.toggle("has-map", on);
