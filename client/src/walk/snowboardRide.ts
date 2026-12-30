@@ -288,6 +288,8 @@ export class SnowboardRide {
   private turnGap = 0;
   private topSpeed = 0;
   private runDone = false;
+  /** Only summit starts count as a timed run from top to valley (#290). */
+  private timedRun = true;
   private camRoll = 0;
   private camShake = 0;
   private readonly snowAt = (x: number, z: number): number =>
@@ -936,6 +938,7 @@ export class SnowboardRide {
     // Beside the summit station, in the middle of the run
     const at = this.opts.startAt;
     this.opts.startAt = undefined;
+    this.timedRun = !at;
     const start = pistePoint(this.route, this.route.path.length);
     const aside = this.opts.aside ?? 0;
     this.runAt = this.route.path.length;
@@ -1688,7 +1691,7 @@ export class SnowboardRide {
   /** Little summary at the valley station. */
   private checkRunDone(): void {
     const r = this.route;
-    if (!r || this.runDone || this.tow.on) return;
+    if (!r || this.runDone || this.tow.on || !this.timedRun || this.runTime < 3) return;
     if (this.alongRun() > Math.max(12, r.path.length * 0.03)) return;
     this.runDone = true;
     if (this.gates.length > 2 && this.gatesHit === this.gates.length) {
@@ -1699,6 +1702,7 @@ export class SnowboardRide {
     let best = 0;
     try {
       best = Number(localStorage.getItem(key)) || 0;
+      if (best < 3) best = 0;
       if (!best || time < best) localStorage.setItem(key, time.toFixed(1));
     } catch {
       // storage full or blocked

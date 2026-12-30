@@ -116,7 +116,21 @@ export class HomeView {
       pose: (x, y, z, yaw, pitch) => this.scene?.pose(x, y, z, yaw, pitch),
       rescue: (x, z) => this.freeSpot(x, z),
       pick: (x, y) => this.tapped(x, y),
-      solid: (x, z, y) => (y > WALL_H - 0.2 && !isOpen(roomAt(x, z))) || homeBlocked(x, z, solids(this.home).filter((piece) => homeKind(piece.k)!.h > y - 0.15 && piece.k !== "korb"), 0.12),
+      solid: (x, z, y) => {
+        if (y > WALL_H - 0.2 && !isOpen(roomAt(x, z))) return true;
+        const seat = this.walk?.seat;
+        return homeBlocked(
+          x,
+          z,
+          solids(this.home).filter((piece) => {
+            const k = homeKind(piece.k)!;
+            if (k.h <= y - 0.15 || piece.k === "korb") return false;
+            if (seat && Math.hypot(piece.x - seat.x, piece.z - seat.z) < Math.max(k.w, k.d) * 0.75 + 0.4) return false;
+            return true;
+          }),
+          0.12,
+        );
+      },
       body: () => (this.scene ? { parent: this.scene.people, avatar: host.avatar() } : null),
       gestures: true,
       onOffer: () => this.takeOffer(),

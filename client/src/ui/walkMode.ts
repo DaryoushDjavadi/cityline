@@ -751,7 +751,8 @@ export class WalkMode {
       this.doingTime += dt;
       const { x, z } = this.input();
       const up = this.parkour !== null && this.parkour !== undefined && this.parkour.mode !== "ground";
-      if (up || Math.hypot(x, z) > 0.2 || this.doingTime > (GESTURES.find((entry) => entry.id === this.doing)?.time ?? Infinity)) this.gesture(null);
+      const limit = GESTURES.find((entry) => entry.id === this.doing)?.time ?? (this.doing === "throw" ? 0.6 : Infinity);
+      if (up || Math.hypot(x, z) > 0.2 || this.doingTime > limit) this.gesture(null);
     }
     if (this.body) this.body.gesture = this.doing ? { id: this.doing, time: this.doingTime } : null;
   }
