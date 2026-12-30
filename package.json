@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.297.0",
+  "version": "0.298.0",
   "private": true,
   "workspaces": [
     "client",
@@ -38,6 +38,7 @@
     "tour-tests": "tsx scripts/tour-tests.mts",
     "call-tests": "tsx scripts/call-tests.mts",
     "passport-tests": "tsx scripts/passport-tests.mts",
+    "traffic-lines-tests": "tsx scripts/traffic-lines-tests.mts",
     "come-back-tests": "tsx scripts/come-back-tests.mts",
     "graffiti-tests": "tsx scripts/graffiti-tests.mts",
     "update-tests": "tsx scripts/update-tests.mts",

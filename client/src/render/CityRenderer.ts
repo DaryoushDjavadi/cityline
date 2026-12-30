@@ -143,6 +143,7 @@ import { finishInstances, uploadUsed } from "./instanceUpload.ts";
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { guardBloom } from "./pixelGuard.ts";
 import { CLEAR, CORNER_SPEED, driveSpeed, HALT, heading, laneLength, waysMeet } from "./carDrive.ts";
+import { TrafficLines, type LineRoads } from "./trafficLines.ts";
 import { lanePose, TURN } from "./carLane.ts";
 import {
   BAG_COLORS, CURB, DOG_COLORS, DOOR_DEPTH, UMBRELLA_COLORS, besideLead, dogGeometry, handUmbrellaGeometry, shoppingBagGeometry, sideOf, talkTexture, wayFromDoor, wayToDoor, type Vec,
@@ -351,6 +352,8 @@ interface Walker {
   yaw?: number;
   /** Units per second right now. */
   going?: number;
+  /** … and the speed it would like to drive. */
+  wish?: number;
   /** Junction cell the car has entered (or is still leaving). */
   inside?: number;
   /** Half its length. */
@@ -467,6 +470,7 @@ interface Overlays {
   logistics?: boolean;
   contour?: boolean;
   wind?: boolean;
+  traffic?: boolean;
 }
 
 interface Flight {
@@ -582,6 +586,13 @@ export class CityRenderer {
   powerFocus = -1;
   private showPower = false;
   private showWind = false;
+  private showTraffic = false;
+  private readonly trafficLines = new TrafficLines();
+  private readonly lineRoads: LineRoads = {
+    graph: () => this.graph,
+    point: (cell) => this.point(cell),
+    height: (x, z, from, to, t) => this.roadTop(x, z, false) ?? this.driveHeight(from) + (this.driveHeight(to) - this.driveHeight(from)) * t,
+  };
   private frameDt = 0.016;
   private readonly rain: THREE.InstancedMesh;
   private readonly rainDrops: Array<{ x: number; y: number; z: number; len: number; speed: number }> = [];
@@ -1005,7 +1016,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -1859,6 +1870,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.terrainChunks.setContourOverlay(!!overlays.contour, snowLineOf(city.gen));
     this.showPower = overlays.power;
     this.showWind = !!overlays.wind;
+    this.showTraffic = !!overlays.traffic;
     const revChanged = city.revision !== this.syncRev;
     if (revChanged) {
       this.syncRev = city.revision;
@@ -3440,6 +3452,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       if (walker.next === undefined && walker.t > HALT - 0.18) walker.next = this.nextOnRoute(walker, false) ?? undefined;
       const wish = walker.speed * pace * CELL_SIZE * (this.carTurning(walker, 0.12) ? CORNER_SPEED : 1);
+      walker.wish = wish;
       walker.going = driveSpeed(walker.going ?? wish, wish, this.carRoom(walker), dt);
       if (walker.going < 0.02) continue;
       const near = (cell: number | undefined): { x: number; z: number } | null => (cell === undefined ? null : this.point(cell));
@@ -3533,6 +3546,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.streetCrowd.update(dt, this.focus, level === "low" ? 62 : 85, Math.min(1, 0.1 + this.bustle) * (this.rainyWalk ? 0.5 : 1) * Math.min(1, 0.2 + this.population / 500), level === "low" ? 34 : level === "medium" ? 60 : 90, this.rainyWalk, this.linksOf);
     this.paintCars();
     this.paintPedestrians();
+    this.trafficLines.update(dt, this.showTraffic, `${this.graphVersion}|${this.groundStamp}`, this.lineRoads, this.movingCars(), this.viewCamera ? this.viewCamera.position.distanceTo(target) : 100);
+  }
+
+  /** Parked cars are not in anybody's way. */
+  private movingCars(): readonly Walker[] {
+    if (!this.showTraffic) return [];
+    return this.walkers.filter((walker) => !this.parking.isParked(walker.id));
   }
 
   /** 0.139: extra layers (Forschungsboote) live in the city scene. */

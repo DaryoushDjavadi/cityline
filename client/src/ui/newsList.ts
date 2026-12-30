@@ -11,6 +11,7 @@ export interface News {
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.298.0", shot: "verkehr", title: "Wo staut es sich?", text: "Neue Ansicht „Verkehr“: grüne Linien heißen freie Fahrt, rote zeigen dir jeden Stau." },
   { version: "0.297.0", shot: "kantig", title: "Neue Figuren", text: "Du und alle Bewohner: kantig wie die Stadt, neue Gesichter, und sie gehen und rennen richtig." },
   { version: "0.297.0", shot: "klettern", title: "Häng dich ran", text: "Spring an eine Kante und halt dich fest. Nach vorn ziehst du dich hoch, seitlich hangelst du." },
   { version: "0.296.0", shot: "gespraech", title: "Gespräche mit Leben", text: "Bewohner stehen groß vor dir, sprechen mit eigener Stimme und reagieren auf jede Antwort." },

@@ -4695,6 +4695,7 @@ export class Game {
       contour: this.overlays.contour,
       wind: this.overlays.wind || this.tool === "windmill",
       surf: this.overlays.surf,
+      traffic: this.overlays.traffic,
     };
   }
 
@@ -4790,9 +4791,11 @@ export class Game {
 
   /** Handy: one button cycles Zonen → Strom → Wasser → Stimmung → Dienste → Logistik → aus. */
   private cycleOverlay(): void {
-    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf", "off"] as const;
+    const order = ["zones", "power", "water", "mood", "services", "logistics", "contour", "wind", "surf", "traffic", "off"] as const;
     const current =
-      this.overlays.surf
+      this.overlays.traffic
+        ? "traffic"
+        : this.overlays.surf
         ? "surf"
         : this.overlays.wind
         ? "wind"
@@ -4816,7 +4819,7 @@ export class Game {
     return;
   }
 
-  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf"): void {
+  private selectOverlay(next: "off" | "zones" | "power" | "water" | "mood" | "services" | "logistics" | "contour" | "wind" | "surf" | "traffic"): void {
     this.overlays = {
       zones: next === "zones",
       power: next === "power",
@@ -4827,6 +4830,7 @@ export class Game {
       contour: next === "contour",
       wind: next === "wind",
       surf: next === "surf",
+      traffic: next === "traffic",
     };
     saveOverlays(this.overlays);
     this.hud.setOverlays(this.overlays);
@@ -4842,6 +4846,7 @@ export class Game {
       contour: "Höhenlinien (Taste G)",
       wind: "Wind",
       surf: "Wellen und Swell",
+      traffic: "Verkehr: grün frei, rot Stau",
     } as const;
     this.flash(labels[next]);
   }
@@ -6431,6 +6436,7 @@ export class Game {
       { title: "Ansicht Logistik", also: "Overlay Spedition LKW Handel", note: "Wege der Laster", run: view("logistics") },
       { title: "Ansicht Höhen", also: "Overlay Höhenlinien Berg Gelände", note: "Linien im Gelände", run: view("contour") },
       { title: "Ansicht Wellen", also: "Overlay Swell surfen Wellenhöhe", note: "Höhe und Richtung", run: view("surf") },
+      { title: "Ansicht Verkehr", also: "Overlay Stau Straßen Autos frei", note: "Wo Autos stehen", run: view("traffic") },
       { title: "Ansicht aus", also: "Overlay Zonen ausblenden normal", note: "Stadt ohne Farben", run: view("off") },
     ];
     const lift = services.indexOf(ServiceKind.SkiLift);
@@ -13944,12 +13950,12 @@ const MARK_SPORTS: Record<string, string> = { skate: "Skate", snow: "Schnee", wa
 const OVERLAY_KEY = "cityline.overlays";
 const ROOM_KEY = "cityline.lastRoom";
 
-type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; wind: boolean; surf: boolean };
+type OverlayFlags = { zones: boolean; power: boolean; water: boolean; mood: boolean; services: boolean; logistics: boolean; contour: boolean; wind: boolean; surf: boolean; traffic: boolean };
 
 function loadOverlays(): OverlayFlags {
   try {
     const raw = localStorage.getItem(OVERLAY_KEY);
-    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, wind: false, surf: false };
+    if (!raw) return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, wind: false, surf: false, traffic: false };
     const parsed = JSON.parse(raw) as Partial<OverlayFlags>;
     return {
       zones: parsed.zones !== false,
@@ -13961,9 +13967,10 @@ function loadOverlays(): OverlayFlags {
       contour: !!parsed.contour,
       wind: !!parsed.wind,
       surf: !!parsed.surf,
+      traffic: !!parsed.traffic,
     };
   } catch {
-    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, wind: false, surf: false };
+    return { zones: true, power: false, water: false, mood: false, services: false, logistics: false, contour: false, wind: false, surf: false, traffic: false };
   }
 }
 

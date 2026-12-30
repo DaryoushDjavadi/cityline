@@ -636,6 +636,9 @@ body[data-park="on"] .city-undo-pill { z-index: 80; bottom: var(--park-undo, 230
 .city-undo-pill b { color: var(--ls-rot-tief); }
 .city-undo-pill span { color: var(--ls-tinte-2); }
 #feed-ticker { left: max(16px, env(safe-area-inset-left)); bottom: var(--bottom-ui, 172px); width: 236px; padding: 8px 12px 9px; }
+/* The key to the map colours stands in the same corner: the news go above it */
+body:has(#overlay-legend:not([hidden]):not([data-kind="surf"])) #feed-ticker { bottom: calc(var(--bottom-ui, 172px) + 92px); }
+body:has(#overlay-legend[data-kind="surf"]:not([hidden])) #feed-ticker { visibility: hidden; }
 #feed-ticker b { font-size: 14px; font-weight: 700; color: var(--ls-rot-tief); }
 #feed-ticker span, #feed-ticker[data-tone="bad"] span { font-size: 14px; color: var(--ls-tinte); }
 #feed-ticker[data-tone="city"] b { color: var(--ls-petrol); }
