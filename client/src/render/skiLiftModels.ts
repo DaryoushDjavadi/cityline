@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -335,7 +335,7 @@ export class RopeLine {
       const perpZ = -Math.sin(route.upYaw);
       const spot = (along: number, across = 0): [number, number] => [valley.x + dirX * along + perpX * across, valley.z + dirZ * along + perpZ * across];
       const ground = (along: number): number => sampleLiveTerrainHeight(city, ...spot(along));
-      const spans = Math.max(3, Math.min(14, Math.round(this.length / 34)));
+      const spans = Math.max(3, Math.min(60, Math.round(this.length / 34)));
       const gap = this.length / spans;
       this.stops.push({ x: valley.x, z: valley.z, ground: valley.y, y: valley.y + STATION_ROPE, kind: 2, yaw: route.upYaw, perpX, perpZ });
       for (let i = 1; i < spans; i += 1) {
@@ -374,7 +374,9 @@ export class RopeLine {
           const sz = a.z + a.perpZ * ROPE_SIDE * side + ((b.z + b.perpZ * ROPE_SIDE * side) - (a.z + a.perpZ * ROPE_SIDE * side)) * t;
           house = Math.max(house, builtHeight(city, sx, sz));
         }
-        need.push({ i, t, y: sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house });
+        const wCell = cellAt(city, cx, cz);
+        const minClear = wCell >= 0 && city.terrain[wCell] === 1 ? TERRAIN_WATER_LEVEL + 14.0 : sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house;
+        need.push({ i, t, y: Math.max(sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house, minClear) });
       }
     }
     for (let pass = 0; pass < 3; pass += 1) {

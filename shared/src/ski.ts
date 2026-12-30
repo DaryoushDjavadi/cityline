@@ -3,7 +3,7 @@ import { cellsWith } from "./cells.ts";
 import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
 import { cityBuildingRot, cityRotYaw } from "./city.ts";
-import { sampleLiveTerrainHeight, subGridCols, TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV } from "./terraforming.ts";
+import { sampleLiveTerrainHeight, subGridCols, TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV, TERRAIN_WATER_LEVEL } from "./terraforming.ts";
 import { pisteNear, pistePoint, runPath, RUN_HALF, RUN_MAX_POINTS, type RunPath, type RunPoints } from "./piste.ts";
 import { cellFlattened, snowLineOf } from "./terrain.ts";
 import { ServiceKind, type CityState } from "./types.ts";
@@ -498,7 +498,9 @@ export function legacyRunPoints(city: CityState, route: Omit<SkiRunRoute, "path"
 /** Minimum vertical elevation gain (world units) between valley and summit for a valid chairlift. */
 export const SKI_LIFT_MIN_ELEVATION_GAIN = 5.0;
 export const SKI_LIFT_MIN_SPAN_WORLD = 35;
-export const SKI_LIFT_MAX_SPAN_WORLD = 540;
+export const SKI_LIFT_MAX_SPAN_WORLD = 2000;
+/** Pylons may stand on land or shallow shore, never in deep water. */
+export const SKI_LIFT_SHALLOW_WATER_MIN_Y = TERRAIN_WATER_LEVEL - 0.9;
 
 /** Minimum summit elevation (world Y) required to build a chairlift on a real mountain. */
 export function skiLiftMinSummitY(city: CityState): number {
@@ -581,7 +583,7 @@ export function suggestSkiLiftPartner(city: CityState, first: number, allowed: (
   if (!isSkiLiftStationFree(city, first)) return null;
   const from = cellCoords(city, first);
   const firstY = cellGroundY(city, first);
-  const reach = Math.floor(SKI_LIFT_MAX_SPAN_WORLD / CELL_SIZE);
+  const reach = Math.min(Math.floor(SKI_LIFT_MAX_SPAN_WORLD / CELL_SIZE), Math.max(city.width, city.height));
   const ranked: Array<{ cell: number; score: number }> = [];
   for (let y = Math.max(0, from.y - reach); y <= Math.min(city.height - 1, from.y + reach); y += 2) {
     for (let x = Math.max(0, from.x - reach); x <= Math.min(city.width - 1, from.x + reach); x += 2) {
@@ -664,8 +666,13 @@ export function validateSkiLiftRoute(
         return { ok: false, reason: "Liftpunkt liegt außerhalb der Insel.", gain, span: 0, valleyY, summitY };
       }
       const cell = cellIndex(city, nc.x, nc.y);
-      if (city.terrain[cell] === 1 || city.terrain[cell] === 2) {
-        return { ok: false, reason: kind === 1 ? "Zwischenstation muss auf festem Land stehen." : "Pfosten muss auf festem Land stehen.", gain, span: 0, valleyY, summitY };
+      const ny = sampleLiveTerrainHeight(city, nx, nz);
+      if (kind === 1) {
+        if (city.terrain[cell] === 1 || city.terrain[cell] === 2) {
+          return { ok: false, reason: "Zwischenstation muss auf festem Land stehen.", gain, span: 0, valleyY, summitY };
+        }
+      } else if (city.terrain[cell] === 2 || (city.terrain[cell] === 1 && ny < SKI_LIFT_SHALLOW_WATER_MIN_Y)) {
+        return { ok: false, reason: "Pfosten darf nicht im tiefen Wasser stehen.", gain, span: 0, valleyY, summitY };
       }
       if (kind === 1) {
         if (usedStationCells.has(cell)) {
@@ -680,7 +687,7 @@ export function validateSkiLiftRoute(
           return { ok: false, reason: "Pfosten-Feld ist bereits belegt.", gain, span: 0, valleyY, summitY };
         }
       }
-      verts.push({ x: nx, z: nz, y: sampleLiveTerrainHeight(city, nx, nz), type: kind, cell });
+      verts.push({ x: nx, z: nz, y: ny, type: kind, cell });
     }
   }
   verts.push({ x: sw.x, z: sw.z, y: summitY, type: 2, cell: summitCell });
@@ -694,9 +701,6 @@ export function validateSkiLiftRoute(
       return { ok: false, reason: `Pfosten/Stationen liegen zu nah beieinander (min. ${SKI_LIFT_MIN_NODE_GAP} m).`, gain, span: totalSpan, valleyY, summitY };
     }
     totalSpan += d;
-    if (skiLiftCrossesWater(city, a, b)) {
-      return { ok: false, reason: "Strecke führt über Wasser — Lift und Piste brauchen durchgehend Land.", gain, span: totalSpan, valleyY, summitY };
-    }
   }
 
   // Check bend angles at interior nodes so the cable never kinks onto itself

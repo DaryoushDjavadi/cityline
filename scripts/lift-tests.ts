@@ -3,7 +3,7 @@ import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
 import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
 import { parseCommand } from "../shared/src/protocol.ts";
 import { cloneProgress } from "../shared/src/progressState.ts";
-import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { LIFT_MODELS, SKI_LIFT_MAX_SPAN_WORLD, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
 import { cityToSave, saveToCity } from "../shared/src/save.ts";
 import { pisteDownYaw, pistePoint } from "../shared/src/piste.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
@@ -123,4 +123,5 @@ if (validateSkiLiftRoute(city, firstLift, firstSpan.summitCell, shifted, firstLi
   ok(resetRes.ok && city.progress?.skiLifts?.[firstLift]?.nodes === undefined, "nodes: null resets to automatic straight lift");
 }
 ok(parseCommand({ type: "liftEdit", index: 5, summitCell: 10, nodes: [1, 2, 9] }) === null, "invalid node type refused");
+if (SKI_LIFT_MAX_SPAN_WORLD !== 2000) throw new Error("expected 2000 m max lift span");
 console.log(`lift-tests: ${checks} checks ok`);
