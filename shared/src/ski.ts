@@ -583,13 +583,14 @@ export function suggestSkiLiftPartner(city: CityState, first: number, allowed: (
   if (!isSkiLiftStationFree(city, first)) return null;
   const from = cellCoords(city, first);
   const firstY = cellGroundY(city, first);
-  const reach = Math.min(Math.floor(SKI_LIFT_MAX_SPAN_WORLD / CELL_SIZE), Math.max(city.width, city.height));
+  const suggestMaxSpan = Math.min(540, SKI_LIFT_MAX_SPAN_WORLD);
+  const reach = Math.floor(suggestMaxSpan / CELL_SIZE);
   const ranked: Array<{ cell: number; score: number }> = [];
   for (let y = Math.max(0, from.y - reach); y <= Math.min(city.height - 1, from.y + reach); y += 2) {
     for (let x = Math.max(0, from.x - reach); x <= Math.min(city.width - 1, from.x + reach); x += 2) {
       const cell = y * city.width + x;
       const span = Math.hypot(x - from.x, y - from.y) * CELL_SIZE;
-      if (span < SKI_LIFT_MIN_SPAN_WORLD || span > SKI_LIFT_MAX_SPAN_WORLD) continue;
+      if (span < SKI_LIFT_MIN_SPAN_WORLD || span > suggestMaxSpan) continue;
       if (!isSkiLiftStationFree(city, cell) || !allowed(cell)) continue;
       // A long, high run is the most fun; beyond ~260 m the ride up only takes longer
       const gain = Math.abs(cellGroundY(city, cell) - firstY);
@@ -601,7 +602,8 @@ export function suggestSkiLiftPartner(city: CityState, first: number, allowed: (
     // Going up: end on the very top, not somewhere on the slope below it
     const end = cellGroundY(city, cell) > firstY ? skiLiftPeak(city, cell, allowed) : cell;
     const pair = orderSkiLiftStations(city, first, end);
-    if (validateSkiLiftSpan(city, pair.valley, pair.summit).ok) return end;
+    const vc = cellCoords(city, pair.valley), sc = cellCoords(city, pair.summit);
+    if (!skiLiftCrossesWater(city, cellToWorld(city, vc.x, vc.y), cellToWorld(city, sc.x, sc.y)) && validateSkiLiftSpan(city, pair.valley, pair.summit).ok) return end;
   }
   return null;
 }
