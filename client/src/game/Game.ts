@@ -2482,6 +2482,8 @@ export class Game {
         self.buildSkatepark(cell ?? self.city.services.indexOf(ServiceKind.Skatepark));
       },
       skateRide: () => self.skateRide,
+      startWater: (kind: WaterKind) => self.startWaterRide(kind),
+      waterRide: () => self.waterRide,
       skateTrick: (id: SkateTrickId | null) => self.skateRide.trick(id),
       snowboardState() {
         return self.snowboardRide.state;
@@ -3686,6 +3688,7 @@ export class Game {
       avatar: this.ownAvatar(),
       at: { x: at.x + aside, z: at.z, yaw },
       night: () => this.view.nightNow,
+      park: () => this.view.boatRoutes.park,
       onStop: (x, z) => {
         this.view.setWalking(false);
         this.camera.lookAt(x, z);

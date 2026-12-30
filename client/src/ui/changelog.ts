@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.8",
+    at: "30. Dez 2026, 23:35 Uhr",
+    title: "Kitesurfen: Zwei Sticks & Wakeboard-Obstacles",
+    items: [
+      "Kitesurfen am Handy jetzt mit zwei Sticks wie die anderen Sportarten: links Brett, rechts Schirm steuern & Ollie schnippen (inkl. „Lenken rechts“).",
+      "Am PC steuern I J K L den Schirm und stellen das Brett auf Rails quer; N macht einen Nollie.",
+      "Kitesurfer können jetzt alle Wakeboard-Rampen, Kicker, Slider und Rails fahren, springen und grinden – inkl. Boardslide, Lipslide & Kombo-Punkten.",
+    ],
+  },
+  {
     version: "0.303.7",
     at: "30. Dez 2026, 23:14 Uhr",
     title: "Ruhigere Wellen, Weißwasser & Helfer",
