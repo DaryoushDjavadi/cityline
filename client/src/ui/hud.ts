@@ -447,6 +447,7 @@ export interface HudControls {
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
   onShapeRun?: (cell: number, run?: number) => void;
+  onEditLift?: (cell: number) => void;
   onLiftStyle?: (cell: number, style: { name?: string; color?: number }) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
@@ -2420,6 +2421,7 @@ export function createHud(events: HudControls): Hud {
             for (let run = 1; run < runs; run += 1) add(`Piste ${run + 1} fahren`, () => events.onStartSnowboarding?.(sr.cell, false, run));
             if (runs <= MORE_RUNS) add("Neue Piste", () => events.onShapeRun?.(sr.cell, runs));
             add(runs > 1 ? "Pisten formen" : "Piste formen", () => events.onShapeRun?.(sr.cell));
+            add("Lift bearbeiten", () => events.onEditLift?.(sr.cell));
           }
           if (sr.light) logiNodes.push(liftLightPanel(sr.light, () => events.onLiftLight?.(sr.cell)));
           if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));

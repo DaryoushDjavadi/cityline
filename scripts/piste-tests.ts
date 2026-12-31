@@ -89,4 +89,7 @@ assert.ok(run(cell).length >= 6 && Object.keys(town.terrainDeltas!.s!).length > 
 // Without its lift the snow goes as well
 for (const lift of lifts) applyCommand(town, { type: "bulldoze", cells: [lift] });
 assert.equal(town.terrainDeltas?.s, undefined, "no lift, no snow");
+// Deep piste carving (-20 m allowed, clamped cleanly)
+assert.equal(cleanRunPoints([0, 0, -20, 20, 20, -12])![2], -20);
+assert.equal(cleanRunPoints([0, 0, -35, 20, 20, 0])![2], -20);
 console.log("piste-tests ok");

@@ -11,8 +11,8 @@ import { ServiceKind, type CityState } from "./types.ts";
 /** Default snow depth (0–100 cm / %) for fresh or legacy cities. */
 export const DEFAULT_SNOW_DEPTH = 68;
 
-/** Snow cannon effective boost radius in world units (18 tiles). */
-export const SNOW_CANNON_RADIUS_WORLD = 18 * CELL_SIZE;
+/** Snow cannon effective boost radius in world units (~5.2 tiles / 52 m — covers a realistic strip of piste nearby). */
+export const SNOW_CANNON_RADIUS_WORLD = 5.2 * CELL_SIZE;
 
 /** Snow cannon mode encoded in city.budget[cell] (50 = off, 100/0 = auto, 150 = on). */
 export type SnowCannonMode = "off" | "auto" | "on";
