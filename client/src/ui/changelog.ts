@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.37",
+    at: "31. Dez 2026, 23:45 Uhr",
+    title: "Lifte: Restaurant, Bügel & Kamera",
+    items: [
+      "Gipfelrestaurant der Pendelbahn zu Fuß begehbar.",
+      "Schlepplift: Fahrer hält den Bügel und steht auf dem Schnee.",
+      "Pendelbahn: Kamera weiter weg; Wartezeit genauer.",
+    ],
+  },
+  {
     version: "0.303.36",
     at: "31. Dez 2026, 23:32 Uhr",
     title: "Schlepplift, Pendelbahn & Warteschlangen",
