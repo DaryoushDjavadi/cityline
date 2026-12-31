@@ -892,7 +892,8 @@ export function attachCityServer(io: Server): {
       const result = applyCommand(joined.room.city, owned.command);
       // "Rückgängig" right after building gives the whole price back, as in a city of one's own
       const last = joined.player.lastBuild;
-      joined.player.lastBuild = undefined;
+      // Background storm damage sync must not take away the player's undo.
+      if (command.type !== "stormDamage") joined.player.lastBuild = undefined;
       const zoo = command.type === "zoo" && result.ok ? command.zoo : null;
       const undo = (body as { undo?: unknown }).undo === true;
       if (zoo && undo) {
