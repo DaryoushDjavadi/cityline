@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import {
   isPierStreet,
+  pierPieceDeckY,
   PIER_DECK_Y,
   PIER_END_SIZE,
   PIER_PYLON_RADIUS,
@@ -49,6 +50,7 @@ interface WheelAnim {
 }
 
 interface WalkerAnim {
+  deckY: number;
   root: THREE.Group;
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
@@ -318,65 +320,66 @@ export class PierLayer {
         sg.position.set(seg.x, 0, seg.z);
         sg.rotation.y = (seg.r * Math.PI) / 4;
         const isShore = seg === grp.shoreSeg;
+        const deckY = pierPieceDeckY(seg);
 
         const plankCount = 8;
         const pLen = PIER_SEG_LEN / plankCount;
         for (let i = 0; i < plankCount; i += 1) {
           const vz = -PIER_SEG_LEN / 2 + pLen * (i + 0.5);
           if (isShore && vz < -PIER_SEG_LEN / 2 + 7.4) continue;
-          addBox(sg, PIER_SEG_WIDTH, 0.24, pLen - 0.06, 0, PIER_DECK_Y - 0.12, vz, i % 2 === 0 ? plankA : plankB);
+          addBox(sg, PIER_SEG_WIDTH, 0.24, pLen - 0.06, 0, deckY - 0.12, vz, i % 2 === 0 ? plankA : plankB);
         }
         for (const ux of [-2.7, 0, 2.7]) {
           const len = isShore ? PIER_SEG_LEN - 7.2 : PIER_SEG_LEN;
           const offV = isShore ? 3.6 : 0;
-          addBox(sg, 0.34, 0.42, len, ux, PIER_DECK_Y - 0.42, offV, beamMat);
+          addBox(sg, 0.34, 0.42, len, ux, deckY - 0.42, offV, beamMat);
         }
 
         if (isShore) {
           const { sin, cos } = pieceTurn(seg);
           const shoreY = Math.max(0.25, sampleLiveTerrainHeight(city, seg.x - sin * (PIER_SEG_LEN / 2), seg.z - cos * (PIER_SEG_LEN / 2)));
-          const rise = Math.max(0.1, PIER_DECK_Y - shoreY);
+          const rise = Math.max(0.1, deckY - shoreY);
           const run = 7.5;
           const rampLen = Math.hypot(run, rise);
           const ramp = addBox(sg, PIER_SEG_WIDTH, 0.26, rampLen, 0, shoreY + rise * 0.5 - 0.1, -PIER_SEG_LEN / 2 + run * 0.5, plankA);
           ramp.rotation.x = -Math.atan2(rise, run);
         }
 
-        const pylonTop = PIER_DECK_Y - 0.24;
+        const pylonTop = deckY - 0.24;
         const pylonBot = -3.6;
         const pylonH = pylonTop - pylonBot;
         for (const ux of [-PIER_PYLON_SIDE, PIER_PYLON_SIDE]) {
           addCyl(sg, PIER_PYLON_RADIUS * 0.92, PIER_PYLON_RADIUS, pylonH, ux, pylonBot + pylonH * 0.5, 0, pylonMat, 8);
           addCyl(sg, PIER_PYLON_RADIUS * 1.03, PIER_PYLON_RADIUS * 1.04, 0.75, ux, 0.2, 0, wetMat, 8, false);
         }
-        addBox(sg, PIER_SEG_WIDTH + 0.3, 0.36, 0.4, 0, PIER_DECK_Y - 0.65, 0, beamMat);
+        addBox(sg, PIER_SEG_WIDTH + 0.3, 0.36, 0.4, 0, deckY - 0.65, 0, beamMat);
 
         for (const side of [-1, 1]) {
           const rx = side * (PIER_SEG_WIDTH / 2 - 0.18);
           const railStart = isShore ? -PIER_SEG_LEN / 2 + 7.4 : -PIER_SEG_LEN / 2;
           const railLen = PIER_SEG_LEN / 2 - railStart;
           const railMid = (railStart + PIER_SEG_LEN / 2) * 0.5;
-          addBox(sg, 0.14, 0.12, railLen, rx, PIER_DECK_Y + 0.95, railMid, creamMat, false);
-          addBox(sg, 0.1, 0.08, railLen, rx, PIER_DECK_Y + 0.5, railMid, creamMat, false);
+          addBox(sg, 0.14, 0.12, railLen, rx, deckY + 0.95, railMid, creamMat, false);
+          addBox(sg, 0.1, 0.08, railLen, rx, deckY + 0.5, railMid, creamMat, false);
           for (let vz = railStart + 0.4; vz <= PIER_SEG_LEN / 2 - 0.2; vz += 2.8) {
-            addBox(sg, 0.14, 0.98, 0.14, rx, PIER_DECK_Y + 0.49, vz, creamMat, false);
+            addBox(sg, 0.14, 0.98, 0.14, rx, deckY + 0.49, vz, creamMat, false);
           }
         }
 
         const lampSide = sIdx % 2 === 0 ? -1 : 1;
-        buildLamp(sg, lampSide * (PIER_SEG_WIDTH / 2 - 0.42), PIER_DECK_Y, isShore ? 3.4 : 0, plumMat, this.bulbMat);
+        buildLamp(sg, lampSide * (PIER_SEG_WIDTH / 2 - 0.42), deckY, isShore ? 3.4 : 0, plumMat, this.bulbMat);
         if (!isShore) {
-          buildBench(sg, -lampSide * (PIER_SEG_WIDTH / 2 - 0.72), PIER_DECK_Y, -2.2, lampSide > 0 ? Math.PI / 2 : -Math.PI / 2, plankB, plumMat);
+          buildBench(sg, -lampSide * (PIER_SEG_WIDTH / 2 - 0.72), deckY, -2.2, lampSide > 0 ? Math.PI / 2 : -Math.PI / 2, plankB, plumMat);
         }
 
         if (!isShore && sIdx < grp.segs.length - 1 && sIdx % 2 === 0) {
           const side = sIdx % 4 === 0 ? 1 : -1;
           const rig = buildAvatarRig(defaultAvatarForSeed("pier-angler-" + gIdx + "-" + sIdx));
-          rig.position.set(side * (PIER_SEG_WIDTH / 2 - 0.88), PIER_DECK_Y, 2.4);
+          rig.position.set(side * (PIER_SEG_WIDTH / 2 - 0.88), deckY, 2.4);
           rig.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
           sg.add(rig);
           const rodPivot = new THREE.Group();
-          rodPivot.position.set(side * (PIER_SEG_WIDTH / 2 - 0.55), PIER_DECK_Y + 1.02, 2.55);
+          rodPivot.position.set(side * (PIER_SEG_WIDTH / 2 - 0.55), deckY + 1.02, 2.55);
           rodPivot.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
           const rod = addCyl(rodPivot, 0.018, 0.038, 3.2, 0, 0.65, 1.3, beamMat, 5, false);
           rod.rotation.x = 1.05;
@@ -391,17 +394,18 @@ export class PierLayer {
       if (grp.end) {
         const end = grp.end;
         const eg = new THREE.Group();
+        const deckY = pierPieceDeckY(end);
         eg.position.set(end.x, 0, end.z);
         eg.rotation.y = (end.r * Math.PI) / 4;
 
-        addBox(eg, PIER_END_SIZE, 0.3, PIER_END_SIZE, 0, PIER_DECK_Y - 0.15, 0, plankA);
-        addBox(eg, PIER_END_SIZE - 0.8, 0.32, PIER_END_SIZE - 0.8, 0, PIER_DECK_Y - 0.13, 0, plankB);
+        addBox(eg, PIER_END_SIZE, 0.3, PIER_END_SIZE, 0, deckY - 0.15, 0, plankA);
+        addBox(eg, PIER_END_SIZE - 0.8, 0.32, PIER_END_SIZE - 0.8, 0, deckY - 0.13, 0, plankB);
         for (const off of [-5.8, 0, 5.8]) {
-          addBox(eg, PIER_END_SIZE + 0.2, 0.44, 0.42, 0, PIER_DECK_Y - 0.52, off, beamMat);
-          addBox(eg, 0.42, 0.44, PIER_END_SIZE + 0.2, off, PIER_DECK_Y - 0.52, 0, beamMat);
+          addBox(eg, PIER_END_SIZE + 0.2, 0.44, 0.42, 0, deckY - 0.52, off, beamMat);
+          addBox(eg, 0.42, 0.44, PIER_END_SIZE + 0.2, off, deckY - 0.52, 0, beamMat);
         }
 
-        const pylonTop = PIER_DECK_Y - 0.3;
+        const pylonTop = deckY - 0.3;
         const pylonBot = -4.0;
         const pylonH = pylonTop - pylonBot;
         for (const ux of [-5.8, 5.8]) {
@@ -412,50 +416,50 @@ export class PierLayer {
         }
 
         const half = PIER_END_SIZE / 2 - 0.18;
-        addBox(eg, PIER_END_SIZE - 0.4, 0.12, 0.14, 0, PIER_DECK_Y + 0.95, half, creamMat, false);
-        addBox(eg, PIER_END_SIZE - 0.4, 0.08, 0.1, 0, PIER_DECK_Y + 0.5, half, creamMat, false);
+        addBox(eg, PIER_END_SIZE - 0.4, 0.12, 0.14, 0, deckY + 0.95, half, creamMat, false);
+        addBox(eg, PIER_END_SIZE - 0.4, 0.08, 0.1, 0, deckY + 0.5, half, creamMat, false);
         for (const side of [-1, 1]) {
-          addBox(eg, 0.14, 0.12, PIER_END_SIZE - 0.4, side * half, PIER_DECK_Y + 0.95, 0, creamMat, false);
-          addBox(eg, 0.1, 0.08, PIER_END_SIZE - 0.4, side * half, PIER_DECK_Y + 0.5, 0, creamMat, false);
-          buildLamp(eg, side * (half - 0.3), PIER_DECK_Y, half - 0.3, plumMat, this.bulbMat);
-          buildLamp(eg, side * (half - 0.3), PIER_DECK_Y, -half + 0.4, plumMat, this.bulbMat);
+          addBox(eg, 0.14, 0.12, PIER_END_SIZE - 0.4, side * half, deckY + 0.95, 0, creamMat, false);
+          addBox(eg, 0.1, 0.08, PIER_END_SIZE - 0.4, side * half, deckY + 0.5, 0, creamMat, false);
+          buildLamp(eg, side * (half - 0.3), deckY, half - 0.3, plumMat, this.bulbMat);
+          buildLamp(eg, side * (half - 0.3), deckY, -half + 0.4, plumMat, this.bulbMat);
         }
 
         const archZ = -half + 0.4;
-        addBox(eg, 0.34, 4.2, 0.34, -3.1, PIER_DECK_Y + 2.1, archZ, whiteMat);
-        addBox(eg, 0.34, 4.2, 0.34, 3.1, PIER_DECK_Y + 2.1, archZ, whiteMat);
+        addBox(eg, 0.34, 4.2, 0.34, -3.1, deckY + 2.1, archZ, whiteMat);
+        addBox(eg, 0.34, 4.2, 0.34, 3.1, deckY + 2.1, archZ, whiteMat);
         const signMat = makePierSignMat();
-        addBox(eg, 6.8, 0.78, 0.34, 0, PIER_DECK_Y + 4.05, archZ, tealMat);
+        addBox(eg, 6.8, 0.78, 0.34, 0, deckY + 4.05, archZ, tealMat);
         const signFront = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 0.68), signMat);
-        signFront.position.set(0, PIER_DECK_Y + 4.05, archZ - 0.19);
+        signFront.position.set(0, deckY + 4.05, archZ - 0.19);
         signFront.rotation.y = Math.PI;
         eg.add(signFront);
         const signBack = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 0.68), signMat);
-        signBack.position.set(0, PIER_DECK_Y + 4.05, archZ + 0.19);
+        signBack.position.set(0, deckY + 4.05, archZ + 0.19);
         eg.add(signBack);
-        addBox(eg, 6.4, 0.16, 0.42, 0, PIER_DECK_Y + 4.44, archZ, yellowMat, false);
+        addBox(eg, 6.4, 0.16, 0.42, 0, deckY + 4.44, archZ, yellowMat, false);
         for (let b = -2.6; b <= 2.6; b += 0.85) {
           const bulb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), this.bulbMat);
-          bulb.position.set(b, PIER_DECK_Y + 3.62, archZ);
+          bulb.position.set(b, deckY + 3.62, archZ);
           eg.add(bulb);
         }
 
-        buildFoodStall(eg, -4.8, PIER_DECK_Y, -3.2, Math.PI / 2, STYLE.cream, STYLE.teal, STYLE.white, "pier-ice-" + gIdx, mats);
-        buildFoodStall(eg, 4.8, PIER_DECK_Y, -3.2, -Math.PI / 2, STYLE.yellow, STYLE.brick, STYLE.cream, "pier-fish-" + gIdx, mats);
-        buildBench(eg, -4.5, PIER_DECK_Y, 5.4, Math.PI, plankB, plumMat);
-        buildBench(eg, 4.5, PIER_DECK_Y, 5.4, Math.PI, plankB, plumMat);
+        buildFoodStall(eg, -4.8, deckY, -3.2, Math.PI / 2, STYLE.cream, STYLE.teal, STYLE.white, "pier-ice-" + gIdx, mats);
+        buildFoodStall(eg, 4.8, deckY, -3.2, -Math.PI / 2, STYLE.yellow, STYLE.brick, STYLE.cream, "pier-fish-" + gIdx, mats);
+        buildBench(eg, -4.5, deckY, 5.4, Math.PI, plankB, plumMat);
+        buildBench(eg, 4.5, deckY, 5.4, Math.PI, plankB, plumMat);
 
-        const wheel = buildFerrisWheel(eg, 0, PIER_DECK_Y, PIER_WHEEL_LOCAL_V, mats);
+        const wheel = buildFerrisWheel(eg, 0, deckY, PIER_WHEEL_LOCAL_V, mats);
         const { sin, cos } = pieceTurn(end);
         wheel.worldX = end.x + PIER_WHEEL_LOCAL_V * sin;
         wheel.worldZ = end.z + PIER_WHEEL_LOCAL_V * cos;
         this.wheels.push(wheel);
 
         const tipAngler = buildAvatarRig(defaultAvatarForSeed("pier-tip-angler-" + gIdx));
-        tipAngler.position.set(0, PIER_DECK_Y, half - 0.85);
+        tipAngler.position.set(0, deckY, half - 0.85);
         eg.add(tipAngler);
         const tipRod = new THREE.Group();
-        tipRod.position.set(0.2, PIER_DECK_Y + 1.02, half - 0.55);
+        tipRod.position.set(0.2, deckY + 1.02, half - 0.55);
         const rodMesh = addCyl(tipRod, 0.018, 0.038, 3.2, 0, 0.65, 1.3, beamMat, 5, false);
         rodMesh.rotation.x = 1.05;
         addCyl(tipRod, 0.008, 0.008, 3.6, 0, -0.35, 2.65, lineMat, 4, false);
@@ -477,6 +481,7 @@ export class PierLayer {
           const rig = buildAvatarRig(defaultAvatarForSeed("pier-tourist-" + gIdx + "-" + t));
           this.built.add(rig);
           this.walkers.push({
+            deckY: pierPieceDeckY(grp.shoreSeg),
             root: rig,
             leftLeg: (rig.userData.leftLeg as THREE.Object3D | undefined) ?? rig,
             rightLeg: (rig.userData.rightLeg as THREE.Object3D | undefined) ?? rig,
@@ -494,49 +499,95 @@ export class PierLayer {
     });
   }
 
+  private previewDeckMat = new THREE.MeshStandardMaterial({
+    color: 0x3dcc78,
+    transparent: true,
+    opacity: 0.82,
+    roughness: 0.45,
+    depthWrite: false,
+    emissive: 0x1d7a45,
+    emissiveIntensity: 0.35,
+  });
+  private previewPylonMat = new THREE.MeshStandardMaterial({
+    color: 0x2ec4b6,
+    transparent: true,
+    opacity: 0.78,
+    roughness: 0.5,
+    depthWrite: false,
+    emissive: 0x14665e,
+    emissiveIntensity: 0.3,
+  });
+  private previewPool: THREE.Group[] = [];
+
   setPreview(pieces: readonly SkatePiece[] | null, ok: boolean): void {
     const nextSign = !pieces || pieces.length === 0
       ? ""
-      : (ok ? "1;" : "0;") + pieces.map((p) => p.k + ":" + p.x + "," + p.z + "," + p.r).join("|");
+      : (ok ? "1;" : "0;") + pieces.map((p) => p.k + ":" + p.x + "," + p.z + "," + p.r + "," + p.c).join("|");
     if (nextSign === this.previewSign) return;
     this.previewSign = nextSign;
-    disposeObjectTree(this.preview);
-    this.preview.clear();
-    if (!pieces || pieces.length === 0) return;
+    if (!pieces || pieces.length === 0) {
+      for (const g of this.previewPool) g.visible = false;
+      return;
+    }
+    const deckColor = ok ? 0x3dcc78 : 0xe24b3b;
+    const pylonColor = ok ? 0x2ec4b6 : 0xc43b32;
+    this.previewDeckMat.color.setHex(deckColor);
+    this.previewDeckMat.emissive.setHex(ok ? 0x1d7a45 : 0x7a1d16);
+    this.previewPylonMat.color.setHex(pylonColor);
+    this.previewPylonMat.emissive.setHex(ok ? 0x14665e : 0x6e1c18);
 
-    const mat = new THREE.MeshStandardMaterial({
-      color: ok ? 0x46b873 : STYLE.brick,
-      transparent: true,
-      opacity: 0.55,
-      roughness: 0.5,
-      depthWrite: false,
-    });
-    const pylonMat = new THREE.MeshStandardMaterial({
-      color: ok ? 0x2f9c9c : STYLE.brick,
-      transparent: true,
-      opacity: 0.45,
-      roughness: 0.6,
-      depthWrite: false,
-    });
-
+    let used = 0;
     for (const p of pieces) {
       if (!isPierStreet(p.k)) continue;
-      const g = new THREE.Group();
+      let g = this.previewPool[used];
+      if (!g) {
+        g = this.makePreviewPiece();
+        this.previewPool.push(g);
+        this.preview.add(g);
+      }
+      used += 1;
+      g.visible = true;
       g.position.set(p.x, 0, p.z);
       g.rotation.y = (p.r * Math.PI) / 4;
-      if (p.k === "pier_seg") {
-        addBox(g, PIER_SEG_WIDTH, 0.3, PIER_SEG_LEN - 0.1, 0, PIER_DECK_Y - 0.15, 0, mat, false);
-        for (const ux of [-PIER_PYLON_SIDE, PIER_PYLON_SIDE]) {
-          addCyl(g, PIER_PYLON_RADIUS, PIER_PYLON_RADIUS, PIER_DECK_Y + 2.5, ux, (PIER_DECK_Y - 2.5) * 0.5, 0, pylonMat, 6, false);
-        }
-      } else {
-        addBox(g, PIER_END_SIZE, 0.35, PIER_END_SIZE, 0, PIER_DECK_Y - 0.15, 0, mat, false);
-        const torus = new THREE.Mesh(new THREE.TorusGeometry(PIER_WHEEL_RADIUS, 0.28, 6, 16), mat);
-        torus.position.set(0, PIER_DECK_Y + PIER_WHEEL_HUB_OVER_DECK, PIER_WHEEL_LOCAL_V);
-        g.add(torus);
+      const deckY = pierPieceDeckY(p);
+      const seg = g.userData.seg as THREE.Object3D;
+      const end = g.userData.end as THREE.Object3D;
+      const pylons = g.userData.pylons as THREE.Mesh[];
+      const isSeg = p.k === "pier_seg";
+      seg.visible = isSeg;
+      end.visible = !isSeg;
+      seg.position.y = deckY - 0.15;
+      end.position.y = deckY - 0.15;
+      const wheel = g.userData.wheel as THREE.Object3D;
+      wheel.visible = !isSeg;
+      wheel.position.y = deckY + PIER_WHEEL_HUB_OVER_DECK;
+      for (const pylon of pylons) {
+        pylon.visible = isSeg;
+        pylon.scale.y = (deckY + 2.5) / 7.5;
+        pylon.position.y = (deckY - 2.5) * 0.5;
       }
-      this.preview.add(g);
     }
+    for (let i = used; i < this.previewPool.length; i += 1) this.previewPool[i]!.visible = false;
+  }
+
+  private makePreviewPiece(): THREE.Group {
+    const g = new THREE.Group();
+    g.renderOrder = 8;
+    const seg = addBox(g, PIER_SEG_WIDTH, 0.3, PIER_SEG_LEN - 0.1, 0, PIER_DECK_Y - 0.15, 0, this.previewDeckMat, false);
+    const pylons = [-PIER_PYLON_SIDE, PIER_PYLON_SIDE].map((ux) => addCyl(g, PIER_PYLON_RADIUS, PIER_PYLON_RADIUS, 7.5, ux, 1.25, 0, this.previewPylonMat, 6, false));
+    const end = addBox(g, PIER_END_SIZE, 0.35, PIER_END_SIZE, 0, PIER_DECK_Y - 0.15, 0, this.previewDeckMat, false);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(PIER_WHEEL_RADIUS, 0.28, 6, 16), this.previewDeckMat);
+    wheel.position.set(0, PIER_DECK_Y + PIER_WHEEL_HUB_OVER_DECK, PIER_WHEEL_LOCAL_V);
+    g.add(wheel);
+    for (const m of [seg, end, wheel, ...pylons]) {
+      m.renderOrder = 8;
+      m.castShadow = false;
+    }
+    g.userData.seg = seg;
+    g.userData.end = end;
+    g.userData.pylons = pylons;
+    g.userData.wheel = wheel;
+    return g;
   }
 
   step(dt: number, isNight: boolean): void {
@@ -558,7 +609,7 @@ export class PierLayer {
       const nx = w.ax + (w.bx - w.ax) * t;
       const nz = w.az + (w.bz - w.az) * t;
       const dir = Math.cos(this.clock * w.speed * Math.PI * 2 + w.phase) >= 0 ? 1 : -1;
-      w.root.position.set(nx, PIER_DECK_Y, nz);
+      w.root.position.set(nx, w.deckY, nz);
       w.root.rotation.y = Math.atan2((w.bx - w.ax) * dir, (w.bz - w.az) * dir);
       const swing = Math.sin(this.clock * 5.2 + w.phase) * 0.42;
       w.leftLeg.rotation.x = swing;

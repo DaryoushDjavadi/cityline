@@ -138,6 +138,10 @@ export interface SurfPhysicsState {
   vz: number;
   speed: number;
   carveLean: number;
+  /** Seconds of wobble left after bouncing off a pier pylon. */
+  wobble: number;
+  impactVx: number;
+  impactVz: number;
   standBlend: number;
   paddlePhase: number;
   score: number;
@@ -209,7 +213,7 @@ export interface SurfPhysicsState {
   inPocket: boolean;
   onFace: boolean;
   /** Optional event fired on this step for HUD callouts & SFX. */
-  event: "" | "catch" | "pocket" | "turn" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section" | "dive" | "dive_ok" | "washed" | "air" | "ollie" | "air_land" | "grind" | "grind_end" | "popup" | "lie_down" | "takeoff_early" | "takeoff_missed" | "pier_hit" | "pier_pass";
+  event: "" | "catch" | "pocket" | "turn" | "kickout" | "wipeout" | "wave_end" | "barrel" | "barrel_exit" | "section" | "dive" | "dive_ok" | "washed" | "air" | "ollie" | "air_land" | "grind" | "grind_end" | "popup" | "lie_down" | "takeoff_early" | "takeoff_missed" | "pier_hit" | "pier_bump" | "pier_pass";
   /** How well the last take-off was timed. */
   takeoff: TakeoffTiming;
 }
@@ -269,6 +273,9 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     vz: 0,
     speed: 0,
     carveLean: 0,
+    wobble: 0,
+    impactVx: 0,
+    impactVz: 0,
     standBlend: 0,
     paddlePhase: 0,
     score: 0,
@@ -340,6 +347,8 @@ export function stepSurfPhysics(
   pylons?: readonly PierPylon[],
 ): SurfSurfaceSample {
   const cdt = Math.min(0.05, Math.max(0.001, dt));
+  st.impactVx = st.vx;
+  st.impactVz = st.vz;
   st.event = "";
   st.boostCooldown = Math.max(0, st.boostCooldown - cdt);
   st.boostTimer = Math.max(0, st.boostTimer - cdt);
@@ -645,6 +654,8 @@ function catchWave(st: SurfPhysicsState, spot: SurfBreakSpot, sample: SurfSurfac
 function finishStep(st: SurfPhysicsState, sim: SurfWaveSim, cdt: number, isWaterAt?: (wx: number, wz: number) => boolean, pylons?: readonly PierPylon[]): SurfSurfaceSample {
   const { spot } = sim;
   // Integrate position with soft shoreline collision guard & surf-zone leash
+  const inVx = st.impactVx;
+  const inVz = st.impactVz;
   const nextX = st.x + st.vx * cdt;
   const nextZ = st.z + st.vz * cdt;
   const local = sim.worldToLocal(nextX, nextZ);
@@ -689,15 +700,33 @@ function finishStep(st: SurfPhysicsState, sim: SurfWaveSim, cdt: number, isWater
         st.x = py.x + nx * (minDist + 0.05);
         st.z = py.z + nz * (minDist + 0.05);
         if (st.mode === "surfing") {
-          st.mode = "wipeout";
-          st.wipeoutTimer = 1.6;
-          st.air = false;
-          st.grind = false;
-          st.weak = false;
-          st.vx = nx * 2.4;
-          st.vz = nz * 2.4;
-          st.rideScore = 0;
-          st.event = "pier_hit";
+          const speed = Math.hypot(inVx, inVz);
+          const closing = -(inVx * nx + inVz * nz);
+          const frontal = speed > 0.2 ? closing / speed : 0;
+          
+          // Only a hard, fast, head-on crash wipes out. Glancing or slow contact bounces off.
+          const hard = closing > 8.2 && frontal > 0.72 && speed > 8.2;
+          if (hard) {
+            st.mode = "wipeout";
+            st.wipeoutTimer = 1.6;
+            st.air = false;
+            st.grind = false;
+            st.weak = false;
+            st.vx = nx * 2.4;
+            st.vz = nz * 2.4;
+            st.rideScore = 0;
+            st.event = "pier_hit";
+          } else {
+            if (closing > 0) {
+              st.vx += closing * nx * 1.45;
+              st.vz += closing * nz * 1.45;
+            }
+            st.vx *= 0.78;
+            st.vz *= 0.78;
+            st.speed = Math.hypot(st.vx, st.vz);
+            st.wobble = 0.65;
+            st.event = "pier_bump";
+          }
         } else {
           const dot = st.vx * nx + st.vz * nz;
           if (dot < 0) {
@@ -708,6 +737,10 @@ function finishStep(st: SurfPhysicsState, sim: SurfWaveSim, cdt: number, isWater
         break;
       }
     }
+  }
+  if (st.wobble > 0) {
+    st.wobble = Math.max(0, st.wobble - cdt);
+    st.carveLean = Math.sin(st.wobble * 26) * 0.42 * Math.min(1, st.wobble / 0.25);
   }
   const finalSample = sim.sampleSurface(st.x, st.z);
   if (st.air || st.grind) return finalSample;
@@ -1660,6 +1693,10 @@ export class SurfRide {
       playSfx("click");
     } else if (p.event === "takeoff_early") {
       this.showCallout(sample.waveIndex >= 0 && sample.relDepth > 0 ? "ZU SPÄT — DIE NÄCHSTE KOMMT GLEICH" : "ZU FRÜH — WARTE, BIS DIE WELLE DICH HEBT");
+    } else if (p.event === "pier_bump") {
+      this.showCallout("PFOSTEN – ABGEPRALLT");
+      this.burstSpray(p.x, p.y + 0.15, p.z, 8, 2.2);
+      playSfx("click");
     } else if (p.event === "pier_hit") {
       this.showCallout("PFOSTEN GETROFFEN! WIPEOUT");
       this.burstSpray(p.x, p.y + 0.2, p.z, 16, 3.4);

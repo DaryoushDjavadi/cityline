@@ -21,6 +21,7 @@ import { CELL_SIZE,
   type SurfSpotStyle,
   findSurfSpots,
   pierPieces,
+  pierWaveCeiling,
   sectionAt,
   type CityState,
   type SurfBreakSpot,
@@ -387,6 +388,8 @@ const travelPace = (height: number): number => 2.8 + clamp(height - 3, -1, 3) * 
 export class SurfWaveSim {
   /** Extended shoreward wave run-out when a pier stands at this wave beach. */
   runOut = RUN_OUT;
+  /** Deck underside above this spot, or null. Waves are kept below it. */
+  ceilingAt: ((x: number, z: number) => number | null) | null = null;
   readonly spot: SurfBreakSpot;
   /** The one beach with the giants. */
   monster = false;
@@ -550,12 +553,12 @@ export class SurfWaveSim {
 
     // Smooth 5-stage lifecycle: swell build-up -> steepening -> breaking/peeling -> whitewater -> decay
     const fadeIn = smootherstep((p + LEAD) / 0.36);
-    const fadeStart = end > RUN_OUT ? end - 0.28 : 0.96;
+    const fadeStart = end > RUN_OUT ? end - 0.16 : 0.96;
     const fadeOut = 1 - smootherstep((p - fadeStart) / Math.max(0.18, end - fadeStart));
     w.fade = fadeIn * fadeOut;
     const build = lerp(0.34 * smootherstep((p + LEAD) / 0.52), 1, smootherstep((p + 0.14) / 0.34));
     const subside = end > RUN_OUT
-      ? lerp(1, 0.58, smootherstep((p - 0.9) / Math.max(0.25, end - 1.15))) * (1 - smootherstep((p - (end - 0.24)) / 0.24))
+      ? lerp(1, 0.82, smootherstep((p - 0.9) / Math.max(0.25, end - 1.15))) * (1 - smootherstep((p - (end - 0.2)) / 0.2))
       : 1 - smootherstep((p - 0.94) / (RUN_OUT - 0.94));
     w.envelope = build * subside;
     // Offshore swell stays clean and unbroken until it starts shoaling over the reef
@@ -832,8 +835,11 @@ export class SurfWaveSim {
       }
     }
 
+    let y = SURF_WATER_Y + bgSwell + yAdd;
+    const ceiling = this.ceilingAt?.(wx, wz) ?? null;
+    if (ceiling !== null && y > ceiling) y = ceiling;
     return {
-      y: SURF_WATER_Y + bgSwell + yAdd,
+      y,
       foam: maxFoam,
       lip: maxLip,
       pocket: maxPocket,
@@ -1457,6 +1463,10 @@ export class SurfSpotView {
         P[p3] = spot.originX + spot.alongDirX * along + spot.shoreDirX * depth;
         P[p3 + 1] = SURF_WATER_Y + 0.005 + y;
         P[p3 + 2] = spot.originZ + spot.alongDirZ * along + spot.shoreDirZ * depth;
+        if (sim.ceilingAt) {
+          const ceiling = sim.ceilingAt(P[p3]!, P[p3 + 2]!);
+          if (ceiling !== null && P[p3 + 1]! > ceiling) P[p3 + 1] = ceiling;
+        }
         const edge = alongEdge * smootherstep(Math.min(s, 1 - s) / 0.14);
         const boreFoam = Math.min(1, col.broken * 1.45) * dense * smoothstep((s - 0.08) / 0.1) * (1 - smoothstep((s - 0.68 + 0.2 * old) / 0.26));
         // Crisp whitewater splash where the falling lip touches down on the flat trough + lip tip spray
@@ -1653,6 +1663,7 @@ export class SurfWavesLayer {
       sim.calm = false;
       sim.runOut = RUN_OUT;
       sim.chosen = reefKind(city.progress?.reefs, sim.spot.originX, sim.spot.originZ);
+      sim.ceilingAt = piers.length > 0 ? (x, z) => pierWaveCeiling(city, x, z) : null;
       if (piers.length > 0) {
         const sp = sim.spot;
         const halfD = sp.zoneDepth * 0.5;
@@ -1667,8 +1678,9 @@ export class SurfWavesLayer {
           }
         }
         if (maxDepth > halfD * 0.95) {
-          const needed = (maxDepth / halfD + 1.05) / 2.0;
-          sim.runOut = Math.max(RUN_OUT, Math.min(2.15, needed));
+          // Reach the shore end of the pier (and a little past it) so waves roll along the whole deck.
+          const needed = (maxDepth / halfD + 1.05) / 2.0 + 0.12;
+          sim.runOut = Math.max(RUN_OUT, Math.min(2.35, needed));
         }
       }
     }

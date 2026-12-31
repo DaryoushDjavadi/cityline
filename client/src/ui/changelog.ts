@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.25",
+    at: "31. Dez 2026, 18:05 Uhr",
+    title: "Pier: Abprallen, Deckhöhe & Vorschau",
+    items: [
+      "Pfosten beim Surfen: leicht oder langsam prallt ab und wackelt kurz, nur ein harter Frontalcrash ist ein Wipeout.",
+      "Deckhöhe beim Bauen wählen: Niedrig, Mittel oder Hoch.",
+      "Wellen laufen am ganzen Pier entlang; Caveman landet in der Welle.",
+      "Auch hohe Wellen bleiben unter dem Deck.",
+      "Beim Ziehen siehst du den Pier als Vorschau mit Länge und Kosten, ohne Ruckeln.",
+    ],
+  },
+  {
     version: "0.303.24",
     at: "31. Dez 2026, 17:40 Uhr",
     title: "Custom Rail & Insel-Grinds",
