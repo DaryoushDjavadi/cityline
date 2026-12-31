@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.11",
+    at: "31. Dez 2026, 00:52 Uhr",
+    title: "Lift-Routen-Editor, tiefere Pisten & Schneekanonen",
+    items: [
+      "Sessellifte nachträglich bearbeiten: Pfosten ziehen, neu einsetzen/entfernen, als Zwischenstation umschalten oder Gipfel weiter nach oben verlängern (inkl. Live-Vorschau, anteiliger Kosten & Auto-Reset).",
+      "Pisten-Editor: Punkte lassen sich jetzt bis -20 m absenken (für tiefe Rinnen & Halfpipes, sicher über Wasserlevel).",
+      "Schneekanonen: Beschneiter Radius realistisch auf ~52 m verkleinert (deckt gezielt den Pistenstreifen statt den ganzen Hang).",
+    ],
+  },
+  {
     version: "0.303.10",
     at: "31. Dez 2026, 00:40 Uhr",
     title: "Wellen-Lippe, ruhige Tube & Surfbrett-Carving",

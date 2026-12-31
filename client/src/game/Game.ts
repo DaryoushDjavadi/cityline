@@ -120,6 +120,8 @@ import type { LandKind } from "../walk/landPhysics.ts";
 import { WATER_KINDS, type WaterKind } from "../walk/waterPhysics.ts";
 import type { SkateTrickId } from "../walk/skateTricks.ts";
 import { RunBuilder } from "../ui/runBuilder.ts";
+import { LiftBuilder, type LiftEditDraft, type LiftNodeDraft } from "../ui/liftBuilder.ts";
+import { RopeLine } from "../render/skiLiftModels.ts";
 import { myKit, pickSort } from "../walk/snowKit.ts";
 import { ownedDesigns, sportGoals, wearEverywhere, wornEverywhere } from "../walk/sportGoals.ts";
 import { liftStyleView } from "../ui/liftStylePanel.ts";
@@ -344,6 +346,9 @@ import {
   ensureMoneytownSlot,
   listCitySlots,
   validateSkiLiftSpan,
+  validateSkiLiftRoute,
+  liftEditCost,
+  liftModelOf,
   isSkiLiftStationFree,
   orderSkiLiftStations,
   suggestSkiLiftPartner,
@@ -990,6 +995,7 @@ export class Game {
       this.setBudget(snowCannonBudgetForMode(mode));
     },
     onShapeRun: (cell, run) => this.shapeRun(cell, run),
+    onEditLift: (cell) => this.editLift(cell),
     onLiftStyle: (cell, style) => {
       this.applyLocal({ type: "liftStyle", index: cell, ...style });
       this.showCell(cellCoords(this.city, cell));
@@ -1354,6 +1360,7 @@ export class Game {
   });
   private readonly skateBuilder = new SkateBuilder();
   private readonly runBuilder = new RunBuilder();
+  private readonly liftBuilder = new LiftBuilder();
   private tfBrushSize: TerrainBrushSize = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
@@ -3371,6 +3378,7 @@ export class Game {
     voyageFrame();
     this.tickDemoBuddy(time);
     this.paintPeerCursors();
+    if (this.liftBuilder.active) this.liftBuilder.renderOverlay();
     this.tickCoop(time, dt);
     if (time - this.lastAudioScene > 250) {
       this.lastAudioScene = time;
@@ -4138,6 +4146,96 @@ export class Game {
   }
 
   /** Editor for the run of one lift: points on the slope, seen from the valley. */
+  private editLift(cell: number): void {
+    const entry = this.city.progress?.skiLifts?.[cell];
+    if (!entry) return;
+    const route = computeSkiRunRoute(this.city, cell);
+    const model = liftModelOf(this.city, cell);
+    const vc = cellCoords(this.city, cell);
+    const valley = cellToWorld(this.city, vc.x, vc.y);
+    const rawAuto = new RopeLine(this.city, route).toNodes();
+    const seededAuto: LiftNodeDraft[] = [];
+    for (let i = 0; i < rawAuto.length; i += 3) {
+      seededAuto.push({ x: rawAuto[i]!, z: rawAuto[i + 1]!, type: rawAuto[i + 2] === 1 ? 1 : 0 });
+    }
+    const existingNodes: LiftNodeDraft[] | null = entry.nodes && entry.nodes.length >= 3
+      ? Array.from({ length: Math.floor(entry.nodes.length / 3) }, (_, k) => ({
+          x: entry.nodes![k * 3]!,
+          z: entry.nodes![k * 3 + 1]!,
+          type: (entry.nodes![k * 3 + 2] === 1 ? 1 : 0) as 0 | 1,
+        }))
+      : null;
+    const toFlat = (nodes: LiftNodeDraft[] | null): number[] | null =>
+      nodes && nodes.length > 0 ? nodes.flatMap((n) => [n.x, n.z, n.type]) : null;
+    const spot = new THREE.Vector3();
+    const onScreen = (wx: number, wz: number): { x: number; y: number } | null => {
+      const wy = sampleLiveTerrainHeight(this.city, wx, wz) + 3.2;
+      const rect = this.canvas.getBoundingClientRect();
+      spot.set(wx, wy, wz).project(this.camera.camera);
+      return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+    };
+    this.hud.hideInspect();
+    this.liftBuilder.open(
+      { summitCell: entry.summitCell, nodes: existingNodes },
+      seededAuto,
+      {
+        canvas: this.canvas,
+        liftName: entry.name || model.name,
+        valley,
+        cellWorld: (c) => {
+          const cc = cellCoords(this.city, c);
+          return cellToWorld(this.city, cc.x, cc.y);
+        },
+        pick: (clientX, clientY) => this.pickWorldPoint(clientX, clientY),
+        pickCell: (clientX, clientY) => {
+          const w = this.pickWorldPoint(clientX, clientY);
+          if (!w) return null;
+          const cc = worldToCell(this.city, w.x, w.z);
+          return cc ? cellIndex(this.city, cc.x, cc.y) : null;
+        },
+        screen: (draft: LiftEditDraft) => {
+          this.camera.camera.updateMatrixWorld();
+          const sw = cellCoords(this.city, draft.summitCell);
+          const sWorld = cellToWorld(this.city, sw.x, sw.y);
+          const list = draft.nodes ?? seededAuto;
+          return [
+            onScreen(valley.x, valley.z),
+            ...list.map((n) => onScreen(n.x, n.z)),
+            onScreen(sWorld.x, sWorld.z),
+          ];
+        },
+        preview: (draft, valid) => {
+          if (!draft) {
+            this.view.setSkiLiftPreview(this.city, null, null, true);
+            return;
+          }
+          this.view.setSkiLiftPreview(this.city, cell, draft.summitCell, valid, model.id, "summit", toFlat(draft.nodes));
+        },
+        validate: (draft) => {
+          const flat = toFlat(draft.nodes);
+          const v = validateSkiLiftRoute(this.city, cell, draft.summitCell, flat, cell);
+          const cost = v.ok ? liftEditCost(this.city, cell, draft.summitCell, flat) : 0;
+          return { ok: v.ok, reason: v.reason, span: v.span, gain: v.gain, cost };
+        },
+        save: (draft) => {
+          const flat = toFlat(draft.nodes);
+          const res = this.applyLocal({ type: "liftEdit", index: cell, summitCell: draft.summitCell, nodes: flat });
+          if (!res.ok) {
+            if (res.reason) this.flash(res.reason);
+            return false;
+          }
+          this.flash("Lift aktualisiert.");
+          return true;
+        },
+        close: () => {
+          this.view.setSkiLiftPreview(this.city, null, null, true);
+          this.showCell(cellCoords(this.city, cell));
+        },
+        flash: (msg) => this.flash(msg),
+      },
+    );
+  }
+
   private shapeRun(cell: number, run = 0): void {
     const span = (): { run?: number[]; more?: number[][] } | undefined => this.city.services[cell] === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[cell] : undefined;
     const laid = (): RunPoints | null => (run > 0 ? span()?.more?.[run - 1] : span()?.run) ?? null;
@@ -6017,7 +6115,7 @@ export class Game {
 
   /** What can be done at this place: on the water, on snow, on land. */
   /** An editor is open in which taps on the map set points or pieces. */
-  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.photo.active || this.reefCard.open; }
+  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.liftBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.photo.active || this.reefCard.open; }
 
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
     if (this.laying) return;

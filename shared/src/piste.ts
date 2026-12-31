@@ -9,7 +9,7 @@ import { computeSkiRunRoute, distanceToLiftLine, liftRuns, isFunparkService, isO
 import { withStillTerrain } from "./terrain.ts";
 import {
   ensureTerrainDeltas, groundSubVertexHeight, isTileTerrainProtected, sampleGroundHeight, sampleLiveTerrainHeight, subGridCols, subGridRows,
-  TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV,
+  TERRAIN_DELTA_STEP, TERRAIN_SUB_DIV, TERRAIN_WATER_LEVEL,
 } from "./terraforming.ts";
 import { ensureProgress, MORE_RUNS } from "./progressState.ts";
 import { ServiceKind, type CityState } from "./types.ts";
@@ -21,7 +21,7 @@ export const RUN_STEP = 2.5;
 export const RUN_MAX_POINTS = 24;
 /** How much snow a point may carry, and how far it may be dug in. */
 export const RUN_MAX_UP = 30;
-export const RUN_MIN_UP = -3;
+export const RUN_MIN_UP = -20;
 /** Start and goal stay this close to their stations. */
 export const RUN_LEASH = 60;
 const SHOULDER = 9;
@@ -499,10 +499,13 @@ function pileSnow(city: CityState): void {
       const goal = y[i]! + tilt[i]! * Math.max(-RUN_HALF, Math.min(RUN_HALF, side));
       const edge = Math.max(0, Math.min(1, (reach - d) / SHOULDER));
       const room = clearance(city, sx, sy);
-      const more = Math.round(((goal - groundSubVertexHeight(city, sx, sy)) * edge * room) / TERRAIN_DELTA_STEP);
-      // Only digging in on purpose goes below the ground
+      const baseY = groundSubVertexHeight(city, sx, sy);
+      const more = Math.round(((goal - baseY) * edge * room) / TERRAIN_DELTA_STEP);
+      // Only digging in on purpose goes below the ground, never punching below water level
       const least = Math.round((GROOMED * Math.min(1, Math.max(0, (RUN_HALF + 6 - d) / 6)) * room) / TERRAIN_DELTA_STEP);
-      const deep = more < 0 && dug ? Math.max(more, Math.round(RUN_MIN_UP / TERRAIN_DELTA_STEP)) : Math.max(more, least);
+      const waterFloor = Math.ceil((TERRAIN_WATER_LEVEL + 0.5 - baseY) / TERRAIN_DELTA_STEP);
+      const minSteps = Math.max(Math.round(RUN_MIN_UP / TERRAIN_DELTA_STEP), waterFloor);
+      const deep = more < 0 && dug ? Math.max(more, minSteps) : Math.max(more, least);
       if (Math.abs(deep) < 2) continue;
       if (!(at in snow)) snow[at] = deep;
       else if (deep > snow[at]!) {
