@@ -107,6 +107,8 @@ import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
 import { PierWheelRide } from "../walk/pierWheelRide.ts";
+import { FishingMode } from "../walk/fishingMode.ts";
+import { FishingUi } from "../ui/fishingUi.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
@@ -286,6 +288,13 @@ import {
   pierDeckY,
   PIER_HEIGHTS,
   pierWheels,
+  FISH_SPECIES,
+  FISHING_BAITS,
+  ownedBaitIds,
+  pickFishingOrigin,
+  pickNearestWaterForLand,
+  waterHabitatAt,
+  type FishingOrigin,
   planPier,
   type PierPlan,
   type PierWheel,
@@ -678,6 +687,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   seaworld: `Meereswelt auf 3×3 freien Feldern an einer Straße. ${COST.seaworld.toLocaleString("de-DE")} €. Hier leben die Fische, die du beim Tauchen behältst.`,
   pier: "Pier am Wellenstrand: Am Ufer ansetzen und Länge ins Wasser ziehen. R dreht, danach bestätigen. Mit Anglern, Ständen & Riesenrad.",
+  tackle_shop: `Angelladen (${COST.tackleShop.toLocaleString("de-DE")} €). Auf jedes freie Land- oder Strandfeld setzen – dort kaufst du bessere Köder für Taler.`,
   skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
   deco_allotment: `Schrebergarten zum Verschönern, auf jedes freie Feld. ${COST.decoAllotment} €. R dreht.`,
@@ -717,6 +727,7 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   ski_lift: ServiceKind.SkiLift,
   ski_lodge: ServiceKind.SkiLodge,
   ski_rental: ServiceKind.SkiRental,
+  tackle_shop: ServiceKind.TackleShop,
   snow_cannon: ServiceKind.SnowCannon,
   fp_kicker: ServiceKind.FunparkKicker,
   fp_rail: ServiceKind.FunparkRail,
@@ -1019,6 +1030,7 @@ export class Game {
     },
     onSkate: (cell) => this.skateAt(cell),
     onSeaworld: () => this.enterSeaworld(),
+    onTackleShop: (tab) => this.fishingUi.openShop(tab ?? "baits"),
     onDwelling: (cell, act) => this.homeAct(cell, act),
     onSkateBuild: (cell) => this.buildSkatepark(cell),
     onStartSnowboarding: (cell, rideLift, run) => this.startSnowboarding(cell, rideLift, undefined, run),
@@ -1543,6 +1555,30 @@ export class Game {
   /** On foot: what stands right in front. */
   private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk" | "ferris" | "pier_jump"; mid?: { x: number; z: number }; wheel?: PierWheel; splash?: { x: number; z: number } } | null = null;
   private pierWheel!: PierWheelRide;
+  private readonly fishingMode = new FishingMode();
+  private pendingFishSpot: { origin: FishingOrigin; targetX: number; targetZ: number; depth: number } | null = null;
+  private readonly fishingUi = new FishingUi({
+    getState: () => this.city.progress?.fishing,
+    hasTackleShop: () => this.city.services.includes(ServiceKind.TackleShop),
+    onBuyBait: (baitId) => {
+      const res = wallet.buy(baitId);
+      if (res === "ok" || res === "owned") {
+        this.applyLocal({ type: "fishing", op: "buy", bait: baitId });
+        this.flash("Köder gekauft! Du kannst ihn vor jedem Wurf auswählen.");
+        return true;
+      }
+      if (res === "poor") this.flash("Nicht genug Taler für diesen Köder.");
+      return false;
+    },
+    onCastWithBait: (baitId) => this.startFishingCast(baitId),
+    onRecast: (baitId) => this.fishingMode.recast(baitId, this.city.progress?.fishing?.total ?? 0),
+    onOpenBaitPicker: () => {
+      if (this.pendingFishSpot) this.fishingUi.openBaitPicker(this.pendingFishSpot.origin);
+    },
+    onReelHeld: (held) => this.fishingMode.setReelHeld(held),
+    onReelTap: () => this.fishingMode.tapReel(),
+    onExit: () => this.exitFishing(),
+  });
   private pierDraft: { startX: number; startZ: number; endX: number; endZ: number; forcedDir?: number; heightC: number; plan: PierPlan; dragging: boolean; pointerId: number } | null = null;
   private pierHeightC = 0;
   private pierDragFrame = 0;
@@ -2085,6 +2121,22 @@ export class Game {
     this.view.attach(this.crewLayer.group);
     this.crewLayer.skip = (call) => this.duty.callId === call.id;
     this.view.attach(this.view.storm.group);
+    this.view.attach(this.fishingMode.group);
+    this.fishingMode.setCallbacks({
+      onState: (snap) => this.fishingUi.showHud(snap),
+      onCatch: (caught) => {
+        const prev = this.city.progress?.fishing?.records?.[caught.species.id];
+        const newSpecies = !prev;
+        const newRecord = !prev || caught.kg > prev.maxKg || caught.cm > prev.maxCm;
+        this.applyLocal({ type: "fishing", op: "catch", species: caught.species.id, cm: caught.cm, kg: caught.kg, bait: caught.baitId });
+        if (caught.coins > 0) wallet.earn("fish", caught.coins);
+        this.fishingUi.setCatchFlags(newSpecies, newRecord);
+      },
+      onExit: () => {
+        this.fishingUi.hideHud();
+        this.fishingUi.closeModal();
+      },
+    });
     this.view.fests.groundAt = (x, z) => cityGroundY(this.city, x, z);
     this.view.fests.waterAt = (x, z) => {
       const at = worldToCell(this.city, x, z);
@@ -2450,6 +2502,14 @@ export class Game {
       /** Cell under the camera target (screenshot scripts). */
       focusCell(): { x: number; y: number } {
         return worldToCell(self.city, self.camera.target.x, self.camera.target.z) ?? { x: self.city.width >> 1, y: self.city.height >> 1 };
+      },
+      focusWorld(x: number, z: number, dist = 30) {
+        self.camera.focusNear(x, z, dist, 0);
+      },
+      screenOfWorld(x: number, z: number, y = 0.2): { x: number; y: number } {
+        self.cursorNdc.set(x, y, z).project(self.camera.camera);
+        const rect = (document.querySelector("canvas") as HTMLCanvasElement).getBoundingClientRect();
+        return { x: rect.left + ((self.cursorNdc.x + 1) / 2) * rect.width, y: rect.top + ((1 - self.cursorNdc.y) / 2) * rect.height };
       },
       /** Road side of the 3×3 Erlebnispark whose centre cell is given (screenshot scripts). */
       tierparkSide(x: number, y: number): { dx: number; dy: number } | null {
@@ -3266,6 +3326,7 @@ export class Game {
   private frame(time: number): void {
     if (this.canvasSize?.take()) this.resize();
     this.tickPeerPresence();
+    const realDt = Math.max(0, Math.min(1, (time - this.lastFrame) / 1000));
     const dt = Math.max(0, Math.min(0.05, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
@@ -3326,6 +3387,13 @@ export class Game {
       this.wakeboardRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
     if (this.pierWheel?.active) this.pierWheel.step(dt);
+    if (this.fishingMode.active) {
+      // Fishing timers follow real time, also on slower devices.
+      const fishingDt = Math.max(dt, realDt);
+      const count = Math.max(1, Math.ceil(fishingDt / 0.05));
+      for (let i = 0; i < count && this.fishingMode.active; i++) this.fishingMode.update(fishingDt / count);
+      this.fishingMode.cameraView(this.camera.camera, fishingDt, (x, z) => cityGroundY(this.city, x, z));
+    }
     if (this.surfRide.active) {
       this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
@@ -3458,7 +3526,7 @@ export class Game {
         this.followTruckId = null;
       }
     }
-    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active) {
+    if (!this.pitbikeRide.active && !this.excavatorRide.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.fishingMode.active) {
       if (this.tour.active) {
         this.tour.step(Math.min(dt, 0.1), this.city);
         if (this.tour.view) this.camera.steer(this.tour.view);
@@ -5945,7 +6013,21 @@ export class Game {
       }
     }
     if (this.balloon.active || this.plane.active) return;
+    if (this.fishingMode.active && event.code === "Space") {
+      event.preventDefault();
+      if (down && !event.repeat) this.fishingMode.tapReel();
+      this.fishingMode.setReelHeld(down);
+      return;
+    }
     if (down && event.code === "Escape") {
+      if (this.fishingUi.modalOpen) {
+        this.fishingUi.closeModal();
+        return;
+      }
+      if (this.fishingMode.active) {
+        this.exitFishing();
+        return;
+      }
       if (this.cityPlacement.hasPending || this.pierDraft) {
         this.cancelCityConfirm();
         return;
@@ -6027,7 +6109,7 @@ export class Game {
 
   private onPointerDown(event: PointerEvent): void {
     if (document.body.dataset.lobby === "open") return;
-    if (this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.fishingMode.active || this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -6145,7 +6227,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.fishingMode.active || this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -6229,7 +6311,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.fishingMode.active || this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -6785,7 +6867,50 @@ export class Game {
       };
       items.splice(1, 0, { id: "snow", label: "Snowboard", image: "snow", note: "Hier abfahren", onPick: ride(false) }, { id: "ski", label: "Ski", image: "ski", note: "Hier abfahren", onPick: ride(true) });
     }
+    const nearWater = pickNearestWaterForLand(this.city, at.x, at.z);
+    if (nearWater) {
+      items.push({
+        id: "fish",
+        label: "Angeln",
+        image: "angeln",
+        note: `${nearWater.origin.dist} m Wurf · ${nearWater.origin.fromLabel}`,
+        onPick: () => this.offerFishing(nearWater.origin, nearWater.targetX, nearWater.targetZ, 3),
+      });
+    }
     return items;
+  }
+
+  private offerFishing(origin: FishingOrigin, targetX: number, targetZ: number, depth: number): void {
+    this.pendingFishSpot = { origin, targetX, targetZ, depth };
+    this.fishingUi.openBaitPicker(origin);
+  }
+
+  private startFishingCast(baitId: string): void {
+    const spot = this.pendingFishSpot;
+    if (!spot) return;
+    if (!this.fishingMode.active) {
+      this.exitSpecialModes({ closePark: true });
+      this.hud.hideInspect();
+      this.focus = null;
+    }
+    const habitat = waterHabitatAt(this.city, spot.targetX, spot.targetZ, spot.depth);
+    const total = this.city.progress?.fishing?.total ?? 0;
+    const avatar = this.ownAvatar() ?? defaultAvatarForSeed(this.myName());
+    this.fishingMode.start({
+      origin: spot.origin,
+      targetX: spot.targetX,
+      targetZ: spot.targetZ,
+      habitat,
+      baitId,
+      totalCatches: total,
+      avatar,
+    });
+  }
+
+  private exitFishing(): void {
+    this.fishingMode.exit();
+    this.fishingUi.hideHud();
+    this.fishingUi.closeModal();
   }
 
   private flyToFest(fest: Fest): void {
@@ -6893,7 +7018,7 @@ export class Game {
   private stepArrows(): void {
     const mates: ArrowMate[] = [];
     const onTheWay = this.playing && (this.walk.active || this.ridePose() !== null || this.surfRide.active || this.wakeboardRide.active || this.excavatorRide.active);
-    const free = !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active;
+    const free = !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active && !this.fishingMode.active;
     this.miniMap.step(onTheWay && free);
     const goal = this.miniMap.goal;
     if (goal && onTheWay && free) {
@@ -9669,6 +9794,7 @@ export class Game {
   private exitSpecialModes(opts: { clearDitching?: boolean; closePark?: boolean } = {}): void {
     if (this.tour.active) this.endTour();
     if (this.pierWheel?.active) this.pierWheel.stop(false);
+    if (this.fishingMode.active) this.exitFishing();
     if (this.balloon?.active) this.balloon.exit("orbit");
     if (this.plane?.active) {
       const wasPark = this.plane.currentRealm === "park";
@@ -11946,6 +12072,30 @@ export class Game {
         return;
       }
     }
+    if (this.city.services[index] === ServiceKind.TackleShop) {
+      const fState = this.city.progress?.fishing;
+      const owned = ownedBaitIds(fState, (id) => wallet.owns(id));
+      const speciesCount = Object.keys(fState?.records ?? {}).length;
+      const totalCatches = fState?.total ?? 0;
+      this.hud.showInspect({
+        kind: "field",
+        kicker: "Freizeit & Angeln",
+        title: "Angelladen",
+        stats: [
+          { icon: "work", label: "Köder im Besitz", value: `${owned.length} / ${FISHING_BAITS.length}`, tone: owned.length > 1 ? "good" : undefined },
+          { icon: "people", label: "Fischarten", value: `${speciesCount} / ${FISH_SPECIES.length}`, tone: speciesCount > 0 ? "good" : undefined },
+          { icon: "home", label: "Gefangene Fische", value: String(totalCatches) },
+        ],
+        families: [],
+        hires: [],
+        tackleShop: { baits: owned.length, maxBaits: FISHING_BAITS.length, species: speciesCount, maxSpecies: FISH_SPECIES.length },
+        note: "Kaufe bessere Köder für Taler und sieh dir deine Fangliste mit Rekorden an. Zum Angeln einfach lange aufs Wasser, den Strand oder den Pier drücken!",
+        budget: null,
+        gift: null,
+        canRotate: true,
+      });
+      return;
+    }
     if (isSkiEntryService(this.city.services[index] ?? 0)) {
       const sk = this.city.services[index]!;
       const snowCm = Math.round(this.localSnowCmAtCell(index));
@@ -13410,6 +13560,18 @@ export class Game {
     const animal = this.view.seaAnimals.nearest(spot.x, spot.z, 60);
     if (this.view.seaAnimals.nearest(spot.x, spot.z, 160, "dolphin")) items.push({ id: "ride", label: "Delfin", image: "dolphin", note: "Reiten, festhalten!", onPick: () => this.startWaterRide("dolphin", spot) });
     if (animal) more.push({ id: "animal", label: ANIMAL_NAMES[animal.kind][1], image: "dolphin", note: "Foto machen", onPick: () => this.shootAnimal(animal) });
+    const fishOrigin = pickFishingOrigin(this.city, spot.x, spot.z);
+    items.push({
+      id: "fish",
+      label: "Angeln",
+      image: "angeln",
+      off: fishOrigin.ok ? undefined : fishOrigin.reason,
+      note: fishOrigin.ok ? `${fishOrigin.dist} m Wurf · ${fishOrigin.fromLabel}` : fishOrigin.reason,
+      onPick: () => {
+        if (fishOrigin.ok) this.offerFishing(fishOrigin, spot.x, spot.z, spot.depth);
+        else this.flash(fishOrigin.reason);
+      },
+    });
     if (boat && way) items.push({ id: "send", label: "Boot holen", image: "boat", note: `${far} Fahrt`, onPick: () => this.sendBoatTo(boat, spot) });
     return { items, more };
   }

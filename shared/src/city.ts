@@ -43,6 +43,7 @@ import { changeHomes } from "./home.ts";
 import { changeBonds } from "./bonds.ts";
 import { fuelCost, giftSpot } from "./fuel.ts";
 import { stampPass } from "./passes.ts";
+import { applyFishingBuy, applyFishingCatch } from "./fishing.ts";
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 import { changeCustomRails } from "./customRails.ts";
@@ -660,7 +661,7 @@ export function placeBlockReason(
   if (isBeach(city, index) && skiKind(extra?.kind)) return "Skigebiet und Funpark gehören auf den Berg, nicht an den Strand.";
   if (isRoad(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
-  if (isDeco(extra?.kind) || isOwnHome(extra?.kind)) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
+  if (isDeco(extra?.kind) || isOwnHome(extra?.kind) || extra?.kind === ServiceKind.TackleShop) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
   if (landmark) return landmark;
   const park = extra?.kind !== undefined ? tierparkBlock(city, extra.kind) : null;
@@ -820,7 +821,7 @@ export function canPlace(
   if (city.levels[index]! > 0) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
-  if (isDeco(extra?.kind) || isOwnHome(extra?.kind)) return city.levels[index] === 0 && city.zones[index] === Zone.None;
+  if (isDeco(extra?.kind) || isOwnHome(extra?.kind) || extra?.kind === ServiceKind.TackleShop) return city.levels[index] === 0 && city.zones[index] === Zone.None;
   // Clean power needs no street
   if (extra?.kind === ServiceKind.WindTurbine || extra?.kind === ServiceKind.SolarPark || extra?.kind === ServiceKind.Battery) {
     return city.levels[index] === 0 && city.zones[index] === Zone.None && plantProblem(city, index, extra.kind) === null;
@@ -1671,6 +1672,21 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     const list = roomy ? changeBonds(city.progress?.bonds ?? [], bond) : null;
     if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
     ensureProgress(city).bonds = list;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "fishing") {
+    if (command.op === "buy") {
+      const next = applyFishingBuy(city.progress?.fishing, command.bait);
+      if (!next) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+      ensureProgress(city).fishing = next;
+      city.revision += 1;
+      return { ok: true, spent: 0, applied: [], rejected: [] };
+    }
+    const res = applyFishingCatch(city.progress?.fishing, command.species, command.cm, command.kg, command.bait, city.tick);
+    if (!res) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    ensureProgress(city).fishing = res.state;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }

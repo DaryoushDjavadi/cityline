@@ -112,6 +112,8 @@ export const ServiceKind = {
   OwnChalet: 55,
   OwnTown: 56,
   OwnVilla: 57,
+  /** Angelladen: tackle shop for better baits (paid in Taler). */
+  TackleShop: 58,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];
@@ -327,7 +329,9 @@ export type Command =
   | { type: "tourism"; action: "track"; home: number; slot: number; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "post"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }
-  | { type: "wildlife"; id: number; action: "chase" | "capture" };
+  | { type: "wildlife"; id: number; action: "chase" | "capture" }
+  | { type: "fishing"; op: "buy"; bait: string }
+  | { type: "fishing"; op: "catch"; species: string; cm: number; kg: number; bait: string };
 
 export interface ApplyResult {
   ok: boolean;

@@ -309,6 +309,14 @@ export const SERVICES: Record<number, ServiceInfo> = {
   [ServiceKind.OwnChalet]: { kind: ServiceKind.OwnChalet, name: "Berghütte", cost: 0, upkeep: 0, radius: 0, blurb: "Hier wohnt jemand aus der Stadt." },
   [ServiceKind.OwnTown]: { kind: ServiceKind.OwnTown, name: "Stadthaus", cost: 0, upkeep: 0, radius: 0, blurb: "Hier wohnt jemand aus der Stadt." },
   [ServiceKind.OwnVilla]: { kind: ServiceKind.OwnVilla, name: "Villa", cost: 0, upkeep: 0, radius: 0, blurb: "Hier wohnt jemand aus der Stadt." },
+  [ServiceKind.TackleShop]: {
+    kind: ServiceKind.TackleShop,
+    name: "Angelladen",
+    cost: COST.tackleShop,
+    upkeep: 5,
+    radius: 10,
+    blurb: "Fachgeschäft für Köder, Blinker & Angelzubehör. Kaufe bessere Köder für Taler und knacke neue Fischrekorde.",
+  },
   [ServiceKind.WindTurbine]: {
     kind: ServiceKind.WindTurbine,
     name: "Windrad",

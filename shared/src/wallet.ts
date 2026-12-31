@@ -3,17 +3,17 @@
  * city. Earned by riding, goals and pictures, spent in the shop or given to a city. Device and server run the same
  * rules here; the server's copy counts.
  */
-export type EarnKind = "ride" | "goal" | "rank" | "trick" | "photo" | "race" | "train";
+export type EarnKind = "ride" | "goal" | "rank" | "trick" | "photo" | "race" | "train" | "fish";
 
 /** The most one single thing can bring. */
-export const EARN_CAP: Record<EarnKind, number> = { ride: 60, goal: 50, rank: 250, trick: 25, photo: 15, race: 150, train: 20 };
+export const EARN_CAP: Record<EarnKind, number> = { ride: 60, goal: 50, rank: 250, trick: 25, photo: 15, race: 150, train: 20, fish: 45 };
 /** A day brings the full amount up to the first step, then half, then a quarter, and nothing after the last. */
 export const DAY_STEPS: readonly (readonly [upTo: number, share: number])[] = [[1500, 1], [3000, 0.5], [5000, 0.25]];
 export const START_COINS = 100;
 /** What one Taler is worth to a city. */
 export const CITY_RATE = 20;
 
-export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house" | "car"; name: string; price: number }
+export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house" | "car" | "bait"; name: string; price: number }
 
 /** Paintings for all boards and vehicles (index 4 and up in BOARD_STYLES), and things to wear. */
 export const SHOP: readonly ShopItem[] = [
@@ -42,6 +42,12 @@ export const SHOP: readonly ShopItem[] = [
   // Pickups for the motocross bike (LAND_CARS in the client); the first one is everybody's
   { id: "a_monster", kind: "car", name: "Geländemonster", price: 800 },
   { id: "a_team", kind: "car", name: "Teamwagen", price: 1500 },
+  // Baits for the tackle shop (Angelladen, fishing.ts)
+  { id: "bait_mais", kind: "bait", name: "Honig-Mais", price: 40 },
+  { id: "bait_blinker", kind: "bait", name: "Silber-Blinker", price: 80 },
+  { id: "bait_wobbler", kind: "bait", name: "Profi-Wobbler", price: 150 },
+  { id: "bait_pilker", kind: "bait", name: "Tiefsee-Pilker", price: 280 },
+  { id: "bait_gold", kind: "bait", name: "Goldener Meisterköder", price: 450 },
   // For the own home (home.ts), bought once and put up as often as one likes
   { id: "h_kaktus", kind: "home", name: "Kaktus", price: 60 },
   { id: "h_zwerg", kind: "home", name: "Gartenzwerg", price: 60 },
@@ -160,7 +166,7 @@ export function giftToday(wallet: Wallet, now: number): Gift | null {
   let luck = n * 7919;
   for (const c of day) luck = (Math.imul(luck, 31) + c.charCodeAt(0)) >>> 0;
   if (n % 5 === 0) {
-    const things = SHOP.filter((item) => item.kind !== "house" && item.kind !== "car" && item.price <= GIFT_ITEM_PRICE && !wallet.owned.includes(item.id));
+    const things = SHOP.filter((item) => item.kind !== "house" && item.kind !== "car" && item.kind !== "bait" && item.price <= GIFT_ITEM_PRICE && !wallet.owned.includes(item.id));
     if (things.length > 0) return { item: things[luck % things.length]!.id };
   }
   return { coins: luck % 8 === 0 ? 300 : 60 + (luck % 5) * 20 };

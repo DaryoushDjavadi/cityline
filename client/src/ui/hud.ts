@@ -133,6 +133,7 @@ export type ToolId =
   | "ski_lift"
   | "ski_lodge"
   | "ski_rental"
+  | "tackle_shop"
   | "snow_cannon"
   | "fp_kicker"
   | "fp_rail"
@@ -376,6 +377,7 @@ export interface InspectView {
   funpark?: FunparkView | null;
   skatepark?: { cell: number } | null;
   seaworld?: { fish: number; max: number } | null;
+  tackleShop?: { baits: number; maxBaits: number; species: number; maxSpecies: number } | null;
   /** Homes of the players: what can be done here. */
   dwelling?: { cell: number; acts: { act: HomeAct; text: string }[] } | null;
   note: string | null;
@@ -445,6 +447,7 @@ export interface HudControls {
   onSkate?: (cell: number) => void;
   onSkateBuild?: (cell: number) => void;
   onSeaworld?: () => void;
+  onTackleShop?: (tab?: "baits" | "records") => void;
   onDwelling?: (cell: number, act: HomeAct) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean, run?: number) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
@@ -2503,6 +2506,23 @@ export function createHud(events: HudControls): Hud {
         if (view.snowCannon) {
           const own = view.snowCannon;
           logiNodes.push(snowSystemPanel(own.system, own, (mode) => events.onSnowCannonMode?.(mode), (mode) => events.onAllSnowCannons?.(mode)));
+        }
+        if (view.tackleShop) {
+          const shopBtn = document.createElement("button");
+          shopBtn.type = "button";
+          shopBtn.className = "go";
+          shopBtn.textContent = "Angelladen öffnen (Köder kaufen)";
+          shopBtn.addEventListener("click", () => events.onTackleShop?.("baits"));
+          const listBtn = document.createElement("button");
+          listBtn.type = "button";
+          listBtn.className = "go";
+          listBtn.style.marginTop = "6px";
+          listBtn.textContent = `Fangliste & Rekorde (${view.tackleShop.species}/${view.tackleShop.maxSpecies})`;
+          listBtn.addEventListener("click", () => events.onTackleShop?.("records"));
+          const box = document.createElement("div");
+          box.className = "sk-park";
+          box.append(shopBtn, listBtn);
+          logiNodes.push(box);
         }
         if (view.seaworld) {
           const go = document.createElement("button");

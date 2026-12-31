@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.28",
+    at: "31. Dez 2026, 19:28 Uhr",
+    title: "Angeln & Angelladen",
+    items: [
+      "Langes Drücken auf Wasser, Ufer oder Pier → „Angeln“ (bis 150 m).",
+      "Luftblasen kündigen Fische an; mit Button oder Leertaste einholen.",
+      "Neuer „Angelladen“ (Freizeit): bessere Köder für Taler.",
+      "Fangliste mit Längen, Gewichten und Rekorden.",
+    ],
+  },
+  {
     version: "0.303.27",
     at: "31. Dez 2026, 19:30 Uhr",
     title: "Manual-Pads & Grind-Drehung",
