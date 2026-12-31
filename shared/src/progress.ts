@@ -389,6 +389,16 @@ export const EVENTS: CityEventDef[] = [
     can: (m) => m.homes >= 4,
   },
   {
+    id: "tornado",
+    title: "Tornadowarnung!",
+    text: "Ein mächtiger Wirbelsturm zieht auf die Stadt zu! Schutzräume öffnen und Dächer sichern?",
+    options: [
+      { label: "Schutzräume & sichern", cost: 4_000, hint: "Bewohner in Sicherheit, deutlich weniger Gebäudeschäden." },
+      { label: "Abwarten", cost: 0, hint: "Kein Schutz – der Tornado verwüstet seine Schneise." },
+    ],
+    can: (m) => m.homes >= 8,
+  },
+  {
     id: "tourists",
     title: "Touristenwelle",
     text: "Ein Reiseblog hat eure Stadt entdeckt. Busse voller Gäste stehen vor der Tür.",
@@ -533,6 +543,17 @@ function resolveEvent(city: CityState, p: CityProgress, id: EventId, option: num
     for (const shipment of city.shipments ?? []) shipment.due += 6;
     addEffect(p, city, "storm", DAY_TICKS / 4, -0.04);
     return { text: `Abgedeckte Dächer und ein umgekippter Kran: ${damage.toLocaleString("de-DE")} € Schaden, Lieferungen verspäten sich.`, pay: -damage };
+  }
+  if (id === "tornado") {
+    p.stats.storms += 1;
+    if (option === 0) {
+      addEffect(p, city, "storm", DAY_TICKS / 5, -0.02);
+      return { text: "Schutzräume offen! Der Tornado zieht durch – dank Sicherung hält sich der Schaden in Grenzen.", pay: 0 };
+    }
+    const damage = Math.min(14_000, Math.max(2_500, Math.round(city.funds * 0.1)));
+    pay(city, -damage);
+    addEffect(p, city, "storm", DAY_TICKS / 3, -0.06);
+    return { text: `Der Tornado reißt eine Schneise durch die Stadt! Bauarbeiter rücken zur Reparatur aus.`, pay: -damage };
   }
   if (id === "tourists") {
     if (option === 0) {

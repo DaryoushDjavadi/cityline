@@ -7,6 +7,7 @@ import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
 import { tackleShopParts } from "./tackleShopParts.ts";
+import { buildDikeGeometry, buildLightningRodGeometry } from "./stormParts.ts";
 import { baseKey, buildingVariants, designKey, lookedParts, lookKey, madeWhenSeen, variantKey } from "./buildingVariants.ts";
 import { OWN_HOME_KEYS, ownHomeModels } from "./ownHomeModels.ts";
 
@@ -1848,7 +1849,12 @@ export function buildModels(): BuiltModel[] {
     geometry: compose(styleParts(key, entry.parts, WIN)),
   }));
   // The slab lies half a cell beside its anchor
-  return [...built, { key: "skatepark", height: 7.2, geometry: skateparkGeometry(SKATE_PLANS[0]!.pieces, 0.5, 5, 5) }];
+  return [
+    ...built,
+    { key: "skatepark", height: 7.2, geometry: skateparkGeometry(SKATE_PLANS[0]!.pieces, 0.5, 5, 5) },
+    { key: "dike", height: 2.8, geometry: buildDikeGeometry() },
+    { key: "lightningRod", height: 8.2, geometry: buildLightningRodGeometry() },
+  ];
 }
 
 const KIT = { box, pitch, win: WIN, letters: signText };
@@ -2459,6 +2465,8 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.SkiLodge) return { key: "skiLodge", height: CATALOG.skiLodge.height };
   if (kind === ServiceKind.SkiRental) return { key: "skiRental", height: CATALOG.skiRental.height };
   if (kind === ServiceKind.TackleShop) return { key: "tackleShop", height: CATALOG.tackleShop.height };
+  if (kind === ServiceKind.Dike) return { key: "dike", height: 2.8 };
+  if (kind === ServiceKind.LightningRod) return { key: "lightningRod", height: 8.2 };
   if (kind === ServiceKind.SnowCannon) return { key: "snowCannon", height: CATALOG.snowCannon.height };
   if (kind === ServiceKind.FunparkKicker) return { key: "fpKicker", height: CATALOG.fpKicker.height };
   if (kind === ServiceKind.FunparkRail) return { key: "fpRail", height: CATALOG.fpRail.height };

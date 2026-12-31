@@ -317,6 +317,22 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 10,
     blurb: "Fachgeschäft für Köder, Blinker & Angelzubehör. Kaufe bessere Köder für Taler und knacke neue Fischrekorde.",
   },
+  [ServiceKind.Dike]: {
+    kind: ServiceKind.Dike,
+    name: "Deich",
+    cost: COST.dike,
+    upkeep: 2,
+    radius: 4,
+    blurb: "Schutzwall aus Stein und Gras an Küste und Flüssen. Hält Sturmfluten und Hochwasser im Umkreis fern.",
+  },
+  [ServiceKind.LightningRod]: {
+    kind: ServiceKind.LightningRod,
+    name: "Blitzableiter",
+    cost: COST.lightningRod,
+    upkeep: 1,
+    radius: 6,
+    blurb: "Kupfer-Blitzmast mit Erdung. Fängt Blitze im Umkreis sicher ab und schützt umliegende Gebäude vor Sturmschäden.",
+  },
   [ServiceKind.WindTurbine]: {
     kind: ServiceKind.WindTurbine,
     name: "Windrad",

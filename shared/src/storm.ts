@@ -99,7 +99,7 @@ export function isDamageableCell(city: CityState, cell: number): boolean {
   if (isWater(city, cell)) return false;
   const hasZoneBuilding = city.zones[cell] !== Zone.None && city.levels[cell] > 0;
   const svc = city.services[cell] ?? ServiceKind.None;
-  const hasService = svc !== ServiceKind.None && svc !== ServiceKind.Lamp;
+  const hasService = svc !== ServiceKind.None && svc !== ServiceKind.Lamp && svc !== ServiceKind.Dike && svc !== ServiceKind.LightningRod;
   return hasZoneBuilding || hasService;
 }
 
@@ -349,9 +349,10 @@ export class StormController {
   private floodDamageTimer = 6;
   private rng = 0x51a7b3c9;
 
-  /** Optional ServiceKind ids for Dike and LightningRod (wired in PR 2). */
-  dikeKind = -1;
-  lightningRodKind = -1;
+  /** Protective ServiceKind ids (Deich & Blitzableiter). */
+  dikeKind: number = ServiceKind.Dike;
+  lightningRodKind: number = ServiceKind.LightningRod;
+  private tornadoHitCells = new Set<number>();
 
   private rand(): number {
     this.rng = (Math.imul(this.rng, 1664525) + 1013904223) >>> 0;
@@ -379,6 +380,8 @@ export class StormController {
     this.lightningTimer = 1.4;
     this.floodDamageTimer = 5;
     this.evacuation = Math.max(this.evacuation, 0.85);
+    this.tornadoHitCells.clear();
+    this.tornado = null;
   }
 
   /** Immediately stop any storm, flood, or aftermath wave boost. */
@@ -397,6 +400,7 @@ export class StormController {
     this.flash = 0;
     this.strikes = [];
     this.tornado = null;
+    this.tornadoHitCells.clear();
   }
 
   /** Advance storm simulation by dt seconds. */
@@ -490,6 +494,58 @@ export class StormController {
             const sev: 1 | 2 | 3 = this.prepared ? 1 : this.rand() < 0.4 ? 2 : 1;
             const dmg = damageStore.damage(city, pick.cell, "flood", sev);
             if (dmg) events.damagedCells.push(pick.cell);
+          }
+        }
+      }
+
+
+      // Tornado movement & building damage along its path
+      if (this.kind === "tornado" && city) {
+        if (!this.tornado) {
+          this.tornado = this.createTornadoPath(city);
+        }
+        const tn = this.tornado;
+        if (tn.active && tn.waypoints.length > 0) {
+          const wp = tn.waypoints[Math.min(tn.waypointIndex, tn.waypoints.length - 1)]!;
+          const dx = wp.x - tn.x;
+          const dz = wp.z - tn.z;
+          const dist = Math.hypot(dx, dz);
+          const speed = 9.5;
+          if (dist < 3.5) {
+            if (tn.waypointIndex < tn.waypoints.length - 1) {
+              tn.waypointIndex += 1;
+            }
+          } else {
+            tn.vx = (dx / dist) * speed;
+            tn.vz = (dz / dist) * speed;
+            tn.x += tn.vx * safeDt;
+            tn.z += tn.vz * safeDt;
+          }
+          tn.strength = clamp01(0.45 + 0.55 * env);
+
+          // Damage buildings along tornado path
+          if (damageStore) {
+            const cx = Math.round(tn.x / CELL_SIZE + city.width / 2 - 0.5);
+            const cy = Math.round(tn.z / CELL_SIZE + city.height / 2 - 0.5);
+            const radCells = 2;
+            for (let oy = -radCells; oy <= radCells; oy += 1) {
+              for (let ox = -radCells; ox <= radCells; ox += 1) {
+                const gx = cx + ox;
+                const gy = cy + oy;
+                if (gx < 0 || gy < 0 || gx >= city.width || gy >= city.height) continue;
+                const cell = cellIndex(city, gx, gy);
+                if (this.tornadoHitCells.has(cell)) continue;
+                const wpos = cellToWorld(city, gx, gy);
+                if (Math.hypot(wpos.x - tn.x, wpos.z - tn.z) > tn.radius * 1.15) continue;
+                if (!isDamageableCell(city, cell)) continue;
+                this.tornadoHitCells.add(cell);
+                // Prepared cities suffer fewer/lighter tornado hits
+                if (this.prepared && this.rand() < 0.45) continue;
+                const sev: 1 | 2 | 3 = this.prepared ? (this.rand() < 0.5 ? 1 : 2) : (this.rand() < 0.35 ? 2 : 3);
+                const dmg = damageStore.damage(city, cell, "tornado", sev);
+                if (dmg) events.damagedCells.push(cell);
+              }
+            }
           }
         }
       }
@@ -588,6 +644,49 @@ export class StormController {
     };
   }
 
+
+  private createTornadoPath(city: CityState): TornadoPathState {
+    // Find bounding box / centroid of built buildings so the tornado sweeps visibly through the city
+    let sumX = 0;
+    let sumZ = 0;
+    let count = 0;
+    const total = city.width * city.height;
+    for (let i = 0; i < total; i += 1) {
+      if (isDamageableCell(city, i)) {
+        const c = cellCoords(city, i);
+        const w = cellToWorld(city, c.x, c.y);
+        sumX += w.x;
+        sumZ += w.z;
+        count += 1;
+      }
+    }
+    const midX = count > 0 ? sumX / count : 0;
+    const midZ = count > 0 ? sumZ / count : 0;
+    const angle = this.rand() * Math.PI * 2;
+    const dirX = Math.cos(angle);
+    const dirZ = Math.sin(angle);
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const startX = midX - dirX * 48;
+    const startZ = midZ - dirZ * 48;
+    const waypoints = [
+      { x: midX - dirX * 14 + perpX * 10, z: midZ - dirZ * 14 + perpZ * 10 },
+      { x: midX + dirX * 14 - perpX * 8, z: midZ + dirZ * 14 - perpZ * 8 },
+      { x: midX + dirX * 56 + perpX * 6, z: midZ + dirZ * 56 + perpZ * 6 },
+    ];
+    return {
+      active: true,
+      x: startX,
+      z: startZ,
+      vx: dirX * 9.5,
+      vz: dirZ * 9.5,
+      radius: 13.5,
+      strength: 1,
+      waypoints,
+      waypointIndex: 0,
+    };
+  }
+
   snapshot(): StormSnapshot {
     return {
       kind: this.kind,
@@ -608,4 +707,172 @@ export class StormController {
       tornado: this.tornado,
     };
   }
+}
+
+/** Compute lifted/swirling 3D car pose when a tornado catches a car. Returns null if unaffected. */
+export function tornadoCarPose(
+  tornado: TornadoPathState | null,
+  wx: number,
+  wy: number,
+  wz: number,
+  time: number,
+  carSeed: number,
+): { x: number; y: number; z: number; rx: number; ry: number; rz: number } | null {
+  if (!tornado || !tornado.active || tornado.strength <= 0.05) return null;
+  const dx = wx - tornado.x;
+  const dz = wz - tornado.z;
+  const dist = Math.hypot(dx, dz);
+  const reach = tornado.radius * 2.15;
+  if (dist > reach) return null;
+  const pull = Math.max(0, Math.min(1, 1 - dist / reach));
+  const lift = pull * pull * (14 + (carSeed % 7) * 1.8) * tornado.strength;
+  const orbitAngle = Math.atan2(dz, dx) + time * (3.6 + pull * 2.8) + (carSeed % 13) * 0.4;
+  const orbitR = Math.max(2.6, dist * (1 - pull * 0.55) + lift * 0.22);
+  return {
+    x: tornado.x + Math.cos(orbitAngle) * orbitR,
+    y: wy + lift,
+    z: tornado.z + Math.sin(orbitAngle) * orbitR,
+    rx: Math.sin(time * 4.5 + carSeed) * pull * 1.9,
+    ry: orbitAngle + Math.PI / 2,
+    rz: Math.cos(time * 5.2 + carSeed * 1.3) * pull * 2.1,
+  };
+}
+
+export interface StormRepairWorker {
+  id: number;
+  variant: 0 | 1 | 2 | 3;
+  targetCell: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  state: "idle" | "walking" | "repairing";
+  phase: number;
+}
+
+export const MAX_REPAIR_WORKERS = 4;
+
+/**
+ * Automatically dispatches construction workers to damaged buildings, deducts repair cost
+ * from city funds when affordable, animates repair progress, and clears repaired cells.
+ */
+export function stepStormRepairs(
+  dt: number,
+  city: CityState,
+  store: StormDamageStore,
+  workers: StormRepairWorker[],
+  spend: (cost: number) => boolean,
+): { repaired: number[]; spent: number } {
+  const repaired: number[] = [];
+  let spent = 0;
+  const safeDt = Math.min(0.25, Math.max(0, dt));
+  const damaged = store.list();
+
+  if (damaged.length === 0) {
+    workers.length = 0;
+    return { repaired, spent };
+  }
+
+  // Ensure up to MAX_REPAIR_WORKERS active workers (scaled to number of damaged buildings)
+  const wanted = Math.min(MAX_REPAIR_WORKERS, damaged.length);
+  while (workers.length < wanted) {
+    const id = workers.length;
+    const first = damaged[id % damaged.length]!;
+    const c = cellCoords(city, first.cell);
+    const w = cellToWorld(city, c.x, c.y);
+    workers.push({
+      id,
+      variant: (id % 4) as 0 | 1 | 2 | 3,
+      targetCell: -1,
+      x: w.x + (id % 2 === 0 ? -5.5 : 5.5),
+      y: cellHeight(city, c.x, c.y),
+      z: w.z + 5.2,
+      yaw: 0,
+      state: "idle",
+      phase: id * 1.7,
+    });
+  }
+  if (workers.length > wanted) workers.length = wanted;
+
+  const claimed = new Set<number>();
+  for (const wk of workers) {
+    if (wk.targetCell >= 0 && store.get(wk.targetCell)) claimed.add(wk.targetCell);
+    else wk.targetCell = -1;
+  }
+
+  for (const wk of workers) {
+    wk.phase += safeDt * 3.8;
+    if (wk.targetCell < 0) {
+      // Pick closest unclaimed damaged building (or share if all claimed)
+      let best: DamagedBuilding | null = null;
+      let bestDist = Infinity;
+      for (const d of damaged) {
+        if (claimed.has(d.cell) && damaged.length >= workers.length) continue;
+        const c = cellCoords(city, d.cell);
+        const w = cellToWorld(city, c.x, c.y);
+        const dist = Math.hypot(w.x - wk.x, w.z - wk.z);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = d;
+        }
+      }
+      if (!best) best = damaged[0]!;
+      wk.targetCell = best.cell;
+      claimed.add(best.cell);
+      wk.state = "walking";
+    }
+
+    const dmg = store.get(wk.targetCell);
+    if (!dmg) {
+      wk.targetCell = -1;
+      wk.state = "idle";
+      continue;
+    }
+
+    const c = cellCoords(city, dmg.cell);
+    const w = cellToWorld(city, c.x, c.y);
+    const standOffsetX = (wk.id % 2 === 0 ? -1 : 1) * 3.1;
+    const standOffsetZ = (wk.id < 2 ? 1 : -1) * 3.1;
+    const tx = w.x + standOffsetX;
+    const tz = w.z + standOffsetZ;
+    const dx = tx - wk.x;
+    const dz = tz - wk.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist > 0.7) {
+      wk.state = "walking";
+      const spd = 6.8;
+      const step = Math.min(dist, spd * safeDt);
+      wk.x += (dx / dist) * step;
+      wk.z += (dz / dist) * step;
+      wk.yaw = Math.atan2(dx, dz);
+      const gx = Math.max(0, Math.min(city.width - 1, Math.round(wk.x / CELL_SIZE + city.width / 2 - 0.5)));
+      const gy = Math.max(0, Math.min(city.height - 1, Math.round(wk.z / CELL_SIZE + city.height / 2 - 0.5)));
+      wk.y = cellHeight(city, gx, gy);
+    } else {
+      // Face the damaged building
+      wk.yaw = Math.atan2(w.x - wk.x, w.z - wk.z);
+      wk.y = cellHeight(city, c.x, c.y);
+      if (!dmg.paid) {
+        if (spend(dmg.repairCost)) {
+          dmg.paid = true;
+          spent += dmg.repairCost;
+        } else {
+          wk.state = "idle"; // wait until player has enough funds
+          continue;
+        }
+      }
+      wk.state = "repairing";
+      const rate = dmg.severity === 3 ? 0.085 : dmg.severity === 2 ? 0.115 : 0.15;
+      dmg.progress = Math.min(1, dmg.progress + rate * safeDt);
+      if (dmg.progress >= 1) {
+        store.clear(dmg.cell);
+        repaired.push(dmg.cell);
+        wk.targetCell = -1;
+        wk.state = "idle";
+      }
+    }
+  }
+
+  return { repaired, spent };
 }

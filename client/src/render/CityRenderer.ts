@@ -3,7 +3,7 @@ import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
-import type { LightningStrike, StormSnapshot } from "../../../shared/src/index.ts";
+import { tornadoCarPose, type DamagedBuilding, type LightningStrike, type StormRepairWorker, type StormSnapshot } from "../../../shared/src/index.ts";
 import { FairyLights } from "./fairyLights.ts";
 import { NeonSigns } from "./neonSigns.ts";
 import { auroraOn } from "./northernLights.ts";
@@ -643,7 +643,9 @@ export class CityRenderer {
   private readonly constructionVans = new ConstructionVanLayer();
   readonly stormFx = new StormFxLayer();
   private stormState: StormSnapshot | null = null;
-  stormDikeKind = -1;
+  private stormDamaged: readonly DamagedBuilding[] = [];
+  private stormWorkers: readonly StormRepairWorker[] = [];
+  stormDikeKind: number = ServiceKind.Dike;
   private stormWindClock = 0;
   private readonly wildlife = new WildlifeLayer();
   private readonly farmWorkers = new FarmWorkerLayer();
@@ -1722,8 +1724,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.quality;
   }
 
-  setStorm(snapshot: StormSnapshot | null): void {
+  setStorm(snapshot: StormSnapshot | null, damaged: readonly DamagedBuilding[] = [], workers: readonly StormRepairWorker[] = []): void {
     this.stormState = snapshot;
+    this.stormDamaged = damaged;
+    this.stormWorkers = workers;
   }
 
   triggerLightningFx(strike: LightningStrike): void {
@@ -3505,9 +3509,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.peerFigures.onWater(this.riders);
     this.seaAnimals.update(dt, this.camPos, this.riders, nightAmt, this.quality.level === "low");
     this.updateRain(dt, target, climate);
-    if (this.stormState && (this.stormState.phase !== "idle" || this.stormState.intensity > 0.01 || this.stormState.flood > 0.01 || this.stormState.strikes.length > 0)) {
+    const stormVisible = Boolean(this.stormState && (this.stormState.phase !== "idle" || this.stormState.intensity > 0.01 || this.stormState.flood > 0.01 || this.stormState.strikes.length > 0)) || this.stormDamaged.length > 0 || this.stormWorkers.length > 0;
+    if (stormVisible && this.stormState) {
       this.stormFx.group.visible = true;
-      this.stormFx.update(dt, this.stormState, this.shown, target, this.wind.uniforms.uWindDir.value, this.stormDikeKind);
+      this.stormFx.update(dt, this.stormState, this.shown, target, this.wind.uniforms.uWindDir.value, this.stormDikeKind, this.stormDamaged, this.stormWorkers);
       this.surfWaves.setStormBoost(this.stormState.stormWaveBoost);
     } else {
       this.stormFx.group.visible = false;
@@ -4665,6 +4670,18 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (this.traveller?.foot && Math.hypot(cx - this.traveller.x, cz - this.traveller.z) < 3.4) continue;
       const slot = this.carSlots.get(kind) ?? 0;
       const fleetSize = this.fleetMeshes.get(fleetKeyFor(walker))?.size;
+      const tornadoLift = this.stormState?.tornado?.active ? tornadoCarPose(this.stormState.tornado, cx, y, cz, this.seaTime, Math.abs(hashCode(walker.id))) : null;
+      if (tornadoLift) {
+        if (slot >= 80) continue;
+        this.dummy.position.set(tornadoLift.x, tornadoLift.y, tornadoLift.z);
+        this.dummy.rotation.set(tornadoLift.rx, tornadoLift.ry, tornadoLift.rz);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(slot, this.dummy.matrix);
+        mesh.setColorAt(slot, new THREE.Color(walker.color));
+        this.carSlots.set(kind, slot + 1);
+        continue;
+      }
       if (!this.putFleet(walker, cx, y, cz, rotY, lean)) {
         if (slot >= 80) continue;
         this.put(mesh, slot, cx, y, cz, 1, 1, 1, rotY, walker.color);

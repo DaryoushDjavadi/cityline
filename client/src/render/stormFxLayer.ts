@@ -1,25 +1,43 @@
 /**
- * 3D Storm visual layer: jagged lightning bolts + impact sparks, instanced hail,
- * sweeping wind streaks, and rising coastal/river floodwater (held back by Dikes).
- * Zero per-frame geometry churn; flood cells cached by city revision.
+ * 3D Storm & Tornado visual layer:
+ * - Jagged 3D lightning bolts + impact sparks (with Lightning Rod grounding arc)
+ * - Instanced hail & sweeping wind streaks
+ * - Rising coastal/river floodwater (held back by Dikes, cached by city revision)
+ * - Moving 3D low-poly tornado funnel + dust base + swirling debris
+ * - Lasting building damage markers (rubble, scorch, cones, rising smoke)
+ * - Automatic construction workers repairing damaged buildings (reusing the Quaternius resident character model)
  */
 import * as THREE from "three";
 import {
   CELL_SIZE,
+  cellCoords,
+  cellToWorld,
   floodableCells,
+  terrainHeightAt,
   type CityState,
+  type DamagedBuilding,
   type FloodCell,
   type LightningStrike,
+  type StormRepairWorker,
   type StormSnapshot,
 } from "../../../shared/src/index.ts";
-import { terrainHeightAt } from "../../../shared/src/index.ts";
+import { plainFigureGeometry } from "./staffFigure.ts";
+import { externalPeopleReady, externalRoleGeometry, personFrameKey, type RoleLookKey } from "./externalModels.ts";
 
 const HAIL_COUNT = 260;
 const WIND_STREAK_COUNT = 85;
 const MAX_FLOOD_TILES = 2400;
 const BOLT_POOL = 4;
 const BOLT_SEGMENTS = 12;
-const SPARK_COUNT = 28;
+const SPARK_COUNT = 36;
+const TORNADO_RINGS = 18;
+const TORNADO_DEBRIS = 110;
+const MAX_DAMAGED_SLOTS = 64;
+const MAX_SMOKE_PUFFS = 96;
+const MAX_WORKERS = 8;
+
+const BUILDER_ROLES: readonly RoleLookKey[] = ["builder0", "builder1", "builder2", "builder3"];
+const WORKER_POSES = ["idle0", "walk0", "walk1", "walk2", "walk3", "walk4", "walk5", "work0", "work1", "work2", "work3"] as const;
 
 interface HailDrop {
   x: number;
@@ -41,12 +59,8 @@ interface WindStreak {
 
 interface BoltSlot {
   group: THREE.Group;
-  mainLine: THREE.Mesh;
-  branchLine: THREE.Mesh;
   impactRing: THREE.Mesh;
-  mainMat: THREE.MeshBasicMaterial;
   ringMat: THREE.MeshBasicMaterial;
-  strikeId: number;
 }
 
 interface Spark {
@@ -59,10 +73,16 @@ interface Spark {
   life: number;
 }
 
-function makeBoltSegmentGeometry(): THREE.BufferGeometry {
-  // Unit-length box oriented along Y for fast matrix transforms between zig-zag points
-  const g = new THREE.BoxGeometry(0.42, 1, 0.42);
-  return g;
+interface TornadoDebrisItem {
+  angle: number;
+  height: number;
+  radiusOffset: number;
+  speed: number;
+  spinX: number;
+  spinZ: number;
+  sx: number;
+  sy: number;
+  sz: number;
 }
 
 export class StormFxLayer {
@@ -87,6 +107,27 @@ export class StormFxLayer {
   private readonly sparkMesh: THREE.InstancedMesh;
   private readonly sparks: Spark[] = [];
 
+  // Tornado visuals
+  private readonly tornadoGroup = new THREE.Group();
+  private readonly funnelMesh: THREE.InstancedMesh;
+  private readonly dustRing: THREE.Mesh;
+  private readonly debrisMesh: THREE.InstancedMesh;
+  private readonly debrisItems: TornadoDebrisItem[] = [];
+
+  // Lasting building damage visuals
+  private readonly damageGroup = new THREE.Group();
+  private readonly scorchMesh: THREE.InstancedMesh;
+  private readonly rubbleMesh: THREE.InstancedMesh;
+  private readonly coneMesh: THREE.InstancedMesh;
+  private readonly smokeMesh: THREE.InstancedMesh;
+
+  // Construction workers repairing damage (reusing Quaternius resident character model!)
+  private readonly workerGroup = new THREE.Group();
+  private readonly fallbackWorkerMesh: THREE.InstancedMesh;
+  private readonly workerExtMeshes = new Map<string, THREE.InstancedMesh>();
+  private workerExtReady = false;
+  private workerSparkTimer = 0;
+
   private readonly dummy = new THREE.Object3D();
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpVecB = new THREE.Vector3();
@@ -96,9 +137,9 @@ export class StormFxLayer {
   private time = 0;
 
   constructor() {
-    this.group.name = "storm-layer";
+    this.group.name = "storm-fx-layer";
 
-    // 1. Instanced Hail (icy low-poly icosahedra)
+    // 1. Instanced Hail
     const hailGeo = new THREE.IcosahedronGeometry(0.16, 0);
     const hailMat = new THREE.MeshStandardMaterial({
       color: 0xeaf6ff,
@@ -122,7 +163,7 @@ export class StormFxLayer {
     }
     this.group.add(this.hailMesh);
 
-    // 2. Instanced Wind Gust Streaks (readable in motion & screenshots)
+    // 2. Instanced Wind Gust Streaks
     const windGeo = new THREE.BoxGeometry(0.08, 0.06, 1);
     const windMat = new THREE.MeshBasicMaterial({
       color: 0xd7e8f5,
@@ -165,8 +206,8 @@ export class StormFxLayer {
     this.floodMesh.renderOrder = 2;
     this.group.add(this.floodMesh);
 
-    // 4. Jagged 3D Lightning Bolts (Instanced segments across BOLT_POOL bolts)
-    this.boltSegGeo = makeBoltSegmentGeometry();
+    // 4. Jagged 3D Lightning Bolts
+    this.boltSegGeo = new THREE.BoxGeometry(0.42, 1, 0.42);
     this.boltMat = new THREE.MeshBasicMaterial({
       color: 0xf4fbff,
       transparent: true,
@@ -197,18 +238,10 @@ export class StormFxLayer {
       const impactRing = new THREE.Mesh(ringGeo, ringMat);
       slotGroup.add(impactRing);
       this.group.add(slotGroup);
-      this.bolts.push({
-        group: slotGroup,
-        mainLine: impactRing,
-        branchLine: impactRing,
-        impactRing,
-        mainMat: this.boltMat,
-        ringMat,
-        strikeId: -1,
-      });
+      this.bolts.push({ group: slotGroup, impactRing, ringMat });
     }
 
-    // 5. Impact Sparks (low-poly octahedra)
+    // 5. Sparks (lightning impact & worker repair sparks)
     const sparkGeo = new THREE.OctahedronGeometry(0.24, 0);
     const sparkMat = new THREE.MeshBasicMaterial({
       color: 0xffe696,
@@ -222,9 +255,132 @@ export class StormFxLayer {
     this.sparkMesh.frustumCulled = false;
     this.sparkMesh.visible = false;
     this.group.add(this.sparkMesh);
+
+    // 6. 3D Moving Tornado Funnel (stacked tapered rings + ground dust collar + swirling debris)
+    this.tornadoGroup.visible = false;
+    const funnelGeo = new THREE.CylinderGeometry(1.12, 0.86, 3.6, 10, 1, true);
+    const funnelMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4452,
+      roughness: 0.92,
+      metalness: 0.02,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.84,
+      side: THREE.DoubleSide,
+    });
+    this.funnelMesh = new THREE.InstancedMesh(funnelGeo, funnelMat, TORNADO_RINGS);
+    this.funnelMesh.frustumCulled = false;
+    this.tornadoGroup.add(this.funnelMesh);
+
+    const dustGeo = new THREE.TorusGeometry(4.8, 1.85, 7, 14);
+    dustGeo.rotateX(Math.PI / 2);
+    const dustMat = new THREE.MeshStandardMaterial({
+      color: 0x6f685f,
+      roughness: 0.96,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.78,
+    });
+    this.dustRing = new THREE.Mesh(dustGeo, dustMat);
+    this.tornadoGroup.add(this.dustRing);
+
+    const debrisGeo = new THREE.BoxGeometry(1, 0.25, 0.55);
+    const debrisMat = new THREE.MeshStandardMaterial({
+      color: 0x7c5b3e,
+      roughness: 0.85,
+      flatShading: true,
+    });
+    this.debrisMesh = new THREE.InstancedMesh(debrisGeo, debrisMat, TORNADO_DEBRIS);
+    this.debrisMesh.frustumCulled = false;
+    for (let i = 0; i < TORNADO_DEBRIS; i += 1) {
+      this.debrisItems.push({
+        angle: Math.random() * Math.PI * 2,
+        height: 1 + Math.random() * 44,
+        radiusOffset: 1.5 + Math.random() * 5.5,
+        speed: 3.2 + Math.random() * 3.8,
+        spinX: 2 + Math.random() * 5,
+        spinZ: 2 + Math.random() * 5,
+        sx: 0.5 + Math.random() * 1.1,
+        sy: 0.4 + Math.random() * 0.7,
+        sz: 0.4 + Math.random() * 0.9,
+      });
+    }
+    this.tornadoGroup.add(this.debrisMesh);
+    this.group.add(this.tornadoGroup);
+
+    // 7. Lasting Building Damage Visuals (scorch base, broken rubble planks, orange cones, rising smoke)
+    const scorchGeo = new THREE.PlaneGeometry(CELL_SIZE * 0.86, CELL_SIZE * 0.86);
+    scorchGeo.rotateX(-Math.PI / 2);
+    const scorchMat = new THREE.MeshStandardMaterial({
+      color: 0x2b2928,
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    this.scorchMesh = new THREE.InstancedMesh(scorchGeo, scorchMat, MAX_DAMAGED_SLOTS);
+    this.scorchMesh.count = 0;
+    this.scorchMesh.frustumCulled = false;
+
+    const rubbleGeo = new THREE.BoxGeometry(1.6, 0.35, 0.55);
+    const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x6b4e38, roughness: 0.9, flatShading: true });
+    this.rubbleMesh = new THREE.InstancedMesh(rubbleGeo, rubbleMat, MAX_DAMAGED_SLOTS * 3);
+    this.rubbleMesh.count = 0;
+    this.rubbleMesh.frustumCulled = false;
+
+    const coneGeo = new THREE.ConeGeometry(0.28, 0.72, 6);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xf06524, roughness: 0.6, flatShading: true });
+    this.coneMesh = new THREE.InstancedMesh(coneGeo, coneMat, MAX_DAMAGED_SLOTS * 2);
+    this.coneMesh.count = 0;
+    this.coneMesh.frustumCulled = false;
+
+    const smokeGeo = new THREE.DodecahedronGeometry(0.85, 0);
+    const smokeMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5058,
+      roughness: 0.95,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.52,
+    });
+    this.smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE_PUFFS);
+    this.smokeMesh.count = 0;
+    this.smokeMesh.frustumCulled = false;
+
+    this.damageGroup.add(this.scorchMesh, this.rubbleMesh, this.coneMesh, this.smokeMesh);
+    this.group.add(this.damageGroup);
+
+    // 8. Automatic Construction Workers (reusing the Quaternius resident/visitor character model!)
+    const workerMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.04 });
+    this.fallbackWorkerMesh = new THREE.InstancedMesh(plainFigureGeometry(0xf28b24, 0x3b4d63, { hat: "helmet" }), workerMat, MAX_WORKERS);
+    this.fallbackWorkerMesh.count = 0;
+    this.fallbackWorkerMesh.frustumCulled = false;
+    this.workerGroup.add(this.fallbackWorkerMesh);
+    this.group.add(this.workerGroup);
+    this.refreshWorkerModels();
   }
 
-  /** Spawn sparks when a new lightning strike occurs. */
+  private refreshWorkerModels(): void {
+    if (this.workerExtReady || !externalPeopleReady()) return;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, metalness: 0.04 });
+    let loaded = 0;
+    for (const role of BUILDER_ROLES) {
+      for (const pose of WORKER_POSES) {
+        const geo = externalRoleGeometry(role, pose);
+        if (!geo) continue;
+        const mesh = new THREE.InstancedMesh(geo, mat, MAX_WORKERS);
+        mesh.count = 0;
+        mesh.frustumCulled = false;
+        mesh.castShadow = true;
+        this.workerExtMeshes.set(`${role}:${pose}`, mesh);
+        this.workerGroup.add(mesh);
+        loaded += 1;
+      }
+    }
+    if (loaded > 0) this.workerExtReady = true;
+  }
+
   triggerStrikeFx(strike: LightningStrike): void {
     const count = strike.groundedByRod ? 10 : 16;
     for (let i = 0; i < count; i += 1) {
@@ -250,6 +406,8 @@ export class StormFxLayer {
     target: THREE.Vector3,
     windDir: THREE.Vector2,
     dikeKind = -1,
+    damaged: readonly DamagedBuilding[] = [],
+    workers: readonly StormRepairWorker[] = [],
   ): void {
     const safeDt = Math.min(0.1, Math.max(0, dt));
     this.time += safeDt;
@@ -258,7 +416,196 @@ export class StormFxLayer {
     this.updateWindStreaks(safeDt, storm, target, windDir);
     this.updateFlood(storm, city, dikeKind);
     this.updateLightning(storm);
+    this.updateTornado(storm, city);
+    this.updateDamage(damaged, city);
+    this.updateWorkers(safeDt, workers);
     this.updateSparks(safeDt);
+  }
+
+  private updateTornado(storm: StormSnapshot, city: CityState | null): void {
+    const tn = storm.tornado;
+    if (!tn || !tn.active || tn.strength <= 0.02) {
+      this.tornadoGroup.visible = false;
+      return;
+    }
+    this.tornadoGroup.visible = true;
+    const baseY = city ? terrainHeightAt(city, tn.x, tn.z) : 0;
+
+    // 18 stacked tapered funnel rings curving in a dynamic S-sway from cloud base down to ground
+    for (let i = 0; i < TORNADO_RINGS; i += 1) {
+      const t = i / (TORNADO_RINGS - 1); // 0 = ground, 1 = cloud base
+      const y = baseY + 1.4 + t * 56;
+      const swayX = Math.sin(this.time * 2.4 + t * 4.2) * (1.2 + t * 5.2);
+      const swayZ = Math.cos(this.time * 2.1 + t * 3.8) * (1.2 + t * 4.8);
+      const radius = (1.6 + Math.pow(t, 1.55) * 14.5) * (0.85 + 0.15 * tn.strength);
+      this.dummy.position.set(tn.x + swayX, y, tn.z + swayZ);
+      this.dummy.rotation.set(0, this.time * (5.5 - t * 2.4) + i * 0.5, Math.sin(this.time * 2 + t * 3) * 0.08);
+      this.dummy.scale.set(radius, 1.08, radius);
+      this.dummy.updateMatrix();
+      this.funnelMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.funnelMesh.instanceMatrix.needsUpdate = true;
+
+    // Ground dust collar
+    this.dustRing.position.set(tn.x, baseY + 1.2, tn.z);
+    this.dustRing.rotation.y = this.time * 4.2;
+    const dustPulse = 0.92 + 0.14 * Math.sin(this.time * 6.5);
+    this.dustRing.scale.set(dustPulse, 1, dustPulse);
+
+    // Swirling debris chunks climbing the funnel
+    for (let i = 0; i < TORNADO_DEBRIS; i += 1) {
+      const d = this.debrisItems[i]!;
+      const h = (d.height + this.time * 4.5) % 46;
+      const t = h / 46;
+      const ang = d.angle + this.time * d.speed;
+      const r = 2.4 + Math.pow(t, 1.4) * 13.5 + d.radiusOffset;
+      const swayX = Math.sin(this.time * 2.4 + t * 4.2) * (1.2 + t * 5.2);
+      const swayZ = Math.cos(this.time * 2.1 + t * 3.8) * (1.2 + t * 4.8);
+      this.dummy.position.set(tn.x + swayX + Math.cos(ang) * r, baseY + 0.8 + h, tn.z + swayZ + Math.sin(ang) * r);
+      this.dummy.rotation.set(this.time * d.spinX, ang, this.time * d.spinZ);
+      this.dummy.scale.set(d.sx, d.sy, d.sz);
+      this.dummy.updateMatrix();
+      this.debrisMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.debrisMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateDamage(damaged: readonly DamagedBuilding[], city: CityState | null): void {
+    if (!city || damaged.length === 0) {
+      this.damageGroup.visible = false;
+      return;
+    }
+    this.damageGroup.visible = true;
+    const count = Math.min(MAX_DAMAGED_SLOTS, damaged.length);
+    let rubbleCount = 0;
+    let coneCount = 0;
+    let smokeCount = 0;
+
+    for (let i = 0; i < count; i += 1) {
+      const d = damaged[i]!;
+      const c = cellCoords(city, d.cell);
+      const w = cellToWorld(city, c.x, c.y);
+      const gy = terrainHeightAt(city, w.x, w.z);
+      const rem = Math.max(0.15, 1 - d.progress);
+
+      // Scorch/damage base patch
+      this.dummy.position.set(w.x, gy + 0.12, w.z);
+      this.dummy.rotation.set(0, (d.cell % 4) * (Math.PI / 2), 0);
+      this.dummy.scale.setScalar(0.65 + 0.35 * rem);
+      this.dummy.updateMatrix();
+      this.scorchMesh.setMatrixAt(i, this.dummy.matrix);
+
+      // Broken planks / roof debris around the building
+      const planks = Math.min(3, d.severity);
+      for (let p = 0; p < planks && rubbleCount < MAX_DAMAGED_SLOTS * 3; p += 1) {
+        const a = (d.cell * 1.7 + p * 2.1) % (Math.PI * 2);
+        const r = 2.6 + (p % 2) * 1.1;
+        this.dummy.position.set(w.x + Math.cos(a) * r, gy + 0.25 + p * 0.12, w.z + Math.sin(a) * r);
+        this.dummy.rotation.set(0.15 * p, a + 0.5, 0.22 * (p - 1));
+        this.dummy.scale.setScalar((0.75 + d.severity * 0.18) * rem);
+        this.dummy.updateMatrix();
+        this.rubbleMesh.setMatrixAt(rubbleCount++, this.dummy.matrix);
+      }
+
+      // Bright orange warning cones at the corners
+      for (let k = 0; k < 2 && coneCount < MAX_DAMAGED_SLOTS * 2; k += 1) {
+        const sx = k === 0 ? -3.4 : 3.4;
+        const sz = k === 0 ? 3.4 : -3.4;
+        this.dummy.position.set(w.x + sx, gy + 0.36, w.z + sz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.coneMesh.setMatrixAt(coneCount++, this.dummy.matrix);
+      }
+
+      // Rising dark smoke puffs (lightning, tornado, or severe damage)
+      const puffs = d.severity >= 2 ? 2 : 1;
+      for (let s = 0; s < puffs && smokeCount < MAX_SMOKE_PUFFS; s += 1) {
+        const cycle = (this.time * 0.45 + i * 0.37 + s * 0.5) % 1;
+        const sy = gy + 3.2 + cycle * 6.5;
+        const sx = w.x + Math.sin(this.time * 1.4 + i + s) * (0.6 + cycle * 1.4);
+        const sz = w.z + Math.cos(this.time * 1.1 + i + s) * (0.6 + cycle * 1.4);
+        const sc = (0.45 + cycle * 1.05) * rem * (0.7 + d.severity * 0.2);
+        this.dummy.position.set(sx, sy, sz);
+        this.dummy.rotation.set(cycle * 2, cycle * 3, 0);
+        this.dummy.scale.setScalar(sc);
+        this.dummy.updateMatrix();
+        this.smokeMesh.setMatrixAt(smokeCount++, this.dummy.matrix);
+      }
+    }
+
+    this.scorchMesh.count = count;
+    this.scorchMesh.instanceMatrix.needsUpdate = true;
+    this.rubbleMesh.count = rubbleCount;
+    this.rubbleMesh.instanceMatrix.needsUpdate = true;
+    this.coneMesh.count = coneCount;
+    this.coneMesh.instanceMatrix.needsUpdate = true;
+    this.smokeMesh.count = smokeCount;
+    this.smokeMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateWorkers(dt: number, workers: readonly StormRepairWorker[]): void {
+    if (!this.workerExtReady) this.refreshWorkerModels();
+
+    for (const m of this.workerExtMeshes.values()) m.count = 0;
+    this.fallbackWorkerMesh.count = 0;
+
+    if (workers.length === 0) {
+      this.workerGroup.visible = false;
+      return;
+    }
+    this.workerGroup.visible = true;
+    this.workerSparkTimer += dt;
+    const emitRepairSpark = this.workerSparkTimer > 0.32;
+    if (emitRepairSpark) this.workerSparkTimer = 0;
+
+    let fbCount = 0;
+    for (let i = 0; i < workers.length && i < MAX_WORKERS; i += 1) {
+      const wk = workers[i]!;
+      const role = BUILDER_ROLES[wk.variant % BUILDER_ROLES.length]!;
+      const pose =
+        wk.state === "walking"
+          ? personFrameKey("walk", wk.phase)
+          : wk.state === "repairing"
+            ? `work${Math.floor(wk.phase * 1.5) % 4}`
+            : "idle0";
+
+      const extMesh = this.workerExtReady ? this.workerExtMeshes.get(`${role}:${pose}`) : undefined;
+      this.dummy.position.set(wk.x, wk.y + 0.04, wk.z);
+      this.dummy.rotation.set(0, wk.yaw, 0);
+      this.dummy.scale.setScalar(1.12);
+      this.dummy.updateMatrix();
+
+      if (extMesh && extMesh.count < MAX_WORKERS) {
+        extMesh.setMatrixAt(extMesh.count, this.dummy.matrix);
+        extMesh.count += 1;
+      } else if (fbCount < MAX_WORKERS) {
+        this.fallbackWorkerMesh.setMatrixAt(fbCount++, this.dummy.matrix);
+      }
+
+      // Emit small repair sparks when worker is actively hammering/repairing
+      if (emitRepairSpark && wk.state === "repairing" && this.sparks.length < SPARK_COUNT) {
+        const fx = wk.x + Math.sin(wk.yaw) * 1.0;
+        const fz = wk.z + Math.cos(wk.yaw) * 1.0;
+        this.sparks.push({
+          x: fx,
+          y: wk.y + 1.1,
+          z: fz,
+          vx: (Math.random() - 0.5) * 4,
+          vy: 2.5 + Math.random() * 3.5,
+          vz: (Math.random() - 0.5) * 4,
+          life: 0.28,
+        });
+      }
+    }
+
+    this.fallbackWorkerMesh.count = fbCount;
+    this.fallbackWorkerMesh.instanceMatrix.needsUpdate = true;
+    for (const m of this.workerExtMeshes.values()) {
+      m.visible = m.count > 0;
+      if (m.count > 0) m.instanceMatrix.needsUpdate = true;
+    }
+    this.fallbackWorkerMesh.visible = fbCount > 0;
   }
 
   private updateHail(
@@ -295,7 +642,7 @@ export class StormFxLayer {
         if (!d.bounced) {
           d.bounced = true;
           d.y = gh + 0.25;
-          d.vy = -7.5; // crisp little ice bounce
+          d.vy = -7.5;
         } else {
           d.bounced = false;
           d.y = 32 + Math.random() * 20;
@@ -367,7 +714,6 @@ export class StormFxLayer {
     this.floodMesh.visible = true;
     const count = Math.min(MAX_FLOOD_TILES, cells.length);
     const ripple = Math.sin(this.time * 2.2) * 0.04;
-    // Only rewrite matrices when cells changed or flood level moved noticeably
     const levelChanged = Math.abs(storm.flood - this.lastFloodLevel) > 0.015;
     if (cells !== this.cachedFloodRef || levelChanged) {
       this.cachedFloodRef = cells;
@@ -413,12 +759,10 @@ export class StormFxLayer {
       const flicker = 0.65 + 0.35 * Math.sin(this.time * 68 + strike.seed);
       slot.group.visible = true;
       slot.impactRing.position.set(strike.x, strike.y + 0.15, strike.z);
-      const ringScale = 1 + (1 - alpha) * 2.2;
-      slot.impactRing.scale.setScalar(ringScale);
+      slot.impactRing.scale.setScalar(1 + (1 - alpha) * 2.2);
       slot.ringMat.opacity = alpha * 0.85;
       slot.ringMat.color.setHex(strike.groundedByRod ? 0x76f0ff : 0xfff0b0);
 
-      // Build jagged bolt from sky (y = strike.y + 62) down to strike point
       let px = strike.x + Math.sin(strike.seed * 0.13) * 10;
       let py = strike.y + 62;
       let pz = strike.z + Math.cos(strike.seed * 0.17) * 10;
@@ -437,8 +781,6 @@ export class StormFxLayer {
             : strike.z + (pz - strike.z) * (1 - 1 / (BOLT_SEGMENTS - s)) + Math.cos(strike.seed + s * 5.1) * jitter;
 
         this.putBoltSegment(segIdx++, px, py, pz, nx, ny, nz, (0.95 - t * 0.25) * flicker * (0.5 + alpha * 0.7));
-
-        // Add one crisp side branch midway down
         if (s === 4 || s === 7) {
           const bx = nx + Math.sin(strike.seed + s * 9.1) * 7.5;
           const by = ny - 7.5;
@@ -510,6 +852,23 @@ export class StormFxLayer {
     this.boltMat.dispose();
     this.sparkMesh.geometry.dispose();
     (this.sparkMesh.material as THREE.Material).dispose();
+    this.funnelMesh.geometry.dispose();
+    (this.funnelMesh.material as THREE.Material).dispose();
+    this.dustRing.geometry.dispose();
+    (this.dustRing.material as THREE.Material).dispose();
+    this.debrisMesh.geometry.dispose();
+    (this.debrisMesh.material as THREE.Material).dispose();
+    this.scorchMesh.geometry.dispose();
+    (this.scorchMesh.material as THREE.Material).dispose();
+    this.rubbleMesh.geometry.dispose();
+    (this.rubbleMesh.material as THREE.Material).dispose();
+    this.coneMesh.geometry.dispose();
+    (this.coneMesh.material as THREE.Material).dispose();
+    this.smokeMesh.geometry.dispose();
+    (this.smokeMesh.material as THREE.Material).dispose();
+    this.fallbackWorkerMesh.geometry.dispose();
+    (this.fallbackWorkerMesh.material as THREE.Material).dispose();
+    for (const m of this.workerExtMeshes.values()) m.dispose();
     for (const b of this.bolts) {
       b.impactRing.geometry.dispose();
       b.ringMat.dispose();
