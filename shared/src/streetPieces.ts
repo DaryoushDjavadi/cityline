@@ -6,7 +6,7 @@ import { isRoad, isWater } from "./city.ts";
 import { cellIndex, inBounds, worldToCell } from "./grid.ts";
 import { isRail } from "./monorail.ts";
 import { ServiceKind, type CityState } from "./types.ts";
-import { edgeMaterial, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
+import { edgeMaterial, isWakeStreet, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
 
 /** Corners, middles of the sides and the centre of a piece in the world. */
 export function pieceSpots(piece: SkatePiece): { x: number; z: number }[] {
@@ -23,7 +23,7 @@ export function streetProblem(city: CityState, piece: SkatePiece): string | null
     const c = worldToCell(city, at.x, at.z);
     if (!c || !inBounds(city, c.x, c.y)) return "Hier hört die Insel auf.";
     const i = cellIndex(city, c.x, c.y);
-    if (isWater(city, i) && !isRoad(city, i)) return "Auf dem Wasser hält das nicht.";
+    if (isWater(city, i) && !isRoad(city, i) && !isWakeStreet(piece.k)) return "Auf dem Wasser hält das nicht.";
     if (isRail(city, i)) return "Hier fährt die Bahn.";
     const service = city.services[i]!;
     if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart) return "Im Skatepark baust du mit „Umbauen“.";

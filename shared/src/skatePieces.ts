@@ -3,7 +3,9 @@
  * No runtime imports: progressState.ts needs this without cycles.
  */
 
-export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | DirtKind;
+export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | DirtKind | WakeStreetKind;
+/** Wakeboard obstacles standing free in the city, on water or on land (streetPieces.ts). */
+export type WakeStreetKind = "wake_kicker" | "wake_big" | "wake_slider" | "wake_rail" | "wake_rainbow" | "wake_table";
 /** Heaps of earth for the motocross bike, also fun on the BMX. They stand free in the city, never in a skate park. */
 export type DirtKind = "dirtkick" | "dirttable" | "dirtdouble" | "dirtroll" | "dirtwhoops" | "dirtberm" | "dirtgate";
 
@@ -78,6 +80,8 @@ export interface SkateShape {
   railing?: number;
   /** Heaped up from earth. */
   dirt?: boolean;
+  /** A wakeboard obstacle: free in the city, on water as well. */
+  wake?: boolean;
 }
 
 const arc = (from: number, radius: number, degrees: number, steps = 12): Point[] => {
@@ -161,6 +165,35 @@ function bermHeight(u: number, v: number): number {
 /** Way up, landing, four steps down. */
 const STAIRS: Point[] = [[-3.7, 0], [-0.7, 1.2], [1.9, 1.2], [1.9, 0.9], [2.35, 0.9], [2.35, 0.6], [2.8, 0.6], [2.8, 0.3], [3.25, 0.3], [3.25, 0]];
 
+/** Same deck as the floating wakeboard obstacles (boatRoutes.ts deckHeight). */
+function wakeDeck(kind: WakeStreetKind, along: number): number {
+  const shape = WAKE_STREET[kind];
+  if (kind === "wake_kicker" || kind === "wake_big") return shape.h * Math.pow(along, 1.5);
+  if (kind === "wake_rainbow") return shape.h * Math.pow(Math.sin(along * Math.PI), 0.8);
+  const metres = (kind === "wake_table" ? Math.min(along, 1 - along) : along) * shape.d;
+  const t = Math.min(1, metres / shape.ramp);
+  return shape.h * t * t * (3 - 2 * t);
+}
+const WAKE_STREET: Record<WakeStreetKind, { name: string; blurb: string; w: number; d: number; h: number; ramp: number }> = {
+  wake_kicker: { name: "Wake-Kicker", blurb: "Schanze für Sprünge und Spins. Auf dem Wasser und an Land.", w: 4.6, d: 6.4, h: 1.9, ramp: 0 },
+  wake_big: { name: "Großer Wake-Kicker", blurb: "Lang und hoch: viel Zeit in der Luft für Saltos.", w: 5.4, d: 9.6, h: 2.9, ramp: 0 },
+  wake_slider: { name: "Slider", blurb: "Breite Box zum Rutschen und Grinden, leichter Einstieg.", w: 2.6, d: 15, h: 0.8, ramp: 3 },
+  wake_rail: { name: "Wake-Rail", blurb: "Schmales Rohr mit kurzer Rampe, für genaue Slides.", w: 1.7, d: 18, h: 1.05, ramp: 2.6 },
+  wake_rainbow: { name: "Regenbogen", blurb: "Gebogenes Rail, oben ist der beste Absprung.", w: 1.9, d: 17, h: 2.1, ramp: 0 },
+  wake_table: { name: "Tisch", blurb: "Hoch, gerade und wieder runter: Rampe von beiden Seiten.", w: 4.4, d: 17, h: 1.5, ramp: 5 },
+};
+/** How far the feet of a wakeboard obstacle stand above the ground on land. */
+export const WAKE_STREET_LIFT = 0.25;
+function wakeShape(kind: WakeStreetKind): SkateShape {
+  const s = WAKE_STREET[kind];
+  const n = kind === "wake_rainbow" ? 16 : 12;
+  const profile: Point[] = Array.from({ length: n + 1 }, (_, i): Point => [-s.d / 2 + (s.d * i) / n, WAKE_STREET_LIFT + wakeDeck(kind, i / n)]);
+  const jump = kind === "wake_kicker" || kind === "wake_big";
+  const edges: SkateEdge[] = jump ? [] : Array.from({ length: n }, (_, i): SkateEdge => [0, profile[i]![1], profile[i]![0], 0, profile[i + 1]![1], profile[i + 1]![0]]);
+  return { name: s.name, blurb: s.blurb, cost: 0, w: s.w, d: s.d, profile, edges, wake: true };
+}
+
+
 export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   quarter: { name: "Quarterpipe", blurb: "Hochfahren und abspringen. Nach vorn drücken hält das Board oben auf dem Rohr.", cost: 650, ...quarter(4, 2.9, 1.4), railing: 1 },
   vert: { name: "Vert-Rampe", blurb: "Groß und steil für die höchsten Sprünge.", cost: 1400, ...quarter(6, 4.6, 1.8), railing: 1 },
@@ -189,12 +222,21 @@ export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   dirtwhoops: { name: "Whoops", blurb: "Viele kleine Wellen hintereinander. Gewicht nach hinten!", cost: 380, w: 4, d: 14, dirt: true, profile: humps(14, 5, 0.42), edges: [] },
   dirtberm: { name: "Steilkurve", blurb: "Erhöhte Kurve: schnell herum, ohne zu bremsen.", cost: 420, w: BERM, d: BERM, dirt: true, field: bermHeight, edges: [] },
   dirtgate: { name: "Startbogen", blurb: "Bogen mit Karos für Start und Ziel, Strohballen dabei.", cost: 300, w: 6.4, d: 1.4, dirt: true, edges: [] },
+  wake_kicker: wakeShape("wake_kicker"),
+  wake_big: wakeShape("wake_big"),
+  wake_slider: wakeShape("wake_slider"),
+  wake_rail: wakeShape("wake_rail"),
+  wake_rainbow: wakeShape("wake_rainbow"),
+  wake_table: wakeShape("wake_table"),
 };
+
 const ALL_KINDS = Object.keys(SKATE_SHAPES) as SkateKind[];
 /** What a skate park is built from. */
-export const SKATE_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => !SKATE_SHAPES[k].dirt);
+export const SKATE_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => !SKATE_SHAPES[k].dirt && !SKATE_SHAPES[k].wake);
 /** Motocross track in the city. */
 export const DIRT_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => SKATE_SHAPES[k].dirt);
+/** Wakeboard obstacles placed free in the city. */
+export const WAKE_STREET_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => SKATE_SHAPES[k].wake);
 
 /** Height of a piece over its own ground plan (u across, v along), -1 outside. */
 export function shapeHeight(kind: SkateKind, u: number, v: number): number {
@@ -404,7 +446,7 @@ export function cleanSkatePieces(raw: unknown, ext: SkateExt = NO_EXT): SkatePie
   const bounds = skateBounds(ext);
   for (const entry of raw.slice(0, skateMaxPieces(ext))) {
     const p = entry as Partial<SkatePiece> | null;
-    if (!p || typeof p !== "object" || typeof p.k !== "string" || !Object.hasOwn(SKATE_SHAPES, p.k)) continue;
+    if (!p || typeof p !== "object" || typeof p.k !== "string" || !Object.hasOwn(SKATE_SHAPES, p.k) || isWakeStreet(p.k)) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
     const r = Number.isInteger(p.r) ? (p.r! % 8 + 8) % 8 : 0;
     const c = Number.isInteger(p.c) && p.c! >= 0 && p.c! < SKATE_PAINTS.length ? p.c! : 0;
@@ -474,6 +516,7 @@ export const SKATE_PLANS: { id: string; name: string; blurb: string; pieces: Ska
 
 /** The bowl needs a level slab, everything else stands on any street. */
 export const STREET_KINDS: readonly SkateKind[] = SKATE_KINDS.filter((k) => k !== "bowl");
+export const isWakeStreet = (kind: string): boolean => SKATE_SHAPES[kind as SkateKind]?.wake === true;
 export const STREET_MAX = 120;
 /** Stands for the whole city in place of the anchor cell of a park. */
 export const STREET_CELL = -2;
@@ -483,7 +526,7 @@ export function cleanStreetPieces(raw: unknown): SkatePiece[] {
   const out: SkatePiece[] = [];
   for (const entry of raw.slice(0, STREET_MAX)) {
     const p = entry as Partial<SkatePiece> | null;
-    if (!p || typeof p !== "object" || (!STREET_KINDS.includes(p.k as SkateKind) && !DIRT_KINDS.includes(p.k as SkateKind))) continue;
+    if (!p || typeof p !== "object" || (!STREET_KINDS.includes(p.k as SkateKind) && !DIRT_KINDS.includes(p.k as SkateKind) && !WAKE_STREET_KINDS.includes(p.k as SkateKind))) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || Math.abs(p.x!) > 2000 || Math.abs(p.z!) > 2000) continue;
     out.push({
       k: p.k as SkateKind,
