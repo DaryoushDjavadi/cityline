@@ -64,6 +64,7 @@ const ICONS: Record<string, string> = {
   lamp: `<path d="M12 3v2"/><path d="M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.4-.8 2.2-1.5 3.2-.5.7-.8 1.3-.9 2.3h-1.2c-.1-1-.4-1.6-.9-2.3-.7-1-1.5-1.8-1.5-3.2Z"/><path d="M11 14h2v7h-2z"/><path d="M9 21h6"/>`,
   airport: `<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7 4v2l-7-2v4.5l2.5 2V21L12 20l-4 1v-1.5l2.5-2V13l-7 2v-2l7-4Z"/>`,
   harbor: `<path d="M4 14h16l-2 5H6Z"/><path d="M7 14V8h3.5v6"/><path d="M12.5 14V6H18v8"/><path d="M3 19h18"/>`,
+  pier: `<path d="M2 13h16"/><path d="M5 13v6M10 13v6M15 13v6"/><circle cx="17.5" cy="8.5" r="3.5"/><path d="M17.5 5v7M14 8.5h7"/><path d="M2 19c2-1 4 1 6 0s4 1 6 0 4 1 6 0"/>`,
   // 0.143: a building (hall + chimney) with a small bolt, no longer just a bolt that reads like a cable.
   power: `<path d="M3 21V11l5 3v-3l5 3V5h3v16Z"/><path d="M3 21h18"/><path d="M18 8.5 16.6 12h2.2l-1.4 3.5"/>`,
   water: `<path d="M12 3s6 6.5 6 10.5a6 6 0 0 1-12 0C6 9.5 12 3 12 3Z"/><path d="M9.5 14a2.5 2.5 0 0 0 2.5 2.5"/>`,
@@ -238,6 +239,7 @@ export const BUILD_MENU: BuildCategory[] = [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
       { ...service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"), fromRank: 2 },
       service("seaworld", ServiceKind.Seaworld, "Meereswelt", ["4 Fischarten gefangen", "3×3 Felder", "Straße an einer Seite"], undefined, "Freizeit"),
+      { tool: "pier", label: "Pier", name: "Pier am Wellenstrand", cost: 1960, per: "je Länge", group: "Freizeit", blurb: "Holzsteg am Wellenstrand: Länge frei ziehen, mit Anglern, Bänken, Ständen & Riesenrad. Wellen laufen durch.", needs: ["Wellenstrand", "Länge ziehen"] },
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
       { ...service("wheel", ServiceKind.Wheel, "Riesenrad", ["Rang Kleinstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 3 },
       { ...service("tvtower", ServiceKind.Tower, "Fernsehturm", ["Rang Großstadt", "Straße direkt daneben"], undefined, "Wahrzeichen"), fromRank: 5 },

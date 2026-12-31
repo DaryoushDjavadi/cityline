@@ -144,6 +144,7 @@ export type ToolId =
   | "wake_route"
   | `wake_${WakeKind}`
   | "seaworld"
+  | "pier"
   | "deco_allotment"
   | "deco_picnic"
   | "deco_playground"

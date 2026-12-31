@@ -104,6 +104,7 @@ import { currentStyle, setStyle as setGfxStyle, type GfxStyle } from "../render/
 import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
+import { PierWheelRide } from "../walk/pierWheelRide.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
@@ -273,6 +274,13 @@ import {
   isWakeStreet,
   streetProblem,
   streetTop,
+  nearWaveBeach,
+  pierAt,
+  pierDeckY,
+  pierWheels,
+  planPier,
+  type PierPlan,
+  type PierWheel,
   STREET_CELL,
   REEF_COST,
   pieceSpots,
@@ -661,6 +669,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   cityhall: `Rathaus (Wahrzeichen) neben eine Straße. ${COST.hall.toLocaleString("de-DE")} €. +6 % Einnahmen.`,
   tvtower: `Fernsehturm (Wahrzeichen) neben eine Straße. ${COST.tower.toLocaleString("de-DE")} €. Tourismus und Einnahmen.`,
   seaworld: `Meereswelt auf 3×3 freien Feldern an einer Straße. ${COST.seaworld.toLocaleString("de-DE")} €. Hier leben die Fische, die du beim Tauchen behältst.`,
+  pier: "Pier am Wellenstrand: Am Ufer ansetzen und Länge ins Wasser ziehen. R dreht, danach bestätigen. Mit Anglern, Ständen & Riesenrad.",
   skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
   deco_allotment: `Schrebergarten zum Verschönern, auf jedes freie Feld. ${COST.decoAllotment} €. R dreht.`,
@@ -1523,7 +1532,10 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
   /** On foot: what stands right in front. */
-  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk"; mid?: { x: number; z: number } } | null = null;
+  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk" | "ferris" | "pier_jump"; mid?: { x: number; z: number }; wheel?: PierWheel; splash?: { x: number; z: number } } | null = null;
+  private pierWheel!: PierWheelRide;
+  private pierDraft: { startX: number; startZ: number; endX: number; endZ: number; forcedDir?: number; plan: PierPlan; dragging: boolean; pointerId: number } | null = null;
+  private wasOnPier = false;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -1905,6 +1917,7 @@ export class Game {
           const cell = worldToCell(this.city, x, z);
           if (!cell) return true;
           const index = cellIndex(this.city, cell.x, cell.y);
+          if (pierDeckY(this.city, x, z) !== null) return false;
           return isWater(this.city, index) && !isBridge(this.city, index);
         },
       },
@@ -1947,6 +1960,17 @@ export class Game {
       caught: (station) => {
         this.walk.exit();
         this.arrest(station);
+      },
+    });
+    this.pierWheel = new PierWheelRide({
+      canvas: () => this.canvas,
+      gondolaPos: (wheel, idx) => this.view.piers.gondolaPosition(wheel, idx),
+      pose: (x, y, z, yaw, pitch, fov) => {
+        this.view.setWalking(true);
+        this.camera.setWalkPose(x, y, z, yaw, pitch, fov);
+      },
+      onExit: (x, z, yaw) => {
+        this.commitWalkStart(x, z, yaw);
       },
     });
     this.balloon = new BalloonRide({
@@ -3274,6 +3298,7 @@ export class Game {
     if (this.wakeboardRide.active) {
       this.wakeboardRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
+    if (this.pierWheel?.active) this.pierWheel.step(dt);
     if (this.surfRide.active) {
       this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
@@ -3311,6 +3336,19 @@ export class Game {
     } else {
       this.walk.update(ride);
       if (this.walk.active) {
+        const onPierNow = pierDeckY(this.city, this.walk.x, this.walk.z) !== null;
+        if (this.wasOnPier && !onPierNow) {
+          const wc = worldToCell(this.city, this.walk.x, this.walk.z);
+          if (wc && isWater(this.city, cellIndex(this.city, wc.x, wc.y)) && nearWaveBeach(this.city, this.walk.x, this.walk.z)) {
+            const sx = this.walk.x;
+            const sz = this.walk.z;
+            this.wasOnPier = false;
+            this.walk.exit();
+            this.startSurfing(-1, { x: sx, z: sz });
+            return;
+          }
+        }
+        this.wasOnPier = onPierNow;
         this.frameTalk(dt);
         this.graffiti.step(ride, { x: this.walk.x, z: this.walk.z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
         this.walk.spray(this.graffiti.spraying);
@@ -3318,7 +3356,10 @@ export class Game {
         if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
       }
     }
-    if (!this.walk.active) this.graffiti.leave();
+    if (!this.walk.active) {
+      this.wasOnPier = false;
+      this.graffiti.leave();
+    }
     for (const [id, far] of this.farOfficers) {
       far.step(dt, (x, z) => streetY(this.city, x, z) + snowVisualLiftAt(this.city, x, z));
       if (far.silent > 3) this.dropOfficer(id);
@@ -4933,6 +4974,28 @@ export class Game {
         }
       }
     }
+    // On a wave-beach pier: ride the Santa Monica Ferris wheel or jump into the water to surf!
+    if (pierDeckY(this.city, x, z) !== null) {
+      for (const wheel of pierWheels(this.city)) {
+        if (Math.hypot(wheel.x - x, wheel.z - z) < 9.5) {
+          this.offer = { cell: -1, act: "ferris", wheel };
+          this.walk.offer("Riesenrad fahren");
+          return;
+        }
+      }
+      const fx = -Math.sin(this.walk.yaw);
+      const fz = -Math.cos(this.walk.yaw);
+      const splashX = x + fx * 3.4;
+      const splashZ = z + fz * 3.4;
+      if (pierDeckY(this.city, splashX, splashZ) === null) {
+        const sc = worldToCell(this.city, splashX, splashZ);
+        if (sc && isWater(this.city, cellIndex(this.city, sc.x, sc.y)) && nearWaveBeach(this.city, splashX, splashZ)) {
+          this.offer = { cell: -1, act: "pier_jump", splash: { x: splashX, z: splashZ } };
+          this.walk.offer("Ins Wasser springen & Surfen");
+          return;
+        }
+      }
+    }
     // Right at the door of a home
     for (const home of this.city.progress?.homes ?? []) {
       if (!here || !homeStands(this.city, home)) continue;
@@ -5046,6 +5109,23 @@ export class Game {
       this.walk.offer(null);
       return;
     }
+    if (offer.act === "ferris" && offer.wheel) {
+      const wheel = offer.wheel;
+      const yaw = this.walk.yaw;
+      this.offer = null;
+      this.walk.offer(null);
+      this.walk.exit();
+      this.pierWheel.start(wheel, yaw);
+      return;
+    }
+    if (offer.act === "pier_jump" && offer.splash) {
+      const splash = offer.splash;
+      this.offer = null;
+      this.walk.offer(null);
+      this.walk.exit();
+      this.startSurfing(-1, splash);
+      return;
+    }
     if (offer.act === "home") return this.enterHome(this.homeAt(offer.cell));
     if (offer.act !== "open") {
       this.startSnowboarding(offer.cell, offer.act === "up", offer.mid);
@@ -5086,6 +5166,10 @@ export class Game {
   }
 
   private setTool(tool: ToolId): void {
+    if (tool !== "pier" && this.pierDraft) {
+      this.pierDraft = null;
+      this.view.piers.setPreview(null, true);
+    }
     this.homeToMove = null;
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     if (tool.startsWith("reef_")) return this.editReef(Number(tool.slice(5)));
@@ -5739,7 +5823,7 @@ export class Game {
 
   private onPointerDown(event: PointerEvent): void {
     if (document.body.dataset.lobby === "open") return;
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse")) return;
     this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.pointers.size >= 2) this.tapDownAt = null;
@@ -5772,6 +5856,29 @@ export class Game {
       this.updateStroke(cell);
       this.canvas.setPointerCapture(event.pointerId);
       return;
+    }
+    if (this.tool === "pier" && event.button === 0 && !this.panMode && !this.orbitMode) {
+      const pt = this.pickWorldPoint(event.clientX, event.clientY);
+      if (pt) {
+        const plan = planPier(this.city, pt.x, pt.z, pt.x, pt.z);
+        this.pierDraft = { startX: pt.x, startZ: pt.z, endX: pt.x, endZ: pt.z, plan, dragging: true, pointerId: event.pointerId };
+        this.view.piers.setPreview(plan.pieces, plan.ok);
+        this.renderCityConfirmBar();
+        this.canvas.setPointerCapture(event.pointerId);
+        return;
+      }
+    }
+    if (this.tool === "bulldoze" && event.button === 0 && !this.panMode && !this.orbitMode) {
+      const pt = this.pickWorldPoint(event.clientX, event.clientY);
+      const grp = pt ? pierAt(this.city, pt.x, pt.z) : null;
+      if (grp) {
+        const res = this.applyLocal({ type: "street", gone: grp.pieces, fresh: [] }, true);
+        if (res.ok) {
+          playSfx("demolish");
+          this.flash("Pier abgerissen.");
+        }
+        return;
+      }
     }
     if (this.grabLiftStation(event)) return;
     if (
@@ -5834,7 +5941,7 @@ export class Game {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.pointers.has(event.pointerId)) this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (this.cityMove) {
       if (this.cityMove.id === event.pointerId) this.cityMoveTo(event);
@@ -5842,6 +5949,18 @@ export class Game {
     }
     const tapSlop = event.pointerType === "touch" || event.pointerType === "pen" ? 20 : 12;
     if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= tapSlop) this.tapMovedFar = true;
+    if (this.pierDraft?.dragging && this.pierDraft.pointerId === event.pointerId) {
+      const pt = this.pickWorldPoint(event.clientX, event.clientY);
+      if (pt) {
+        this.pierDraft.endX = pt.x;
+        this.pierDraft.endZ = pt.z;
+        this.pierDraft.forcedDir = undefined;
+        this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, pt.x, pt.z);
+        this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
+        this.renderCityConfirmBar();
+      }
+      return;
+    }
     if (this.liftDrag) {
       if (this.liftDrag.id === event.pointerId) this.dragLiftStation(event);
       return;
@@ -5914,7 +6033,7 @@ export class Game {
   }
 
   private onPointerUp(event: PointerEvent): void {
-    if (this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
+    if (this.pierWheel?.active || this.balloon.active || this.excavatorRide.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return;
     if (this.tfDragging) {
       this.tfDragging = false;
       this.tfFlattenY = undefined;
@@ -5924,6 +6043,13 @@ export class Game {
       this.publish(meta);
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
+      return;
+    }
+    if (this.pierDraft?.dragging && this.pierDraft.pointerId === event.pointerId) {
+      this.pierDraft.dragging = false;
+      this.pointers.delete(event.pointerId);
+      this.tapDownAt = null;
+      this.renderCityConfirmBar();
       return;
     }
     if (this.liftDrag && this.liftDrag.id === event.pointerId) {
@@ -7811,6 +7937,15 @@ export class Game {
   }
 
   private rotateCityPreview(): void {
+    if (this.tool === "pier" && this.pierDraft) {
+      const nextDir = (this.pierDraft.plan.dir + 1) % 8;
+      this.pierDraft.forcedDir = nextDir;
+      this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, this.pierDraft.endX, this.pierDraft.endZ, nextDir);
+      this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
+      playSfx("click");
+      this.renderCityConfirmBar();
+      return;
+    }
     if (!this.cityPlacement.hasPending || !this.cityPlacement.rotatable) return;
     this.cityPlacement.rotate();
     this.funparkTurn = (this.funparkTurn + 15) % 360;
@@ -7834,6 +7969,12 @@ export class Game {
   }
 
   private cancelCityConfirm(): void {
+    if (this.pierDraft) {
+      this.pierDraft = null;
+      this.view.piers.setPreview(null, true);
+      this.cityConfirmBar?.hide();
+      return;
+    }
     if (this.liftPisteDraft) {
       this.runBuilder.close();
       return;
@@ -7855,6 +7996,31 @@ export class Game {
   }
 
   private commitCityConfirm(): void {
+    if (this.tool === "pier" && this.pierDraft) {
+      const plan = this.pierDraft.plan;
+      if (!plan.ok) {
+        playSfx("reject");
+        this.flash(plan.reason ?? "Hier kann kein Pier stehen.");
+        return;
+      }
+      if (this.city.funds < plan.cost) {
+        playSfx("reject");
+        this.flash(`Zu wenig Geld (${plan.cost.toLocaleString("de-DE")} € nötig).`);
+        return;
+      }
+      const res = this.applyLocal({ type: "street", gone: [], fresh: plan.pieces }, true);
+      if (!res.ok) {
+        playSfx("reject");
+        this.flash("Pier konnte hier nicht gebaut werden.");
+        return;
+      }
+      this.pierDraft = null;
+      this.view.piers.setPreview(null, true);
+      this.cityConfirmBar?.hide();
+      playSound(buildSound("harbor"));
+      this.flash(`Pier am Wellenstrand gebaut (${plan.lengthMetres} m)!`);
+      return;
+    }
     const anchor = this.cityPlacement.anchor;
     if (!anchor) return;
     const idx = cellIndex(this.city, anchor.x, anchor.y);
@@ -7888,6 +8054,33 @@ export class Game {
   }
 
   private renderCityConfirmBar(): void {
+    if (this.tool === "pier" && this.pierDraft) {
+      if (!this.cityConfirmBar) {
+        this.cityConfirmBar = mountBuildConfirmBar(document.body, {
+          id: "city-confirm",
+          theme: "city",
+          onConfirm: () => this.commitCityConfirm(),
+          onCancel: () => this.cancelCityConfirm(),
+          onRotate: () => this.rotateCityPreview(),
+        });
+      }
+      const plan = this.pierDraft.plan;
+      const ok = plan.ok && this.city.funds >= plan.cost;
+      this.cityConfirmBar.update({
+        ok,
+        size: `${plan.lengthMetres} m`,
+        name: "Pier am Wellenstrand",
+        confirmLabel: `Bauen · ${plan.cost.toLocaleString("de-DE")} €`,
+        line: !plan.ok
+          ? (plan.reason ?? "Nur am Wellenstrand baubar.")
+          : this.city.funds < plan.cost
+            ? `Zu wenig Geld (${plan.cost.toLocaleString("de-DE")} € nötig).`
+            : "Ziehen für Länge · R dreht · Stände & Riesenrad inklusive",
+        tone: ok ? "good" : "bad",
+        canRotate: true,
+      });
+      return;
+    }
     if (this.liftPisteDraft) {
       this.showLiftDraftBar();
       return;
@@ -9158,6 +9351,7 @@ export class Game {
   /** 0.187: Guarantee clean mutual exclusion across all special 3D modes (balloon, plane, dive, mine, walk, park). */
   private exitSpecialModes(opts: { clearDitching?: boolean; closePark?: boolean } = {}): void {
     if (this.tour.active) this.endTour();
+    if (this.pierWheel?.active) this.pierWheel.stop(false);
     if (this.balloon?.active) this.balloon.exit("orbit");
     if (this.plane?.active) {
       const wasPark = this.plane.currentRealm === "park";
