@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.29",
+    at: "31. Dez 2026, 20:05 Uhr",
+    title: "Sichtbarer Sturm, Hochwasser & Sturmwellen",
+    items: [
+      "Sturmwarnung löst sichtbaren Sturm aus: dunkler Himmel, peitschender Regen, starker Wind, Blitze, Hagel & Hochwasser an Küste und Flüssen.",
+      "Vor dem Sturm leeren sich Straßen und Strände; „Alles sichern“ schwächt Sturm und Schäden ab.",
+      "Nach dem Sturm rollen 3,5 Minuten lang riesige Sturmwellen zum Surfen an die Küste.",
+      "Dev-Menü (Himmel): Sturm direkt auslösen und stoppen.",
+    ],
+  },
+  {
     version: "0.303.28",
     at: "31. Dez 2026, 19:28 Uhr",
     title: "Angeln & Angelladen",

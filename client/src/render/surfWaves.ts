@@ -404,6 +404,8 @@ export class SurfWaveSim {
   time = 0;
   /** Swell of the day at this break. */
   surf: SpotSurf = { height: 1, clean: 1, period: 9.4, skew: 0, stars: 3 };
+  /** Post-storm / storm wave height multiplier (1 = normal). */
+  stormBoost = 1;
   private nextIn = 0;
   private nextSlot = 0;
   private waveCounter = 0;
@@ -508,7 +510,7 @@ export class SurfWaveSim {
 
   /** Height of an average wave here today. */
   get metres(): number {
-    return this.surf.height * WAVE_METRES * this.tune.height;
+    return this.surf.height * WAVE_METRES * this.tune.height * this.stormBoost;
   }
 
   private roll(): number {
@@ -524,7 +526,7 @@ export class SurfWaveSim {
     // Two swells with nearly the same period run through each other: they add up to sets and cancel out in between
     const set = 0.5 + 0.5 * Math.sin(this.waveCounter * 1.05 + 1.2);
     const { height, clean, skew } = this.surf;
-    const hVar = (WAVE_METRES - 0.95 + 1.6 * set + this.roll() * 0.3) * height * this.tune.height;
+    const hVar = (WAVE_METRES - 0.95 + 1.6 * set + this.roll() * 0.3) * height * this.tune.height * this.stormBoost;
     const exact = (v: number): number => Math.round(v * 1e4) / 1e4;
     slot.shift = exact((this.roll() - 0.5) * this.spot.zoneLength * 0.2);
     slot.skew = exact(skew + (this.roll() - 0.5) * 0.13);
@@ -1759,6 +1761,18 @@ export class SurfWavesLayer {
     this.tune = tune;
     for (const sim of this.sims) sim.setTune(tune);
     this.pickGiant();
+  }
+
+  /** Minimal post-storm surf wave height boost (keeps surf feel intact). */
+  setStormBoost(boost: number): void {
+    const next = Math.max(1, Math.min(2.0, boost));
+    for (const sim of this.sims) {
+      if (Math.abs(sim.stormBoost - next) > 0.01) {
+        const ratio = next / sim.stormBoost;
+        sim.stormBoost = next;
+        for (const w of sim.waves) if (w.active) w.peakHeight *= ratio;
+      }
+    }
   }
 
   /** How much the breaking waves lift something that floats here. */

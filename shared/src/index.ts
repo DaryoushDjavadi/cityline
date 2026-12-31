@@ -94,3 +94,4 @@ export * from "./art.ts";
 export * from "./supplyPath.ts";
 export * from "./fishing.ts";
 export * from "./fishingSpot.ts";
+export * from "./storm.ts";

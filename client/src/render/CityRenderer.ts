@@ -2,6 +2,8 @@ import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
+import { StormFxLayer } from "./stormFxLayer.ts";
+import type { LightningStrike, StormSnapshot } from "../../../shared/src/index.ts";
 import { FairyLights } from "./fairyLights.ts";
 import { NeonSigns } from "./neonSigns.ts";
 import { auroraOn } from "./northernLights.ts";
@@ -639,6 +641,10 @@ export class CityRenderer {
   private readonly ambient: AmbientLayer;
   private readonly backyardLife = new CityBackyardLifeLayer();
   private readonly constructionVans = new ConstructionVanLayer();
+  readonly stormFx = new StormFxLayer();
+  private stormState: StormSnapshot | null = null;
+  stormDikeKind = -1;
+  private stormWindClock = 0;
   private readonly wildlife = new WildlifeLayer();
   private readonly farmWorkers = new FarmWorkerLayer();
   private readonly incidents = new CityIncidentLayer();
@@ -1021,7 +1027,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group, this.stormFx.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -1714,6 +1720,14 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   gfxLevel(): GfxProfile {
     return this.quality;
+  }
+
+  setStorm(snapshot: StormSnapshot | null): void {
+    this.stormState = snapshot;
+  }
+
+  triggerLightningFx(strike: LightningStrike): void {
+    this.stormFx.triggerStrikeFx(strike);
   }
 
   setWeatherOverride(weather: SkyKind | null): void {
@@ -3345,12 +3359,17 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.fests.update(dt, this.atmosphere.skyMaterial.uniforms.uNight.value as number, tick, this.camPos);
     this.frameDt = dt;
     this.seaTime += dt;
-    this.cityWind.value = this.seaTime;
+    const stormWind = this.stormState?.wind ?? 1;
+    this.stormWindClock += dt * (stormWind > 1.05 ? 1 + (stormWind - 1) * 1.45 : 1);
+    this.cityWind.value = this.stormWindClock;
     this.atmosphere.skyMaterial.uniforms.uTime.value = this.seaTime % 9000;
     this.glow.uniforms.uCloudShade.value.set(this.seaTime * 2.8, this.seaTime * 1.5, this.cloudDark);
     if (this.shown) {
       this.wind.update(dt, this.shown, this.showWind);
       const blow = this.wind.uniforms;
+      if (this.stormState && this.stormState.wind > 1.05) {
+        blow.uWindPower.value = Math.max(blow.uWindPower.value, 0.72 * this.stormState.wind);
+      }
       waterWind.x = blow.uWindDir.value.x;
       waterWind.z = blow.uWindDir.value.y;
       waterWind.power = blow.uWindPower.value;
@@ -3486,6 +3505,14 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.peerFigures.onWater(this.riders);
     this.seaAnimals.update(dt, this.camPos, this.riders, nightAmt, this.quality.level === "low");
     this.updateRain(dt, target, climate);
+    if (this.stormState && (this.stormState.phase !== "idle" || this.stormState.intensity > 0.01 || this.stormState.flood > 0.01 || this.stormState.strikes.length > 0)) {
+      this.stormFx.group.visible = true;
+      this.stormFx.update(dt, this.stormState, this.shown, target, this.wind.uniforms.uWindDir.value, this.stormDikeKind);
+      this.surfWaves.setStormBoost(this.stormState.stormWaveBoost);
+    } else {
+      this.stormFx.group.visible = false;
+      this.surfWaves.setStormBoost(1);
+    }
     if (this.shown) this.terrainChunks.paintSnow(this.shown);
     this.doLater();
     const jam = 0.45 + (1 - this.streetActivity) * 0.7;
@@ -3623,7 +3650,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.pedCrossing = crossing;
     const level = this.quality.level;
-    this.streetCrowd.update(dt, this.focus, level === "low" ? 62 : 85, Math.min(1, 0.1 + this.bustle) * (this.rainyWalk ? 0.5 : 1) * Math.min(1, 0.2 + this.population / 500), level === "low" ? 34 : level === "medium" ? 60 : 90, this.rainyWalk, this.linksOf);
+    const evacKeep = Math.max(0, 1 - (this.stormState?.evacuation ?? 0) * 1.15);
+    this.streetCrowd.update(dt, this.focus, level === "low" ? 62 : 85, Math.min(1, 0.1 + this.bustle) * (this.rainyWalk ? 0.5 : 1) * Math.min(1, 0.2 + this.population / 500) * evacKeep, level === "low" ? 34 : level === "medium" ? 60 : 90, this.rainyWalk, this.linksOf);
     this.paintCars();
     this.paintPedestrians();
     this.trafficLines.update(dt, this.showTraffic, `${this.graphVersion}|${this.groundStamp}`, this.lineRoads, this.movingCars(), this.viewCamera ? this.viewCamera.position.distanceTo(target) : 100);
@@ -4608,6 +4636,11 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
         continue;
       }
+      const stormEvac = this.stormState?.evacuation ?? 0;
+      if (stormEvac > 0.05 && !this.stormState?.tornado?.active) {
+        const carBucket = (Math.abs(hashCode(walker.id)) % 100) / 100;
+        if (carBucket < stormEvac * 0.92) continue;
+      }
       this.placeCar(walker);
       this.glideCar(walker);
       const cx = walker.vx!;
@@ -5580,8 +5613,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     let umbrellas = 0;
     const low = this.quality.level === "low";
     const animatedPeople = externalPeopleAnimated();
+    const pedEvac = this.stormState?.evacuation ?? 0;
     for (const visitor of this.beachCrowd) {
-      if (!this.shown) continue;
+      if (!this.shown || pedEvac > 0.18) continue;
       const { x, y } = cellCoords(this.shown, visitor.cell);
       const world = cellToWorld(this.shown, x, y);
       const gy = this.heightOf(visitor.cell);
@@ -5622,6 +5656,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let bubbles = 0;
     for (const ped of this.pedestrians) {
       if (ped.gone || ped.id === this.talkingTo || (ped.visit?.stage === "stay" && ped.visit.hidden)) continue;
+      if (pedEvac > 0.05 && (Math.abs(hashCode(ped.id)) % 100) / 100 < pedEvac * 0.94) continue;
       if (ped.with === undefined && !ped.visit && (!ped.waypoints || ped.waypoints.length === 0)) this.placePed(ped);
       const from = this.point(ped.from);
       const to = this.point(ped.to);
@@ -5817,7 +5852,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private applyClimate(climate: Climate, target: THREE.Vector3): void {
-    const lookClimate = this.weatherOverride ? withSky(climate, this.weatherOverride) : climate;
+    const stormInt = this.stormState?.intensity ?? 0;
+    const stormFlash = this.stormState?.flash ?? 0;
+    const stormRain = this.stormState?.rain ?? 0;
+    const lookClimate = stormInt > 0.12 ? withSky(climate, "storm") : this.weatherOverride ? withSky(climate, this.weatherOverride) : climate;
     this.skyExtra = lookClimate.extra;
     this.streetActivity = lookClimate.streetActivity;
     this.bustle = lifeActivity(lookClimate);
@@ -5834,7 +5872,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.atmosphere.sky.position.copy(target);
     this.atmosphere.stars.position.copy(target);
     const biome = this.shown?.gen?.biome ?? "temperate";
-    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}`;
+    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}:${Math.round(stormInt * 20)}:${Math.round(stormFlash * 15)}:${Math.round(stormRain * 10)}`;
     if (stamp === this.climateStamp) return;
     this.climateStamp = stamp;
     const stamped = applyLook(
@@ -5853,6 +5891,8 @@ gl_Position = projectionMatrix * mvPosition;`,
       target,
       this.quality,
       biome,
+      stormInt,
+      stormFlash,
     );
     this.nightLit = stamped.nightLit;
     const nightAmt = nightAmount(lookClimate.hour);
@@ -5878,7 +5918,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
     this.dayExposure = this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
-    this.rain.visible = lookClimate.weather === "rain" && !lookClimate.snowing;
+    this.rain.visible = (lookClimate.weather === "rain" && !lookClimate.snowing) || stormRain > 0.05;
     this.snowFlakes.visible = this.rain.visible;
     this.rainRipples.visible = this.rain.visible;
     if (this.bloom) {
@@ -6358,12 +6398,17 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.rain.position.set(target.x, 0, target.z);
     this.snowFlakes.position.set(target.x, 0, target.z);
     let rainShown = 0;
+    const sWind = this.stormState?.wind ?? 1;
+    const sRainBoost = 1 + (this.stormState?.rain ?? 0) * 0.85;
+    const wd = this.wind.uniforms.uWindDir.value;
+    const slantX = sWind > 1.1 ? wd.x * 0.34 * sWind : 0.22;
+    const slantZ = sWind > 1.1 ? wd.y * 0.34 * sWind : 0.12;
     for (let i = 0; i < this.rainDrops.length; i += 1) {
       const d = this.rainDrops[i]!;
-      const drop = d.speed * dt;
-      d.x += drop * 0.22;
+      const drop = d.speed * sRainBoost * dt;
+      d.x += drop * slantX;
       d.y -= drop;
-      d.z += drop * 0.12;
+      d.z += drop * slantZ;
       if (d.y < 0) {
         d.y = 36 + Math.random() * 14;
         d.x = (Math.random() - 0.5) * 92;

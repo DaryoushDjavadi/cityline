@@ -487,6 +487,8 @@ export function applyLook(
   target: THREE.Vector3,
   quality: GfxProfile,
   biome: BiomeId = "temperate",
+  stormIntensity = 0,
+  lightningFlash = 0,
 ): { nightLit: boolean; exposure: number } {
   const mood = BIOME_MOODS[biome] ?? BIOME_MOODS.temperate;
   const day = climate.daylight;
@@ -509,15 +511,20 @@ export function applyLook(
   const dayHorizon = rainy
     ? tmpB.set(0x9db7cc)
     : tmpB.set(mood.horizon).lerp(mixB.set(0xfbc69a), dawnAmt * 0.94).lerp(mixB.set(0xf69850), duskAmt * 0.96);
-  if (storm) {
-    dayZenith.lerp(mixB.set(0x3c4a63), 0.7);
-    dayHorizon.lerp(mixB.set(0x7d8ea0), 0.6);
+  if (storm || stormIntensity > 0.02) {
+    const si = Math.max(storm ? 0.65 : 0, stormIntensity);
+    dayZenith.lerp(mixB.set(0x1b2436), Math.min(0.95, 0.55 + si * 0.42));
+    dayHorizon.lerp(mixB.set(0x47576b), Math.min(0.92, 0.48 + si * 0.42));
   } else if (foggy) {
     dayZenith.lerp(mixB.set(0xb6c4cc), 0.8);
     dayHorizon.lerp(mixB.set(0xdde3e2), 0.85);
   }
   const zenith = dayZenith.lerp(NIGHT.zenith, nightAmt);
   const horizon = dayHorizon.lerp(rainy ? NIGHT.zenith : NIGHT.horizon, nightAmt);
+  if (lightningFlash > 0.02) {
+    zenith.lerp(mixB.set(0xdcf0ff), lightningFlash * 0.62);
+    horizon.lerp(mixB.set(0xe8f6ff), lightningFlash * 0.52);
+  }
 
   skyMaterial.uniforms.uZenith.value.copy(zenith);
   skyMaterial.uniforms.uHorizon.value.copy(horizon);
@@ -551,7 +558,7 @@ export function applyLook(
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
   // Nacht bewusst hell (Mondlicht): Figuren und Bäume sollen Farbe behalten.
-  hemi.intensity = lerp(rainy ? 1.5 : 1.7 + (1 - goldenAmt) * 0.25, 1.5, nightAmt);
+  hemi.intensity = lerp(rainy ? 1.5 : 1.7 + (1 - goldenAmt) * 0.25, 1.5, nightAmt) * (1 - stormIntensity * 0.34) + lightningFlash * 1.65;
 
   const sunDay = rainy
     ? 0xc8dcf0

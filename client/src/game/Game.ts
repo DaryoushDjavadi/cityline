@@ -543,6 +543,8 @@ import {
   type CityPushReply,
   type CitySave,
   type CityCall,
+  InSessionStormDamageStore,
+  StormController,
   type CityState,
   type Command,
   type CommandResult,
@@ -908,6 +910,11 @@ export class Game {
   private readonly city: CityState = createCity();
   private readonly camera: RtsCamera;
   private readonly view: CityRenderer;
+  private readonly storm = new StormController();
+  private readonly stormDamage = new InSessionStormDamageStore();
+  private stormPill: HTMLElement | null = null;
+  private stormPillKey = "";
+  private lastObservedStormEvent = "";
   private readonly worker: Worker;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
@@ -1798,6 +1805,17 @@ export class Game {
         return sim ? { reef: sim.spot.style.name, metres: sim.metres } : null;
       },
       waveDebug: waveDebugHooks,
+      triggerStorm: () => {
+        this.storm.beginWarning("storm", 5);
+        this.flash("Sturmwarnung! Bewohner suchen Schutz, gleich zieht der Sturm auf.");
+        return "Sturmwarnung ausgelöst (5 s Vorwarnzeit).";
+      },
+      stopStorm: () => {
+        this.storm.stop();
+        this.view.setStorm(this.storm.snapshot());
+        this.paintStormPill();
+        return "Unwetter beendet.";
+      },
     });
     this.initBuildModeUi();
     this.initTerraformBar();
@@ -1805,6 +1823,9 @@ export class Game {
       choose: (event, option) => {
         playSfx("cash");
         this.applyLocal({ type: "choose", event, option });
+        if (event === "storm") {
+          this.storm.startActive("storm", option === 0);
+        }
       },
       sound: (cue) => playSfx(cue),
       pickTool: (tool) => {
@@ -2362,6 +2383,27 @@ export class Game {
   private attachE2e(): void {
     const self = this;
     (window as unknown as { __citylineE2E: unknown }).__citylineE2E = {
+      stormState() {
+        return self.storm.snapshot();
+      },
+      triggerStorm(phase: "warning" | "active" | "aftermath" = "active", prepared = false) {
+        if (phase === "warning") self.storm.beginWarning("storm", 12);
+        else if (phase === "active") {
+          self.storm.startActive("storm", prepared, 60);
+          // Fast-forward slightly into peak so rain, hail, flood, wind are all visible immediately
+          for (let i = 0; i < 65; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        } else {
+          self.storm.startActive("storm", prepared, 5);
+          for (let i = 0; i < 25; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        }
+        const snap = self.storm.snapshot();
+        self.view.setStorm(snap);
+        return snap;
+      },
+      stopStorm() {
+        self.storm.stop();
+        self.view.setStorm(self.storm.snapshot());
+      },
       snapshot() {
         let roads = 0;
         let homes = 0;
@@ -3323,6 +3365,74 @@ export class Game {
   private serverCells: Uint8Array | null = null;
   private serverSeq = -1;
 
+  private tickStorm(dt: number): void {
+    // Watch for open Sturmwarnung event -> pre-storm evacuation & darkening sky
+    const ev = this.city.progress?.event;
+    if (ev && ev.id === "storm") {
+      const key = `${ev.id}:${ev.at}`;
+      if (key !== this.lastObservedStormEvent) {
+        this.lastObservedStormEvent = key;
+        this.storm.beginWarning("storm", 0);
+      }
+    } else if (this.storm.phase === "warning" && this.storm.duration === 0) {
+      // Event timed out without player choosing -> unprepared storm hits!
+      this.storm.startActive("storm", false);
+    }
+
+    const events = this.storm.step(dt, this.city, this.stormDamage);
+    for (const strike of events.newStrikes) {
+      this.view.triggerLightningFx(strike);
+      playSfx(strike.groundedByRod ? "thunderFar" : "thunder");
+    }
+    if (events.phaseChanged === "active") {
+      this.flash(this.storm.prepared ? "Sturm zieht durch – die Sicherungen halten den gröbsten Schaden ab!" : "Schwerer Sturm über der Stadt! Blitze, Hagel & Hochwasser!");
+    } else if (events.phaseChanged === "aftermath") {
+      this.flash("Der Sturm zieht ab – riesige Sturmwellen rollen an die Küste zum Surfen!");
+    }
+    const snap = this.storm.snapshot();
+    this.view.setStorm(snap);
+    this.paintStormPill();
+  }
+
+  private paintStormPill(): void {
+    const snap = this.storm.snapshot();
+    if (snap.phase === "idle") {
+      if (this.stormPill) this.stormPill.hidden = true;
+      this.stormPillKey = "";
+      return;
+    }
+    if (!this.stormPill) {
+      const el = document.createElement("div");
+      el.id = "storm-pill";
+      el.setAttribute("role", "status");
+      el.style.cssText =
+        "position:fixed;left:12px;bottom:86px;z-index:26;pointer-events:none;padding:6px 12px;border-radius:999px;" +
+        "background:rgba(18,28,42,0.86);color:#eef6ff;font:600 12px/1.3 system-ui,-apple-system,sans-serif;" +
+        "border:1px solid rgba(145,195,240,0.38);box-shadow:0 4px 14px rgba(0,0,0,0.28);backdrop-filter:blur(6px);" +
+        "max-width:calc(100vw - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+      document.body.appendChild(el);
+      this.stormPill = el;
+    }
+    let text = "";
+    if (snap.phase === "warning") {
+      text = "Sturmwarnung · Bewohner suchen Schutz";
+    } else if (snap.phase === "active") {
+      const parts = [snap.prepared ? "Sturm (gesichert)" : "Schwerer Sturm"];
+      if (snap.hail > 0.2) parts.push("Hagel");
+      if (snap.flood > 0.25) parts.push("Hochwasser");
+      text = parts.join(" · ");
+    } else if (snap.phase === "aftermath") {
+      const m = Math.floor(snap.aftermathLeft / 60);
+      const s = Math.floor(snap.aftermathLeft % 60);
+      text = `Sturmwellen zum Surfen · ${m}:${String(s).padStart(2, "0")}`;
+    }
+    if (text !== this.stormPillKey) {
+      this.stormPillKey = text;
+      this.stormPill.textContent = text;
+    }
+    this.stormPill.hidden = !this.cityHudShown();
+  }
+
   private frame(time: number): void {
     if (this.canvasSize?.take()) this.resize();
     this.tickPeerPresence();
@@ -3590,6 +3700,7 @@ export class Game {
       const heldPose = this.sportPose();
       if (heldPose) this.slowRide.apply(this.camera.camera, heldPose.x, heldPose.y, heldPose.z);
     }
+    this.tickStorm(dt);
     if (every === 1 || this.voyageTick++ % every === 0) this.view.render(this.camera.camera);
     voyageFrame();
     this.tickDemoBuddy(time);
