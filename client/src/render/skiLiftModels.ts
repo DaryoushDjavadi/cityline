@@ -291,7 +291,9 @@ export function playerDragBar(): THREE.Group {
     box(0, -0.4, 0, 0.16, 0.12, 0.16, STYLE.yellow),
   ]), material);
   stem.name = "drag-stem";
-  group.add(bar, stem);
+  const upper = new THREE.Mesh(compose([cyl(0, 0, 0, 0.045, 1, ROPE)]), material);
+  upper.name = "drag-upper";
+  group.add(bar, stem, upper);
   return group;
 }
 

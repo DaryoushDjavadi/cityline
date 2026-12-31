@@ -1227,13 +1227,19 @@ export class SnowboardRide {
       bar.rotation.set(this.slopePitch, rig.rotation.y, 0, 'YXZ');
       this.dragLeft.set(-0.34, 0, 0);
       this.dragRight.set(0.34, 0, 0);
-      // The hanger goes up from the middle of the bar to the rope
-      this.dragTop.set(-side, Math.max(bar.position.y + 1, this.ropeSpot.y - this.y), 0);
+      // First straight up in front of the rider, then above the head over to the rope
+      const upper = drag.children[2]!;
+      this.dragTop.set(bar.position.x, bar.position.y + 1.45, bar.position.z);
       this.dragDir.subVectors(this.dragTop, bar.position);
       const length = this.dragDir.length();
       stem.position.copy(bar.position).addScaledVector(this.dragDir, 0.5);
       stem.quaternion.setFromUnitVectors(this.dragUp, this.dragDir.divideScalar(Math.max(0.001, length)));
       stem.scale.set(1, length, 1);
+      this.dragDir.set(-side, Math.max(this.dragTop.y + 0.3, this.ropeSpot.y - this.y), 0).sub(this.dragTop);
+      const upperLength = this.dragDir.length();
+      upper.position.copy(this.dragTop).addScaledVector(this.dragDir, 0.5);
+      upper.quaternion.setFromUnitVectors(this.dragUp, this.dragDir.divideScalar(Math.max(0.001, upperLength)));
+      upper.scale.set(1, upperLength, 1);
       holder.updateWorldMatrix(true, true);
       bar.localToWorld(this.dragLeft);
       bar.localToWorld(this.dragRight);
