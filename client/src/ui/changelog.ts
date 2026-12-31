@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.38",
+    at: "01. Jan 2027, 00:45 Uhr",
+    title: "Neue Sportart: Jagen",
+    items: [
+      "Gewehr in Zu Fuß (J): 8 Wildtiere im Wald, auch im Baumodus sichtbar.",
+      "Zielfernrohr (Q/Rechtsklick), Schleichen (C), Wind-Witterung & Tageszeit.",
+      "Taler, Punkte, Sportziele & Rekorde; Bären und Wölfe können angreifen.",
+    ],
+  },
+  {
     version: "0.303.37",
     at: "31. Dez 2026, 23:45 Uhr",
     title: "Lifte: Restaurant, Bügel & Kamera",

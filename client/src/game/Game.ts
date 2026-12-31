@@ -5470,7 +5470,6 @@ export class Game {
     } else {
       this.huntingUi.show();
       sportGoals.begin("hunt", () => undefined);
-      this.walk.say("Gewehr bereit · Klick/Schuss: feuern · Q/Rechtsklick: Zielfernrohr · C: Schleichen");
     }
     this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
   }

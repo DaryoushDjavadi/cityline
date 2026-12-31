@@ -168,7 +168,7 @@
 
 .hunt-hint {
   position: fixed;
-  bottom: max(12px, env(safe-area-inset-bottom, 0px) + 8px);
+  bottom: max(84px, env(safe-area-inset-bottom, 0px) + 78px);
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 12px;

@@ -620,6 +620,7 @@ export class HuntingSim {
 
   /** Helper for tests & screenshots: spawn a specific animal at an exact world point. */
   spawnAt(city: CityState, kind: HuntingAnimalKind, x: number, z: number, yaw = 0): HuntingAnimal {
+    this.ensureAnchors(city);
     const y = cityGroundY(city, x, z);
     const animal: HuntingAnimal = {
       id: this.nextId++,
