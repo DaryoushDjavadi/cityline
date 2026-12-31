@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.34",
+    at: "31. Dez 2026, 23:20 Uhr",
+    title: "Spielstand-Kompatibilität geprüft",
+    items: [
+      "Automatische Abwärtskompatibilitäts-Tests für Spielstände aller Epochen (altes v2, Bonds, Lifte, Street/Pier/Manual-Pads, Custom Rails, Angeln, Sturmschäden).",
+    ],
+  },
+  {
     version: "0.303.33",
     at: "31. Dez 2026, 23:12 Uhr",
     title: "Einheitliche Obstacles & Custom Rail",
