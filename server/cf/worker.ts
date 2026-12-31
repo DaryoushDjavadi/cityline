@@ -18,6 +18,8 @@ const MESSAGE_LIMIT = 4 * 1024 * 1024;
 /** Stands in for a socket.io socket in rooms.ts. */
 class PlainSocket {
   readonly id = crypto.randomUUID();
+  lastSeen = Date.now();
+  closeConnection: (() => void) | null = null;
   private readonly handlers = new Map<string, ((payload: unknown) => void)[]>();
 
   constructor(private readonly ws: WebSocket) {}
@@ -32,6 +34,10 @@ class PlainSocket {
     } catch {
       // closing: "disconnect" follows
     }
+  }
+
+  disconnect(): void {
+    this.closeConnection?.();
   }
 
   receive(event: string, payload: unknown): void {
@@ -83,16 +89,22 @@ export class World extends DurableObject<Env> {
       socket.receive("disconnect", undefined);
       flushFiles();
     };
+    socket.closeConnection = close;
     ws.addEventListener("message", (event) => {
+      if (!open) return;
       const data = event.data as string | ArrayBuffer;
       if (data === "ping") {
+        socket.lastSeen = Date.now();
         try { ws.send("pong"); } catch { /* closing */ }
         return;
       }
       if ((typeof data === "string" ? data.length : data.byteLength) > MESSAGE_LIMIT) return;
       const message = decodeMessage(data);
       // "disconnect" is ours alone
-      if (message && message.event !== "disconnect") socket.receive(message.event, message.payload);
+      if (message && message.event !== "disconnect") {
+        socket.lastSeen = Date.now();
+        socket.receive(message.event, message.payload);
+      }
     });
     ws.addEventListener("close", close);
     ws.addEventListener("error", close);

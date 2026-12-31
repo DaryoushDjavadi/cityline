@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.15",
+    at: "31. Dez 2026, 02:17 Uhr",
+    title: "Alte Verbindungen werden aufgeräumt",
+    items: [
+      "Beim Wiedereinstieg ersetzt die neue Verbindung die alte desselben Spielers.",
+      "Verbindungen ohne Lebenszeichen werden nach 90 Sekunden entfernt.",
+    ],
+  },
+  {
     version: "0.303.14",
     at: "31. Dez 2026, 02:07 Uhr",
     title: "Kein eigener Doppelgänger nach Wiedereinstieg",
