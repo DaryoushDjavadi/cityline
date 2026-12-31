@@ -4,6 +4,7 @@
  */
 import { snowUnder } from "./winterSnow.ts";
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { cellIndex, inBounds, isRoad, isWater, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, ServiceKind, type CityState } from "../../../shared/src/index.ts";
 import { loopSound, playSfx, playSound, updatePitbikeAudio } from "../audio/sfx.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
@@ -623,6 +624,14 @@ export class LandRide {
     const { craft, body: b } = this;
     return craft?.truck && b.mode === "ground" && !this.service?.busy ? { x: b.x, z: b.z, yaw: b.yaw, model: this.model, design: sportGoals.worn, bikes: craft.bikes, open: false } : null;
   }
+
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    this.replayList.length = 0;
+    if (this.craft) this.replayList.push(this.craft.root);
+    return this.replayList;
+  }
+  outsideView(v: OutsideVisibility): void { v.set(this.craft?.rider, true); }
 
   get models(): THREE.Object3D[] {
     return this.craft ? [this.craft.root] : [];

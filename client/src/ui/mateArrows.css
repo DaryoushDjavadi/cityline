@@ -35,3 +35,14 @@ body.replaying :is(.skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-lis
 #slow-ride .sr-btn { min-width: 48px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 rgba(91, 76, 88, 0.35); touch-action: manipulation; cursor: pointer; }
 #slow-ride .sr-btn.on { background: var(--ls-gelb); }
 @media (max-width: 420px) { #slow-ride { top: 34%; } #slow-ride .sr-btn { font-size: 14px; padding: 6px 8px; } }
+
+#slow-ride .sr-btn[hidden] { display: none; }
+#slow-ride .sr-btn:disabled { opacity: 0.65; cursor: default; }
+#slow-ride .sr-btn:focus-visible, #replay-bar button:focus-visible { outline: 3px solid var(--ls-pflaume); outline-offset: 2px; }
+#replay-bar .rp-top button { touch-action: manipulation; }
+@media (max-width: 420px) {
+  #replay-bar .rp-top { flex-wrap: wrap; gap: 6px; }
+  #replay-bar .rp-top > span { flex: 1 0 100%; font-size: 14px; }
+  #replay-bar .rp-top button { flex: 1; min-height: 44px; }
+  #replay-bar .rp-bottom button { min-height: 44px; }
+}

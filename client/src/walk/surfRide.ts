@@ -13,6 +13,7 @@ import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { EyeCam } from "./eyeCam.ts";
 import {
   cellIndex,
@@ -1220,9 +1221,15 @@ export class SurfRide {
   }
 
   /** For the other players: where the board lies and how it leans. */
-  get models(): THREE.Object3D[] { return this.rig ? [this.rig.root] : []; }
-
-  get cameraRig(): RideCam | null { return this.camFor(); }
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    const out = this.replayList;
+    out.length = 0;
+    if (this.rig) out.push(this.rig.root);
+    if (this.rope) out.push(this.rope);
+    return out;
+  }
+  outsideView(v: OutsideVisibility): void { v.set(this.rig?.avatar, true); }
 
   get pose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: "surf" } | null {
     const p = this.phys;
