@@ -76,7 +76,7 @@ import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
 import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
-import { diffStormDamage, mergeStormDamage, sameStormDamage, storeStormDamage, type DamagedBuilding } from "../../../shared/src/index.ts";
+import { diffStormDamage, mergeStormDamage, sameStormDamage, storeStormDamage, stormDamageMap, type DamagedBuilding } from "../../../shared/src/index.ts";
 import {
   DEMO_BUDDY_ID,
   DEMO_BUDDY_NAME,
@@ -2410,6 +2410,18 @@ export class Game {
     (window as unknown as { __citylineE2E: unknown }).__citylineE2E = {
       stormState() {
         return self.storm.snapshot();
+      },
+      stormRepairState() {
+        return {
+          city: self.activeCityId,
+          ready: self.cityReady,
+          mode: self.mode,
+          funds: self.city.funds,
+          tick: self.city.tick,
+          damage: self.stormDamage.serialize(),
+          saved: (self.city.progress?.stormDamage ?? []).map((d) => ({ ...d })),
+          workers: self.stormWorkers.map((w) => ({ ...w })),
+        };
       },
       triggerStorm(phase: "warning" | "active" | "aftermath" = "active", prepared = false) {
         if (phase === "warning") self.storm.beginWarning("storm", 12);
