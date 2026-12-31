@@ -17,9 +17,9 @@ const put = (fresh: SkatePiece[], gone: SkatePiece[] = []) => {
 };
 
 // 1. All 9 wake obstacle kinds (6 original + 3 new: uprail, rooftop, flatbar)
-assert.equal(WAKE_STREET_KINDS.length, 9);
+assert.equal(WAKE_STREET_KINDS.length, 13);
 assert.equal(WAKE_KINDS.length, 9);
-assert.equal(cleanStreetPieces(WAKE_STREET_KINDS.map((k, i) => P(k, i * 8, 0))).length, 9, "all 9 kept in street pieces");
+assert.equal(cleanStreetPieces(WAKE_STREET_KINDS.map((k, i) => P(k, i * 8, 0))).length, 13, "all 13 kept in street pieces");
 assert.equal(cleanSkatePieces(WAKE_STREET_KINDS.map((k, i) => P(k, i * 3, 0))).length, 0, "not inside a skate park");
 
 // 2. Water float pontoons vs clean land bases for EVERY obstacle kind

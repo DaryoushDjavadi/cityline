@@ -21,6 +21,8 @@ import {
 export interface CustomRailBuilderHost {
   canvas: HTMLCanvasElement;
   pick: (clientX: number, clientY: number) => { x: number; z: number } | null;
+  /** Pull an anchor onto the end of a Manual Pad nearby. */
+  snapAnchor?: (x: number, z: number, h: number) => { x: number; z: number; h: number };
   screen: (points: readonly CustomRailPoint[]) => ({ x: number; y: number } | null)[];
   draft: (rail: CustomRail | null, hideId: number | null, activeIdx: number) => void;
   save: (rail: CustomRail) => boolean;
@@ -288,8 +290,10 @@ export class CustomRailBuilder {
     e.preventDefault();
     e.stopPropagation();
     const pt = this.points[this.draggingIdx]!;
-    pt.x = round2(at.x);
-    pt.z = round2(at.z);
+    const snapped = this.host.snapAnchor?.(at.x, at.z, pt.h);
+    pt.x = round2(snapped?.x ?? at.x);
+    pt.z = round2(snapped?.z ?? at.z);
+    if (snapped) pt.h = snapped.h;
     this.pushDraft();
   };
 
@@ -308,7 +312,8 @@ export class CustomRailBuilder {
     const at = this.host.pick(e.clientX, e.clientY);
     if (!at) return;
     const prevH = this.points[this.activeIdx]?.h ?? this.points[this.points.length - 1]?.h ?? 0.75;
-    this.points.push({ x: round2(at.x), z: round2(at.z), h: prevH });
+    const snapped = this.host.snapAnchor?.(at.x, at.z, prevH);
+    this.points.push({ x: round2(snapped?.x ?? at.x), z: round2(snapped?.z ?? at.z), h: snapped?.h ?? prevH });
     this.activeIdx = this.points.length - 1;
     this.syncUi();
     this.pushDraft();

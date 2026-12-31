@@ -7,7 +7,7 @@ export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funb
 /** Pier at a wave beach: deck segments and Santa Monica end plaza (progress.street). */
 export type PierKind = "pier_seg" | "pier_end";
 /** Wakeboard obstacles standing free in the city, on water or on land (streetPieces.ts). */
-export type WakeStreetKind = "wake_kicker" | "wake_big" | "wake_slider" | "wake_rail" | "wake_rainbow" | "wake_table" | "wake_uprail" | "wake_rooftop" | "wake_flatbar";
+export type WakeStreetKind = "wake_kicker" | "wake_big" | "wake_slider" | "wake_rail" | "wake_rainbow" | "wake_table" | "wake_uprail" | "wake_rooftop" | "wake_flatbar" | "wake_pad_s" | "wake_pad_m" | "wake_pad_l" | "wake_pad_xl";
 /** Heaps of earth for the motocross bike, also fun on the BMX. They stand free in the city, never in a skate park. */
 export type DirtKind = "dirtkick" | "dirttable" | "dirtdouble" | "dirtroll" | "dirtwhoops" | "dirtberm" | "dirtgate";
 
@@ -188,6 +188,10 @@ const WAKE_STREET: Record<WakeStreetKind, { name: string; blurb: string; w: numb
   wake_table: { name: "Tisch", blurb: "Hoch, gerade und wieder runter: Rampe von beiden Seiten.", w: 4.4, d: 17, h: 1.5, ramp: 5 },
   wake_uprail: { name: "A-Frame Rail", blurb: "Hoch, gerade oben drüber und wieder runter: perfekt für Grind-Wechsel am Knick.", w: 1.8, d: 18, h: 1.45, ramp: 5.8 },
   wake_rooftop: { name: "Rooftop-Box", blurb: "Breite Dach-Box mit Rampe, Plateau und Abfahrt für Ollie-180-Kombos.", w: 3.2, d: 17, h: 1.35, ramp: 5.5 },
+  wake_pad_s: { name: "Manual-Pad S", blurb: "", w: 2.4, d: 3.2, h: 0.24, ramp: 0 },
+  wake_pad_m: { name: "Manual-Pad M", blurb: "", w: 3.2, d: 5.5, h: 0.24, ramp: 0 },
+  wake_pad_l: { name: "Manual-Pad L", blurb: "", w: 4.2, d: 8, h: 0.24, ramp: 0 },
+  wake_pad_xl: { name: "Manual-Pad XL", blurb: "", w: 5.5, d: 12, h: 0.24, ramp: 0 },
   wake_flatbar: { name: "Flach-Rail", blurb: "Langes, niedriges Rohr von beiden Seiten: ideal für Boardslide und 50-50.", w: 1.6, d: 14, h: 0.72, ramp: 2.1 },
 };
 /** On land, wakeboard obstacles sit flush on the ground with no float pontoons underneath. */
@@ -244,6 +248,10 @@ export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   wake_uprail: wakeShape("wake_uprail"),
   wake_rooftop: wakeShape("wake_rooftop"),
   wake_flatbar: wakeShape("wake_flatbar"),
+  wake_pad_s: { name: "Manual-Pad S", blurb: "Kurze flache Platte zum Manual. An Land und auf dem Wasser (mit Schwimmkörpern).", cost: 0, w: 2.4, d: 3.2, profile: [[-1.6, 0], [-1.6, 0.24], [1.6, 0.24], [1.6, 0]], edges: [[-1.2, 0.24, -1.6, -1.2, 0.24, 1.6], [1.2, 0.24, -1.6, 1.2, 0.24, 1.6]], wake: true },
+  wake_pad_m: { name: "Manual-Pad M", blurb: "Mittlere Platte für Manual-Linien zwischen Rails. An Land und auf dem Wasser.", cost: 0, w: 3.2, d: 5.5, profile: [[-2.75, 0], [-2.75, 0.24], [2.75, 0.24], [2.75, 0]], edges: [[-1.6, 0.24, -2.75, -1.6, 0.24, 2.75], [1.6, 0.24, -2.75, 1.6, 0.24, 2.75]], wake: true },
+  wake_pad_l: { name: "Manual-Pad L", blurb: "Lange Platte, gut für Manuals über das Wasser. An Land und auf dem Wasser.", cost: 0, w: 4.2, d: 8, profile: [[-4, 0], [-4, 0.24], [4, 0.24], [4, 0]], edges: [[-2.1, 0.24, -4, -2.1, 0.24, 4], [2.1, 0.24, -4, 2.1, 0.24, 4]], wake: true },
+  wake_pad_xl: { name: "Manual-Pad XL", blurb: "Sehr lange Platte für lange Manuals und weite Grind-Linien. An Land und auf dem Wasser.", cost: 0, w: 5.5, d: 12, profile: [[-6, 0], [-6, 0.24], [6, 0.24], [6, 0]], edges: [[-2.75, 0.24, -6, -2.75, 0.24, 6], [2.75, 0.24, -6, 2.75, 0.24, 6]], wake: true },
   pier_seg: { name: "Pier-Steg", blurb: "Holzsteg auf Pfosten am Wellenstrand.", cost: 280, w: 6.4, d: 12, pier: true, edges: [] },
   pier_end: { name: "Pier-Kopf", blurb: "Pier-Ende mit Essensständen und Riesenrad.", cost: 1400, w: 14, d: 14, pier: true, edges: [] },
 };

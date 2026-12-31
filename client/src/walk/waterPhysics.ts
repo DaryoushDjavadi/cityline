@@ -3,7 +3,7 @@
  * No drawing here, so all of it can be tested. Heading as everywhere: 0 = +Z, +PI/2 = +X.
  */
 import { isKicker, WAKE_SHAPES, type WakeKind } from "../../../shared/src/index.ts";
-import { BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
+import { BoardTurn, GrindMoves, GrindSpin, grindName, grindStick } from "./boardStick.ts";
 import { sportLevel } from "./sportLevel.ts";
 import { WAKE_REST } from "./wakeTrail.ts";
 export type WaterKind = "jetski" | "dolphin" | "kite" | "sail";
@@ -128,6 +128,7 @@ export class WaterBody {
   onDeck: WaterObstacle | null = null;
   deckAlong = 0;
   readonly boardTurn = new BoardTurn();
+  readonly grindSpin = new GrindSpin();
   readonly grindMoves = new GrindMoves();
   readonly events: WaterEvent[] = [];
   private held = false;
@@ -208,7 +209,6 @@ export class WaterBody {
       this.yaw = wrapTurn(this.yaw + wrapTurn(targetYaw - this.yaw) * Math.min(1, dt * 10));
       const minGrindSpeed = Math.max(this.speed, 6.5);
       this.speed += (minGrindSpeed - this.speed) * Math.min(1, dt * 4);
-      this.boardTurn.step(dt, input.kiteX ?? 0, 0);
       this.roll += (clamp((input.steer ?? 0) * 0.25, -0.35, 0.35) - this.roll) * Math.min(1, dt * 8);
       if (input.pop !== undefined && input.pop > 0) {
         this.leaveDeck(true, input.pop, Boolean(input.nollie), here);
@@ -232,7 +232,7 @@ export class WaterBody {
       const pace = want > this.speed ? k.haste : input.gas < -0.2 ? 0.7 : this.kind === "sail" ? 3 : 1.9;
       this.speed += (want - this.speed) * (1 - Math.exp(-dt / pace));
       this.sailTricks(world);
-      if (this.kind === "kite") this.boardTurn.step(dt, 0, 0);
+      if (this.kind === "kite" && !this.grinding) this.boardTurn.step(dt, 0, 0);
       if (this.kind === "kite" && input.pop !== undefined && input.pop > 0) {
         if (this.onDeck) this.leaveDeck(true, input.pop, Boolean(input.nollie), here);
         else this.popWater(input.pop, Boolean(input.nollie), here);
@@ -494,7 +494,10 @@ export class WaterBody {
           }
           if (deckAbove > 0.15) {
             this.slidePoints += 190 * dt;
-            const change = this.grindMoves.step(dt, grindName(this.boardTurn.angle, input.kiteY ?? 0, this.slideSide, false));
+            this.grindSpin.step(dt, grindStick(input.steer ?? 0, input.kiteX ?? 0));
+            this.boardTurn.angle = this.grindSpin.angle;
+            if (this.grindSpin.take360()) this.slidePoints += 250;
+                        const change = this.grindMoves.step(dt, grindName(this.boardTurn.angle, input.kiteY ?? 0, this.slideSide, false));
             if (change) {
               const bonus = this.grindMoves.count >= 2 && change.fresh ? 150 : 0;
               this.slidePoints += bonus;

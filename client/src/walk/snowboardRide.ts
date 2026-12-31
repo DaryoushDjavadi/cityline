@@ -59,7 +59,7 @@ import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, plan
 import { builtPipes, dropIn, enterPipe, pipeAt, pipeFace, pipeHeight, pipePose, stepPipe, type PipeRide } from "./snowPipe.ts";
 import { BoardFlip, BoardSpin, judgeFlipLanding, judgeSpinLanding, spinLabel, spinPoints } from "./boardSpin.ts";
 import { RideViews } from "./rideViews.ts";
-import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
+import { BoardStick, BoardTurn, GrindMoves, GrindSpin, grindName, grindStick } from "./boardStick.ts";
 import { PadStick } from "./padStick.ts";
 import { PowderCloud, splashLensSnow } from "./powder.ts";
 import { SnowTow, type TowFriend } from "./snowTow.ts";
@@ -397,6 +397,7 @@ export class SnowboardRide {
   /** Right stick: only the board. */
   private readonly board = new BoardStick();
   private readonly turn = new BoardTurn();
+  private readonly grindSpin = new GrindSpin();
   private readonly moves = new GrindMoves();
   /** Side the rider came from onto the rail: 1 left, -1 right. */
   private grindSide = 0;
@@ -2182,7 +2183,13 @@ export class SnowboardRide {
     this.root.rotation.set(0, this.yaw, 0);
     // The right stick turns the board under the feet: in the air and on rails
     const push = (this.keys.has("KeyL") ? 1 : 0) - (this.keys.has("KeyJ") ? 1 : 0) || this.board.x;
-    this.turn.step(safeDt, this.airborne || this.grinding ? push : 0);
+    if (this.grinding) {
+      this.grindSpin.step(safeDt, grindStick(-this.steerInput(), push));
+      this.turn.angle = this.grindSpin.angle;
+    } else {
+      this.grindSpin.reset();
+      this.turn.step(safeDt, this.airborne ? push : 0);
+    }
     if (this.airborne && Math.abs(this.turn.angle) > 0.9) {
       if (this.shifty <= 0.25 && this.shifty + safeDt > 0.25) this.showCallout("SHIFTY");
       this.shifty += safeDt;
@@ -2190,6 +2197,11 @@ export class SnowboardRide {
     const lean = this.grinding ? this.rideStick() : 0;
     this.weight += (lean - this.weight) * Math.min(1, safeDt * 10);
     if (this.grinding) {
+      if (this.grindSpin.take360()) {
+        this.combo += 1;
+        this.pendingPoints += 250;
+        this.showCallout("360 SLIDE +250");
+      }
       const change = this.moves.step(safeDt, grindName(this.turn.angle, lean, this.grindSide * this.turn.angle > 0, false));
       if (change) {
         this.trickLabel = (this.kit.kind === "board" ? change.name : change.name.replace(/(board|lip)slide/i, "Railslide")).toUpperCase();

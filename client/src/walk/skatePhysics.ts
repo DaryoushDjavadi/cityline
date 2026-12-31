@@ -2,7 +2,7 @@
 import { sportLevel } from "./sportLevel.ts";
 import type { SkateLine } from "../../../shared/src/index.ts";
 import { BoardSpin, judgeSpinLanding } from "./boardSpin.ts";
-import { BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
+import { BoardTurn, GrindMoves, GrindSpin, grindName, grindStick } from "./boardStick.ts";
 import type { SkateTrick } from "./skateTricks.ts";
 
 export interface SkateWorld {
@@ -88,6 +88,7 @@ export class SkateBody {
   balance = 0;
   /** The board across under the feet: right stick, in the air and on edges. */
   readonly turn = new BoardTurn();
+  readonly grindSpin = new GrindSpin();
   private readonly moves = new GrindMoves();
   private shifty = 0;
   private wobble = 0;
@@ -505,6 +506,8 @@ export class SkateBody {
       this.grind = { line, dir, at: at * span, len: span, v: Math.max(this.vert ? 2.4 : 1.8, Math.abs(along)), name, rest, side: came };
       this.moves.start(name);
       this.turn.angle = rest;
+      this.grindSpin.reset();
+      this.grindSpin.angle = rest;
       this.flip = null;
       this.vert = null;
       this.grabbing = false;
@@ -586,9 +589,15 @@ export class SkateBody {
   private slide(h: number, input: SkateInput): void {
     const g = this.grind!;
     if (g.stall) return this.stand(h, input);
-    if (Math.abs(input.turn ?? 0) > 0.25) g.rest = 0;
-    this.turn.step(h, input.turn ?? 0, g.rest);
-    const change = this.moves.step(h, grindName(this.turn.angle, input.push, g.side * this.turn.angle > 0, true));
+    const stick = grindStick(input.steer, input.turn ?? 0);
+    if (Math.abs(stick) > 0.25) g.rest = 0;
+    this.grindSpin.step(h, stick);
+    this.turn.angle = this.grindSpin.angle;
+    let name = grindName(this.turn.angle, input.push, g.side * this.turn.angle > 0, true);
+    if (this.grindSpin.take360()) {
+      this.events.push({ type: "grind", name: "360 Slide", change: "new" });
+    }
+    const change = this.moves.step(h, name);
     if (change) {
       g.name = change.name;
       this.events.push({ type: "grind", name: change.name, change: change.fresh ? "new" : "again" });
@@ -608,7 +617,7 @@ export class SkateBody {
       return;
     }
     if (g.v < 0.7) return this.leaveGrind(0.8);
-    if (this.lose(h, input.steer)) this.bail("Vom Rail gekippt");
+    if (this.lose(h, Math.abs(input.steer) > 0.25 ? 0 : input.steer)) this.bail("Vom Rail gekippt");
   }
 
   /** Bent rails and rows of edges are many short lines. */
