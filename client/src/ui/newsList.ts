@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.24", shot: "custom-rail", title: "Custom Rail & Insel-Grinds", text: "Bau dein eigenes Traum-Rail mit Ankerpunkten, Höhen und sieben Profilen von Handrail bis Riffeltube und Box. Zieh es vom Wasser über Inseln zurück ins Meer – Wakeboard und Kitesurf grinden einfach weiter!" },
   { version: "0.303.23", shot: "grind-schwimmkoerper", title: "Grinds & Schwimmkörper", text: "Alle Sportarten grinden jetzt flüssig auf allen Obstacles – mit Trick-Wechseln, Ollie-180 mitten im Grind und neuen Hindernissen. Auf dem Wasser tragen sie Schwimmkörper, an Land stehen sie flach auf dem Boden." },
   { version: "0.303.22", shot: "pier", title: "Pier am Wellenstrand & Caveman", text: "Zieh am Wellenstrand deinen eigenen Pier ins Meer – mit Riesenrad, Ständen und Anglern. Nimm zu Fuß dein Surfbrett unter den Arm (B) und spring mit C oder übers Geländer als Caveman direkt auf dem Brett in die Welle!" },
   { version: "0.303.21", shot: "wake-hindernisse", title: "Wakeboard-Hindernisse frei setzen", text: "Setze Kicker, Slider, Rails und Tische einzeln aufs Wasser oder an Land. Verschieben, drehen und entfernen geht wie bei den Skate-Teilen." },

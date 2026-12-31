@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.24",
+    at: "31. Dez 2026, 17:40 Uhr",
+    title: "Custom Rail & Insel-Grinds",
+    items: [
+      "Custom Rail (Sport → Wakeboard): Ankerpunkte frei setzen, ziehen, anheben/absenken (Q/E oder Slider), Gerade/Kurve und 7 Profile (Vierkant, Rund, Schmal, Handrail, Dicke Tube, Riffeltube, Box).",
+      "Auf Wasser automatisch mit Schwimmkörpern, an Land flach am Boden – alle Sportarten grinden darauf.",
+      "Wakeboard & Kitesurf grinden auf Wasser→Land→Wasser-Rails einfach über Land/Inseln weiter; erst beim Verlassen über Land endet der Ride normal.",
+      "Zusätzliche Ollie-/Hop-Knöpfe am Handy entfernt – Ollie läuft auch beim Grinden sauber über den rechten Stick.",
+    ],
+  },
+  {
     version: "0.303.23",
     at: "31. Dez 2026, 16:48 Uhr",
     title: "Grinds für alle Sportarten & Schwimmkörper",
