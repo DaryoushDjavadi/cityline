@@ -24,6 +24,12 @@ export interface DevHooks {
   sendWave: () => string;
   /** Break the player looks at: name of the reef and average height. */
   wave: () => { reef: string; metres: number } | null;
+  /** Trigger a visible storm now. */
+  triggerStorm?: () => string;
+  /** Trigger a tornado now. */
+  triggerTornado?: () => string;
+  /** Stop any active storm or tornado. */
+  stopStorm?: () => string;
   /** Toggleable 3D wave debug overlays. */
   waveDebug?: {
     getConfig: () => Readonly<WaveDebugConfig>;
@@ -148,6 +154,7 @@ export function mountDevMenu(hooks: DevHooks): void {
         <label class="dev-slider"><span>Uhr anhalten bei</span><input type="range" min="0" max="23.75" step="0.25" data-dev="hour" aria-label="Uhrzeit" /><b data-val="hour"></b></label>
         <h4>Wetter</h4>${chips("weather", WEATHER)}
         <h4>Jahreszeit</h4>${chips("season", [["Von selbst", null], ...SEASONS.map((id) => [SEASON_INFO[id].name, id] as const)])}
+        <h4>Unwetter</h4><div class="dev-chips"><button type="button" data-dev="storm">Sturm auslösen</button>${hooks.triggerTornado ? '<button type="button" data-dev="tornado">Tornado auslösen</button>' : ''}<button type="button" data-dev="storm-stop">Unwetter stoppen</button></div>
         <p class="dev-note">Gilt für alle in der Stadt. Einkommen und Einwohner rechnen mit der echten Uhr weiter.</p>
       </section>
       <section data-page="cam">
@@ -277,6 +284,9 @@ export function mountDevMenu(hooks: DevHooks): void {
     else if (dev === "money") say(hooks.money());
     else if (dev === "coins") say(hooks.coins());
     else if (dev === "go") say(hooks.sendWave());
+    else if (dev === "storm" && hooks.triggerStorm) say(hooks.triggerStorm());
+    else if (dev === "tornado" && hooks.triggerTornado) say(hooks.triggerTornado());
+    else if (dev === "storm-stop" && hooks.stopStorm) say(hooks.stopStorm());
     else if (page) showTab(page as Tab);
     else if (hour !== undefined) tune({ hour: hour === "" ? null : Number(hour) });
     else if (season !== undefined) tune({ season: (season || null) as SeasonId | null });
