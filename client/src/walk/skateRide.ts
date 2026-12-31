@@ -366,8 +366,8 @@ export class SkateRide {
   private flick(x: number, y: number): void {
     this.board.x = Math.abs(x) > Math.abs(y) * 0.7 ? x : 0;
     const f = this.tricks.move(x, y, performance.now() / 1000);
-    // Off the ground a push straight to a side turns the board, it is no flick
-    if (f && this.body.mode !== "ground" && Math.abs(x) > Math.abs(y) * 1.6) return;
+    // In the air a push straight to a side turns the board, it is no flick; while grinding let flicks pop cleanly
+    if (f && this.body.mode === "air" && Math.abs(x) > Math.abs(y) * 1.6) return;
     if (f) this.pop(f.trick?.id as SkateTrickId | undefined ?? null, f.power, f.nollie);
   }
 
@@ -624,7 +624,6 @@ export class SkateRide {
         <div class="sk-stick" data-r="stickL" aria-label="Lenken und Schwung"><i></i><span class="t">Schwung</span><span class="b">Bremse</span></div>
         <div class="sk-right">
           <div class="sk-holds">
-            <button type="button" class="sk-hold" data-tap="ollie">Ollie</button>
             <button type="button" class="sk-hold" data-h="grab">Grab</button>
             <button type="button" class="sk-hold" data-h="hold">Manual</button>
           </div>
@@ -651,10 +650,6 @@ export class SkateRide {
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(true); });
       for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(end, () => set(false));
     }
-    hud.querySelector('[data-tap="ollie"]')?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.body.pop(0.7, null, false);
-    });
     this.left = new PadStick(this.el.stickL!, () => {});
     this.right = new PadStick(this.el.stickR!, () => this.flick(this.right?.x ?? 0, this.right?.y ?? 0));
     hud.addEventListener("contextmenu", (e) => e.preventDefault());
