@@ -65,9 +65,21 @@ export class StormLayer {
   }
 }
 
+const _pA = new THREE.Vector3();
+const _pB = new THREE.Vector3();
+const _pC = new THREE.Vector3();
+const _pD = new THREE.Vector3();
+const _nPos = new THREE.Vector3();
+const _nNeg = new THREE.Vector3();
 function piece(soup: Soup, ax: number, ay: number, az: number, bx: number, by: number, bz: number, wide: number): void {
   for (const [ox, oz] of [[wide, 0], [0, wide]] as const) {
-    soup.quad(new THREE.Vector3(ax - ox, ay, az - oz), new THREE.Vector3(ax + ox, ay, az + oz), new THREE.Vector3(bx + ox, by, bz + oz), new THREE.Vector3(bx - ox, by, bz - oz), new THREE.Vector3(oz, 0, ox), 0xffffff);
-    soup.quad(new THREE.Vector3(ax - ox, ay, az - oz), new THREE.Vector3(ax + ox, ay, az + oz), new THREE.Vector3(bx + ox, by, bz + oz), new THREE.Vector3(bx - ox, by, bz - oz), new THREE.Vector3(-oz, 0, -ox), 0xffffff);
+    _pA.set(ax - ox, ay, az - oz);
+    _pB.set(ax + ox, ay, az + oz);
+    _pC.set(bx + ox, by, bz + oz);
+    _pD.set(bx - ox, by, bz - oz);
+    _nPos.set(oz, 0, ox);
+    _nNeg.set(-oz, 0, -ox);
+    soup.quad(_pA, _pB, _pC, _pD, _nPos, 0xffffff);
+    soup.quad(_pA, _pB, _pC, _pD, _nNeg, 0xffffff);
   }
 }

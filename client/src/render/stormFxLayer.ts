@@ -164,11 +164,11 @@ export class StormFxLayer {
     this.group.add(this.hailMesh);
 
     // 2. Instanced Wind Gust Streaks
-    const windGeo = new THREE.BoxGeometry(0.08, 0.06, 1);
+    const windGeo = new THREE.BoxGeometry(0.14, 0.11, 1);
     const windMat = new THREE.MeshBasicMaterial({
       color: 0xd7e8f5,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.56,
       depthWrite: false,
     });
     this.windMesh = new THREE.InstancedMesh(windGeo, windMat, WIND_STREAK_COUNT);
@@ -194,7 +194,7 @@ export class StormFxLayer {
       roughness: 0.22,
       metalness: 0.12,
       transparent: true,
-      opacity: 0.68,
+      opacity: 0.80,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,

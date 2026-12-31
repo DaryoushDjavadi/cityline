@@ -106,8 +106,10 @@ function makePierSignMat(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58, metalness: 0.05 });
 }
 
+let activeUnitBox: THREE.BoxGeometry | null = null;
 function addBox(parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, cast = true): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const m = new THREE.Mesh(activeUnitBox ?? new THREE.BoxGeometry(1, 1, 1), mat);
+  m.scale.set(w, h, d);
   m.position.set(x, y, z);
   m.castShadow = cast;
   m.receiveShadow = true;
@@ -309,6 +311,7 @@ export class PierLayer {
 
     const groups = pierGroups(city);
     if (groups.length === 0) return;
+    activeUnitBox = new THREE.BoxGeometry(1, 1, 1);
 
     const plankA = makeMat(WOOD_PLANK_A, 0.82);
     const plankB = makeMat(WOOD_PLANK_B, 0.82);

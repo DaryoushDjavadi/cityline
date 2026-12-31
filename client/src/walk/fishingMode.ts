@@ -412,7 +412,7 @@ export class FishingMode {
         const sz = -side * Math.sin(angle) + back * Math.cos(angle);
         const x = o.x + rx * sx - nx * sz;
         const z = o.z + rz * sx - nz * sz;
-        let y = o.y + (portrait ? 5.5 : 5.0) + Math.min(2.5, dist * 0.04);
+        let y = o.y + (portrait ? 6.2 : 5.7) + Math.min(2.5, dist * 0.04);
         let needed = y;
         if (groundAt) {
           const headY = o.y + 1.6;
@@ -420,7 +420,7 @@ export class FishingMode {
             const t = i / 8;
             const px = o.x + (x - o.x) * t;
             const pz = o.z + (z - o.z) * t;
-            const ground = Math.max(0, groundAt(px, pz)) + 1.5;
+            const ground = Math.max(0, groundAt(px, pz)) + 2.8;
             needed = Math.max(needed, headY + (ground - headY) / t);
           }
         }
@@ -460,7 +460,7 @@ export class FishingMode {
     let bobX = this.targetX;
     let bobY = this.waterY;
     let bobZ = this.targetZ;
-    let sag = Math.min(2.2, o.dist * 0.06);
+    let sag = Math.min(0.65, o.dist * 0.018);
 
     if (this.phase === "casting") {
       const dur = 0.62;
