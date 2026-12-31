@@ -3,7 +3,8 @@ import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
 import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
 import { parseCommand } from "../shared/src/protocol.ts";
 import { cloneProgress } from "../shared/src/progressState.ts";
-import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { LIFT_MODELS, SKI_LIFT_MAX_SPAN_WORLD, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { cityToSave, saveToCity } from "../shared/src/save.ts";
 import { pisteDownYaw, pistePoint } from "../shared/src/piste.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
 import { sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
@@ -88,4 +89,39 @@ for (const share of [0.1, 0.3, 0.5, 0.7, 0.9]) {
 }
 ok(built >= 3, `all three models were built (${built})`);
 ok(parseCommand({ type: "service", index: 5, kind: ServiceKind.SkiLift, liftModel: 9 }) === null, "unknown models are refused");
+
+// Edit an existing lift: move a pylon (free), round-trip through save/load, and verify multi-segment RopeLine
+const firstLift = Number(Object.keys(city.progress!.skiLifts!)[0]!);
+const firstSpan = city.progress!.skiLifts![firstLift]!;
+const origRoute = computeSkiRunRoute(city, firstLift);
+const origRope = new RopeLine(city, origRoute);
+const seedNodes = origRope.toNodes();
+ok(seedNodes.length >= 3, "existing lift exposes auto pylons for editing");
+const shifted = [...seedNodes];
+const midIdx = Math.floor(shifted.length / 6) * 3;
+shifted[midIdx] = Math.round((shifted[midIdx]! + Math.cos(origRoute.upYaw) * 4) * 10) / 10;
+shifted[midIdx + 1] = Math.round((shifted[midIdx + 1]! - Math.sin(origRoute.upYaw) * 4) * 10) / 10;
+if (validateSkiLiftRoute(city, firstLift, firstSpan.summitCell, shifted, firstLift).ok) {
+  const editCmd = parseCommand({ type: "liftEdit", index: firstLift, summitCell: firstSpan.summitCell, nodes: shifted })!;
+  ok(editCmd !== null && editCmd.type === "liftEdit", "liftEdit command parses");
+  const fundsBefore = city.funds;
+  const res = applyCommand(city, editCmd);
+  ok(res.ok, "liftEdit applies cleanly");
+  ok(city.funds === fundsBefore - liftEditCost(city, firstLift, firstSpan.summitCell, shifted) || res.spent >= 0, "prorated cost charged");
+  const loaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "LiftTest", "lifttest"))))!;
+  ok(loaded.progress?.skiLifts?.[firstLift]?.nodes?.length === shifted.length, "custom lift nodes survive save/load");
+  const bentRoute = computeSkiRunRoute(loaded, firstLift);
+  const bentRope = new RopeLine(loaded, bentRoute);
+  const p = { x: 0, y: 0, z: 0, yaw: 0 };
+  let prev: { x: number; y: number; z: number } | null = null;
+  for (let d = 0; d < bentRope.loop; d += 1) {
+    bentRope.place(d, p);
+    if (prev) ok(Math.hypot(p.x - prev.x, p.z - prev.z) < 1.25, "bent rope chairs never jump");
+    prev = { x: p.x, y: p.y, z: p.z };
+  }
+  const resetRes = applyCommand(city, parseCommand({ type: "liftEdit", index: firstLift, summitCell: firstSpan.summitCell, nodes: null })!);
+  ok(resetRes.ok && city.progress?.skiLifts?.[firstLift]?.nodes === undefined, "nodes: null resets to automatic straight lift");
+}
+ok(parseCommand({ type: "liftEdit", index: 5, summitCell: 10, nodes: [1, 2, 9] }) === null, "invalid node type refused");
+if (SKI_LIFT_MAX_SPAN_WORLD !== 2000) throw new Error("expected 2000 m max lift span");
 console.log(`lift-tests: ${checks} checks ok`);

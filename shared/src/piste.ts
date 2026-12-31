@@ -5,7 +5,7 @@
  */
 import { cellCoords, cellIndex, CELL_SIZE, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { cellsWith } from "./cells.ts";
-import { computeSkiRunRoute, liftRuns, isFunparkService, isOnRun, legacyRunPoints, type SkiRunRoute } from "./ski.ts";
+import { computeSkiRunRoute, distanceToLiftLine, liftRuns, isFunparkService, isOnRun, legacyRunPoints, type SkiRunRoute } from "./ski.ts";
 import { withStillTerrain } from "./terrain.ts";
 import {
   ensureTerrainDeltas, groundSubVertexHeight, isTileTerrainProtected, sampleGroundHeight, sampleLiveTerrainHeight, subGridCols, subGridRows,
@@ -253,13 +253,7 @@ function plan(city: CityState, route: SkiRunRoute, strict: number): RunPoints | 
   const heightAt = (i: number): number => (height[i] === height[i] ? height[i]! : (height[i] = sampleGroundHeight(city, wx(i), wz(i))));
   /** Price of a cell: 0 = free, Infinity = closed. */
   const prices = new Float32Array(total).fill(NaN);
-  const beside = (r: SkiRunRoute, x: number, z: number): number => {
-    const dx = x - r.valley.x;
-    const dz = z - r.valley.z;
-    const along = dx * Math.sin(r.upYaw) + dz * Math.cos(r.upYaw);
-    const past = Math.max(-along, along - r.length, 0);
-    return Math.hypot(past, dx * Math.cos(r.upYaw) - dz * Math.sin(r.upYaw));
-  };
+  const beside = (r: SkiRunRoute, x: number, z: number): number => distanceToLiftLine(r, x, z);
   const priceAt = (i: number): number => {
     const known = prices[i]!;
     if (known === known) return known;
@@ -623,4 +617,30 @@ export function setRun(city: CityState, cell: number, points: RunPoints | null, 
   } else if (next) span.run = next;
   else delete span.run;
   return true;
+}
+
+/**
+ * Keep a player's custom piste when a lift's summit station moves/extends:
+ * if the old start is already close enough, keep it; otherwise prepend a point beside the new summit
+ * (or shift the first point if at max point count). Returns null if the run cannot be cleanly kept.
+ */
+export function adaptRunForSummit(city: CityState, newSummitCell: number, points: RunPoints): RunPoints | null {
+  const sc = cellCoords(city, newSummitCell);
+  const summit = cellToWorld(city, sc.x, sc.y);
+  const dx = points[0]! - summit.x;
+  const dz = points[1]! - summit.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist <= RUN_LEASH) return points;
+  const ux = dist > 1e-4 ? dx / dist : 1;
+  const uz = dist > 1e-4 ? dz / dist : 0;
+  const startX = Math.round((summit.x + ux * 16) * 10) / 10;
+  const startZ = Math.round((summit.z + uz * 16) * 10) / 10;
+  if (points.length + 3 <= RUN_MAX_POINTS * 3) {
+    return cleanRunPoints([startX, startZ, 0, ...points]);
+  }
+  const shifted = [...points];
+  shifted[0] = startX;
+  shifted[1] = startZ;
+  shifted[2] = 0;
+  return cleanRunPoints(shifted);
 }

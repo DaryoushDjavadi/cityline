@@ -797,7 +797,7 @@ export class SnowboardRide {
     this.x = this.route.valley.x;
     this.z = this.route.valley.z;
     this.y = this.route.valley.y + 3.2;
-    this.yaw = this.route.upYaw;
+    this.yaw = this.rope?.valleyYaw ?? this.route.upYaw;
     this.carveRoll = 0;
     this.camRoll = 0;
     this.showCallout(this.lift.id === 2 ? "MIT DER GONDEL ZUM GIPFEL" : "MIT DEM LIFT ZUM GIPFEL");
@@ -2520,16 +2520,18 @@ export class SnowboardRide {
 
   /** Like somebody filming from the piste: the camera stands still, turns after the chair and moves on to the next place. */
   private standOnSlope(pos: THREE.Vector3, look: THREE.Vector3): void {
-    const r = this.route!;
-    const along = this.liftProgress * r.length;
+    const rope = this.rope!;
+    const along = this.liftProgress * rope.length;
     const post = Math.max(0, Math.floor((along - 12) / 62));
     if (post !== this.hangPost) {
       this.hangPost = post;
       this.camInit = false;
     }
-    const at = Math.min(r.length * 0.97, post * 62 + 52);
-    const x = r.valley.x + Math.sin(r.upYaw) * at + Math.cos(r.upYaw) * 17;
-    const z = r.valley.z + Math.cos(r.upYaw) * at - Math.sin(r.upYaw) * 17;
+    const at = Math.min(rope.length * 0.97, post * 62 + 52);
+    const ref = { x: 0, y: 0, z: 0, yaw: 0 };
+    rope.place(at, ref);
+    const x = ref.x + Math.cos(ref.yaw) * 16;
+    const z = ref.z - Math.sin(ref.yaw) * 16;
     pos.set(x, this.heightAt(x, z) + 2.6, z);
     look.set(this.x, this.y + 1.2, this.z);
   }

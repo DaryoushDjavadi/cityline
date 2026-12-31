@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -258,54 +258,125 @@ function builtHeight(city: CityState, x: number, z: number): number {
   return city.services[cell] !== 0 ? 7 : 0;
 }
 
-interface RopeStop { x: number; y: number; z: number; ground: number }
+export interface RopeStop {
+  x: number;
+  y: number;
+  z: number;
+  ground: number;
+  /** 0 = pylon, 1 = mid station, 2 = end station (valley/summit). */
+  kind: 0 | 1 | 2;
+  /** Facing yaw of this tower/station (bisector at bends). */
+  yaw: number;
+  perpX: number;
+  perpZ: number;
+}
 
-/** Rope from station to station: straight between the towers, high enough over every hump. */
+interface SegDir {
+  dx: number;
+  dz: number;
+  yaw: number;
+}
+
+/** Rope from station to station: straight between towers (and through optional custom nodes/mid stations), high enough over every hump. */
 export class RopeLine {
   readonly stops: RopeStop[] = [];
   readonly length: number;
-  private readonly perpX: number;
-  private readonly perpZ: number;
-  private readonly dirX: number;
-  private readonly dirZ: number;
+  readonly valleyYaw: number;
+  readonly summitYaw: number;
   private readonly marks: number[] = [0];
+  private readonly segs: SegDir[] = [];
 
   constructor(city: CityState, readonly route: SkiRunRoute) {
-    const { valley, summit } = route;
-    const dx = summit.x - valley.x;
-    const dz = summit.z - valley.z;
-    this.length = Math.max(8, Math.hypot(dx, dz));
-    this.dirX = dx / this.length;
-    this.dirZ = dz / this.length;
-    this.perpX = Math.cos(route.upYaw);
-    this.perpZ = -Math.sin(route.upYaw);
-    const spot = (along: number, across = 0): [number, number] => [valley.x + this.dirX * along + this.perpX * across, valley.z + this.dirZ * along + this.perpZ * across];
-    const ground = (along: number): number => sampleLiveTerrainHeight(city, ...spot(along));
-    const spans = Math.max(3, Math.min(14, Math.round(this.length / 34)));
-    const gap = this.length / spans;
-    this.stops.push({ x: valley.x, z: valley.z, ground: valley.y, y: valley.y + STATION_ROPE });
-    for (let i = 1; i < spans; i += 1) {
-      const along = this.towerSpot(city, gap * i, gap * 0.42, spot);
-      if (along === null) continue;
-      const [x, z] = spot(along);
-      const foot = ground(along);
-      this.marks.push(along);
-      this.stops.push({ x, z, ground: foot, y: foot + TOWER_ROPE });
+    const { valley, summit, nodes } = route;
+    if (nodes && nodes.length > 0) {
+      // Multi-segment polyline through custom anchor nodes (pylons & mid stations)
+      const raw: Array<{ x: number; z: number; ground: number; kind: 0 | 1 | 2 }> = [
+        { x: valley.x, z: valley.z, ground: valley.y, kind: 2 },
+        ...nodes.map((n) => ({ x: n.x, z: n.z, ground: n.y, kind: n.type as 0 | 1 })),
+        { x: summit.x, z: summit.z, ground: summit.y, kind: 2 },
+      ];
+      let total = 0;
+      for (let i = 0; i < raw.length - 1; i += 1) {
+        const a = raw[i]!;
+        const b = raw[i + 1]!;
+        const d = Math.max(0.1, Math.hypot(b.x - a.x, b.z - a.z));
+        total += d;
+        this.marks.push(total);
+        this.segs.push({ dx: (b.x - a.x) / d, dz: (b.z - a.z) / d, yaw: Math.atan2(b.x - a.x, b.z - a.z) });
+      }
+      this.length = Math.max(8, total);
+      for (let i = 0; i < raw.length; i += 1) {
+        const r = raw[i]!;
+        const yaw = i === 0
+          ? this.segs[0]!.yaw
+          : i === raw.length - 1
+            ? this.segs[this.segs.length - 1]!.yaw
+            : Math.atan2(this.segs[i - 1]!.dx + this.segs[i]!.dx, this.segs[i - 1]!.dz + this.segs[i]!.dz);
+        const ropeOffset = r.kind === 0 ? TOWER_ROPE : STATION_ROPE;
+        this.stops.push({
+          x: r.x,
+          z: r.z,
+          ground: r.ground,
+          y: r.ground + ropeOffset,
+          kind: r.kind,
+          yaw,
+          perpX: Math.cos(yaw),
+          perpZ: -Math.sin(yaw),
+        });
+      }
+    } else {
+      // Classic straight 2-point lift: exact same auto-tower layout as before
+      const dx = summit.x - valley.x;
+      const dz = summit.z - valley.z;
+      this.length = Math.max(8, Math.hypot(dx, dz));
+      const dirX = dx / this.length;
+      const dirZ = dz / this.length;
+      const perpX = Math.cos(route.upYaw);
+      const perpZ = -Math.sin(route.upYaw);
+      const spot = (along: number, across = 0): [number, number] => [valley.x + dirX * along + perpX * across, valley.z + dirZ * along + perpZ * across];
+      const ground = (along: number): number => sampleLiveTerrainHeight(city, ...spot(along));
+      const spans = Math.max(3, Math.min(60, Math.round(this.length / 34)));
+      const gap = this.length / spans;
+      this.stops.push({ x: valley.x, z: valley.z, ground: valley.y, y: valley.y + STATION_ROPE, kind: 2, yaw: route.upYaw, perpX, perpZ });
+      for (let i = 1; i < spans; i += 1) {
+        const along = this.towerSpot(city, gap * i, gap * 0.42, spot);
+        if (along === null) continue;
+        const [x, z] = spot(along);
+        const foot = ground(along);
+        this.marks.push(along);
+        this.stops.push({ x, z, ground: foot, y: foot + TOWER_ROPE, kind: 0, yaw: route.upYaw, perpX, perpZ });
+      }
+      this.marks.push(this.length);
+      this.stops.push({ x: summit.x, z: summit.z, ground: summit.y, y: summit.y + STATION_ROPE, kind: 2, yaw: route.upYaw, perpX, perpZ });
+      for (let i = 0; i < this.stops.length - 1; i += 1) {
+        this.segs.push({ dx: dirX, dz: dirZ, yaw: route.upYaw });
+      }
     }
-    this.marks.push(this.length);
-    this.stops.push({ x: summit.x, z: summit.z, ground: summit.y, y: summit.y + STATION_ROPE });
+
+    this.valleyYaw = this.segs[0]!.yaw;
+    this.summitYaw = this.segs[this.segs.length - 1]!.yaw;
+
     // Lift the towers around a hump or a house instead of dragging the chairs through it
     const last = this.stops.length - 1;
     const need: { i: number; t: number; y: number }[] = [];
     for (let i = 0; i < last; i += 1) {
-      const from = this.marks[i]!;
-      const span = this.marks[i + 1]! - from;
+      const a = this.stops[i]!;
+      const b = this.stops[i + 1]!;
+      const span = this.marks[i + 1]! - this.marks[i]!;
       const steps = Math.max(5, Math.ceil(span / 5));
       for (let k = 1; k < steps; k += 1) {
-        const along = from + (span * k) / steps;
+        const t = k / steps;
+        const cx = a.x + (b.x - a.x) * t;
+        const cz = a.z + (b.z - a.z) * t;
         let house = 0;
-        for (const side of [-ROPE_SIDE, ROPE_SIDE]) house = Math.max(house, builtHeight(city, ...spot(along, side)));
-        need.push({ i, t: k / steps, y: ground(along) + CLEARANCE + house });
+        for (const side of [-1, 1]) {
+          const sx = a.x + a.perpX * ROPE_SIDE * side + ((b.x + b.perpX * ROPE_SIDE * side) - (a.x + a.perpX * ROPE_SIDE * side)) * t;
+          const sz = a.z + a.perpZ * ROPE_SIDE * side + ((b.z + b.perpZ * ROPE_SIDE * side) - (a.z + a.perpZ * ROPE_SIDE * side)) * t;
+          house = Math.max(house, builtHeight(city, sx, sz));
+        }
+        const wCell = cellAt(city, cx, cz);
+        const minClear = wCell >= 0 && city.terrain[wCell] === 1 ? TERRAIN_WATER_LEVEL + 14.0 : sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house;
+        need.push({ i, t, y: Math.max(sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house, minClear) });
       }
     }
     for (let pass = 0; pass < 3; pass += 1) {
@@ -314,10 +385,30 @@ export class RopeLine {
         const b = this.stops[i + 1]!;
         const missing = y - (a.y + (b.y - a.y) * t);
         if (missing <= 0) continue;
-        if (i > 0) a.y += missing;
-        if (i + 1 < last) b.y += missing;
+        if (i > 0 && a.kind === 0) a.y += missing;
+        if (i + 1 < last && b.kind === 0) b.y += missing;
       }
     }
+  }
+
+  /** Export interior stops as flat [x, z, type, ...] for seeding the lift editor. */
+  toNodes(): number[] {
+    const out: number[] = [];
+    for (let i = 1; i < this.stops.length - 1; i += 1) {
+      const s = this.stops[i]!;
+      out.push(Math.round(s.x * 10) / 10, Math.round(s.z * 10) / 10, s.kind === 1 ? 1 : 0);
+    }
+    return out;
+  }
+
+  /** Mid stations with their distance along the uphill rope. */
+  midStations(): Array<{ along: number; x: number; y: number; z: number; yaw: number }> {
+    const out: Array<{ along: number; x: number; y: number; z: number; yaw: number }> = [];
+    for (let i = 1; i < this.stops.length - 1; i += 1) {
+      const s = this.stops[i]!;
+      if (s.kind === 1) out.push({ along: this.marks[i]!, x: s.x, y: s.ground, z: s.z, yaw: s.yaw });
+    }
+    return out;
   }
 
   /** Free place for a tower near `along`: a few metres up or down the line, or none at all. */
@@ -336,68 +427,84 @@ export class RopeLine {
     return 2 * this.length + 2 * Math.PI * ROPE_SIDE;
   }
 
-  /** Rope height at `along` metres from the valley station. */
-  heightAt(along: number): number {
+  private segIndex(along: number): { i: number; t: number } {
     const at = Math.max(0, Math.min(this.length, along));
     let i = 0;
     while (i < this.stops.length - 2 && at > this.marks[i + 1]!) i += 1;
-    const t = (at - this.marks[i]!) / (this.marks[i + 1]! - this.marks[i]!);
+    const span = this.marks[i + 1]! - this.marks[i]!;
+    return { i, t: span > 1e-6 ? (at - this.marks[i]!) / span : 0 };
+  }
+
+  /** Rope height at `along` metres from the valley station. */
+  heightAt(along: number): number {
+    const { i, t } = this.segIndex(along);
     const a = this.stops[i]!;
     return a.y + (this.stops[i + 1]!.y - a.y) * t - Math.sin(t * Math.PI) * 0.3;
   }
 
   /** Position and heading after `distance` metres on the loop, starting uphill at the valley wheel. */
   place(distance: number, out: { x: number; y: number; z: number; yaw: number }): void {
-    const { valley, summit, upYaw } = this.route;
+    const { valley, summit } = this.route;
     const half = Math.PI * ROPE_SIDE;
     let d = ((distance % this.loop) + this.loop) % this.loop;
     if (d < this.length) {
-      this.on(d, 1, out);
-      out.yaw = upYaw;
+      const seg = this.on(d, 1, out);
+      out.yaw = this.segs[seg]!.yaw;
       return;
     }
     d -= this.length;
     if (d < half) {
-      this.turn(summit, d / ROPE_SIDE, 1, this.stops[this.stops.length - 1]!.y, out);
+      this.turn(summit, d / ROPE_SIDE, 1, this.stops[this.stops.length - 1]!, this.segs[this.segs.length - 1]!, out);
       return;
     }
     d -= half;
     if (d < this.length) {
-      this.on(this.length - d, -1, out);
-      out.yaw = upYaw + Math.PI;
+      const seg = this.on(this.length - d, -1, out);
+      out.yaw = this.segs[seg]!.yaw + Math.PI;
       return;
     }
-    this.turn(valley, (d - this.length) / ROPE_SIDE, -1, this.stops[0]!.y, out);
+    this.turn(valley, (d - this.length) / ROPE_SIDE, -1, this.stops[0]!, this.segs[0]!, out);
   }
 
-  private on(along: number, side: number, out: { x: number; y: number; z: number }): void {
-    out.x = this.route.valley.x + this.dirX * along + this.perpX * ROPE_SIDE * side;
-    out.z = this.route.valley.z + this.dirZ * along + this.perpZ * ROPE_SIDE * side;
-    out.y = this.heightAt(along);
+  private on(along: number, side: number, out: { x: number; y: number; z: number }): number {
+    const { i, t } = this.segIndex(along);
+    const a = this.stops[i]!;
+    const b = this.stops[i + 1]!;
+    const ax = a.x + a.perpX * ROPE_SIDE * side;
+    const az = a.z + a.perpZ * ROPE_SIDE * side;
+    const bx = b.x + b.perpX * ROPE_SIDE * side;
+    const bz = b.z + b.perpZ * ROPE_SIDE * side;
+    out.x = ax + (bx - ax) * t;
+    out.z = az + (bz - az) * t;
+    out.y = a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * 0.3;
+    return i;
   }
 
-  private turn(centre: { x: number; z: number }, angle: number, side: number, y: number, out: { x: number; y: number; z: number; yaw: number }): void {
+  private turn(centre: { x: number; z: number }, angle: number, side: number, stop: RopeStop, seg: SegDir, out: { x: number; y: number; z: number; yaw: number }): void {
     const across = Math.cos(angle) * ROPE_SIDE * side;
     const beyond = Math.sin(angle) * ROPE_SIDE * side;
-    out.x = centre.x + this.perpX * across + this.dirX * beyond;
-    out.z = centre.z + this.perpZ * across + this.dirZ * beyond;
-    out.y = y;
-    out.yaw = this.route.upYaw + (side > 0 ? 0 : Math.PI) - angle;
+    out.x = centre.x + stop.perpX * across + seg.dx * beyond;
+    out.z = centre.z + stop.perpZ * across + seg.dz * beyond;
+    out.y = stop.y;
+    out.yaw = seg.yaw + (side > 0 ? 0 : Math.PI) - angle;
   }
 
   /** Stations, towers and both ropes as one shape in world coordinates. */
   geometry(model: number, paint: number | null = null): THREE.BufferGeometry {
     const pieces: THREE.BufferGeometry[] = [];
-    const { valley, summit, upYaw } = this.route;
+    const { valley, summit } = this.route;
     const matrix = new THREE.Matrix4();
     const turn = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const one = new THREE.Vector3(1, 1, 1);
     const add = (parts: Part[], x: number, y: number, z: number, yaw: number) =>
       pieces.push(compose(parts).applyMatrix4(matrix.compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(up, yaw), one)));
-    add(painted(stationParts(model, false), model, paint), valley.x, valley.y, valley.z, upYaw);
-    add(painted(stationParts(model, true), model, paint), summit.x, summit.y, summit.z, upYaw + Math.PI);
-    for (const stop of this.stops.slice(1, -1)) add(towerParts(model, stop.y - stop.ground), stop.x, stop.ground, stop.z, upYaw);
+    add(painted(stationParts(model, false), model, paint), valley.x, valley.y, valley.z, this.valleyYaw);
+    add(painted(stationParts(model, true), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
+    for (const stop of this.stops.slice(1, -1)) {
+      if (stop.kind === 1) add(painted(stationParts(model, false), model, paint), stop.x, stop.ground, stop.z, stop.yaw);
+      else add(towerParts(model, stop.y - stop.ground), stop.x, stop.ground, stop.z, stop.yaw);
+    }
     const from = new THREE.Vector3();
     const to = new THREE.Vector3();
     const dir = new THREE.Vector3();
@@ -411,6 +518,7 @@ export class RopeLine {
         this.on(from0 + ((i % 4) + 1) * step, side, spot);
         to.set(spot.x, spot.y + 0.06, spot.z);
         dir.copy(to).sub(from);
+        if (dir.lengthSq() < 1e-6) continue;
         const rope = compose([{ shape: "cyl", x: 0, y: 0, z: 0, sx: 0.06, sy: dir.length(), sz: 0.06, color: ROPE }]);
         pieces.push(rope.applyMatrix4(matrix.compose(from.add(to).multiplyScalar(0.5), turn.setFromUnitVectors(up, dir.normalize()), one)));
       }

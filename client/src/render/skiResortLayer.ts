@@ -411,7 +411,7 @@ export class SkiResortLayer {
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
         const span = city.progress?.skiLifts?.[i];
-        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.run?.join(",") ?? "") + (span?.more?.join("+") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
+        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.nodes?.join(",") ?? "") + ":" + (span?.run?.join(",") ?? "") + (span?.more?.join("+") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i);
         cannonCells.push(i);
@@ -570,11 +570,12 @@ export class SkiResortLayer {
         const wall = this.stationWalls[model.id * 2 + (summit ? 1 : 0)]!;
         if (wall.count >= 64) continue;
         const at = summit ? route.summit : route.valley;
-        wall.setMatrixAt(wall.count++, new THREE.Matrix4().makeRotationY(route.upYaw + (summit ? Math.PI : 0)).setPosition(at.x, at.y, at.z));
+        const yaw = summit ? line.summitYaw + Math.PI : line.valleyYaw;
+        wall.setMatrixAt(wall.count++, new THREE.Matrix4().makeRotationY(yaw).setPosition(at.x, at.y, at.z));
         wall.instanceMatrix.needsUpdate = true;
       }
       const name = city.progress?.skiLifts?.[cell]?.name;
-      if (name) this.liftsGroup.add(nameBoards(name, model.id, liftPaint(city, cell), [{ ...route.valley, yaw: route.upYaw }, { ...route.summit, yaw: route.upYaw + Math.PI }]));
+      if (name) this.liftsGroup.add(nameBoards(name, model.id, liftPaint(city, cell), [{ ...route.valley, yaw: line.valleyYaw }, { ...route.summit, yaw: line.summitYaw + Math.PI }]));
       const chairs = Math.max(6, Math.round(line.loop / CHAIR_GAP[model.id]!));
       this.lifts.push({ cell, model, line, paint: liftPaint(city, cell), first: used[model.id]!, chairs, run: (cell * 7) % 30 });
       used[model.id]! += chairs;
@@ -584,8 +585,14 @@ export class SkiResortLayer {
         const y = Math.floor(wz / CELL_SIZE + city.height / 2);
         if (x >= 0 && y >= 0 && x < city.width && y < city.height) corridor.add(y * city.width + x);
       };
-      for (let along = 0; along <= route.length; along += CELL_SIZE / 2) {
-        for (const across of [-5, 0, 5]) mark(route.valley.x + Math.sin(route.upYaw) * along + Math.cos(route.upYaw) * across, route.valley.z + Math.cos(route.upYaw) * along - Math.sin(route.upYaw) * across);
+      for (let s = 0; s < line.stops.length - 1; s += 1) {
+        const a = line.stops[s]!;
+        const b = line.stops[s + 1]!;
+        const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+        const segYaw = Math.atan2(b.x - a.x, b.z - a.z);
+        for (let along = 0; along <= segLen; along += CELL_SIZE / 2) {
+          for (const across of [-5, 0, 5]) mark(a.x + Math.sin(segYaw) * along + Math.cos(segYaw) * across, a.z + Math.cos(segYaw) * along - Math.sin(segYaw) * across);
+        }
       }
       for (const run of liftRuns(city, cell)) {
         this.runs.push(run);
@@ -704,8 +711,9 @@ export class SkiResortLayer {
   }
 
   /** Lift in hand: the real stations, towers and rope, red while it cannot be built. */
-  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean, model = 0, moving: "valley" | "summit" | null = null): void {
-    const sig = `${moving}:${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:${model}:td${city.terrainDeltas?.rev ?? 0}:${city.revision}`;
+  setPreview(city: CityState, valleyCell: number | null, summitCell: number | null, valid: boolean, model = 0, moving: "valley" | "summit" | null = null, nodes?: readonly number[] | null): void {
+    const nodeSig = nodes ? nodes.join(",") : "";
+    const sig = `${moving}:${valleyCell ?? -1}:${summitCell ?? -1}:${valid ? 1 : 0}:${model}:${nodeSig}:td${city.terrainDeltas?.rev ?? 0}:${city.revision}`;
     if (sig === this.lastPreviewSig) return;
     this.lastPreviewSig = sig;
     this.clearGroup(this.previewGroup);
@@ -722,7 +730,7 @@ export class SkiResortLayer {
       this.addStationSign("1. STATION", valid, spot.x, ground, spot.z);
       return;
     }
-    const route = skiSpanRoute(city, valleyCell, summitCell);
+    const route = skiSpanRoute(city, valleyCell, summitCell, false, nodes);
     this.previewGroup.add(new THREE.Mesh(new RopeLine(city, route).geometry(model), material));
     this.addStationSign("TAL", valid, route.valley.x, route.valley.y, route.valley.z, moving === "valley");
     this.addStationSign("GIPFEL", valid, route.summit.x, route.summit.y, route.summit.z, moving === "summit");

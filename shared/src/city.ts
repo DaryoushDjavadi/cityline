@@ -7,8 +7,8 @@ import { streetProblem } from "./streetPieces.ts";
 import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
 import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { applyPower, isPlant, plantProblem } from "./power.ts";
-import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftSpan } from "./ski.ts";
-import { layRuns, runSignature, setRun } from "./piste.ts";
+import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftEditCost, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftRoute, validateSkiLiftSpan } from "./ski.ts";
+import { adaptRunForSummit, layRuns, runSignature, setRun } from "./piste.ts";
 import { closeFest } from "./fests.ts";
 import { applyCall } from "./calls.ts";
 import { applyFest, chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
@@ -54,7 +54,7 @@ import { applyConstructionCommand, applyHouseUpgradeCommand, moveConstructionCom
 import { demandRebate } from "./goals.ts";
 import { fillJobs, jobOpenings, listAdults } from "./people.ts";
 import { applyTourismCommand, isTourism, onTourismHired } from "./tourism.ts";
-import { ensureProgress } from "./progressState.ts";
+import { cleanLiftNodes, ensureProgress } from "./progressState.ts";
 import {
   COST,
   DIRS,
@@ -1146,10 +1146,10 @@ function moveBuildingRot(city: CityState, from: number, to: number): void {
   clearBuildingRot(city, to);
   if (old !== null) setBuildingRot(city, to, old);
   if (look) setLook(city, to, look);
-  // A lift keeps its summit, model and light; the way down is a new one
+  // A lift keeps its summit, nodes, model and light; the way down is a new one
   if (span) {
     const { run: _, more: __, ...rest } = span;
-    if (validateSkiLiftSpan(city, to, span.summitCell).ok) (ensureProgress(city).skiLifts ??= {})[to] = rest;
+    if (validateSkiLiftRoute(city, to, span.summitCell, span.nodes, from).ok) (ensureProgress(city).skiLifts ??= {})[to] = rest;
   }
   // Paint, length and direction come along, the exact spot and the join to a neighbour do not
   if (tuned) setFunparkTune(city, to, { yaw: tuned.yaw, len: tuned.len, color: tuned.color });
@@ -1242,6 +1242,44 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     }
     city.revision += 1;
     return { ok: true, spent: 0, applied: [command.index], rejected };
+  }
+
+  if (command.type === "liftEdit") {
+    const index = command.index;
+    if (city.services[index] !== ServiceKind.SkiLift) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    const nextNodes = command.nodes === undefined || command.nodes === null ? null : cleanLiftNodes(command.nodes);
+    if (command.nodes !== undefined && command.nodes !== null && nextNodes === null) {
+      return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
+    }
+    const check = validateSkiLiftRoute(city, index, command.summitCell, nextNodes, index);
+    if (!check.ok) return { ok: false, reason: "not_mountain", spent: 0, applied, rejected: [index] };
+    const cost = liftEditCost(city, index, command.summitCell, nextNodes);
+    if (cost > 0 && !pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
+    const lifts = (ensureProgress(city).skiLifts ??= {});
+    const old = lifts[index];
+    const summitChanged = !old || old.summitCell !== command.summitCell;
+    const updated = {
+      ...(old ?? { summitCell: command.summitCell }),
+      summitCell: command.summitCell,
+    };
+    if (nextNodes && nextNodes.length > 0) updated.nodes = nextNodes;
+    else delete updated.nodes;
+    if (summitChanged) {
+      if (updated.run) {
+        const kept = adaptRunForSummit(city, command.summitCell, updated.run);
+        if (kept) updated.run = kept;
+        else delete updated.run;
+      }
+      if (updated.more) {
+        const keptMore = updated.more.map((r) => adaptRunForSummit(city, command.summitCell, r)).filter((r): r is number[] => r !== null);
+        if (keptMore.length > 0) updated.more = keptMore;
+        else delete updated.more;
+      }
+    }
+    lifts[index] = updated;
+    city.funds -= spent;
+    city.revision += 1;
+    return { ok: true, spent, applied: [index], rejected };
   }
 
   if (command.type === "piste") {
