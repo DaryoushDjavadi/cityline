@@ -2683,7 +2683,7 @@ export class SnowboardRide {
       '<div class="sk-pads">',
       '  <div class="sk-stick" data-sb-left-stick aria-label="Lenken, Schuss und Bremse"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>',
       '  <div class="sk-right">',
-      '    <div class="sk-holds"><button type="button" class="sk-hold" data-sb-ollie>Ollie</button><button type="button" class="sk-hold" data-sb-grab>Grab</button></div>',
+      '    <div class="sk-holds"><button type="button" class="sk-hold" data-sb-grab>Grab</button></div>',
       '    <div class="sk-stick sk-tricks" data-sb-right-stick aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div>',
       '  </div>',
       '</div>',
@@ -2726,10 +2726,6 @@ export class SnowboardRide {
     el.querySelector("[data-sb-spot]")?.addEventListener("click", () => this.toStart());
     this.resetBtnEl?.addEventListener("click", () => this.resetToSummit());
     el.querySelector("[data-sb-exit]")?.addEventListener("click", () => this.stop(true));
-    el.querySelector("[data-sb-ollie]")?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.triggerJump(0.7, false);
-    });
     const hold = (selector: string, press: (held: boolean) => void): void => {
       const btn = el.querySelector(selector) as HTMLElement | null;
       if (!btn) return;
@@ -2767,7 +2763,8 @@ export class SnowboardRide {
     const move = this.board.move(x, y, performance.now() / 1000);
     if (!move || this.busy) return;
     const pop = move.power;
-    if (this.airborne) {
+    if (this.grinding) this.triggerJump(pop, move.nollie);
+    else if (this.airborne) {
       // A moment late on the lip still counts
       if (this.airTime > 0.2 || this.popped) return;
       this.popped = true;

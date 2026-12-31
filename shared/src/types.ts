@@ -8,6 +8,7 @@ import type { Home } from "./home.ts";
 import type { Bond } from "./bonds.ts";
 import type { Couple } from "./couples.ts";
 import type { BoatRoute } from "./boatRoutes.ts";
+import type { CustomRail } from "./customRails.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
 import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
@@ -318,6 +319,7 @@ export type Command =
   | { type: "funpark"; index: number; tune: FunparkTune | null }
   /** Free ramps and rails: only what changed, so two may build at once. */
   | { type: "street"; gone: SkatePiece[]; fresh: SkatePiece[] }
+  | { type: "customRail"; id: number; rail: CustomRail | null }
   /** Another kind of wave at the break around this spot, -1 = natural. */
   | { type: "reef"; x: number; z: number; kind: number }
   /** All pieces of a skate park as they stand after the change. */

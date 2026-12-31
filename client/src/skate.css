@@ -207,3 +207,25 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
   .sk-piece-acts .sk-tool, .sk-build-bar .sk-tool { min-height: 44px; }
   .sk-build-bar { padding: 5px 8px 7px; }
 }
+
+/* Custom Rail editor */
+.sk-piece.cr-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; pointer-events: auto; }
+.cr-profiles { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cr-prof { min-height: 36px; padding: 0 11px; font-size: 13px; flex: 0 0 auto; }
+.cr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+.cr-height { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; }
+.cr-label { font-size: 13px; font-weight: 700; opacity: 0.85; }
+.cr-step { min-height: 34px; padding: 0 8px; font-size: 13px; }
+.cr-slider { flex: 1 1 90px; min-width: 70px; pointer-events: auto; accent-color: var(--ls-rot); }
+.cr-hval { min-width: 52px; text-align: right; font-size: 14px; }
+.cr-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cr-meta .sk-tool { min-height: 34px; padding: 0 10px; font-size: 13px; }
+.cr-swatches { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.cr-swatches button { width: 24px; height: 24px; border-radius: 7px; }
+@media (max-width: 520px) {
+  .sk-piece.cr-panel { padding: 8px; gap: 6px; }
+  .cr-profiles { gap: 4px; }
+  .cr-prof { min-height: 30px; padding: 0 7px; font-size: 12px; }
+  .cr-controls { gap: 6px; }
+  .cr-swatches button { width: 22px; height: 22px; }
+}

@@ -389,7 +389,9 @@ export class WaterBody {
   private travel(dt: number, world: WaterWorld): void {
     const nx = this.x + Math.sin(this.yaw) * this.speed * dt;
     const nz = this.z + Math.cos(this.yaw) * this.speed * dt;
-    if (world.free(nx, nz)) {
+    // While grinding a rail (or airborne over a rail) allow crossing land/islands without shore clamping
+    const overRail = this.onDeck !== null || (this.mode === "air" && Boolean(world.contact?.(nx, nz) || world.contact?.(this.x, this.z)));
+    if (world.free(nx, nz) || overRail) {
       this.x = nx;
       this.z = nz;
       return;
@@ -416,6 +418,7 @@ export class WaterBody {
     const deckY = touch ? here + deckAbove : -99;
     const carried = touch !== null && deckAbove > -0.05 && (
       this.onDeck === touch.obstacle ||
+      (this.onDeck !== null && Math.abs(this.y - deckY) < 1.1) ||
       this.y > deckY - 0.85 ||
       (touch.along < 0.25 && deckAbove < 1.15)
     );
@@ -485,7 +488,7 @@ export class WaterBody {
           const pull = -deck.beside * Math.min(1, dt * 5.5);
           const px = this.x + rx * pull;
           const pz = this.z + rz * pull;
-          if (world.free(px, pz)) {
+          if (world.free(px, pz) || world.contact?.(px, pz)) {
             this.x = px;
             this.z = pz;
           }
@@ -506,6 +509,16 @@ export class WaterBody {
         }
         return;
       }
+    }
+
+    if (!world.free(this.x, this.z)) {
+      this.onDeck = null;
+      this.slidePoints = 0;
+      this.boardTurn.reset();
+      this.mode = "crash";
+      this.crashTime = 1.1;
+      this.events.push({ type: "bail", why: "Land" });
+      return;
     }
 
     const slope = (): number => Math.atan2(world.height(this.x + fx * 1.4, this.z + fz * 1.4) - world.height(this.x - fx * 1.4, this.z - fz * 1.4), 2.8);

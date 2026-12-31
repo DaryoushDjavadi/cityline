@@ -142,6 +142,7 @@ export type ToolId =
   | `skate_${SkateKind}`
   | `reef_${number}`
   | "wake_route"
+  | "wake_custom_rail"
   | `wake_${WakeKind}`
   | "seaworld"
   | "pier"

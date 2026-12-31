@@ -18,7 +18,7 @@ import * as THREE from "three";
 import type { OutsideVisibility } from "./replayModels.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
-import { isKicker, WAKE_SHAPES, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
+import { isKicker, WAKE_SHAPES, waterAround, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { buildBinding, buildLifeVest } from "../render/riderGear.ts";
 import { RiderAnimator } from "../render/riderRig.ts";
@@ -1189,7 +1189,7 @@ export class WakeboardRide {
     const waterY = WAKE_WATER_Y + wake.height + swell - sink;
     // Coming from the side the deck is a wall: only what is hardly higher than the board carries it
     const deckY = touch ? WAKE_WATER_Y + touch.height : -99;
-    const carried = touch !== null && deckY > waterY - 0.05 && (this.onDeck === touch.obstacle || this.riderY > deckY - 0.55);
+    const carried = touch !== null && deckY > waterY - 0.05 && (this.onDeck === touch.obstacle || (this.onDeck !== null && Math.abs(this.riderY - deckY) < 1.1) || this.riderY > deckY - 0.55);
     const surfaceY = carried ? deckY : waterY;
     if (touch && !carried && !this.airborne) {
       // Nudged off the side
@@ -1242,6 +1242,11 @@ export class WakeboardRide {
       // Down the steep side the board drops free
       this.fly(0, 0, false);
       this.waveJump = true;
+    } else if (!this.airborne && !this.wipedOut && !waterAround(host.city, this.riderX, this.riderZ, 0.5)) {
+      this.wipedOut = true;
+      this.wipeoutTimer = 1.7;
+      this.chain.reset();
+      this.showCallout("LAND! WIPEOUT!");
     } else if (!this.airborne && !this.wipedOut) {
       this.riderY = surfaceY;
       this.loadTimer = Math.max(0, this.loadTimer - clampedDt);

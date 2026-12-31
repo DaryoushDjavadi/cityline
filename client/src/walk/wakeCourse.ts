@@ -87,7 +87,8 @@ export function wakeContact(list: readonly WakeObstacle[], x: number, z: number)
     const along = (dx * fx + dz * fz) / size.length + 0.5;
     const beside = -dx * fz + dz * fx;
     if (along < 0 || along > 1 || Math.abs(beside) > size.width / 2) continue;
-    return { obstacle: o, height: deckHeight(o.kind, along) + WAKE_REST, along, beside };
+    const base = o.y !== undefined ? o.y - WAKE_WATER_Y : 0;
+    return { obstacle: o, height: base + deckHeight(o.kind, along) + WAKE_REST, along, beside };
   }
   return null;
 }
@@ -206,7 +207,7 @@ export class WakeCourse {
   private readonly dummy = new THREE.Object3D();
   private time = 0;
 
-  constructor(readonly obstacles: readonly WakeObstacle[]) {
+  constructor(readonly obstacles: readonly WakeObstacle[], private readonly extraContact?: (x: number, z: number) => WakeContact | null) {
     const kinds = new Map<string, WakeObstacle[]>();
     for (const o of obstacles) {
       const k = `${o.kind}:${o.side}:${o.y === undefined ? "w" : "l"}`;
@@ -236,9 +237,11 @@ export class WakeCourse {
 
   contact(x: number, z: number): WakeContact | null {
     const hit = wakeContact(this.obstacles, x, z);
-    if (!hit) return null;
-    const item = this.items.find((entry) => entry.o === hit.obstacle)!;
-    return item.down > 0.3 ? null : hit;
+    if (hit) {
+      const item = this.items.find((entry) => entry.o === hit.obstacle)!;
+      if (item.down <= 0.3) return hit;
+    }
+    return this.extraContact?.(x, z) ?? null;
   }
 
   /** Next obstacle in front of the rider, with its distance. */

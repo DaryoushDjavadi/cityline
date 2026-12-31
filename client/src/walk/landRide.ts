@@ -564,9 +564,13 @@ export class LandRide {
   }
 
   private flick(x: number, y: number): void {
+    if (x === 0 && y === 0) {
+      this.board.reset();
+      return;
+    }
     const pop = this.board.move(x, y, performance.now() / 1000);
     // A push straight to a side kicks the frame round, it is no hop
-    if (!pop || Math.abs(x) > Math.abs(y) * 1.2 || !this.world) return;
+    if (!pop || Math.abs(x) > Math.abs(y) * 1.4 || !this.world) return;
     this.body.pop(pop.power, this.world);
   }
 
@@ -751,7 +755,7 @@ export class LandRide {
       <div class="sk-pads">
         <div class="sk-stick" data-r="stick" aria-label="Lenken und Gas"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>
         <div class="sk-right">
-          <div class="sk-holds">${kind === "bmx" ? `<button type="button" class="sk-hold" data-tap="hop">Hop</button>` : ""}<button type="button" class="sk-hold" data-a="horn">${kind === "bmx" ? "Klingel" : this.opts!.duty !== undefined ? "Sirene" : "Hupe"}</button></div>
+          <div class="sk-holds"><button type="button" class="sk-hold" data-a="horn">${kind === "bmx" ? "Klingel" : this.opts!.duty !== undefined ? "Sirene" : "Hupe"}</button></div>
           ${kind === "bmx" ? `<div class="sk-stick sk-tricks" data-r="stickR" aria-label="Gewicht: nach unten ziehen und hochschnippen springt, in der Luft zur Seite Tailwhip, nach vorn Barspin"><i></i><span class="t">Barspin</span><span class="l">Whip</span><span class="r">Whip</span><span class="b">Zurück</span></div>` : `
           ${car ? "" : `<button type="button" class="sk-hold" data-h="grab">Grab</button>`}
           <button type="button" class="sk-hold wr-jump" data-h="jump"><i data-r="load"></i><span>${word}</span></button>`}
@@ -775,10 +779,6 @@ export class LandRide {
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(true); });
       for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(end, () => set(false));
     }
-    hud.querySelector('[data-tap="hop"]')?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      if (this.world) this.body.pop(0.75, this.world);
-    });
     this.stick = new PadStick(this.el.stick!, () => {});
     this.right = this.el.stickR ? new PadStick(this.el.stickR, () => this.flick(this.right?.x ?? 0, this.right?.y ?? 0)) : null;
     hud.addEventListener("contextmenu", (e) => e.preventDefault());

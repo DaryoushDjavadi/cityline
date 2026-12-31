@@ -8,6 +8,7 @@ import { cellIndex, inBounds, worldToCell } from "./grid.ts";
 import { isRail } from "./monorail.ts";
 import { ServiceKind, type CityState } from "./types.ts";
 import { edgeMaterial, isPierStreet, isWakeStreet, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
+import { customRailBoxHeight, customRailSkateLines, sampleCustomRail } from "./customRails.ts";
 import { nearWaveBeach } from "./pier.ts";
 
 /** Corners, middles of the sides and the centre of a piece in the world. */
@@ -91,6 +92,8 @@ export function streetTop(city: CityState, x: number, z: number): number {
     const dz = z - piece.z;
     top = Math.max(top, shapeHeight(piece.k, dx * cos - dz * sin, dx * sin + dz * cos));
   }
+  const rails = city.progress?.customRails;
+  if (rails && rails.length > 0) top = Math.max(top, customRailBoxHeight(rails, x, z));
   return top;
 }
 
@@ -106,6 +109,9 @@ export function streetLines(city: CityState, ground: (x: number, z: number) => n
       out.push({ ax: a.x, ay: ground(a.x, a.z) + y1, az: a.z, bx: b.x, by: ground(b.x, b.z) + y2, bz: b.z, ...edgeMaterial(piece.k) });
     }
   }
+  for (const rail of city.progress?.customRails ?? []) {
+    out.push(...customRailSkateLines(rail, ground));
+  }
   return out;
 }
 
@@ -119,6 +125,8 @@ export function wakeStreetTop(city: CityState, x: number, z: number): number {
     const dz = z - piece.z;
     top = Math.max(top, shapeHeight(piece.k, dx * cos - dz * sin, dx * sin + dz * cos));
   }
+  const rails = city.progress?.customRails;
+  if (rails && rails.length > 0 && !onWater(city, x, z)) top = Math.max(top, customRailBoxHeight(rails, x, z));
   return top;
 }
 
@@ -150,6 +158,20 @@ export function wakeStreetGrinds(city: CityState): { x: number; y: number; z: nu
       const ground = sampleLiveTerrainHeight(city, mx, mz);
       out.push({ x: mx, y: ground + (y1 + y2) / 2, z: mz, yaw: Math.atan2(b.x - a.x, b.z - a.z), len, rise: (y2 - y1) / len, id: -(index * 40 + n + 1) });
     });
+  });
+  (city.progress?.customRails ?? []).forEach((rail, rIndex) => {
+    const pts = sampleCustomRail(rail);
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.z + b.z) / 2;
+      if (onWater(city, mx, mz)) continue;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 0.2) continue;
+      const ground = sampleLiveTerrainHeight(city, mx, mz);
+      out.push({ x: mx, y: ground + (a.h + b.h) / 2, z: mz, yaw: Math.atan2(b.x - a.x, b.z - a.z), len, rise: (b.h - a.h) / len, id: -(10000 + rIndex * 80 + i + 1) });
+    }
   });
   return out;
 }
