@@ -39,6 +39,49 @@ function painted(parts: Part[], model: number, paint: number | null): Part[] {
   return paint === null ? parts : parts.map((part) => (PAINTED[model]!.includes(part.color) ? { ...part, color: paint } : part));
 }
 
+/** Open pass-through mid station (no return wheel blocking chairs): Modellbau timber/steel/glass shelter per lift model. */
+export function midStationParts(model: number): Part[] {
+  const parts: Part[] = [
+    box(0, -1.4, 0, 7.2, 3.0, 6.4, STYLE.stone),
+    box(0, 0.16, 0, 7.4, 0.18, 6.6, STYLE.wood),
+    box(0, STATION_ROPE + 0.32, -1.6, ROPE_SIDE * 2 + 1.8, 0.24, 0.28, STEEL),
+    box(0, STATION_ROPE + 0.32, 1.6, ROPE_SIDE * 2 + 1.8, 0.24, 0.28, STEEL),
+  ];
+  for (const side of [-1, 1]) {
+    const sx = side * ROPE_SIDE;
+    parts.push(
+      box(sx, STATION_ROPE + 0.08, 0, 0.18, 0.22, 3.6, STEEL),
+      cyl(sx, STATION_ROPE - 0.04, -1.2, 0.26, 0.12, PLUM),
+      cyl(sx, STATION_ROPE - 0.04, 1.2, 0.26, 0.12, PLUM),
+    );
+  }
+  if (model === 0) {
+    const wood = STYLE.wood;
+    const dark = 0x6d4128;
+    for (const x of [-3.1, 3.1]) for (const z of [-2.4, 2.4]) parts.push(box(x, 2.0, z, 0.32, 4.0, 0.32, dark));
+    parts.push(
+      box(-1.8, 4.35, 0, 3.9, 0.18, 5.6, STYLE.brick, { rz: 0.22 }),
+      box(1.8, 4.35, 0, 3.9, 0.18, 5.6, STYLE.brick, { rz: -0.22 }),
+      box(-3.1, 1.0, 0, 0.18, 1.5, 4.6, wood),
+    );
+  } else if (model === 1) {
+    for (const x of [-3.2, 3.2]) for (const z of [-2.3, 2.3]) parts.push(box(x, 2.1, z, 0.28, 4.2, 0.28, STEEL));
+    parts.push(
+      box(0, 4.35, 0, 7.6, 0.28, 5.6, PLUM),
+      box(0, 4.52, 0, 7.8, 0.16, 5.8, ORANGE),
+      box(-3.2, 1.1, 0, 0.18, 1.6, 4.4, STYLE.cream),
+    );
+  } else {
+    for (const x of [-3.3, 3.3]) for (const z of [-2.5, 2.5]) parts.push(box(x, 2.2, z, 0.3, 4.4, 0.3, STEEL));
+    parts.push(
+      box(0, 4.55, 0, 7.8, 0.32, 6.0, STYLE.cream),
+      box(0, 4.74, 0, 8.0, 0.18, 6.2, STYLE.brick),
+      box(-3.3, 1.2, 0, 0.2, 1.8, 4.8, STYLE.glass),
+    );
+  }
+  return parts;
+}
+
 /** Station seen from its own spot: +z looks along the rope to the other station, the wheel turns around z = 0. */
 export function stationParts(model: number, summit: boolean): Part[] {
   // Deep foundation: the downhill side of a summit is far below the deck
@@ -502,7 +545,7 @@ export class RopeLine {
     add(painted(stationParts(model, false), model, paint), valley.x, valley.y, valley.z, this.valleyYaw);
     add(painted(stationParts(model, true), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
     for (const stop of this.stops.slice(1, -1)) {
-      if (stop.kind === 1) add(painted(stationParts(model, false), model, paint), stop.x, stop.ground, stop.z, stop.yaw);
+      if (stop.kind === 1) add(painted(midStationParts(model), model, paint), stop.x, stop.ground, stop.z, stop.yaw);
       else add(towerParts(model, stop.y - stop.ground), stop.x, stop.ground, stop.z, stop.yaw);
     }
     const from = new THREE.Vector3();

@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.12",
+    at: "31. Dez 2026, 01:02 Uhr",
+    title: "Zwischenstationen, Lift-Einnahmen & Pisten-Menü",
+    items: [
+      "Zwischenstationen: Offenes Durchfahrts-3D-Modell für alle 3 Liftmodelle; Klick/Ein- & Ausstieg direkt an Zwischenstationen.",
+      "Lift-Einnahmen & Beliebtheit: Mehr Pisten (bis 4), Länge/Höhenmeter, Zwischenstationen & Flutlicht steigern die Einnahmen; Lift-Inspektor zeigt €/Monat & „Beliebtester Lift“.",
+      "Pisten-Menü: Tipp auf eine Skipiste zeigt Name, Schwierigkeit, Länge, Höhenmeter & Lift – Piste und Lift direkt dort umbenennbar.",
+    ],
+  },
+  {
     version: "0.303.11",
     at: "31. Dez 2026, 00:52 Uhr",
     title: "Lift-Routen-Editor, tiefere Pisten & Schneekanonen",

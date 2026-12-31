@@ -1236,6 +1236,13 @@ function carryOut(city: CityState, command: Command): ApplyResult {
       if (command.name) span.name = command.name;
       else delete span.name;
     }
+    if (command.runIndex !== undefined && command.runName !== undefined) {
+      const names = Array.isArray(span.runNames) ? [...span.runNames] : [];
+      while (names.length <= command.runIndex) names.push(null);
+      names[command.runIndex] = command.runName || null;
+      if (names.some((n) => n)) span.runNames = names;
+      else delete span.runNames;
+    }
     if (command.color !== undefined) {
       if (command.color > 0) span.color = command.color;
       else delete span.color;

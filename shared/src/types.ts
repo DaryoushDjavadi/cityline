@@ -312,7 +312,7 @@ export type Command =
   | { type: "rotate"; index: number; rot?: number }
   /** Buy the next stage of floodlight for the run of this lift. */
   | { type: "liftLight"; index: number }
-  | { type: "liftStyle"; index: number; name?: string; color?: number }
+  | { type: "liftStyle"; index: number; name?: string; color?: number; runIndex?: number; runName?: string }
   | { type: "liftEdit"; index: number; summitCell: number; nodes?: number[] | null }
   | { type: "piste"; index: number; points: number[] | null; run?: number }
   | { type: "funpark"; index: number; tune: FunparkTune | null }

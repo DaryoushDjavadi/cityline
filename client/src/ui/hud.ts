@@ -366,6 +366,7 @@ export interface InspectView {
   /** 0.204: Political distribution & Rathaus demands. */
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
+  pisteInfo?: { liftCell: number; runIndex: number; pisteName: string; liftName: string };
   skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
@@ -448,7 +449,8 @@ export interface HudControls {
   onLiftLight?: (cell: number) => void;
   onShapeRun?: (cell: number, run?: number) => void;
   onEditLift?: (cell: number) => void;
-  onLiftStyle?: (cell: number, style: { name?: string; color?: number }) => void;
+  onLiftStyle?: (cell: number, style: { name?: string; color?: number; runIndex?: number; runName?: string }) => void;
+  onOpenLift?: (cell: number) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
   onAllSnowCannons?: (mode: SnowCannonMode) => void;
   onRetailPrice?: (tier: PriceTier) => void;
@@ -2315,6 +2317,7 @@ export function createHud(events: HudControls): Hud {
         harborSea: view.harborSea ?? null,
         retailPrice: view.retailPrice ?? null,
         cityPolitics: view.cityPolitics ?? null,
+        pisteInfo: view.pisteInfo ?? null,
         skiResort: view.skiResort ? { ...view.skiResort, style: undefined } : null,
         snowCannon: view.snowCannon ?? null,
         funpark: view.funpark ?? null,
@@ -2425,6 +2428,49 @@ export function createHud(events: HudControls): Hud {
           }
           if (sr.light) logiNodes.push(liftLightPanel(sr.light, () => events.onLiftLight?.(sr.cell)));
           if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));
+        }
+        if (view.pisteInfo) {
+          const pi = view.pisteInfo;
+          const box = document.createElement("div");
+          box.className = "sk-park";
+          const mkRename = (label: string, val: string, onSave: (v: string) => void) => {
+            const wrap = document.createElement("div");
+            wrap.style.cssText = "display:flex;gap:6px;align-items:center;margin:4px 0;";
+            const inp = document.createElement("input");
+            inp.type = "text";
+            inp.maxLength = label === "Liftname" ? 20 : 28;
+            inp.value = val;
+            inp.placeholder = label;
+            inp.setAttribute("aria-label", label);
+            inp.title = label;
+            inp.style.cssText = "flex:1;min-width:0;padding:5px 8px;border-radius:8px;border:1px solid rgba(40,44,52,.22);background:#fffaf0;color:#222;font:inherit;font-size:13px;";
+            const ok = document.createElement("button");
+            ok.type = "button";
+            ok.className = "fp-snap";
+            ok.textContent = "Umbenennen";
+            ok.addEventListener("click", () => onSave(inp.value.trim()));
+            wrap.append(inp, ok);
+            return wrap;
+          };
+          box.append(
+            mkRename("Pistenname", pi.pisteName, (v) => events.onLiftStyle?.(pi.liftCell, { runIndex: pi.runIndex, runName: v })),
+            mkRename("Liftname", pi.liftName, (v) => events.onLiftStyle?.(pi.liftCell, { name: v })),
+          );
+          const acts = document.createElement("div");
+          acts.className = "lift-runs";
+          const addBtn = (text: string, fn: () => void) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "fp-snap";
+            b.textContent = text;
+            b.addEventListener("click", fn);
+            acts.append(b);
+          };
+          addBtn("Piste fahren", () => events.onStartSnowboarding?.(pi.liftCell, false, pi.runIndex));
+          addBtn("Piste formen", () => events.onShapeRun?.(pi.liftCell, pi.runIndex));
+          addBtn("Lift öffnen", () => events.onOpenLift?.(pi.liftCell));
+          box.append(acts);
+          logiNodes.push(box);
         }
         if (view.snowCannon) {
           const own = view.snowCannon;
