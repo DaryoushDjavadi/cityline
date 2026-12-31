@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.22", shot: "pier", title: "Pier am Wellenstrand & Caveman", text: "Zieh am Wellenstrand deinen eigenen Pier ins Meer – mit Riesenrad, Ständen und Anglern. Nimm zu Fuß dein Surfbrett unter den Arm (B) und spring mit C oder übers Geländer als Caveman direkt auf dem Brett in die Welle!" },
   { version: "0.303.21", shot: "wake-hindernisse", title: "Wakeboard-Hindernisse frei setzen", text: "Setze Kicker, Slider, Rails und Tische einzeln aufs Wasser oder an Land. Verschieben, drehen und entfernen geht wie bei den Skate-Teilen." },
   { version: "0.303.20", shot: "zeitlupe-kamera", title: "Kamera in der Zeitlupe", text: "In der Zeitlupe und in der Wiederholung drehst und zoomst du die Kamera frei. Danach bleibt sie, bis du sie zurücksetzt." },
   { version: "0.303.18", shot: "sommer-schnee", title: "Schnee nach Jahreszeit und Höhe", text: "Im Sommer werden die Täler grün, hoch oben bleiben Gletscher verschneit. Lift- und Pisten-Menü zeigen, wie viel Schnee vor Ort liegt." },
