@@ -13,6 +13,7 @@ import { cleanCouples, type Couple } from "./couples.ts";
 import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cleanCalls, type CallBoard } from "./callState.ts";
+import { cleanFishing, type FishingState } from "./fishing.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cleanReefs, type ReefPick } from "./reefs.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
@@ -180,6 +181,8 @@ export interface CityProgress {
   fests?: Fest[];
   /** Fires, injured people and thieves (calls.ts). */
   calls?: CallBoard;
+  /** Player fishing: unlocked baits and catch records (fishing.ts). Missing on old saves. */
+  fishing?: FishingState;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
   skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number; nodes?: number[]; runNames?: (string | null)[] }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
@@ -344,6 +347,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.customRails?.length ? { customRails: cleanCustomRails(p.customRails) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
     ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),
+    ...(p.fishing ? (() => { const fishing = cleanFishing(p.fishing); return fishing ? { fishing } : {}; })() : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };

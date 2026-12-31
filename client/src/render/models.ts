@@ -6,6 +6,7 @@ import { styleParts } from "./modelStyle.ts";
 import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
+import { tackleShopParts } from "./tackleShopParts.ts";
 import { baseKey, buildingVariants, designKey, lookedParts, lookKey, madeWhenSeen, variantKey } from "./buildingVariants.ts";
 import { OWN_HOME_KEYS, ownHomeModels } from "./ownHomeModels.ts";
 
@@ -683,6 +684,7 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   skiLift: { height: 6.2, parts: skiLiftParts() },
   skiLodge: { height: 7.4, parts: skiLodgeParts() },
   skiRental: { height: 6.4, parts: skiRentalParts() },
+  tackleShop: { height: 6.2, parts: tackleShopParts() },
   snowCannon: { height: 3.4, parts: snowCannonParts() },
   fpKicker: { height: 2.8, parts: fpKickerParts() },
   fpRail: { height: 2.2, parts: fpRailParts() },
@@ -2456,6 +2458,7 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.SkiLift) return { key: "skiLift", height: CATALOG.skiLift.height };
   if (kind === ServiceKind.SkiLodge) return { key: "skiLodge", height: CATALOG.skiLodge.height };
   if (kind === ServiceKind.SkiRental) return { key: "skiRental", height: CATALOG.skiRental.height };
+  if (kind === ServiceKind.TackleShop) return { key: "tackleShop", height: CATALOG.tackleShop.height };
   if (kind === ServiceKind.SnowCannon) return { key: "snowCannon", height: CATALOG.snowCannon.height };
   if (kind === ServiceKind.FunparkKicker) return { key: "fpKicker", height: CATALOG.fpKicker.height };
   if (kind === ServiceKind.FunparkRail) return { key: "fpRail", height: CATALOG.fpRail.height };

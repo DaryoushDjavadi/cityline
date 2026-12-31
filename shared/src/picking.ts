@@ -125,6 +125,7 @@ export function cityBuildingHeight(city: CityState, index: number): number {
     case ServiceKind.SkiLift: return 6.2;
     case ServiceKind.SkiLodge: return 5.8;
     case ServiceKind.SkiRental: return 4.5;
+    case ServiceKind.TackleShop: return 5.2;
     case ServiceKind.SnowCannon: return 3.4;
     case ServiceKind.FunparkKicker: return 2.8;
     case ServiceKind.FunparkRail: return 2.2;

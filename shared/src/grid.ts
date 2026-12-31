@@ -67,6 +67,7 @@ export const COST = {
   decoOrchard: 350,
   decoPitch: 700,
   decoPingpong: 500,
+  tackleShop: 480,
 } as const;
 
 export const DIRS = [

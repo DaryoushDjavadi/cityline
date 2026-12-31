@@ -92,3 +92,5 @@ export * from "./looks.ts";
 export * from "./tags.ts";
 export * from "./art.ts";
 export * from "./supplyPath.ts";
+export * from "./fishing.ts";
+export * from "./fishingSpot.ts";
