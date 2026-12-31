@@ -353,6 +353,9 @@ import {
   ensureMoneytownSlot,
   listCitySlots,
   validateSkiLiftSpan,
+  planRun,
+  skiSpanRoute,
+  legacyRunPoints,
   validateSkiLiftRoute,
   liftEditCost,
   liftModelOf,
@@ -1531,6 +1534,8 @@ export class Game {
   private skiLiftFirstCell: number | null = null;
   /** 0.222: both stations of the lift being placed; each can be moved until it is built. */
   private liftPair: { valley: number; summit: number } | null = null;
+  /** New lift waiting for its piste draft to be shaped before it is built. */
+  private liftPisteDraft: { valley: number; summit: number; model: number } | null = null;
   /** The station that a tap or drag moves. */
   private liftEnd: "valley" | "summit" = "valley";
   /** A station under the finger; dx/dy: from the finger to the station's foot, in pixels. */
@@ -4164,6 +4169,133 @@ export class Game {
     else this.skateBuilder.rebase(skatePieces(this.city, cell), skateExt(this.city, cell));
   }
 
+  private showLiftDraftBar(): void {
+    const draft = this.liftPisteDraft;
+    if (!draft) return;
+    if (!this.cityConfirmBar) {
+      this.cityConfirmBar = mountBuildConfirmBar(document.body, {
+        id: "city-confirm",
+        theme: "city",
+        onConfirm: () => this.commitCityConfirm(),
+        onCancel: () => this.cancelCityConfirm(),
+        onRotate: () => this.rotateCityPreview(),
+      });
+    }
+    const cost = LIFT_MODELS[draft.model]!.cost;
+    this.cityConfirmBar.update({
+      ok: this.city.funds >= cost,
+      size: "Piste",
+      name: "Sessellift mit Piste",
+      confirmLabel: `Bauen · ${cost.toLocaleString("de-DE")} €`,
+      line: "Piste formen, dann bauen. Rechtsklick oder Esc bricht ab.",
+      tone: this.city.funds >= cost ? "good" : "bad",
+      canRotate: false,
+    });
+  }
+
+  /** Show the automatic piste of a lift that is not built yet, so it can be shaped before "Bauen". */
+  private openLiftPisteDraft(valley: number, summit: number, model: number): void {
+    const route = skiSpanRoute(this.city, valley, summit);
+    const points = planRun(this.city, route) ?? legacyRunPoints(this.city, route);
+    this.liftPisteDraft = { valley, summit, model };
+    this.cityConfirmBar?.hide();
+    const { summit: top, valley: low, upYaw } = route;
+    this.runBuilder.open(points, {
+      draft: false,
+      pendingLift: true,
+      land: (x, z) => {
+        const at = worldToCell(this.city, x, z);
+        if (!at) return false;
+        const i = cellIndex(this.city, at.x, at.y);
+        return !isWater(this.city, i) && !isRoad(this.city, i) && this.city.levels[i] === 0;
+      },
+      build: () => false,
+      remove: null,
+      canvas: this.canvas,
+      pick: (clientX, clientY) => this.pickWorldPoint(clientX, clientY),
+      follow: (pts, i, clientX, clientY) => {
+        const spot = this.pickWorldPoint(clientX, clientY);
+        if (!spot) return null;
+        void pts; void i;
+        return spot;
+      },
+      smooth: (pts) => runIsSmooth(pts),
+      screen: (pts) => {
+        const count = pts.length / 3;
+        const { camera } = this.camera;
+        camera.updateMatrixWorld();
+        const rect = this.canvas.getBoundingClientRect();
+        const onScreen = (x: number, y: number, z: number) => {
+          const v = new THREE.Vector3(x, y, z).project(camera);
+          return v.z > 1 ? null : { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - v.y * 0.5) * rect.height };
+        };
+        const knobs = Array.from({ length: count }, (_, i) => onScreen(pts[i * 3]!, sampleLiveTerrainHeight(this.city, pts[i * 3]!, pts[i * 3 + 1]!) + pts[i * 3 + 2]! + 0.6, pts[i * 3 + 1]!));
+        const path = runPath(pts);
+        const line = Array.from(path.x, (x, k) => {
+          const z = path.z[k]!;
+          const at = onScreen(x, sampleLiveTerrainHeight(this.city, x, z) + 0.6, z);
+          return at && { ...at, after: Math.min(count - 2, Math.floor((k / Math.max(1, path.x.length - 1)) * (count - 1))) };
+        });
+        const far = camera.position.distanceTo(new THREE.Vector3((top.x + low.x) / 2, (top.y + low.y) / 2, (top.z + low.z) / 2));
+        return { knobs, line, metre: this.canvas.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(10, far)) };
+      },
+      show: (pts, chosen) => this.view.runEdit.show(this.city, pts, chosen, pts, this.camera.camera, this.canvas.clientHeight),
+      save: (pts) => pts ?? points,
+      hold: (end, x, z) => {
+        const at = end === "start" ? top : low;
+        const d = Math.hypot(x - at.x, z - at.z);
+        const k = d > RUN_LEASH ? RUN_LEASH / d : 1;
+        return { x: at.x + (x - at.x) * k, z: at.z + (z - at.z) * k };
+      },
+      measure: () => runFacts(this.city, route),
+      ride: () => undefined,
+      close: () => {
+        this.liftPisteDraft = null;
+        this.cityConfirmBar?.hide();
+        if (this.liftPair) this.renderCityConfirmBar();
+        else this.view.setSkiLiftPreview(this.city, null, null, true);
+      },
+      lifts: [],
+      at: 0,
+      go: () => undefined,
+      other: () => -1,
+    });
+    this.view.setSkiLiftPreview(this.city, valley, summit, true, model, null);
+    this.showLiftDraftBar();
+    if (this.cityConfirmBar) {
+      const low = document.querySelector<HTMLElement>(".run-build[data-pending-lift] .sk-build-low");
+      if (low) this.cityConfirmBar.element.style.bottom = Math.max(12, Math.round(window.innerHeight - low.getBoundingClientRect().top + 10)) + "px";
+    }
+    const corners = Array.from({ length: points.length / 3 }, (_, i) => new THREE.Vector3(points[i * 3]!, sampleLiveTerrainHeight(this.city, points[i * 3]!, points[i * 3 + 1]!), points[i * 3 + 1]!));
+    this.camera.azimuth = upYaw + Math.PI;
+    const portrait = window.innerWidth < window.innerHeight;
+    this.camera.polar = portrait ? 0.42 : 0.65;
+    const bar = this.cityConfirmBar?.element.getBoundingClientRect();
+    const bottom = bar && bar.height > 0 ? 1 - (2 * (bar.top - 28)) / window.innerHeight : 0.2;
+    this.camera.frame(corners, { left: -0.72, right: 0.72, bottom, top: portrait ? 0.76 : 0.8 }, 90, this.camera.polar, true);
+  }
+
+  private buildLiftWithDraftPiste(): void {
+    const draft = this.liftPisteDraft;
+    if (!draft) return;
+    const problem = this.skiLiftProblem(draft.valley, draft.summit);
+    if (problem) {
+      playSfx("reject");
+      this.flash(problem);
+      return;
+    }
+    const points = this.runBuilder.current();
+    this.liftPisteDraft = null;
+    this.runBuilder.close(false);
+    this.liftPair = null;
+    this.cityPlacement.cancel();
+    this.cityConfirmBar?.hide();
+    this.view.setSkiLiftPreview(this.city, null, null, true);
+    const res = this.applyLocal({ type: "service", index: draft.valley, kind: ServiceKind.SkiLift, summitCell: draft.summit, ...(draft.model > 0 ? { liftModel: draft.model } : {}) });
+    if (res.ok && points.length >= 6) this.applyLocal({ type: "piste", index: draft.valley, points });
+    this.cancelStroke(false);
+  }
+
   /** Editor for the run of one lift: points on the slope, seen from the valley. */
   private editLift(cell: number): void {
     const entry = this.city.progress?.skiLifts?.[cell];
@@ -4194,12 +4326,14 @@ export class Game {
       return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
     };
     this.hud.hideInspect();
+    let valleyNow = cell;
     this.liftBuilder.open(
-      { summitCell: entry.summitCell, nodes: existingNodes },
+      { summitCell: entry.summitCell, valleyCell: cell, nodes: existingNodes },
       seededAuto,
       {
         canvas: this.canvas,
         liftName: entry.name || model.name,
+        valleyCell: cell,
         valley,
         cellWorld: (c) => {
           const cc = cellCoords(this.city, c);
@@ -4216,9 +4350,11 @@ export class Game {
           this.camera.camera.updateMatrixWorld();
           const sw = cellCoords(this.city, draft.summitCell);
           const sWorld = cellToWorld(this.city, sw.x, sw.y);
+          const vw = cellCoords(this.city, draft.valleyCell ?? cell);
+          const vWorld = cellToWorld(this.city, vw.x, vw.y);
           const list = draft.nodes ?? seededAuto;
           return [
-            onScreen(valley.x, valley.z),
+            onScreen(vWorld.x, vWorld.z),
             ...list.map((n) => onScreen(n.x, n.z)),
             onScreen(sWorld.x, sWorld.z),
           ];
@@ -4228,17 +4364,29 @@ export class Game {
             this.view.setSkiLiftPreview(this.city, null, null, true);
             return;
           }
-          this.view.setSkiLiftPreview(this.city, cell, draft.summitCell, valid, model.id, "summit", toFlat(draft.nodes));
+          valleyNow = draft.valleyCell ?? cell;
+          this.view.setSkiLiftPreview(this.city, valleyNow, draft.summitCell, valid, model.id, "summit", toFlat(draft.nodes));
         },
         validate: (draft) => {
           const flat = toFlat(draft.nodes);
-          const v = validateSkiLiftRoute(this.city, cell, draft.summitCell, flat, cell);
-          const cost = v.ok ? liftEditCost(this.city, cell, draft.summitCell, flat) : 0;
-          return { ok: v.ok, reason: v.reason, span: v.span, gain: v.gain, cost };
+          const valleyAt = draft.valleyCell ?? cell;
+          const v = validateSkiLiftRoute(this.city, valleyAt, draft.summitCell, flat, cell);
+          let reason = v.reason;
+          let ok = v.ok;
+          if (ok && valleyAt !== cell) {
+            const free = isSkiLiftStationFree(this.city, valleyAt) || valleyAt === entry.summitCell;
+            if (!free) {
+              ok = false;
+              reason = "Talstation braucht ein freies Landfeld.";
+            }
+          }
+          const cost = ok ? liftEditCost(this.city, cell, draft.summitCell, flat, valleyAt) : 0;
+          return { ok, reason, span: v.span, gain: v.gain, cost };
         },
         save: (draft) => {
           const flat = toFlat(draft.nodes);
-          const res = this.applyLocal({ type: "liftEdit", index: cell, summitCell: draft.summitCell, nodes: flat });
+          const valleyAt = draft.valleyCell ?? cell;
+          const res = this.applyLocal({ type: "liftEdit", index: cell, summitCell: draft.summitCell, nodes: flat, ...(valleyAt !== cell ? { valleyCell: valleyAt } : {}) });
           if (!res.ok) {
             if (res.reason) this.flash(res.reason);
             return false;
@@ -4248,7 +4396,8 @@ export class Game {
         },
         close: () => {
           this.view.setSkiLiftPreview(this.city, null, null, true);
-          this.showCell(cellCoords(this.city, cell));
+          const shown = this.city.services[valleyNow] === ServiceKind.SkiLift ? valleyNow : cell;
+          this.showCell(cellCoords(this.city, shown));
         },
         flash: (msg) => this.flash(msg),
       },
@@ -7523,6 +7672,10 @@ export class Game {
   }
 
   private cancelCityConfirm(): void {
+    if (this.liftPisteDraft) {
+      this.runBuilder.close();
+      return;
+    }
     if (this.tool === "ski_lift" && (this.skiLiftFirstCell !== null || this.liftPair)) {
       this.skiLiftFirstCell = null;
       this.liftPair = null;
@@ -7544,6 +7697,10 @@ export class Game {
     if (!anchor) return;
     const idx = cellIndex(this.city, anchor.x, anchor.y);
 
+    if (this.liftPisteDraft) {
+      this.buildLiftWithDraftPiste();
+      return;
+    }
     if (this.tool === "ski_lift") {
       const pair = this.liftPair;
       const problem = pair ? this.skiLiftProblem(pair.valley, pair.summit) : "Tippe zuerst auf den Berg oder ins Tal.";
@@ -7552,12 +7709,7 @@ export class Game {
         this.flash(problem!);
         return;
       }
-      this.liftPair = null;
-      this.cityPlacement.cancel();
-      this.cityConfirmBar?.hide();
-      this.view.setSkiLiftPreview(this.city, null, null, true);
-      this.applyLocal({ type: "service", index: pair.valley, kind: ServiceKind.SkiLift, summitCell: pair.summit, ...(this.liftModel > 0 ? { liftModel: this.liftModel } : {}) });
-      this.cancelStroke(false);
+      this.openLiftPisteDraft(pair.valley, pair.summit, this.liftModel);
       return;
     }
 
@@ -7574,6 +7726,10 @@ export class Game {
   }
 
   private renderCityConfirmBar(): void {
+    if (this.liftPisteDraft) {
+      this.showLiftDraftBar();
+      return;
+    }
     this.coachNow();
     const anchor = this.cityPlacement.anchor;
     if (!anchor || !isCityConfirmTool(this.tool)) {

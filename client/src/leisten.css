@@ -2030,3 +2030,21 @@ body:is(.skate-mode, .wakeboard-mode, .surf-mode, .pitbike-mode, .snowboard-acti
 #walk-hud-city .walk-bar button { position: relative; inset: auto; }
 #walk-hud-city .walk-bar kbd { position: absolute; right: -3px; bottom: -5px; min-width: 20px; height: 20px; padding: 0 3px; box-sizing: border-box; border-radius: 6px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 14px/20px var(--cl-text); text-align: center; }
 @media (pointer: coarse) { #walk-hud-city .walk-bar kbd { display: none; } }
+
+/* Neuer Lift: Bauen-Leiste direkt über den Pistenwerkzeugen */
+.build-confirm-bar.bcb--city.bcb--piste-draft { left: auto; right: max(16px, env(safe-area-inset-right)); transform: none; z-index: 70; }
+.run-build[data-pending-lift] .sk-build-top[hidden] { display: none; }
+.run-build[data-pending-lift] .sk-build-low { gap: 6px; }
+@media (max-width: 760px) {
+  .build-confirm-bar.bcb--city.bcb--piste-draft { left: 12px; right: 12px; width: auto; padding: 8px; gap: 6px; flex-wrap: nowrap; box-sizing: border-box; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-info { flex: 1 1 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-size { display: none; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-line:not(.bad) { display: none; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-name { font-size: 14px; line-height: 1.2; white-space: normal; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-cancel { width: 44px; min-width: 44px; padding: 0; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-ok { flex: 0 0 auto; padding: 0 10px; white-space: nowrap; }
+  .run-build[data-pending-lift] .sk-build-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px; }
+  .run-build[data-pending-lift] .sk-build-bar p { grid-column: 1 / -1; order: -1; font-size: 13px; }
+  .run-build[data-pending-lift] .sk-build-bar .sk-tool { min-height: 44px; min-width: 0; padding: 0 4px; font-size: 14px; }
+}

@@ -8,7 +8,7 @@ import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
 import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { applyPower, isPlant, plantProblem } from "./power.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftEditCost, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftRoute, validateSkiLiftSpan } from "./ski.ts";
-import { adaptRunForSummit, layRuns, runSignature, setRun } from "./piste.ts";
+import { layRuns, runFitsStations, runSignature, setRun } from "./piste.ts";
 import { closeFest } from "./fests.ts";
 import { applyCall } from "./calls.ts";
 import { applyFest, chooseEvent, landmarkBlock, populationOf, RANKS, rankFor } from "./progress.ts";
@@ -1258,9 +1258,19 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     if (command.nodes !== undefined && command.nodes !== null && nextNodes === null) {
       return { ok: false, reason: "rejected", spent: 0, applied, rejected: [index] };
     }
-    const check = validateSkiLiftRoute(city, index, command.summitCell, nextNodes, index);
+    const valley = command.valleyCell ?? index;
+    const valleyMoved = valley !== index;
+    if (valleyMoved) {
+      const free = valley >= 0 && valley < city.width * city.height
+        && city.terrain[valley] !== 1 && city.terrain[valley] !== 2
+        && city.services[valley] === ServiceKind.None && city.levels[valley] === 0 && city.zones[valley] === 0
+        && (city.roads[valley] & 0b10000) === 0
+        && !isLiftSummit(city, valley, index);
+      if (!free) return { ok: false, reason: "rejected", spent: 0, applied, rejected: [valley] };
+    }
+    const check = validateSkiLiftRoute(city, valley, command.summitCell, nextNodes, index);
     if (!check.ok) return { ok: false, reason: "not_mountain", spent: 0, applied, rejected: [index] };
-    const cost = liftEditCost(city, index, command.summitCell, nextNodes);
+    const cost = liftEditCost(city, index, command.summitCell, nextNodes, valley);
     if (cost > 0 && !pay(cost)) return { ok: false, reason: "funds", spent: 0, applied, rejected: [index] };
     const lifts = (ensureProgress(city).skiLifts ??= {});
     const old = lifts[index];
@@ -1271,22 +1281,35 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     };
     if (nextNodes && nextNodes.length > 0) updated.nodes = nextNodes;
     else delete updated.nodes;
-    if (summitChanged) {
-      if (updated.run) {
-        const kept = adaptRunForSummit(city, command.summitCell, updated.run);
-        if (kept) updated.run = kept;
-        else delete updated.run;
-      }
+    if (summitChanged || valleyMoved) {
+      // Keep a piste only while it still starts near the summit and ends near the valley; otherwise layRuns draws the default again.
+      if (updated.run && !runFitsStations(city, valley, command.summitCell, updated.run)) delete updated.run;
       if (updated.more) {
-        const keptMore = updated.more.map((r) => adaptRunForSummit(city, command.summitCell, r)).filter((r): r is number[] => r !== null);
+        const keptMore = updated.more.filter((r) => runFitsStations(city, valley, command.summitCell, r));
         if (keptMore.length > 0) updated.more = keptMore;
         else delete updated.more;
       }
     }
-    lifts[index] = updated;
+    if (valleyMoved) {
+      city.services[valley] = city.services[index]!;
+      city.budget[valley] = city.budget[index]!;
+      city.skills[valley] = city.skills[index]!;
+      const rot = cityBuildingRot(city, index);
+      city.services[index] = ServiceKind.None;
+      city.budget[index] = 100;
+      city.skills[index] = 0;
+      delete lifts[index];
+      lifts[valley] = updated;
+      if (rot !== null) {
+        clearBuildingRot(city, index);
+        setBuildingRot(city, valley, rot);
+      }
+    } else {
+      lifts[index] = updated;
+    }
     city.funds -= spent;
     city.revision += 1;
-    return { ok: true, spent, applied: [index], rejected };
+    return { ok: true, spent, applied: valleyMoved ? [index, valley] : [index], rejected };
   }
 
   if (command.type === "piste") {

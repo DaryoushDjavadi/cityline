@@ -29,6 +29,8 @@ export interface RunBuilderHost {
   go: (at: number) => void;
   /** Not built yet: taps on the slope string points together, only then the snow comes. */
   draft: boolean;
+  /** New lift not built yet: the automatic piste is shown with all its points and shaped before "Bauen". */
+  pendingLift?: boolean;
   /** Is there room for snow here: no water, road or house? */
   land: (x: number, z: number) => boolean;
   /** An additional run can go away again, the first one belongs to the lift. */
@@ -68,7 +70,7 @@ export class RunBuilder {
     root.className = "sk-build run-build";
     root.innerHTML = `
       <div class="sk-build-top">
-        <div class="sk-build-title"><b>${host.draft ? "Neue Piste" : "Piste formen"}</b><span data-r="hint"></span></div>
+        <div class="sk-build-title"><b>${host.pendingLift ? "Piste zum neuen Lift" : host.draft ? "Neue Piste" : "Piste formen"}</b><span data-r="hint"></span></div>
         <div class="run-pick" role="group" aria-label="Piste wechseln" data-r="pick" hidden>
           <button type="button" class="sk-btn" data-a="prev" aria-label="Vorige Piste">‹</button>
           <b data-r="lift" aria-live="polite"></b>
@@ -94,16 +96,26 @@ export class RunBuilder {
           <button type="button" class="sk-tool" data-a="add">Punkt dazu</button>
           ${host.draft ? "" : host.remove ? `<button type="button" class="sk-tool sk-bad" data-a="drop">Piste löschen</button>` : `<button type="button" class="sk-tool" data-a="auto">Automatisch</button>`}
           <p data-r="sum"></p>
-          ${host.draft ? "" : `<button type="button" class="sk-tool" data-a="ride">Probe fahren</button>`}
-          <button type="button" class="sk-tool sk-ok" data-a="save">${host.draft ? "Piste bauen" : "Fertig"}</button>
+          ${host.draft || host.pendingLift ? "" : `<button type="button" class="sk-tool" data-a="ride">Probe fahren</button>`}
+          ${host.pendingLift ? "" : `<button type="button" class="sk-tool sk-ok" data-a="save">${host.draft ? "Piste bauen" : "Fertig"}</button>`}
         </div>
       </div>`;
     document.body.append(root);
     this.root = root;
+    if (host.pendingLift) {
+      root.dataset.pendingLift = "1";
+      // The shared confirmation bar names the build and cancels it. Keep the view at the top free.
+      const top = root.querySelector<HTMLElement>(".sk-build-top")!;
+      const undo = top.querySelector<HTMLElement>('[data-a="undo"]')!;
+      undo.className = "sk-tool";
+      root.querySelector<HTMLElement>(".sk-build-low .sk-build-bar")!.append(undo);
+      top.hidden = true;
+    }
     this.part("pick").hidden = host.draft || host.lifts.length < 2;
     this.part("lift").textContent = host.lifts[host.at]?.name ?? "";
     root.addEventListener("click", this.onClick);
     host.canvas.addEventListener("pointerdown", this.onDown, true);
+    host.canvas.addEventListener("contextmenu", this.onContextMenu, true);
     window.addEventListener("pointermove", this.onMove, true);
     window.addEventListener("pointerup", this.onUp, true);
     window.addEventListener("pointercancel", this.onUp, true);
@@ -119,6 +131,7 @@ export class RunBuilder {
     this.root?.remove();
     this.root = null;
     host.canvas.removeEventListener("pointerdown", this.onDown, true);
+    host.canvas.removeEventListener("contextmenu", this.onContextMenu, true);
     window.removeEventListener("pointermove", this.onMove, true);
     window.removeEventListener("pointerup", this.onUp, true);
     window.removeEventListener("pointercancel", this.onUp, true);
@@ -338,9 +351,21 @@ export class RunBuilder {
     if (this.tap?.id === e.pointerId) this.tap = null;
   };
 
+  private readonly onContextMenu = (e: MouseEvent): void => {
+    if (!this.active || !this.host?.pendingLift) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.close();
+  };
+
+  /** The line as it stands, for building the lift together with this piste. */
+  current(): RunPoints {
+    return [...this.points];
+  }
+
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
-    const keys: Record<string, string> = { Escape: this.chosen >= 0 ? "done" : this.host?.draft ? "cancel" : "save", Delete: "remove", Backspace: "remove", ArrowUp: "up", ArrowDown: "down" };
+    const keys: Record<string, string> = { Escape: this.chosen >= 0 ? "done" : this.host?.draft || this.host?.pendingLift ? "cancel" : "save", Delete: "remove", Backspace: "remove", ArrowUp: "up", ArrowDown: "down" };
     const act = e.code === "KeyZ" && (e.ctrlKey || e.metaKey) ? "undo" : keys[e.code];
     if (!act) return;
     this.act(act);
@@ -360,7 +385,7 @@ export class RunBuilder {
     const i = this.chosen;
     const last = this.count - 1;
     this.part("piece").hidden = i < 0;
-    this.part("hint").textContent = this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Piste bauen“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
+    this.part("hint").textContent = this.host.pendingLift && i < 0 ? "Punkte ziehen und Schnee aufschütten. Bauen stellt Lift und Piste hin. Rechtsklick oder Esc bricht ab." : this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Piste bauen“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
     if (i >= 0) {
       this.part("name").textContent = i === 0 ? "Start" : i === last ? "Ziel" : `Punkt ${i}`;
       this.part("note").textContent = i === 0 || i === last ? "Bleibt in der Nähe der Liftstation." : "Unter und neben dem Punkt wächst der Schnee mit.";

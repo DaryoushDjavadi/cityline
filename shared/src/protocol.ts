@@ -472,12 +472,19 @@ export function parseCommand(raw: unknown): Command | null {
     const summitCell = (raw as { summitCell?: unknown }).summitCell;
     if (!Number.isInteger(summitCell) || (summitCell as number) < 0) return null;
     const rawNodes = (raw as { nodes?: unknown }).nodes;
+    const rawValley = (raw as { valleyCell?: unknown }).valleyCell;
+    let valleyCell: number | undefined;
+    if (rawValley !== undefined) {
+      if (!Number.isInteger(rawValley) || (rawValley as number) < 0) return null;
+      valleyCell = rawValley as number;
+    }
+    const valleyPart = valleyCell === undefined ? {} : { valleyCell };
     if (rawNodes === undefined || rawNodes === null) {
-      return { type: "liftEdit", index: command.index as number, summitCell: summitCell as number, ...(rawNodes === null ? { nodes: null } : {}) };
+      return { type: "liftEdit", index: command.index as number, summitCell: summitCell as number, ...(rawNodes === null ? { nodes: null } : {}), ...valleyPart };
     }
     const nodes = cleanLiftNodes(rawNodes);
     if (!nodes) return null;
-    return { type: "liftEdit", index: command.index as number, summitCell: summitCell as number, nodes };
+    return { type: "liftEdit", index: command.index as number, summitCell: summitCell as number, nodes, ...valleyPart };
   }
   if (command.type === "piste") {
     const raws = (raw as { points?: unknown }).points;
@@ -626,7 +633,8 @@ export function commandCells(command: Command): number[] {
   if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "reef" || command.type === "street" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "stamp" || command.type === "fuel" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" && command.cells?.length) return command.cells;
-  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle" || command.type === "liftEdit") return [command.index];
+  if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];
+  if (command.type === "liftEdit") return [command.index, command.summitCell, ...(command.valleyCell !== undefined ? [command.valleyCell] : [])];
   if (command.type === "hire") return [command.workplace, command.home];
   if (command.type === "staff") return command.workplace >= 0 ? [command.workplace] : [];
   if (command.type === "move") return [command.from, command.to];
