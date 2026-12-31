@@ -87,7 +87,8 @@ export function wakeContact(list: readonly WakeObstacle[], x: number, z: number)
     const along = (dx * fx + dz * fz) / size.length + 0.5;
     const beside = -dx * fz + dz * fx;
     if (along < 0 || along > 1 || Math.abs(beside) > size.width / 2) continue;
-    return { obstacle: o, height: deckHeight(o.kind, along) + WAKE_REST, along, beside };
+    const base = o.y !== undefined ? o.y - WAKE_WATER_Y : 0;
+    return { obstacle: o, height: base + deckHeight(o.kind, along) + WAKE_REST, along, beside };
   }
   return null;
 }

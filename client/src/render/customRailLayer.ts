@@ -284,7 +284,7 @@ export class CustomRailLayer {
         mesh.castShadow = mesh.receiveShadow = true;
         this.railsGroup.add(mesh);
       }
-      // Build water-contact segments for Kite & Wakeboard
+      // Build continuous contact segments for Kite & Wakeboard (including water -> land -> water!)
       const pts = sampleCustomRail(rail);
       const halfW = Math.max(0.85, RAIL_PROFILE_INFO[rail.profile].width * 0.7);
       for (let i = 0; i < pts.length - 1; i += 1) {
@@ -292,18 +292,19 @@ export class CustomRailLayer {
         const b = pts[i + 1]!;
         const mx = (a.x + b.x) / 2;
         const mz = (a.z + b.z) / 2;
-        if (!isWaterPoint(city, mx, mz)) continue;
         const len = Math.hypot(b.x - a.x, b.z - a.z);
         if (len < 0.2) continue;
+        const baseA = baseAt(a.x, a.z);
+        const baseB = baseAt(b.x, b.z);
         const yaw = Math.atan2(b.x - a.x, b.z - a.z);
         this.waterSegs.push({
           railId: rail.id,
           ax: a.x,
           az: a.z,
-          ah: a.h,
+          ah: baseA.y + a.h - WAKE_WATER_Y,
           bx: b.x,
           bz: b.z,
-          bh: b.h,
+          bh: baseB.y + b.h - WAKE_WATER_Y,
           len,
           halfW,
           obstacle: { kind: "rail", x: mx, z: mz, yaw, side: 1 },

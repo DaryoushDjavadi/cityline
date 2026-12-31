@@ -18,6 +18,8 @@ import {
 import { buildCustomRailGeometry, CustomRailLayer } from "../client/src/render/customRailLayer.ts";
 import { SkateBody } from "../client/src/walk/skatePhysics.ts";
 import { LandBody } from "../client/src/walk/landPhysics.ts";
+import { WaterBody } from "../client/src/walk/waterPhysics.ts";
+import { WAKE_WATER_Y } from "../client/src/walk/wakeboardBoat.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -187,6 +189,53 @@ test("Skateboard, BMX, Snowboard/Ski, and Kite/Wakeboard can grind Custom Rails"
   assert.ok(contact, "CustomRailLayer.waterContact hits water Custom Rail");
   assert.equal(contact.obstacle.kind, "rail");
   assert.ok(contact.height > 0.5, "waterContact returns rail height");
+});
+
+test("Water sport grinds continuously across water -> land (island) -> water rail, crashes only if leaving rail over land", () => {
+  const islandMinZ = 10;
+  const islandMaxZ = 30;
+  const isWaterZ = (z: number) => z < islandMinZ || z > islandMaxZ;
+  const obstacle = { kind: "rail" as const, x: 0, z: 20, yaw: 0, side: 1 as const };
+  const railWorld = {
+    free: (_x: number, z: number) => isWaterZ(z),
+    height: () => WAKE_WATER_Y,
+    wind: { x: 0, z: 1, power: 1 },
+    contact: (x: number, z: number) => {
+      if (Math.abs(x) <= 1.0 && z >= 0 && z <= 40) {
+        const along = z / 40;
+        const h = z >= islandMinZ && z <= islandMaxZ ? 1.4 : 0.6;
+        return { obstacle, height: h + 0.14, along, beside: x };
+      }
+      return null;
+    },
+  };
+
+  // Ride straight from water (z = 2) onto rail, across island (z = 10..30), back into water (z = 42)!
+  const kite = new WaterBody("kite");
+  kite.place(0, 2, 0, railWorld);
+  kite.speed = 13;
+  let grindedOverLand = false;
+  let maxYOverLand = -99;
+  for (let i = 0; i < 240; i++) {
+    kite.step(1 / 60, { steer: 0, gas: 1, jump: false, grab: false, kiteX: 0, kiteY: 0 }, railWorld);
+    if (!isWaterZ(kite.z) && kite.onDeck) {
+      grindedOverLand = true;
+      maxYOverLand = Math.max(maxYOverLand, kite.y);
+    }
+    assert.notEqual(kite.mode, "crash", `should not crash while grinding across island (z=${kite.z.toFixed(1)})`);
+  }
+  assert.equal(grindedOverLand, true, "Kite grinds across dry land/island");
+  assert.ok(maxYOverLand > WAKE_WATER_Y + 1.1, "Grind height follows rail height over island");
+  assert.ok(kite.z > islandMaxZ + 2, `Kite exited island back into water (z=${kite.z.toFixed(1)})`);
+
+  // Leaving/bailing off the rail while over land triggers normal crash!
+  const bailKite = new WaterBody("kite");
+  bailKite.place(0, 20, 0, railWorld);
+  bailKite.x = 5;
+  bailKite.z = 20;
+  bailKite.speed = 8;
+  bailKite.step(1 / 60, { steer: 0, gas: 1, jump: false, grab: false, kiteX: 0, kiteY: 0 }, railWorld);
+  assert.equal(bailKite.mode, "crash", "Leaving rail over dry land triggers normal crash");
 });
 
 console.log(`PASS: ${passed} custom-rail tests`);

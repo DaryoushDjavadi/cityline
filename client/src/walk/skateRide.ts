@@ -57,6 +57,7 @@ export class CitySkateWorld implements SkateWorld {
   private near: SkateSite | null = null;
   private stamp = "";
   private free: readonly SkatePiece[] = [];
+  private customRails: unknown = null;
 
   private parkLines: SkateLine[] = [];
   private around: SkateLine[] = [];
@@ -77,11 +78,13 @@ export class CitySkateWorld implements SkateWorld {
   refresh(city: CityState): void {
     const parks = skateSites(city);
     const free = streetPieces(city);
-    if (city === this.city && free === this.free && parks.length === this.sites.length && parks.every((p, i) => p === this.sites[i])) return;
-    const stamp = parks.map((p) => `${p.cell}:${p.y}:${JSON.stringify(p.pieces)}`).join("|") + JSON.stringify(free);
+    const rails = city.progress?.customRails ?? null;
+    if (city === this.city && free === this.free && rails === this.customRails && parks.length === this.sites.length && parks.every((p, i) => p === this.sites[i])) return;
+    const stamp = parks.map((p) => `${p.cell}:${p.y}:${JSON.stringify(p.pieces)}`).join("|") + JSON.stringify(free) + JSON.stringify(rails);
     this.city = city;
     this.sites = parks;
     this.free = free;
+    this.customRails = rails;
     this.near = null;
     if (stamp === this.stamp) return;
     this.stamp = stamp;

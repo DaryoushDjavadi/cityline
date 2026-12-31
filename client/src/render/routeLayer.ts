@@ -62,6 +62,7 @@ export class RouteLayer {
   park: WakeCourse | null = null;
   private seen: unknown = null;
   private seenStreet: unknown = null;
+  private seenCustom: unknown = null;
   /** Pieces shown while somebody builds free in the city, null = the saved ones. */
   private streetDraft: readonly SkatePiece[] | null = null;
   private key = "";
@@ -81,12 +82,13 @@ export class RouteLayer {
     this.customRails.show(city);
     const routes = city.progress?.routes ?? null;
     const street = city.progress?.street ?? null;
-    const hasCustom = Boolean(city.progress?.customRails?.length);
-    if (this.city === city && routes === this.seen && street === this.seenStreet && (!hasCustom || this.park !== null)) return;
+    const custom = city.progress?.customRails ?? null;
+    if (this.city === city && routes === this.seen && street === this.seenStreet && custom === this.seenCustom) return;
     this.seenStreet = street;
     this.seen = routes;
+    this.seenCustom = custom;
     // The same routes come again with every state of the room
-    const key = JSON.stringify(routes) + JSON.stringify(street) + city.gen?.seed;
+    const key = JSON.stringify(routes) + JSON.stringify(street) + JSON.stringify(custom) + city.gen?.seed;
     this.city = city;
     if (key === this.key) return;
     this.key = key;

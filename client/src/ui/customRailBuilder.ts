@@ -104,6 +104,7 @@ export class CustomRailBuilder {
         </div>
       </div>`;
 
+    document.body.classList.add("skate-mode");
     document.body.append(root);
     this.root = root;
 
@@ -136,6 +137,7 @@ export class CustomRailBuilder {
     window.removeEventListener("pointerup", this.onUp, true);
     window.removeEventListener("pointercancel", this.onUp, true);
     window.removeEventListener("keydown", this.onKey, true);
+    document.body.classList.remove("skate-mode");
     this.root.remove();
     this.root = null;
     this.host = null;
