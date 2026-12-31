@@ -391,6 +391,9 @@ import {
   validateSkiLiftRoute,
   liftEditCost,
   liftModelOf,
+  liftQueueInfo,
+  liftWaitText,
+  LIFT_TRAM,
   isSkiLiftStationFree,
   orderSkiLiftStations,
   suggestSkiLiftPartner,
@@ -3338,7 +3341,7 @@ export class Game {
             }
           }
         }
-        return { active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z), onRoad: !!cell && isRoad(self.city, cellIndex(self.city, cell.x, cell.y)), beside };
+        return { cam: self.camera.camera.position.toArray(), active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z), onRoad: !!cell && isRoad(self.city, cellIndex(self.city, cell.x, cell.y)), beside };
       },
       /** The nearest house to the walker and a spot in front of its door (tests, screenshots). */
       walkFacade() {
@@ -12524,7 +12527,7 @@ export class Game {
         })(),
         families: [],
         hires: [],
-        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
+        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,

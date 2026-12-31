@@ -27,7 +27,7 @@ const gable = (x: number, y: number, z: number, sx: number, sy: number, sz: numb
 const post = (x: number, z: number, y0: number, y1: number, w: number, color: number): Part => box(x, (y0 + y1) / 2, z, w, y1 - y0, w, color);
 
 /** Which colour of each model takes the paint of the player. */
-const PAINTED: readonly (readonly number[])[] = [[STYLE.tile], [ORANGE], [STYLE.teal]];
+const PAINTED: readonly (readonly number[])[] = [[STYLE.tile], [ORANGE], [STYLE.teal], [STYLE.brick], [STYLE.brick]];
 
 /** Colour a player chose for a lift; null = the original one. */
 export function liftPaint(city: CityState, cell: number): number | null {
@@ -84,6 +84,8 @@ export function midStationParts(model: number): Part[] {
 
 /** Station seen from its own spot: +z looks along the rope to the other station, the wheel turns around z = 0. */
 export function stationParts(model: number, summit: boolean): Part[] {
+  if (model === 3) return dragStationParts(summit);
+  if (model === 4) return tramStationParts(summit);
   // Deep foundation: the downhill side of a summit is far below the deck
   const parts: Part[] = [box(0, -1.4, -0.2, 7.4, 3.1, 7.4, STYLE.stone), cyl(0, STATION_ROPE - 0.05, 0, ROPE_SIDE - 0.05, 0.2, STYLE.brick), cyl(0, STATION_ROPE - 0.05, 0, 0.4, 0.5, PLUM)];
   for (let i = 0; i < 3; i += 1) parts.push(box(0, STATION_ROPE - 0.05, 0, 3, 0.26, 0.18, STYLE.cream, { ry: (i * Math.PI) / 3 }));
@@ -140,6 +142,8 @@ function gates(): Part[] {
 
 /** Tower with the rope `height` above its foot. */
 function towerParts(model: number, height: number): Part[] {
+  if (model === 3) return dragTowerParts(height);
+  if (model === 4) return tramTowerParts(height);
   const parts: Part[] = [box(0, -0.7, 0, 1.5, 2, 1.5, STYLE.stone)];
   if (model === 0) {
     const lean = Math.atan2(1, height);
@@ -162,6 +166,8 @@ export const SEAT_DROP = 1.48;
 
 /** One carrier, hanging from the rope at 0/0/0, front towards +z. Cabins are white where they take the paint of the single cabin. */
 export function carrierParts(model: number, paint: number | null = null): Part[] {
+  if (model === 3) return dragCarrierParts();
+  if (model === 4) return tramCabinParts();
   return chairParts(model, paint);
 }
 
@@ -171,6 +177,8 @@ export function chairPaintParts(model: number): Part[] {
 }
 
 export function chairFrameParts(model: number): Part[] {
+  if (model === 3) return dragCarrierParts();
+  if (model === 4) return tramCabinParts();
   return model === 2 ? chairParts(model, null) : chairParts(model, null, "frame");
 }
 
@@ -215,7 +223,7 @@ function chairParts(model: number, paint: number | null, only?: "paint" | "frame
 }
 
 /** Where the name hangs on a station: height, and how far out at the back and at the side of the line. */
-const NAME_BOARD: readonly (readonly [number, number, number])[] = [[4.98, -3.3, 2.75], [5.25, -3.36, 3.16], [5.5, -3.72, 3.52]];
+const NAME_BOARD: readonly (readonly [number, number, number])[] = [[4.98, -3.3, 2.75], [5.25, -3.36, 3.16], [5.5, -3.72, 3.52], [3.3, -3.0, 2.6], [6.1, -6.5, 5.1]];
 
 /** Painted board with the name of the lift, on both sides of a station. */
 export function nameBoards(name: string, model: number, paint: number | null, spots: readonly { x: number; y: number; z: number; yaw: number }[]): THREE.Mesh {
@@ -223,7 +231,7 @@ export function nameBoards(name: string, model: number, paint: number | null, sp
   canvas.width = 512;
   canvas.height = 96;
   const pen = canvas.getContext("2d")!;
-  pen.fillStyle = `#${new THREE.Color(paint ?? [STYLE.brick, STYLE.plum, STYLE.brick][model]!).getHexString()}`;
+  pen.fillStyle = `#${new THREE.Color(paint ?? [STYLE.brick, STYLE.plum, STYLE.brick, STYLE.brick, STYLE.brick][model]!).getHexString()}`;
   pen.fillRect(0, 0, 512, 96);
   pen.strokeStyle = "#f6ebd9";
   pen.lineWidth = 5;
@@ -260,7 +268,7 @@ export const LIFT_ROPE_ABOVE = 0.6 + SEAT_DROP * PLAYER_CHAIR_SCALE;
 
 /** Chair for players, standing on their feet instead of hanging from the rope. */
 export function playerChair(model: number, paint: number | null = null): THREE.Mesh {
-  const chair = new THREE.Mesh(compose(carrierParts(model, paint)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: model === 2 ? paint ?? CABIN_PAINTS[0] : 0xffffff }));
+  const chair = new THREE.Mesh(compose(carrierParts(model, paint)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: model === 2 || model === 4 ? paint ?? CABIN_PAINTS[0] : 0xffffff }));
   chair.scale.setScalar(PLAYER_CHAIR_SCALE);
   chair.position.set(0, LIFT_ROPE_ABOVE, model === 2 ? 0.62 : 0.1);
   return chair;
@@ -276,6 +284,8 @@ export const RIDER_SPOTS: readonly (readonly [number, number][])[] = [
   [[-0.35, 0.2], [0.35, 0.2]],
   [[-0.86, 0.2], [-0.29, 0.2], [0.29, 0.2], [0.86, 0.2]],
   [[-0.45, -0.32], [0.45, -0.32]],
+  [[-0.32, -0.05], [0.32, -0.05]],
+  [],
 ];
 
 /** Colours of the single gondolas. */
@@ -326,10 +336,12 @@ export class RopeLine {
   readonly length: number;
   readonly valleyYaw: number;
   readonly summitYaw: number;
+  private readonly groundMarks: number[] = [];
+  private readonly groundYs: number[] = [];
   private readonly marks: number[] = [0];
   private readonly segs: SegDir[] = [];
 
-  constructor(city: CityState, readonly route: SkiRunRoute) {
+  constructor(city: CityState, readonly route: SkiRunRoute, readonly model = 0) {
     const { valley, summit, nodes } = route;
     if (nodes && nodes.length > 0) {
       // Multi-segment polyline through custom anchor nodes (pylons & mid stations)
@@ -355,7 +367,7 @@ export class RopeLine {
           : i === raw.length - 1
             ? this.segs[this.segs.length - 1]!.yaw
             : Math.atan2(this.segs[i - 1]!.dx + this.segs[i]!.dx, this.segs[i - 1]!.dz + this.segs[i]!.dz);
-        const ropeOffset = r.kind === 0 ? TOWER_ROPE : STATION_ROPE;
+        const ropeOffset = r.kind === 0 ? this.towerRope : this.stationRope;
         this.stops.push({
           x: r.x,
           z: r.z,
@@ -380,17 +392,17 @@ export class RopeLine {
       const ground = (along: number): number => sampleLiveTerrainHeight(city, ...spot(along));
       const spans = Math.max(3, Math.min(60, Math.round(this.length / 34)));
       const gap = this.length / spans;
-      this.stops.push({ x: valley.x, z: valley.z, ground: valley.y, y: valley.y + STATION_ROPE, kind: 2, yaw: route.upYaw, perpX, perpZ });
+      this.stops.push({ x: valley.x, z: valley.z, ground: valley.y, y: valley.y + this.stationRope, kind: 2, yaw: route.upYaw, perpX, perpZ });
       for (let i = 1; i < spans; i += 1) {
         const along = this.towerSpot(city, gap * i, gap * 0.42, spot);
         if (along === null) continue;
         const [x, z] = spot(along);
         const foot = ground(along);
         this.marks.push(along);
-        this.stops.push({ x, z, ground: foot, y: foot + TOWER_ROPE, kind: 0, yaw: route.upYaw, perpX, perpZ });
+        this.stops.push({ x, z, ground: foot, y: foot + this.towerRope, kind: 0, yaw: route.upYaw, perpX, perpZ });
       }
       this.marks.push(this.length);
-      this.stops.push({ x: summit.x, z: summit.z, ground: summit.y, y: summit.y + STATION_ROPE, kind: 2, yaw: route.upYaw, perpX, perpZ });
+      this.stops.push({ x: summit.x, z: summit.z, ground: summit.y, y: summit.y + this.stationRope, kind: 2, yaw: route.upYaw, perpX, perpZ });
       for (let i = 0; i < this.stops.length - 1; i += 1) {
         this.segs.push({ dx: dirX, dz: dirZ, yaw: route.upYaw });
       }
@@ -418,8 +430,12 @@ export class RopeLine {
           house = Math.max(house, builtHeight(city, sx, sz));
         }
         const wCell = cellAt(city, cx, cz);
-        const minClear = wCell >= 0 && city.terrain[wCell] === 1 ? TERRAIN_WATER_LEVEL + 14.0 : sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house;
-        need.push({ i, t, y: Math.max(sampleLiveTerrainHeight(city, cx, cz) + CLEARANCE + house, minClear) });
+        const clear = this.model === 3 ? DRAG_CLEARANCE : this.model === 4 ? TRAM_CLEARANCE : CLEARANCE;
+        const ground = sampleLiveTerrainHeight(city, cx, cz);
+        this.groundMarks.push(this.marks[i]! + span * t);
+        this.groundYs.push(ground);
+        const minClear = wCell >= 0 && city.terrain[wCell] === 1 ? TERRAIN_WATER_LEVEL + 14.0 : ground + clear + house;
+        need.push({ i, t, y: Math.max(ground + clear + house, minClear) });
       }
     }
     for (let pass = 0; pass < 3; pass += 1) {
@@ -432,6 +448,49 @@ export class RopeLine {
         if (i + 1 < last && b.kind === 0) b.y += missing;
       }
     }
+  }
+
+  private get towerRope(): number {
+    return this.model === 3 ? DRAG_TOWER_ROPE : this.model === 4 ? TRAM_STATION_ROPE + 1.6 : TOWER_ROPE;
+  }
+
+  private get stationRope(): number {
+    return this.model === 3 ? DRAG_STATION_ROPE : this.model === 4 ? TRAM_STATION_ROPE : STATION_ROPE;
+  }
+
+  /** Ground under the rope `along` metres from the valley, from the samples taken when the line was built. */
+  groundAt(along: number): number {
+    const m = this.groundMarks;
+    if (m.length === 0) return this.route.valley.y;
+    let lo = 0;
+    let hi = m.length - 1;
+    if (along <= m[0]!) return this.groundYs[0]!;
+    if (along >= m[hi]!) return this.groundYs[hi]!;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (m[mid]! <= along) lo = mid;
+      else hi = mid;
+    }
+    const t = (along - m[lo]!) / Math.max(1e-6, m[hi]! - m[lo]!);
+    return this.groundYs[lo]! + (this.groundYs[hi]! - this.groundYs[lo]!) * t;
+  }
+
+  /**
+   * Pendelbahn: cabin on `side` at `along` metres from the valley. The two cabins hang on their own track rope
+   * and never go around the stations.
+   */
+  shuttle(along: number, side: number, out: { x: number; y: number; z: number; yaw: number }): void {
+    const { i, t } = this.segIndex(along);
+    const a = this.stops[i]!;
+    const b = this.stops[i + 1]!;
+    const ax = a.x + a.perpX * TRAM_SIDE * side;
+    const az = a.z + a.perpZ * TRAM_SIDE * side;
+    const bx = b.x + b.perpX * TRAM_SIDE * side;
+    const bz = b.z + b.perpZ * TRAM_SIDE * side;
+    out.x = ax + (bx - ax) * t;
+    out.z = az + (bz - az) * t;
+    out.y = a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * 0.6;
+    out.yaw = this.segs[i]!.yaw;
   }
 
   /** Export interior stops as flat [x, z, type, ...] for seeding the lift editor. */
@@ -509,14 +568,14 @@ export class RopeLine {
     this.turn(valley, (d - this.length) / ROPE_SIDE, -1, this.stops[0]!, this.segs[0]!, out);
   }
 
-  private on(along: number, side: number, out: { x: number; y: number; z: number }): number {
+  private on(along: number, side: number, out: { x: number; y: number; z: number }, width = ROPE_SIDE): number {
     const { i, t } = this.segIndex(along);
     const a = this.stops[i]!;
     const b = this.stops[i + 1]!;
-    const ax = a.x + a.perpX * ROPE_SIDE * side;
-    const az = a.z + a.perpZ * ROPE_SIDE * side;
-    const bx = b.x + b.perpX * ROPE_SIDE * side;
-    const bz = b.z + b.perpZ * ROPE_SIDE * side;
+    const ax = a.x + a.perpX * width * side;
+    const az = a.z + a.perpZ * width * side;
+    const bx = b.x + b.perpX * width * side;
+    const bz = b.z + b.perpZ * width * side;
     out.x = ax + (bx - ax) * t;
     out.z = az + (bz - az) * t;
     out.y = a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * 0.3;
@@ -552,17 +611,19 @@ export class RopeLine {
     const to = new THREE.Vector3();
     const dir = new THREE.Vector3();
     const spot = { x: 0, y: 0, z: 0 };
+    const width = model === 4 ? TRAM_SIDE : ROPE_SIDE;
+    // Pendelbahn: a thick track rope on each side and the thinner haul rope below it
     for (const side of [-1, 1]) {
       for (let i = 0; i < (this.stops.length - 1) * 4; i += 1) {
         const from0 = this.marks[i >> 2]!;
         const step = (this.marks[(i >> 2) + 1]! - from0) / 4;
-        this.on(from0 + (i % 4) * step, side, spot);
+        this.on(from0 + (i % 4) * step, side, spot, width);
         from.set(spot.x, spot.y + 0.06, spot.z);
-        this.on(from0 + ((i % 4) + 1) * step, side, spot);
+        this.on(from0 + ((i % 4) + 1) * step, side, spot, width);
         to.set(spot.x, spot.y + 0.06, spot.z);
         dir.copy(to).sub(from);
         if (dir.lengthSq() < 1e-6) continue;
-        const rope = compose([{ shape: "cyl", x: 0, y: 0, z: 0, sx: 0.06, sy: dir.length(), sz: 0.06, color: ROPE }]);
+        const rope = compose([{ shape: "cyl", x: 0, y: 0, z: 0, sx: model === 4 ? 0.11 : 0.06, sy: dir.length(), sz: model === 4 ? 0.11 : 0.06, color: ROPE }]);
         pieces.push(rope.applyMatrix4(matrix.compose(from.add(to).multiplyScalar(0.5), turn.setFromUnitVectors(up, dir.normalize()), one)));
       }
     }
@@ -601,4 +662,198 @@ export function bakeFigure(root: THREE.Object3D): THREE.BufferGeometry {
     pieces.push(piece);
   });
   return mergeGeometries(pieces);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Schlepplift (drag lift) and Pendelbahn (aerial tramway)
+
+/** Rope of the drag lift: low, the hangers reach down to the riders on the snow. */
+const DRAG_STATION_ROPE = 4.6;
+const DRAG_TOWER_ROPE = 5.0;
+const DRAG_CLEARANCE = 3.4;
+/** Cabin floor of the tramway is 5.3 below the rope. */
+const TRAM_CLEARANCE = 7.2;
+/** Where the T-bar hangs below the rope. */
+export const DRAG_BAR_DROP = 3.55;
+/** Big cabins of the tramway hang this far apart, one on each side. */
+export const TRAM_SIDE = 3.1;
+const TRAM_STATION_ROPE = 7.2;
+const CREAM_WALL = STYLE.cream;
+const DARK_WOOD = 0x6d4128;
+
+function dragStationParts(summit: boolean): Part[] {
+  const parts: Part[] = [
+    box(0, -1.2, -0.2, 6.2, 2.6, 6.2, STYLE.stone),
+    box(0, 0.12, -0.2, 6.0, 0.16, 6.0, 0xe9eef2),
+  ];
+  if (!summit) {
+    // Drive station: small machine hut with the motor, bullwheel on a frame
+    for (const x of [-1.9, 1.9]) parts.push(post(x, -1.4, 0.2, DRAG_STATION_ROPE + 0.3, 0.34, DARK_WOOD), post(x, 1.2, 0.2, DRAG_STATION_ROPE + 0.3, 0.34, DARK_WOOD));
+    parts.push(
+      box(0, DRAG_STATION_ROPE + 0.35, -0.1, 4.6, 0.3, 3.4, STYLE.wood),
+      cyl(0, DRAG_STATION_ROPE - 0.05, -0.1, ROPE_SIDE + 0.1, 0.22, STYLE.brick),
+      box(-3.9, 1.35, -1.6, 2.4, 2.3, 2.6, STYLE.wood),
+      gable(-3.9, 2.5, -1.6, 2.9, 0.9, 3.1, STYLE.tile),
+      box(-3.9, 1.55, -0.27, 1.0, 0.8, 0.06, STYLE.glass),
+      box(-2.67, 1.1, -1.6, 0.06, 1.7, 0.8, DARK_WOOD),
+    );
+    // Starting gate: a bar that swings up when the next rider is ready
+    parts.push(post(2.6, 2.4, 0.2, 1.5, 0.14, STYLE.yellow), post(4.2, 2.4, 0.2, 1.5, 0.14, STYLE.yellow), box(3.4, 1.25, 2.4, 1.7, 0.1, 0.1, STYLE.brick));
+  } else {
+    // Return station: a single mast with the wheel, riders let go before it
+    parts.push(
+      post(0, -0.6, 0.2, DRAG_STATION_ROPE + 0.4, 0.5, DARK_WOOD),
+      box(0, DRAG_STATION_ROPE + 0.3, -0.6, 4.4, 0.3, 0.5, STYLE.wood),
+      cyl(0, DRAG_STATION_ROPE - 0.05, -0.6, ROPE_SIDE + 0.1, 0.22, STYLE.brick),
+      box(0, DRAG_STATION_ROPE + 0.75, -0.6, 4.8, 0.16, 1.2, STYLE.brick),
+    );
+  }
+  return parts;
+}
+
+function dragTowerParts(height: number): Part[] {
+  const parts: Part[] = [box(0, -0.6, 0, 1.2, 1.6, 1.2, STYLE.stone), cyl(0, height / 2, 0, 0.26, height, STYLE.wood, undefined, 0.2)];
+  parts.push(box(0, height - 0.1, 0, ROPE_SIDE * 2 + 0.6, 0.22, 0.3, DARK_WOOD), box(0, height + 0.05, 0, ROPE_SIDE * 2 + 0.3, 0.08, 0.34, SNOW));
+  for (const side of [-1, 1]) {
+    parts.push(box(side * ROPE_SIDE, height + 0.0, 0, 0.16, 0.18, 0.8, STYLE.brick));
+    for (const z of [-0.2, 0.2]) parts.push(cyl(side * ROPE_SIDE, height - 0.12, z, 0.13, 0.14, ROPE, { rz: Math.PI / 2 }));
+  }
+  return parts;
+}
+
+/** T-bar hanger: clamp, telescopic pole with the spring box, stem and the cross bar for two riders. */
+function dragCarrierParts(): Part[] {
+  const d = DRAG_BAR_DROP;
+  return [
+    box(0, 0, 0, 0.14, 0.18, 0.42, ROPE),
+    box(0, -0.34, 0, 0.22, 0.5, 0.26, STYLE.yellow),
+    cyl(0, -0.6 - (d - 1.3) / 2, 0, 0.035, d - 1.3, STEEL),
+    box(0, -d + 0.62, 0, 0.07, 0.18, 0.07, STEEL),
+    box(0, -d + 0.2, -0.1, 0.06, 0.8, 0.06, STEEL, { rx: -0.25 }),
+    box(0, -d, -0.2, 1.25, 0.09, 0.12, STYLE.brick),
+    box(-0.6, -d, -0.2, 0.1, 0.12, 0.16, PLUM), box(0.6, -d, -0.2, 0.1, 0.12, 0.16, PLUM),
+  ];
+}
+
+function tramStationParts(summit: boolean): Part[] {
+  const side = TRAM_SIDE;
+  const parts: Part[] = [box(0, -2.2, -0.4, 15, 4.6, 13, STYLE.stone)];
+  if (!summit) {
+    // Valley station: concrete hall, the two cabins arrive side by side
+    parts.push(
+      box(0, 0.2, -0.4, 14.6, 0.3, 12.6, 0xdccfbe),
+      box(0, 3.4, -6.2, 14.4, 6.2, 0.5, CREAM_WALL),
+      box(-7.0, 3.4, -1.2, 0.5, 6.2, 10.4, CREAM_WALL), box(7.0, 3.4, -1.2, 0.5, 6.2, 10.4, CREAM_WALL),
+      box(0, 6.8, -1.0, 15.4, 0.5, 12.2, STYLE.brick), box(0, 7.15, -1.0, 14.6, 0.22, 11.4, SNOW),
+      box(0, 6.1, 4.9, 14.4, 0.9, 0.3, CREAM_WALL), box(0, 6.1, 5.08, 4.6, 0.36, 0.05, STYLE.brick),
+    );
+    for (const x of [-4.6, -2.3, 0, 2.3, 4.6]) parts.push(box(x, 3.6, -6.48, 1.6, 3.0, 0.08, STYLE.glass), box(x, 3.6, -6.54, 0.08, 3.0, 0.04, STYLE.white));
+    for (const s of [-1, 1]) for (const z of [-3.6, -0.6]) parts.push(box(s * 7.28, 3.6, z, 0.08, 3.0, 2.2, STYLE.glass), box(s * 7.34, 3.6, z, 0.04, 3.0, 0.08, STYLE.white));
+    // Platform edges and the buffers where the cabins stop
+    for (const s of [-1, 1]) parts.push(box(s * (side + 2.4), 0.45, 0.6, 1.6, 0.2, 7.4, STYLE.brick), box(s * side, 1.0, 3.9, 0.3, 1.4, 0.3, STYLE.yellow));
+    for (const s of [-1, 1]) parts.push(cyl(s * side, TRAM_STATION_ROPE, -4.6, 1.6, 0.4, PLUM), box(s * side, TRAM_STATION_ROPE + 0.4, -1.0, 0.5, 0.5, 7.4, STEEL));
+    parts.push(box(0, TRAM_STATION_ROPE + 0.6, -4.6, side * 2 + 1.2, 0.5, 0.6, STEEL));
+    return parts;
+  }
+  // Summit station with the restaurant beside it
+  parts.push(
+    box(0, 0.2, -0.4, 14.6, 0.3, 12.6, 0xdccfbe),
+    box(-4.6, 3.6, -5.6, 5.2, 6.6, 0.5, CREAM_WALL),
+    box(-7.0, 3.6, -1.0, 0.5, 6.6, 9.6, CREAM_WALL),
+    box(-4.6, 7.2, -1.0, 5.8, 0.5, 11.6, STYLE.teal),
+  );
+  for (const s of [-1, 1]) parts.push(cyl(s * side, TRAM_STATION_ROPE, -4.4, 1.6, 0.4, PLUM), box(s * side, TRAM_STATION_ROPE + 0.4, -0.8, 0.5, 0.5, 7.2, STEEL));
+  parts.push(box(0, TRAM_STATION_ROPE + 0.6, -4.4, side * 2 + 1.2, 0.5, 0.6, STEEL));
+  parts.push(...tramRestaurantParts());
+  return parts;
+}
+
+/**
+ * Summit restaurant of the tramway, in station coordinates (the station's +z looks down to the valley).
+ * Open inside: floor, walls with a door on the valley side, big windows, tables. Walkers go in through the door.
+ */
+export const TRAM_RESTAURANT = { x0: 1.2, x1: 12.4, z0: -6.0, z1: 4.6, doorX: 6.8, doorHalf: 1.25, floor: 0.36, wallTop: 4.3 } as const;
+
+export function tramRestaurantParts(): Part[] {
+  const R = TRAM_RESTAURANT;
+  const cx = (R.x0 + R.x1) / 2;
+  const cz = (R.z0 + R.z1) / 2;
+  const w = R.x1 - R.x0;
+  const d = R.z1 - R.z0;
+  const t = 0.32;
+  const h = R.wallTop - R.floor;
+  const mid = R.floor + h / 2;
+  const parts: Part[] = [
+    box(cx, R.floor - 0.12, cz, w + 0.6, 0.24, d + 0.6, 0xb07a4c),
+  ];
+  // Back wall (mountain side) and the outer side wall, with windows
+  parts.push(box(cx, mid, R.z0 + t / 2, w, h, t, CREAM_WALL), box(R.x1 - t / 2, mid, cz, t, h, d, CREAM_WALL));
+  // Valley wall with the door in the middle
+  const left = R.doorX - R.doorHalf - R.x0;
+  const right = R.x1 - (R.doorX + R.doorHalf);
+  parts.push(box(R.x0 + left / 2, mid, R.z1 - t / 2, left, h, t, CREAM_WALL), box(R.x1 - right / 2, mid, R.z1 - t / 2, right, h, t, CREAM_WALL));
+  parts.push(box(R.doorX, R.wallTop - 0.45, R.z1 - t / 2, R.doorHalf * 2, 0.9, t, CREAM_WALL));
+  parts.push(box(R.doorX, R.wallTop - 0.95, R.z1 + 0.35, R.doorHalf * 2 + 0.8, 0.14, 1.0, STYLE.brick));
+  // Wall towards the station: doorway from the platform
+  parts.push(box(R.x0 + t / 2, mid, R.z0 + 1.6, t, h, 3.2, CREAM_WALL), box(R.x0 + t / 2, mid, R.z1 - 1.4, t, h, 2.8, CREAM_WALL), box(R.x0 + t / 2, R.wallTop - 0.45, cz + 0.2, t, 0.9, d - 6, CREAM_WALL));
+  // Windows: wide glass with white frames
+  for (const x of [2.8, 5.0, 8.6, 10.9]) {
+    if (Math.abs(x - R.doorX) < R.doorHalf + 0.9) continue;
+    parts.push(box(x, mid + 0.25, R.z1 - t - 0.02, 1.7, 2.2, 0.06, STYLE.glass), box(x, mid + 0.25, R.z1 - t - 0.06, 0.07, 2.2, 0.04, STYLE.white), box(x, mid + 0.25, R.z1 - t - 0.06, 1.7, 0.07, 0.04, STYLE.white));
+  }
+  for (const x of [3.2, 6.0, 8.8, 11.0]) parts.push(box(x, mid + 0.25, R.z0 + t + 0.02, 2.0, 2.3, 0.06, STYLE.glass), box(x, mid + 0.25, R.z0 + t + 0.06, 0.07, 2.3, 0.04, STYLE.white));
+  for (const z of [-3.8, -0.8, 2.2]) parts.push(box(R.x1 - t - 0.02, mid + 0.25, z, 0.06, 2.3, 2.1, STYLE.glass), box(R.x1 - t - 0.06, mid + 0.25, z, 0.04, 2.3, 0.07, STYLE.white));
+  // Roof with overhang and snow, chimney
+  parts.push(box(cx, R.wallTop + 0.2, cz, w + 1.2, 0.4, d + 1.2, STYLE.brick), box(cx, R.wallTop + 0.5, cz, w + 0.8, 0.22, d + 0.8, SNOW));
+  parts.push(box(R.x1 - 1.6, R.wallTop + 1.3, R.z0 + 1.6, 0.8, 1.6, 0.8, STYLE.stone), box(R.x1 - 1.6, R.wallTop + 2.15, R.z0 + 1.6, 1.0, 0.14, 1.0, PLUM));
+  // Counter at the back, tables with benches, a stove
+  parts.push(box(3.4, R.floor + 0.55, R.z0 + 1.3, 3.4, 1.1, 0.9, STYLE.wood), box(3.4, R.floor + 1.14, R.z0 + 1.3, 3.6, 0.1, 1.05, CREAM_WALL));
+  parts.push(box(3.4, R.floor + 1.9, R.z0 + 0.5, 3.2, 1.2, 0.3, DARK_WOOD));
+  for (const [x, z] of [[8.4, -2.6], [8.4, 0.6], [10.8, -2.6], [10.8, 0.6], [5.6, 1.8]] as const) {
+    parts.push(box(x, R.floor + 0.74, z, 1.5, 0.08, 0.9, STYLE.wood), box(x, R.floor + 0.36, z, 0.16, 0.72, 0.16, DARK_WOOD));
+    for (const s of [-1, 1]) parts.push(box(x, R.floor + 0.45, z + s * 0.78, 1.5, 0.08, 0.36, 0xb07a4c), box(x, R.floor + 0.22, z + s * 0.78, 1.3, 0.44, 0.1, DARK_WOOD));
+    parts.push(cyl(x, R.floor + 0.86, z, 0.07, 0.16, STYLE.brick));
+  }
+  parts.push(box(R.x1 - 1.6, R.floor + 0.9, R.z0 + 1.6, 1.0, 1.8, 1.0, STYLE.stone), box(R.x1 - 1.6, R.floor + 1.85, R.z0 + 1.6, 0.4, 0.3, 0.4, PLUM));
+  // Sign over the door
+  parts.push(box(R.doorX, R.wallTop + 0.05, R.z1 + 0.2, 4.2, 0.7, 0.12, STYLE.brick));
+  return parts;
+}
+
+function tramTowerParts(height: number): Part[] {
+  const parts: Part[] = [box(0, -1.2, 0, 3.2, 3.0, 3.2, STYLE.stone), cyl(0, height / 2, 0, 0.95, height, STYLE.cream, undefined, 0.62)];
+  parts.push(box(0, height - 0.2, 0, TRAM_SIDE * 2 + 1.4, 0.5, 0.7, STYLE.brick), box(0, height + 0.12, 0, TRAM_SIDE * 2 + 1.0, 0.14, 0.8, SNOW));
+  for (const side of [-1, 1]) {
+    parts.push(box(side * TRAM_SIDE, height + 0.02, 0, 0.3, 0.3, 2.6, PLUM));
+    for (let i = 0; i < 6; i += 1) parts.push(cyl(side * TRAM_SIDE, height - 0.2, (i - 2.5) * 0.44, 0.2, 0.2, ROPE, { rz: Math.PI / 2 }));
+  }
+  return parts;
+}
+
+/** Cabin floor of the tramway below the rope. */
+export const TRAM_FLOOR_DROP = 5.0;
+
+/** Big cabin for about 40 guests: hanger, carriage on the rope, box with window bands. White where it takes the paint. */
+function tramCabinParts(): Part[] {
+  const w = 4.2;
+  const d = 6.4;
+  const paint = 0xffffff;
+  const parts: Part[] = [
+    box(0, -0.1, 0, 0.7, 0.5, 3.2, PLUM),
+    box(0, -0.9, 0, 0.26, 1.4, 0.26, STEEL), box(0, -1.7, 0, 0.3, 0.4, 2.2, STEEL),
+    box(0, -2.0, 0, w * 0.9, 0.2, d * 0.92, paint), box(0, -2.16, 0, w, 0.16, d, STYLE.brick),
+    box(0, -5.1, 0, w, 0.22, d, paint), box(0, -5.28, 0, w * 0.9, 0.16, d * 0.9, PLUM),
+  ];
+  // Window band all around, posts at the corners and between the windows
+  for (const s of [-1, 1]) {
+    parts.push(box(s * (w / 2 - 0.06), -4.55, 0, 0.12, 0.9, d, paint), box(s * (w / 2 - 0.06), -2.75, 0, 0.12, 0.9, d, paint));
+    parts.push(box(0, -4.55, s * (d / 2 - 0.06), w, 0.9, 0.12, paint), box(0, -2.75, s * (d / 2 - 0.06), w, 0.9, 0.12, paint));
+    parts.push(box(s * (w / 2 - 0.04), -3.65, 0, 0.05, 0.95, d - 0.3, STYLE.glass), box(s * (w / 2 - 0.04), -3.65, 0, 0.05, 0.95, d - 0.3, STYLE.glass));
+    parts.push(box(0, -3.65, s * (d / 2 - 0.04), w - 0.3, 0.95, 0.05, STYLE.glass));
+    for (const z of [-1, 1]) parts.push(box(s * (w / 2 - 0.08), -3.65, z * (d / 2 - 0.08), 0.16, 2.8, 0.16, paint));
+    for (const z of [-1.1, 1.1]) parts.push(box(s * (w / 2 - 0.02), -3.65, z, 0.1, 1.0, 0.1, paint));
+  }
+  // Benches inside
+  for (const s of [-1, 1]) parts.push(box(s * (w / 2 - 0.45), -4.75, 0, 0.6, 0.5, d - 0.8, STYLE.wood));
+  return parts;
 }

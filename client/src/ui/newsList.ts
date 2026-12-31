@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.36", shot: "neue-lifte", title: "Schlepplift & Pendelbahn", text: "Bau einen günstigen Schlepplift und halte beim Hochfahren das Gleichgewicht, oder fahr mit der großen Pendelbahn zum Gipfelrestaurant. An den Talstationen stehen jetzt Warteschlangen, und das Liftmenü zeigt dir die Wartezeit." },
   { version: "0.303.33", shot: "obstacles-unified", title: "Alle Obstacles auf Land & Wasser", text: "Skateboard und Wakeboard teilen sich jetzt alle Obstacles samt Manual-Pads (S–XL) — jedes Teil steht an Land und schwimmt mit Schwimmkörpern auf dem Wasser. Das Custom Rail findest du jetzt in jeder Sport-Kategorie und setzt auch den ersten Ankerpunkt selbst." },
   { version: "0.303.32", shot: "pier-fixes", title: "Pier: Zu Fuß, Caveman & Wellen", text: "Drück lange auf deinen Pier und wähle „Zu Fuß“, um direkt auf dem Deck loszulaufen. Der Caveman-Sprung in die Welle läuft jetzt ruckelfrei auf allen Deckhöhen, Bewohner schlendern flüssig übers Holz und Wellen brechen natürlicher am Pier." },
   { version: "0.303.30", shot: "tornado", title: "Tornado, Deiche & Blitzableiter", text: "Bei der Tornadowarnung zieht ein mächtiger Trichter durch deine Stadt und wirbelt sogar Autos durch die Luft! Schütze deine Küste mit neuen Deichen, fange Blitze mit Blitzableitern ab und schau zu, wie deine Bauarbeiter Schäden automatisch wieder flicken." },

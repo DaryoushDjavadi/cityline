@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.36",
+    at: "31. Dez 2026, 23:32 Uhr",
+    title: "Schlepplift, Pendelbahn & Warteschlangen",
+    items: [
+      "Neuer Schlepplift: selbst festhalten und das Gleichgewicht halten.",
+      "Neue Pendelbahn mit Großkabinen und Gipfelrestaurant.",
+      "Warteschlangen an Talstationen; Wartezeit im Liftmenü.",
+    ],
+  },
+  {
     version: "0.303.35",
     at: "31. Dez 2026, 23:25 Uhr",
     title: "Performance & Feinschliff (Pier, Angeln, Sturm)",
