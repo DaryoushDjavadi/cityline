@@ -82,7 +82,7 @@ export function waveBeachAt(city: CityState, x: number, z: number): SurfBreakSpo
     const along = dx * spot.alongDirX + dz * spot.alongDirZ;
     const depth = dx * spot.shoreDirX + dz * spot.shoreDirZ;
     // Covers from behind the beach shoreline out past the outer reef
-    if (Math.abs(along) <= spot.zoneLength * 0.68 && depth >= -spot.zoneDepth * 0.62 && depth <= spot.zoneDepth * 0.62 + 52) {
+    if (Math.abs(along) <= spot.zoneLength * 0.72 && depth >= -spot.zoneDepth * 0.65 && depth <= spot.zoneDepth * 1.55 + 45) {
       const dist = Math.hypot(along, Math.max(0, Math.abs(depth) - spot.zoneDepth * 0.4));
       if (dist < bestDist) {
         bestDist = dist;

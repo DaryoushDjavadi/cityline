@@ -5689,7 +5689,7 @@ export class Game {
         this.hud.selectBuildCategory(Number(digit) - 1);
         return;
       }
-      if ((event.code === "KeyR" || event.key === "r" || event.key === "R") && this.cityPlacement.hasPending) {
+      if ((event.code === "KeyR" || event.key === "r" || event.key === "R") && (this.cityPlacement.hasPending || this.pierDraft)) {
         event.preventDefault();
         this.rotateCityPreview();
         return;
@@ -5701,7 +5701,7 @@ export class Game {
         this.refreshPreview();
         return;
       }
-      if (event.code === "Enter" && this.cityPlacement.hasPending) {
+      if (event.code === "Enter" && (this.cityPlacement.hasPending || this.pierDraft)) {
         event.preventDefault();
         this.commitCityConfirm();
         return;
@@ -5742,7 +5742,7 @@ export class Game {
     }
     if (this.balloon.active || this.plane.active) return;
     if (down && event.code === "Escape") {
-      if (this.cityPlacement.hasPending) {
+      if (this.cityPlacement.hasPending || this.pierDraft) {
         this.cancelCityConfirm();
         return;
       }

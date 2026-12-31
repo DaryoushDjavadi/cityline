@@ -29,6 +29,7 @@
     "ride-tests": "tsx scripts/ride-tests.ts",
     "slowmo-tests": "tsx scripts/slowmo-tests.mts",
     "obstacle-tests": "tsx scripts/obstacle-tests.mts",
+    "pier-tests": "tsx scripts/pier-tests.mts",
     "trick-tests": "tsx scripts/trick-tests.ts",
     "shore-tests": "tsx scripts/shore-tests.ts",
     "land-ride-tests": "tsx scripts/land-ride-tests.ts",

@@ -454,7 +454,7 @@ export function cleanSkatePieces(raw: unknown, ext: SkateExt = NO_EXT): SkatePie
   const bounds = skateBounds(ext);
   for (const entry of raw.slice(0, skateMaxPieces(ext))) {
     const p = entry as Partial<SkatePiece> | null;
-    if (!p || typeof p !== "object" || typeof p.k !== "string" || !Object.hasOwn(SKATE_SHAPES, p.k) || isWakeStreet(p.k)) continue;
+    if (!p || typeof p !== "object" || typeof p.k !== "string" || !Object.hasOwn(SKATE_SHAPES, p.k) || isWakeStreet(p.k) || isPierStreet(p.k)) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
     const r = Number.isInteger(p.r) ? (p.r! % 8 + 8) % 8 : 0;
     const c = Number.isInteger(p.c) && p.c! >= 0 && p.c! < SKATE_PAINTS.length ? p.c! : 0;
