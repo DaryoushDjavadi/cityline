@@ -4,7 +4,7 @@
  */
 import { isWater } from "./city.ts";
 import { CELL_SIZE, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
-import { pierDeckY, pierGroups, PIER_DECK_Y, PIER_END_SIZE, PIER_SEG_LEN, PIER_SEG_WIDTH } from "./pier.ts";
+import { pierDeckY, pierGroups, pierPieceDeckY, PIER_END_SIZE, PIER_SEG_LEN, PIER_SEG_WIDTH } from "./pier.ts";
 import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { ServiceKind, type CityState } from "./types.ts";
 import { FISH_MAX_CAST_M, FISH_MIN_CAST_M, type FishHabitat } from "./fishing.ts";
@@ -80,7 +80,7 @@ export function pickFishingOrigin(city: CityState, targetX: number, targetZ: num
       const d = Math.hypot(targetX - px, targetZ - pz);
       if (d >= FISH_MIN_CAST_M && d < bestDist) {
         bestDist = d;
-        best = { x: px, y: PIER_DECK_Y, z: pz, from: "pier" };
+        best = { x: px, y: pierDeckY(city, px, pz) ?? pierPieceDeckY(seg), z: pz, from: "pier" };
       }
     }
     if (grp.end) {
@@ -94,7 +94,7 @@ export function pickFishingOrigin(city: CityState, targetX: number, targetZ: num
       const d = Math.hypot(targetX - px, targetZ - pz);
       if (d >= FISH_MIN_CAST_M && d < bestDist) {
         bestDist = d;
-        best = { x: px, y: PIER_DECK_Y, z: pz, from: "pier" };
+        best = { x: px, y: pierDeckY(city, px, pz) ?? pierPieceDeckY(grp.end), z: pz, from: "pier" };
       }
     }
   }
