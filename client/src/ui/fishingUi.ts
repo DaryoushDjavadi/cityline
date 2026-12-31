@@ -44,6 +44,8 @@ export class FishingUi {
   private shopTab: "baits" | "records" = "baits";
   private pendingOrigin: FishingOrigin | null = null;
   private lastSnap: FishingSnapshot | null = null;
+  private hudHtml = "";
+  private hudPhase: FishingSnapshot["phase"] | null = null;
   private lastCatchFlags: { newSpecies: boolean; newRecord: boolean } = { newSpecies: false, newRecord: false };
 
   constructor(private readonly hooks: FishingUiHooks) {
@@ -57,6 +59,43 @@ export class FishingUi {
     this.hud.className = "fish-hud";
     this.hud.hidden = true;
     document.body.append(this.hud);
+    const actionOf = (e: Event, selector: string): HTMLElement | null =>
+      e.target instanceof Element ? e.target.closest<HTMLElement>(selector) : null;
+    const release = () => {
+      this.hud.querySelector("[data-act='reel']")?.classList.remove("held");
+      this.hooks.onReelHeld(false);
+    };
+    this.hud.addEventListener("pointerdown", (e) => {
+      const reel = actionOf(e, "[data-act='reel']");
+      if (!reel) return;
+      e.preventDefault();
+      this.hooks.onReelTap();
+      this.hooks.onReelHeld(true);
+      this.hud.querySelector("[data-act='reel']")?.classList.add("held");
+    });
+    this.hud.addEventListener("pointerup", (e) => {
+      if (actionOf(e, "[data-act='reel']")) release();
+    });
+    this.hud.addEventListener("pointercancel", (e) => {
+      if (actionOf(e, "[data-act='reel']")) release();
+    });
+    this.hud.addEventListener("pointerout", (e) => {
+      const reel = actionOf(e, "[data-act='reel']");
+      if (reel && !(e.relatedTarget instanceof Node && reel.contains(e.relatedTarget))) release();
+    });
+    this.hud.addEventListener("click", (e) => {
+      const act = actionOf(e, "[data-act]")?.dataset.act;
+      if (act === "recast") {
+        // Every new cast starts with the bait picker.
+        if (this.lastSnap) this.openBaitPicker(this.lastSnap.origin);
+      } else if (act === "picker") {
+        this.hooks.onOpenBaitPicker();
+      } else if (act === "records") {
+        this.openShop("records");
+      } else if (act === "exit") {
+        this.hooks.onExit();
+      }
+    });
   }
 
   get modalOpen(): boolean {
@@ -106,6 +145,8 @@ export class FishingUi {
     this.lastSnap = null;
     this.hud.hidden = true;
     this.hud.replaceChildren();
+    this.hudHtml = "";
+    this.hudPhase = null;
   }
 
   private renderModal(): void {
@@ -369,41 +410,39 @@ export class FishingUi {
         </div>`;
     }
 
-    this.hud.innerHTML = `
+    const html = `
       <div class="fish-status ${statusClass}">
         <div class="fish-status-main">${statusMain}</div>
         <div class="fish-status-sub">${esc(statusSub)}</div>
       </div>
       <div class="fish-bottom">${bottomHtml}</div>`;
 
-    const reelBtn = this.hud.querySelector<HTMLButtonElement>("[data-act='reel']");
-    if (reelBtn) {
-      reelBtn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        reelBtn.classList.add("held");
-        this.hooks.onReelTap();
-        this.hooks.onReelHeld(true);
-      });
-      const release = () => {
-        reelBtn.classList.remove("held");
-        this.hooks.onReelHeld(false);
+    if (html === this.hudHtml) return;
+    this.hudHtml = html;
+    const held = !!this.hud.querySelector("[data-act='reel'].held");
+    if ((snap.phase === "bite" || snap.phase === "reeling") && this.hudPhase === snap.phase) {
+      // Keep the reel button under the finger while progress changes.
+      const setText = (selector: string, value: string) => {
+        const el = this.hud.querySelector(selector);
+        if (el && el.textContent !== value) el.textContent = value;
       };
-      reelBtn.addEventListener("pointerup", release);
-      reelBtn.addEventListener("pointercancel", release);
-      reelBtn.addEventListener("pointerleave", release);
+      const pct = Math.round(snap.reelProgress * 100);
+      const tens = Math.round(snap.tension * 100);
+      this.hud.querySelector(".fish-status")!.className = ("fish-status " + statusClass).trimEnd();
+      setText(".fish-status-main", statusMain);
+      setText(".fish-status-sub", statusSub);
+      const fill = this.hud.querySelector<HTMLElement>(".fish-bar-fill");
+      const tension = this.hud.querySelector<HTMLElement>(".fish-tension-fill");
+      if (fill) fill.style.width = pct + "%";
+      if (tension) {
+        tension.style.width = tens + "%";
+        tension.classList.toggle("hot", tens > 70);
+      }
+      setText("[data-act='reel']", snap.phase === "bite" ? "🎣 JETZT EINHOLEN!" : snap.fishPulling ? "⚡ Kurz lockerlassen…" : "🎣 Einholen (" + pct + "%)");
+      return;
     }
-
-    this.hud.querySelector("[data-act='recast']")?.addEventListener("click", () => {
-      this.hooks.onRecast(this.currentBait);
-    });
-    this.hud.querySelector("[data-act='picker']")?.addEventListener("click", () => {
-      this.hooks.onOpenBaitPicker();
-    });
-    this.hud.querySelector("[data-act='records']")?.addEventListener("click", () => {
-      this.openShop("records");
-    });
-    this.hud.querySelector("[data-act='exit']")?.addEventListener("click", () => {
-      this.hooks.onExit();
-    });
+    this.hudPhase = snap.phase;
+    this.hud.innerHTML = html;
+    if (held) this.hud.querySelector("[data-act='reel']")?.classList.add("held");
   }
 }
