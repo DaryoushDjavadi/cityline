@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.35",
+    at: "31. Dez 2026, 23:25 Uhr",
+    title: "Performance & Feinschliff (Pier, Angeln, Sturm)",
+    items: [
+      "Pier-Aufbau teilt eine gemeinsame Box-Geometrie statt ~150 Einzel-Geometrien pro Pier.",
+      "Angeln: straffere Schnur und höhere Ufer-Kamera über Felsen.",
+      "Sturm: deutlichere Wind-/Regenstreifen, klareres Hochwasser und weniger Speicher-Allokationen bei Blitzen.",
+    ],
+  },
+  {
     version: "0.303.34",
     at: "31. Dez 2026, 23:20 Uhr",
     title: "Spielstand-Kompatibilität geprüft",
