@@ -364,8 +364,10 @@ export class PierLayer {
         }
 
         const lampSide = sIdx % 2 === 0 ? -1 : 1;
-        buildLamp(sg, lampSide * (PIER_SEG_WIDTH / 2 - 0.42), PIER_DECK_Y, 0, plumMat, this.bulbMat);
-        buildBench(sg, -lampSide * (PIER_SEG_WIDTH / 2 - 0.72), PIER_DECK_Y, -2.2, lampSide > 0 ? Math.PI / 2 : -Math.PI / 2, plankB, plumMat);
+        buildLamp(sg, lampSide * (PIER_SEG_WIDTH / 2 - 0.42), PIER_DECK_Y, isShore ? 3.4 : 0, plumMat, this.bulbMat);
+        if (!isShore) {
+          buildBench(sg, -lampSide * (PIER_SEG_WIDTH / 2 - 0.72), PIER_DECK_Y, -2.2, lampSide > 0 ? Math.PI / 2 : -Math.PI / 2, plankB, plumMat);
+        }
 
         if (!isShore && sIdx < grp.segs.length - 1 && sIdx % 2 === 0) {
           const side = sIdx % 4 === 0 ? 1 : -1;

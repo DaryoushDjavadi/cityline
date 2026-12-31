@@ -3107,6 +3107,12 @@ export class Game {
         self.walk.pitch = pitch;
         self.walk.y = streetY(self.city, at.x, at.z) + WALK_EYE;
       },
+      walkWorld: (x: number, z: number, yaw = 0, pitch = -0.06) => {
+        self.walk.x = x;
+        self.walk.z = z;
+        self.walk.yaw = yaw;
+        self.walk.pitch = pitch;
+      },
       walkState: () => {
         const cell = worldToCell(self.city, self.walk.x, self.walk.z);
         let beside = 0;
@@ -5179,8 +5185,8 @@ export class Game {
       dx = rx;
       dz = rz;
     }
-    const launchX = x + dx * 2.2;
-    const launchZ = z + dz * 2.2;
+    const launchX = x + dx * 4.8;
+    const launchZ = z + dz * 4.8;
     this.wasOnPier = false;
     this.updatePierBoardHud(false);
     this.walk.exit();

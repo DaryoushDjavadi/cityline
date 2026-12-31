@@ -1324,6 +1324,27 @@ export class SurfRide {
       this.phys.z = host.startAt.z;
       this.phys.yaw = Math.atan2(host.sim.spot.lineupX - host.startAt.x, host.sim.spot.lineupZ - host.startAt.z);
     }
+    if (host.caveman) {
+      const cm = host.caveman;
+      const len = Math.hypot(cm.dirX, cm.dirZ) || 1;
+      const dx = cm.dirX / len;
+      const dz = cm.dirZ / len;
+      this.phys.x = cm.x;
+      this.phys.y = cm.y;
+      this.phys.z = cm.z;
+      this.phys.mode = "surfing";
+      this.phys.air = true;
+      this.phys.standBlend = 1;
+      this.phys.vy = 2.8;
+      this.phys.vx = dx * 7.8;
+      this.phys.vz = dz * 7.8;
+      this.phys.speed = 7.8;
+      this.phys.trim = 7.8;
+      this.phys.yaw = Math.atan2(dx, dz);
+      this.phys.airYaw = 0;
+      this.phys.score += 200;
+      this.phys.waveCount += 1;
+    }
     this.rig = buildSurferRig(host.riderConfig);
     host.scene.add(this.rig.root);
 
@@ -1357,7 +1378,12 @@ export class SurfRide {
     unlockAudio();
     setAudioMode("normal");
     this.camFor()?.attach();
-    this.showCallout(this.spotTitle());
+    if (host.caveman) {
+      this.showCallout("CAVEMAN VOM PIER! +200");
+      playSfx("whoosh");
+    } else {
+      this.showCallout(this.spotTitle());
+    }
     this.step(0.016);
   }
 
