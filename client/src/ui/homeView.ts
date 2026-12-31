@@ -359,6 +359,8 @@ export class HomeView {
     this.walk.offer(text);
   }
 
+  get isUpstairs(): boolean { return isUp(this.walk.x); }
+
   /** Up or down the stairs: a short blink, then one stands on the other floor. */
   private climb(to: 0 | 1): void {
     const veil = this.el(".hm-veil");

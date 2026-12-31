@@ -815,7 +815,7 @@ export class SnowboardRide {
     let along = join?.along ?? length * 0.04;
     // The chair there is full: take the next one behind it
     if (!join) for (const other of others.filter((o) => o.cell === cell).sort((a, b) => b.along - a.along)) if (Math.abs(other.along - along) < 9) along = other.along - 9;
-    this.liftProgress = along / length;
+    this.liftProgress = Math.max(0.01, Math.min(0.95, along / length));
   }
 
   /** Who sits beside the player, on which place, and the same spot on the rope for all of them. */
@@ -838,7 +838,7 @@ export class SnowboardRide {
       if (free >= 0) this.liftSeat = free;
     }
     const first = mates.reduce<LiftSeat | null>((low, mate) => (mate.seat < (low?.seat ?? this.liftSeat) ? mate : low), null);
-    if (first) this.liftProgress += ((first.along - along) / rope.length) * Math.min(1, dt * 1.5);
+    if (first) this.liftProgress = Math.max(0, Math.min(1, this.liftProgress + ((first.along - along) / rope.length) * Math.min(1, dt * 1.5)));
     const side = mates.length > 0 ? LIFT_PLAYER_SEATS[this.lift.id]![this.liftSeat]! : 0;
     this.liftSide += (side - this.liftSide) * Math.min(1, dt * 4);
     this.boardPivot.position.x = this.liftSide;
