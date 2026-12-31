@@ -9,11 +9,13 @@
 import { CELL_SIZE, cellCoords, cellIndex, cellToWorld } from "./grid.ts";
 import { isWater } from "./city.ts";
 import { cellHeight } from "./terrain.ts";
-import { ServiceKind, Zone, type CityState } from "./types.ts";
+import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
+import { MAX_STORM_DAMAGE, cleanStormDamage, cleanStormDamageChanges, type DamagedBuilding, type StormDamageCause } from "./stormDamage.ts";
+import { ensureProgress } from "./progressState.ts";
 
 export type StormKind = "storm" | "tornado";
 export type StormPhase = "idle" | "warning" | "active" | "aftermath";
-export type StormDamageCause = "lightning" | "flood" | "wind" | "tornado";
+export type { StormDamageCause } from "./stormDamage.ts";
 
 /** Cells protected around each Dike (Deich) against coastal & river flooding. */
 export const DIKE_PROTECT_RADIUS = 4;
@@ -55,23 +57,12 @@ export interface TornadoPathState {
   waypointIndex: number;
 }
 
-export interface DamagedBuilding {
-  cell: number;
-  severity: 1 | 2 | 3;
-  cause: StormDamageCause;
-  /** Cost in € charged when construction workers repair this building. */
-  repairCost: number;
-  /** 0 = freshly damaged, 1 = fully repaired. */
-  progress: number;
-  /** True once repair cost has been deducted from city funds. */
-  paid: boolean;
-  createdAt: number;
-}
+export type { DamagedBuilding } from "./stormDamage.ts";
 
 /**
  * Clean interface for lasting building damage & repair state.
- * Currently backed by in-session memory; can be persisted later via an optional
- * `progress.stormDamage?: DamagedBuilding[]` save field once approved.
+ * Persisted via the optional
+ * `progress.stormDamage?: DamagedBuilding[]` save field.
  */
 export interface StormDamageStore {
   list(): readonly DamagedBuilding[];
@@ -131,6 +122,7 @@ export class InSessionStormDamageStore implements StormDamageStore {
       }
       return existing;
     }
+    if (this.items.size >= MAX_STORM_DAMAGE) return null;
     const entry: DamagedBuilding = {
       cell,
       severity,
@@ -158,12 +150,71 @@ export class InSessionStormDamageStore implements StormDamageStore {
 
   hydrate(entries: readonly DamagedBuilding[]): void {
     this.items.clear();
-    for (const e of entries) {
-      if (Number.isInteger(e.cell) && e.cell >= 0 && e.progress < 1) {
-        this.items.set(e.cell, { ...e });
+    for (const e of cleanStormDamage(entries) ?? []) this.items.set(e.cell, e);
+  }
+
+  restore(city: CityState): void {
+    const saved = cleanStormDamage(city.progress?.stormDamage) ?? [];
+    this.hydrate(saved.filter((d) => isDamageableCell(city, d.cell)));
+  }
+}
+
+/** Copy the current damage into the city state that is saved and sent on. */
+export function storeStormDamage(city: CityState, store: StormDamageStore): void {
+  if (store.count() === 0) {
+    if (city.progress?.stormDamage) delete city.progress.stormDamage;
+    return;
+  }
+  ensureProgress(city).stormDamage = store.serialize().slice(0, MAX_STORM_DAMAGE);
+}
+
+/** Apply coop changes to the shared city. Repair costs are charged here once per damaged building. */
+export function applyStormDamageChanges(city: CityState, input: unknown): ApplyResult {
+  const changes = cleanStormDamageChanges(input);
+  if (!changes) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+  const items = new Map((city.progress?.stormDamage ?? []).map((d) => [d.cell, { ...d }]));
+  let changed = false;
+  for (const c of changes) {
+    const old = items.get(c.cell);
+    if (c.op === "remove") {
+      if (old && old.createdAt === c.createdAt) {
+        items.delete(c.cell);
+        changed = true;
+      }
+      continue;
+    }
+    const d = c.damage;
+    if (!d) continue;
+    const isSvc = (city.services[c.cell] ?? ServiceKind.None) !== ServiceKind.None;
+    let target: DamagedBuilding;
+    if (c.op === "add") {
+      if (old || items.size >= MAX_STORM_DAMAGE || !isDamageableCell(city, c.cell)) continue;
+      target = { ...d, repairCost: repairCostFor(d.severity, isSvc), paid: false };
+      items.set(c.cell, target);
+    } else {
+      if (!old || old.createdAt !== c.createdAt) continue;
+      target = old;
+      if (d.severity > old.severity) {
+        old.severity = d.severity;
+        old.cause = d.cause;
+        old.repairCost = repairCostFor(d.severity, isSvc);
+        old.progress = d.progress;
+      } else if (d.severity === old.severity) {
+        old.progress = Math.max(old.progress, d.progress);
       }
     }
+    if (d.paid && !target.paid && city.funds >= target.repairCost) {
+      city.funds -= target.repairCost;
+      target.paid = true;
+    }
+    changed = true;
   }
+  if (changed) {
+    const progress = ensureProgress(city);
+    if (items.size > 0) progress.stormDamage = [...items.values()];
+    else delete progress.stormDamage;
+  }
+  return { ok: true, spent: 0, applied: [], rejected: [] };
 }
 
 export interface FloodCell {
