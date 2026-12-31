@@ -18,7 +18,9 @@ const scope = self as DedicatedWorkerGlobalScope;
 let speed = 1;
 let credit = 0;
 
-scope.onmessage = (event: MessageEvent<ResetMessage | { t: "speed"; speed: number } | { t: "town"; id: string }>) => {
+let stormRepairAck = 0;
+
+scope.onmessage = (event: MessageEvent<ResetMessage | { t: "speed"; speed: number } | { t: "town"; id: string } | { t: "stormRepair"; seq: number; cost: number }>) => {
   if (event.data?.t === "town") {
     // Building a whole example city takes seconds on a phone; here it does not stop the picture.
     let town = null;
@@ -33,6 +35,11 @@ scope.onmessage = (event: MessageEvent<ResetMessage | { t: "speed"; speed: numbe
   if (event.data?.t === "speed") {
     speed = Math.max(0, Math.min(2, Number(event.data.speed) || 0));
     if (speed === 0) credit = 0;
+    return;
+  }
+  if (event.data?.t === "stormRepair") {
+    city.funds -= event.data.cost;
+    stormRepairAck = event.data.seq;
     return;
   }
   if (event.data?.t !== "reset") return;
@@ -57,5 +64,6 @@ setInterval(() => {
     generation: stamp,
     cells,
     meta: buildMeta(city),
+    ...(stormRepairAck > 0 ? { stormRepairAck } : {}),
   }, [cells.buffer]);
 }, 500);

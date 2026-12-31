@@ -1,4 +1,5 @@
 import { REEF_COST, reefKind, withReef } from "./reefs.ts";
+import { applyStormDamageChanges } from "./storm.ts";
 import { findSurfSpots } from "./surf.ts";
 import { applyTerrainBrush } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
@@ -1675,6 +1676,8 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }
+
+  if (command.type === "stormDamage") return applyStormDamageChanges(city, command.changes);
 
   if (command.type === "fishing") {
     if (command.op === "buy") {

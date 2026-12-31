@@ -24,6 +24,7 @@ import { cloneLogistics, type LogisticsState } from "./logistics.ts";
 import { cloneConstruction, type ConstructionState } from "./construction.ts";
 import { clonePower, type PowerState } from "./powerState.ts";
 import { cloneWildlife, type WildlifeState } from "./wildlife.ts";
+import { cleanStormDamage, type DamagedBuilding } from "./stormDamage.ts";
 
 export const FIRST_EVENT_DELAY = 360;
 export type ChallengeKind = "homes" | "pop" | "jobs" | "parks" | "trade" | "happy" | "roads";
@@ -181,6 +182,8 @@ export interface CityProgress {
   fests?: Fest[];
   /** Fires, injured people and thieves (calls.ts). */
   calls?: CallBoard;
+  /** Building damage from storms and tornadoes, kept until the construction workers repaired it. Missing on old saves. */
+  stormDamage?: DamagedBuilding[];
   /** Player fishing: unlocked baits and catch records (fishing.ts). Missing on old saves. */
   fishing?: FishingState;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
@@ -347,6 +350,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.customRails?.length ? { customRails: cleanCustomRails(p.customRails) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
     ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),
+    ...(p.stormDamage !== undefined ? (() => { const stormDamage = cleanStormDamage(p.stormDamage); return stormDamage ? { stormDamage } : {}; })() : {}),
     ...(p.fishing ? (() => { const fishing = cleanFishing(p.fishing); return fishing ? { fishing } : {}; })() : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),

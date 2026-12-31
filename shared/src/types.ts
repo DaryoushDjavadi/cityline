@@ -1,4 +1,5 @@
 import type { BuildLook } from "./looks.ts";
+import type { StormDamageChange } from "./stormDamage.ts";
 import type { WallTag } from "./tags.ts";
 import type { FestKind } from "./festState.ts";
 import type { CallOp } from "./callState.ts";
@@ -335,7 +336,8 @@ export type Command =
   | { type: "tourism"; action: "postcancel"; role: "janitor" | "artist" | "mascot" | "ranger" }
   | { type: "wildlife"; id: number; action: "chase" | "capture" }
   | { type: "fishing"; op: "buy"; bait: string }
-  | { type: "fishing"; op: "catch"; species: string; cm: number; kg: number; bait: string };
+  | { type: "fishing"; op: "catch"; species: string; cm: number; kg: number; bait: string }
+  | { type: "stormDamage"; changes: StormDamageChange[] };
 
 export interface ApplyResult {
   ok: boolean;
