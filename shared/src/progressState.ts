@@ -16,6 +16,7 @@ import { cleanCalls, type CallBoard } from "./callState.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cleanReefs, type ReefPick } from "./reefs.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
+import { cleanCustomRails, type CustomRail } from "./customRails.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
 import { cloneLogistics, type LogisticsState } from "./logistics.ts";
@@ -155,6 +156,8 @@ export interface CityProgress {
   skateparks?: Record<number, SkateparkState>;
   /** Ramps and rails standing free in the city, in metres of the world (streetPieces.ts). */
   street?: SkatePiece[];
+  /** Custom multi-anchor grind rails and boxes with selectable profiles (customRails.ts). */
+  customRails?: CustomRail[];
   /** Rebuilt surf reefs (reefs.ts). */
   reefs?: ReefPick[];
   /** Lines of the monorail (monorail.ts). */
@@ -328,6 +331,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.funpark ? (() => { const funpark = cloneFunpark(p.funpark); return funpark ? { funpark } : {}; })() : {}),
     ...(p.skateparks ? (() => { const skateparks = cloneSkateparks(p.skateparks); return skateparks ? { skateparks } : {}; })() : {}),
     ...(p.street?.length ? { street: cleanStreetPieces(p.street) } : {}),
+    ...(p.customRails?.length ? { customRails: cleanCustomRails(p.customRails) } : {}),
     ...(p.reefs?.length ? { reefs: cleanReefs(p.reefs) } : {}),
     ...(p.trains?.length ? { trains: cleanTrainLines(p.trains) } : {}),
     ...(p.places?.length ? { places: cleanPlaces(p.places) } : {}),
@@ -337,6 +341,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.gasGift ? { gasGift: 1 as const } : {}),
     ...(p.couples?.length ? { couples: cleanCouples(p.couples) } : {}),
     ...(p.routes?.length ? { routes: cleanRoutes(p.routes) } : {}),
+    ...(p.customRails?.length ? { customRails: cleanCustomRails(p.customRails) } : {}),
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
     ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),

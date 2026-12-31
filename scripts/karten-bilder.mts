@@ -26,7 +26,7 @@ tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map(
 /** Teile für den Skatepark. */
 tools.push(...DIRT_KINDS.map((kind) => `skate_${kind}`), ...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
-tools.push("wake_route", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
+tools.push("wake_route", "wake_custom_rail", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
 /** Auswahl-Rad beim langen Drücken. */
 tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "tour", "friend", "fest", "calls", "digger"].map((kind) => `rad_${kind}`));
 /** Karte der Einsätze. */
@@ -161,6 +161,14 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
   const SKATE_LOOK: Record<string, number> = { quarter: 0, vert: 2, spine: 5, bowl: 2, kicker: 1, funbox: 2, pyramid: 5, stairs: 0, rail: 1, slant: 0, rainbow: 5, ledge: 1, pad: 4, bench: 3 };
   const { wakePieceGeometry } = await load("/src/walk/wakeCourse.ts");
   const sea = (g) => { const water = new T.Mesh(new T.CylinderGeometry(11, 11, 0.5, 48), new T.MeshStandardMaterial({ color: 0x4fb0b8, roughness: 0.4 })); water.position.y = -0.3; g.add(water); };
+  const { buildCustomRailGeometry } = await load("/src/render/customRailLayer.ts");
+  SCENES.wake_custom_rail = (g) => {
+    const geo = buildCustomRailGeometry(
+      { id: 1, profile: "ribbed", color: 0, points: [{ x: -5, z: -2.5, h: 0.7 }, { x: 0, z: 0.6, h: 1.5 }, { x: 5, z: 2.8, h: 0.85 }] },
+      () => ({ y: 0, wet: false }),
+    );
+    if (geo) { const piece = new T.Mesh(geo, vertex); piece.rotation.y = 0.45; g.add(piece); }
+  };
   for (const kind of WAKE_LIST) SCENES[`wake_${kind}`] = (g) => { const piece = new T.Mesh(wakePieceGeometry(kind), vertex); piece.rotation.y = kind === "kicker" || kind === "big" ? Math.PI + 0.5 : 0.95; g.add(piece); };
   SCENES.wake_route = (g) => {
     sea(g);

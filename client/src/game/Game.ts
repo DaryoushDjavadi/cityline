@@ -40,6 +40,8 @@ import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
 import { TrainCard } from "../train/trainCard.ts";
 import { RouteCard } from "../wake/routeCard.ts";
 import { WakeBuilder } from "../wake/wakeBuilder.ts";
+import { CustomRailBuilder } from "../ui/customRailBuilder.ts";
+import { railBaseY } from "../render/customRailLayer.ts";
 import { TrainRide } from "../train/trainRide.ts";
 import { RaceLayer } from "../render/raceLayer.ts";
 import { FestCard } from "../ui/festCard.ts";
@@ -180,6 +182,9 @@ import {
   LEVEL_COUNT,
   ROUTES_MAX,
   freeRouteId,
+  nextCustomRailId,
+  CUSTOM_RAILS_MAX,
+  type CustomRail,
   pathNear,
   routePath,
   routeProblem,
@@ -1139,6 +1144,7 @@ export class Game {
     },
   });
   private readonly wakeBuilder = new WakeBuilder();
+  private readonly customRailBuilder = new CustomRailBuilder();
   private readonly routeCard = new RouteCard({
     routes: () => this.city.progress?.routes ?? [],
     ride: (route, role) => this.startWakeboarding(this.city.services.indexOf(ServiceKind.Harbor), role, undefined, route),
@@ -2555,7 +2561,8 @@ export class Game {
         self.buildSkatepark(cell ?? self.city.services.indexOf(ServiceKind.Skatepark));
       },
       skateRide: () => self.skateRide,
-      startWater: (kind: WaterKind) => self.startWaterRide(kind),
+      startWater: (kind: WaterKind, near?: { x: number; z: number }, facing?: number) => self.startWaterRide(kind, near, facing),
+      editCustomRail: (existing?: CustomRail | null, anchor?: { x: number; z: number }) => self.editCustomRail(existing ?? null, anchor),
       waterRide: () => self.waterRide,
       startSurf: (x?: number, z?: number) => self.startSurfing(-1, x !== undefined && z !== undefined ? { x, z } : undefined),
       surfRide: () => self.surfRide,
@@ -5278,6 +5285,7 @@ export class Game {
     this.homeToMove = null;
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     if (tool.startsWith("reef_")) return this.editReef(Number(tool.slice(5)));
+    if (tool === "wake_custom_rail") return this.editCustomRail(null);
     if (tool.startsWith("wake_")) return tool === "wake_route" ? this.editRoute(undefined, null) : this.buildStreet(("wake_" + tool.slice(5)) as SkateKind, undefined, true);
     if (tool === "train") {
       this.setTool("inspect");
@@ -6629,7 +6637,7 @@ export class Game {
 
   /** What can be done at this place: on the water, on snow, on land. */
   /** An editor is open in which taps on the map set points or pieces. */
-  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.liftBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.photo.active || this.reefCard.open; }
+  private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.liftBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.customRailBuilder.active || this.photo.active || this.reefCard.open; }
 
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
     if (this.laying) return;
@@ -7082,6 +7090,50 @@ export class Game {
   }
 
   /** `undefined` = whatever lies closest, for an obstacle from the build menu. */
+  private editCustomRail(existing: CustomRail | null, initialAnchor?: { x: number; z: number }): void {
+    const list = this.city.progress?.customRails ?? [];
+    if (!existing && list.length >= CUSTOM_RAILS_MAX) return this.flash("Mehr Custom Rails passen nicht in diese Stadt.");
+    const anchor = initialAnchor ?? { x: this.camera.target.x, z: this.camera.target.z };
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.setTool("inspect");
+    this.hud.hideInspect();
+    const id = existing?.id ?? nextCustomRailId(list);
+    const spot = new THREE.Vector3();
+    this.customRailBuilder.open(existing, id, {
+      canvas: this.canvas,
+      pick: (x, y) => this.pickWorldPoint(x, y),
+      screen: (points) => {
+        const rect = this.canvas.getBoundingClientRect();
+        this.camera.camera.updateMatrixWorld();
+        return points.map((pt) => {
+          const base = railBaseY(this.city, pt.x, pt.z);
+          spot.set(pt.x, base.y + pt.h, pt.z).project(this.camera.camera);
+          return spot.z > 1 ? null : { x: rect.left + (spot.x * 0.5 + 0.5) * rect.width, y: rect.top + (0.5 - spot.y * 0.5) * rect.height };
+        });
+      },
+      draft: (rail, hideId, activeIdx) => {
+        this.view.boatRoutes.customRails.draft(this.city, rail, hideId, activeIdx);
+      },
+      save: (rail) => {
+        const key = existing?.id ?? nextCustomRailId(this.city.progress?.customRails ?? []);
+        if (!this.applyLocal({ type: "customRail", id: key, rail: { ...rail, id: key } }).ok) {
+          this.flash("Dieses Custom Rail geht so nicht.");
+          return false;
+        }
+        playSfx("place");
+        return true;
+      },
+      remove: (removeId) => {
+        if (this.applyLocal({ type: "customRail", id: removeId, rail: null }).ok) playSfx("demolish");
+      },
+      onClose: () => {
+        this.view.boatRoutes.customRails.draft(this.city, null, null, -1);
+      },
+    }, existing ? undefined : anchor);
+  }
+
   private editRoute(picked: BoatRoute | null | undefined, kind: WakeKind | null = null): void {
     if (this.wakeBuilder.active) return this.wakeBuilder.pickTool(kind);
     const list = this.city.progress?.routes ?? [];
@@ -7151,7 +7203,17 @@ export class Game {
 
   /** The start buoy or an obstacle was tapped. */
   private routeTap(event: PointerEvent): boolean {
-    if (this.laying || !this.city.progress?.routes?.length) return false;
+    if (this.laying) return false;
+    if (this.city.progress?.customRails?.length) {
+      const pickedRail = this.view.boatRoutes.customRails.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect(), event.pointerType === "mouse" ? 18 : 28);
+      if (pickedRail) {
+        playSfx("click");
+        this.hud.hideInspect();
+        this.editCustomRail(pickedRail);
+        return true;
+      }
+    }
+    if (!this.city.progress?.routes?.length) return false;
     const route = this.view.boatRoutes.pick(this.camera.camera, event.clientX, event.clientY, this.canvas.getBoundingClientRect(), event.pointerType === "mouse" ? 14 : 24);
     if (!route) return false;
     playSfx("click");
@@ -9507,6 +9569,7 @@ export class Game {
     this.raceBuilder?.close(false);
     this.trainBuilder?.close(false);
     this.wakeBuilder?.close(false);
+    this.customRailBuilder?.close(false);
     this.routeCard?.close();
     this.trainCard?.close();
     this.photo?.close();

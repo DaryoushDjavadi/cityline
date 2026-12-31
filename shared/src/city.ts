@@ -45,6 +45,7 @@ import { fuelCost, giftSpot } from "./fuel.ts";
 import { stampPass } from "./passes.ts";
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
+import { changeCustomRails } from "./customRails.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
@@ -1739,6 +1740,16 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     const progress = ensureProgress(city);
     if (list.length > 0) progress.routes = list;
     else delete progress.routes;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "customRail") {
+    const list = changeCustomRails(city.progress?.customRails ?? [], command.id, command.rail);
+    if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    const progress = ensureProgress(city);
+    if (list.length > 0) progress.customRails = list;
+    else delete progress.customRails;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }

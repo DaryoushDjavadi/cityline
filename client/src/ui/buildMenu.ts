@@ -324,6 +324,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Eigene Runden für das Boot. Kicker, Slider und Rails stehen frei auf dem Wasser und an Land.",
     items: [
       { tool: "wake_route", label: "Bootsstrecke", name: "Bootsstrecke", cost: 0, group: "Strecke", blurb: "Punkte aufs Wasser setzen und ziehen, das Boot fährt genau diese Runde. Mit Namen, für alle in der Stadt.", needs: ["Offenes Wasser"] },
+      { tool: "wake_custom_rail", label: "Custom Rail", name: "Custom Rail", cost: 0, group: "Frei platzieren", blurb: "Eigenes Traum-Rail mit Ankerpunkten, Höhen und Profilwahl (Vierkant, Rund, Schmal, Handrail, Dicke Tube, Riffeltube, Box). Auf Wasser mit Schwimmkörpern, an Land ohne.", needs: ["Wasser oder freies Land"] },
       ...WAKE_KINDS.map((kind): BuildItem => ({
         tool: `wake_${kind}`,
         label: WAKE_SHAPES[kind].name,

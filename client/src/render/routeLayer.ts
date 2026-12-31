@@ -4,6 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { isRoad, isWater, isWakeStreet, pieceTurn, streetPieces, ROPE_LANE, routePath, WAKE_STREET_LIFT, waterAround, worldToCell, cellIndex, inBounds, type BoatRoute, type CityState, type SkatePiece, type WakeKind } from "../../../shared/src/index.ts";
 import { streetGround } from "./roadTiles.ts";
 import { routeObstacles, WakeCourse, type WakeObstacle } from "../walk/wakeCourse.ts";
+import { CustomRailLayer } from "./customRailLayer.ts";
 import { WAKE_WATER_Y } from "../walk/wakeboardBoat.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -56,6 +57,7 @@ export function freeWakeObstacles(city: CityState, pieces: readonly SkatePiece[]
 
 export class RouteLayer {
   readonly group = new THREE.Group();
+  readonly customRails = new CustomRailLayer();
   /** The obstacles as they float there now. */
   park: WakeCourse | null = null;
   private seen: unknown = null;
@@ -73,12 +75,14 @@ export class RouteLayer {
   private readonly laneMat = new THREE.MeshBasicMaterial({ color: STYLE.cream, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
   private time = 0;
 
-  constructor(private readonly sign: (text: string) => THREE.Sprite) { this.group.name = "boat-routes"; }
+  constructor(private readonly sign: (text: string) => THREE.Sprite) { this.group.name = "boat-routes"; this.group.add(this.customRails.group); }
 
   show(city: CityState): void {
+    this.customRails.show(city);
     const routes = city.progress?.routes ?? null;
     const street = city.progress?.street ?? null;
-    if (this.city === city && routes === this.seen && street === this.seenStreet) return;
+    const hasCustom = Boolean(city.progress?.customRails?.length);
+    if (this.city === city && routes === this.seen && street === this.seenStreet && (!hasCustom || this.park !== null)) return;
     this.seenStreet = street;
     this.seen = routes;
     // The same routes come again with every state of the room
@@ -126,7 +130,8 @@ export class RouteLayer {
     this.parkRoutes = routes;
     this.park?.dispose();
     const all = [...routes.flatMap((route) => routeObstacles(route.points, route.pieces)), ...(this.city ? freeWakeObstacles(this.city, this.streetDraft ?? undefined) : [])];
-    this.park = all.length ? new WakeCourse(all) : null;
+    const hasCustom = Boolean(this.city?.progress?.customRails?.length);
+    this.park = all.length || hasCustom ? new WakeCourse(all, (x, z) => this.customRails.waterContact(x, z)) : null;
     if (this.park) this.group.add(this.park.group);
   }
 
