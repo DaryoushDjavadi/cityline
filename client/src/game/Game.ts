@@ -3326,6 +3326,7 @@ export class Game {
   private frame(time: number): void {
     if (this.canvasSize?.take()) this.resize();
     this.tickPeerPresence();
+    const realDt = Math.max(0, Math.min(1, (time - this.lastFrame) / 1000));
     const dt = Math.max(0, Math.min(0.05, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
@@ -3387,8 +3388,11 @@ export class Game {
     }
     if (this.pierWheel?.active) this.pierWheel.step(dt);
     if (this.fishingMode.active) {
-      this.fishingMode.update(dt);
-      this.fishingMode.cameraView(this.camera.camera, dt);
+      // Fishing timers follow real time, also on slower devices.
+      const fishingDt = Math.max(dt, realDt);
+      const count = Math.max(1, Math.ceil(fishingDt / 0.05));
+      for (let i = 0; i < count && this.fishingMode.active; i++) this.fishingMode.update(fishingDt / count);
+      this.fishingMode.cameraView(this.camera.camera, fishingDt);
     }
     if (this.surfRide.active) {
       this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));

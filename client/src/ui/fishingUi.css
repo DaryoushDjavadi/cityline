@@ -272,7 +272,7 @@
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  padding: 66px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: calc(96px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px));
 }
 .fish-hud[hidden] { display: none; }
 
@@ -415,9 +415,11 @@
 }
 
 .fish-bar {
-  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
-  flex-wrap: wrap;
   justify-content: center;
   padding: 7px 9px;
   border-radius: 14px;
