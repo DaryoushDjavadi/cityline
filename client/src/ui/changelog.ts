@@ -8,9 +8,9 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.20",
-    at: "31. Dez 2026, 05:40 Uhr",
+    at: "31. Dez 2026, 08:58 Uhr",
     title: "Kamera in der Zeitlupe",
-    items: ["Beim Fahren: 1× schaltet die Zeitlupe, 0,3× zurück.", "In der Zeitlupe und in der Wiederholung lässt sich die Kamera drehen und zoomen.", "Danach bleibt die Kamera, bis „Kamera zurücksetzen“ oder C sie löst.", "Wiederholung zeigt die letzten Sekunden."],
+    items: ["Zeitlupe mit freier Kamera in allen Sportarten.", "Kamera bleibt bis „Kamera zurücksetzen“ oder C.", "Wiederholung des letzten Tricks mit freier Kamera."],
   },
   {
     version: "0.303.19",

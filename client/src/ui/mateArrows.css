@@ -28,9 +28,9 @@
 .rp-track input::-webkit-slider-thumb { appearance: none; width: 22px; height: 30px; border: 0; border-radius: 8px; background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
 .rp-track input::-moz-range-thumb { width: 22px; height: 30px; border: 0; border-radius: 8px; background: var(--ls-gelb); }
 @media (max-width: 560px) { #replay-bar .rp-bottom { flex-wrap: wrap; } .rp-track { order: -1; flex: 1 0 100%; } #replay-bar output { flex: 1; text-align: center; } }
-body.replaying :is(.skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-list, .mate-arrow, .cl-note, #topbar, #dock) { visibility: hidden; }
+body.replaying :is(.wakeboard-hud, .skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-list, .mate-arrow, .cl-note, #topbar, #dock) { visibility: hidden; }
 
-#slow-ride { position: fixed; right: max(10px, env(safe-area-inset-right)); top: 38%; z-index: 58; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+#slow-ride { position: fixed; right: max(10px, env(safe-area-inset-right)); top: 38%; z-index: 120; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 #slow-ride[hidden] { display: none; }
 #slow-ride .sr-btn { min-width: 48px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 rgba(91, 76, 88, 0.35); touch-action: manipulation; cursor: pointer; }
 #slow-ride .sr-btn.on { background: var(--ls-gelb); }
@@ -45,4 +45,11 @@ body.replaying :is(.skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-lis
   #replay-bar .rp-top > span { flex: 1 0 100%; font-size: 14px; }
   #replay-bar .rp-top button { flex: 1; min-height: 44px; }
   #replay-bar .rp-bottom button { min-height: 44px; }
+}
+
+@media (max-width: 420px) {
+  #slow-ride { top: auto; bottom: calc(270px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 48px auto; gap: 6px; }
+  #slow-ride .sr-btn { min-width: 44px; }
+  #slow-ride [data-slow="reset"] { grid-column: 1 / -1; }
+  #replay-bar .rp-top button { font-size: 14px; padding: 6px 8px; }
 }

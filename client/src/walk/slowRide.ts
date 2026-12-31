@@ -148,14 +148,14 @@ export class SlowRide {
       this.exact = false;
     } else {
       this.yaw = Math.atan2(this.offset.x, this.offset.z);
-      this.pitch = clamp(Math.asin(clamp(this.offset.y / this.distance, -1, 1)), -0.12, 1.4);
+      this.pitch = clamp(Math.asin(clamp(this.offset.y / this.distance, -1, 1)), 0.15, 1.4);
       this.distance = clamp(this.distance, 2.2, 32);
       this.save(camera);
     }
     this.mode = "orbit";
   }
 
-  startReplay(camera: THREE.PerspectiveCamera, x: number, y: number, z: number, yaw: number): void {
+  startReplay(camera: THREE.PerspectiveCamera, x: number, y: number, z: number, yaw: number, wide = false): void {
     if (this.mode === "normal") this.normalFov = camera.fov;
     this.camera = camera;
     this.pivot.set(x, y + 0.9, z);
@@ -163,7 +163,7 @@ export class SlowRide {
     // Look from the side and slightly behind, whatever the ride camera did
     this.yaw = yaw + Math.PI - 0.9;
     this.pitch = 0.3;
-    this.distance = camera.aspect < 0.8 ? 8 : 6.2;
+    this.distance = (camera.aspect < 0.8 ? 8 : 6.2) * (wide ? 1.65 : 1);
     this.fov = camera.aspect < 0.8 ? 68 : 55;
     this.exact = false;
     this.mode = "orbit";
@@ -231,6 +231,9 @@ export class SlowRide {
       camera.position.copy(this.savedPos);
       camera.quaternion.copy(this.savedQuat);
       camera.up.copy(this.savedUp);
+      // A rising wave must not swallow the kept camera
+      const waveFloor = this.floor(camera.position.x, camera.position.z) + 0.35;
+      if (camera.position.y < waveFloor) camera.position.y = waveFloor;
     } else {
       this.pivot.set(x, y + 0.9, z);
       const flat = Math.cos(this.pitch) * this.distance;
@@ -263,7 +266,7 @@ export class SlowRide {
       if (d >= 1.8) {
         this.distance = clamp(d, 2.2, 40);
         this.yaw = Math.atan2(this.offset.x, this.offset.z);
-        this.pitch = clamp(Math.asin(clamp(this.offset.y / d, -1, 1)), -0.12, 1.4);
+        this.pitch = clamp(Math.asin(clamp(this.offset.y / d, -1, 1)), 0.15, 1.4);
       }
     }
   }
@@ -308,7 +311,7 @@ export class SlowRide {
       if (before > 10 && after > 10) {
         this.activate();
         this.changed();
-        this.distance = clamp(this.distance * before / after, 1.8, 40);
+        this.distance = clamp(this.distance * before / after, 2.2, 40);
       }
       return;
     }
@@ -318,7 +321,7 @@ export class SlowRide {
     this.activate();
     this.changed();
     this.yaw -= dx * 0.006;
-    this.pitch = clamp(this.pitch + dy * 0.004, -0.12, 1.4);
+    this.pitch = clamp(this.pitch + dy * 0.004, 0.15, 1.4);
   };
 
   private readonly up = (e: PointerEvent): void => {

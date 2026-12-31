@@ -51,16 +51,6 @@ export class ReplayModels {
     this.nodes = [];
     this.lines = [];
     const lines: { object: THREE.Line; attr: THREE.BufferAttribute }[] = [];
-    for (const root of roots) root.traverse((o) => {
-      if ((o as THREE.Points).isPoints || (o as THREE.InstancedMesh).isInstancedMesh) return;
-      this.nodes.push(o);
-      const line = o as THREE.Line;
-      if (line.isLine) {
-        const attr = line.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
-        if (attr && !("isInterleavedBufferAttribute" in attr) && attr.count <= 64) lines.push({ object: line, attr });
-      }
-    });
-    // Traverse visits particles' children too; rebuild with the same order as the check above
     this.nodes = [];
     this.stack.length = 0;
     for (let i = roots.length - 1; i >= 0; i -= 1) this.stack.push(roots[i]!);
@@ -69,6 +59,13 @@ export class ReplayModels {
       if ((o as THREE.Points).isPoints || (o as THREE.InstancedMesh).isInstancedMesh) continue;
       this.nodes.push(o);
       for (let i = o.children.length - 1; i >= 0; i -= 1) this.stack.push(o.children[i]!);
+    }
+    for (const o of this.nodes) {
+      const line = o as THREE.Line;
+      if (line.isLine) {
+        const attr = line.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+        if (attr && !("isInterleavedBufferAttribute" in attr) && attr.count <= 64) lines.push({ object: line, attr });
+      }
     }
     let width = this.nodes.length * STRIDE;
     for (const l of lines) {

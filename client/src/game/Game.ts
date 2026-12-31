@@ -3330,7 +3330,7 @@ export class Game {
     this.slowRide.blocked = !this.playing || this.photo.active || this.mateCam.active;
     this.slowRide.setRiding(livePose !== null, liveRide, this.replay.ready);
     this.replay.slow = this.slowRide.slow;
-    this.replay.offer(false);
+    this.replay.offer(livePose !== null && !this.slowRide.blocked && !this.slowRide.custom);
     if (livePose && !this.replay.active) {
       this.slowRide.track(livePose.x, livePose.y, livePose.z);
       this.slowRide.apply(this.camera.camera, livePose.x, livePose.y, livePose.z);
@@ -6515,7 +6515,7 @@ export class Game {
     slow.replaying = () => replay.active;
     slow.onReplay = () => replay.play();
     slow.resetReplay = () => { this.replayCameraReset = true; };
-    slow.floor = (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y);
+    slow.floor = (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y + Math.max(0, this.view.surfWaves.swellAt(x, z), this.view.surfWaves.liftAt(x, z)));
     replay.entered = () => {
       slow.rememberNormal(this.camera.camera);
       this.replayCameraReset = true;
@@ -6524,7 +6524,7 @@ export class Game {
     replay.camera = (camera, shown, _reset) => {
       if (this.replayCameraReset) {
         this.replayCameraReset = false;
-        slow.startReplay(camera, shown.x, shown.y, shown.z, shown.yaw);
+        slow.startReplay(camera, shown.x, shown.y, shown.z, shown.yaw, ["kite", "sail", "car"].includes(this.sportPose()?.gear ?? ""));
       }
       slow.apply(camera, shown.x, shown.y, shown.z);
     };
