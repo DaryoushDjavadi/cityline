@@ -3341,7 +3341,7 @@ export class Game {
             }
           }
         }
-        return { active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z), onRoad: !!cell && isRoad(self.city, cellIndex(self.city, cell.x, cell.y)), beside };
+        return { cam: self.camera.camera.position.toArray(), active: self.walk.active, x: self.walk.x, z: self.walk.z, y: self.walk.y, yaw: self.walk.yaw, pitch: self.walk.pitch, locked: self.walk.pointerLocked, blocked: cityBlocked(self.city, self.walk.x, self.walk.z), onRoad: !!cell && isRoad(self.city, cellIndex(self.city, cell.x, cell.y)), beside };
       },
       /** The nearest house to the walker and a spot in front of its door (tests, screenshots). */
       walkFacade() {
