@@ -163,7 +163,8 @@ export class SurfCrew {
     s.state = "ride";
     s.timer = 0;
     s.jumpAt = this.roll() < 0.6 ? 0.22 + this.roll() * 0.5 : 9;
-    s.fallAt = this.roll() < 0.42 ? 0.12 + this.roll() * 0.7 : 9;
+    // Beside a pier the ride continues along the deck instead of ending mid-wave.
+    s.fallAt = this.sim.runOut > 1.32 ? 9 : this.roll() < 0.42 ? 0.12 + this.roll() * 0.7 : 9;
   }
 
   private move(s: NpcSurfer, dt: number, guest: { along: number; depth: number } | null): void {
@@ -229,7 +230,7 @@ export class SurfCrew {
       lean = s.air ? 0 : Math.cos(swing + 1.25) * calm * 0.8 * dir;
       const blocked = guest !== null && Math.abs(guest.along - s.along) < 5 && Math.abs(guest.depth - s.depth) < 4;
       if (!s.air && (w.ride > s.fallAt || (blocked && s.timer > 1))) this.fall(s);
-      else if (w.ride > 0.9 || !w.active) {
+      else if ((this.sim.runOut > 1.32 ? w.progress > this.sim.runOut - 0.16 : w.ride > 0.9) || !w.active) {
         s.state = "back";
         s.timer = 0;
         s.wave = null;

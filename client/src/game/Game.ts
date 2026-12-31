@@ -282,6 +282,7 @@ import {
   nearWaveBeach,
   pierAt,
   pierDeckY,
+  PIER_HEIGHTS,
   pierWheels,
   planPier,
   type PierPlan,
@@ -1540,7 +1541,10 @@ export class Game {
   /** On foot: what stands right in front. */
   private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk" | "ferris" | "pier_jump"; mid?: { x: number; z: number }; wheel?: PierWheel; splash?: { x: number; z: number } } | null = null;
   private pierWheel!: PierWheelRide;
-  private pierDraft: { startX: number; startZ: number; endX: number; endZ: number; forcedDir?: number; plan: PierPlan; dragging: boolean; pointerId: number } | null = null;
+  private pierDraft: { startX: number; startZ: number; endX: number; endZ: number; forcedDir?: number; heightC: number; plan: PierPlan; dragging: boolean; pointerId: number } | null = null;
+  private pierHeightC = 0;
+  private pierDragFrame = 0;
+  private pierDragPoint: { x: number; y: number } | null = null;
   private wasOnPier = false;
   private pierBoardBar: HTMLElement | null = null;
   private pierBoardHint: HTMLElement | null = null;
@@ -3370,7 +3374,11 @@ export class Game {
             this.wasOnPier = false;
             this.updatePierBoardHud(false);
             this.walk.exit();
-            if (carrying) this.startSurfing(-1, { x: sx, z: sz }, { x: sx, y: 5.5, z: sz, dirX: dx, dirZ: dz });
+            if (carrying) {
+              const aimed = this.aimPierCaveman(sx, sz, dx, dz);
+              const deck = pierDeckY(this.city, sx - dx * 3, sz - dz * 3) ?? 5.0;
+              this.startSurfing(-1, aimed ? { x: aimed.x, z: aimed.z } : { x: sx, z: sz }, { x: aimed?.x ?? sx, y: deck + 1.1, z: aimed?.z ?? sz, dirX: aimed?.dirX ?? dx, dirZ: aimed?.dirZ ?? dz });
+            }
             else this.startSurfing(-1, { x: sx, z: sz });
             return;
           }
@@ -4301,6 +4309,17 @@ export class Game {
         onConfirm: () => this.commitCityConfirm(),
         onCancel: () => this.cancelCityConfirm(),
         onRotate: () => this.rotateCityPreview(),
+        onPart: (id) => {
+          if (!this.pierDraft) return;
+          const choice = PIER_HEIGHTS.find((h) => h.id === id);
+          if (!choice) return;
+          this.pierHeightC = choice.c;
+          this.pierDraft.heightC = choice.c;
+          this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, this.pierDraft.endX, this.pierDraft.endZ, this.pierDraft.forcedDir, choice.c);
+          this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
+          playSfx("click");
+          this.renderCityConfirmBar();
+        },
       });
     }
     const cost = LIFT_MODELS[draft.model]!.cost;
@@ -5163,6 +5182,12 @@ export class Game {
     if (this.pierBoardBtn) this.pierBoardBtn.textContent = carrying ? "Brett ablegen (B)" : "Surfbrett unter den Arm (B)";
     if (this.pierCavemanBtn) this.pierCavemanBtn.hidden = !carrying;
     if (this.pierBoardHint) this.pierBoardHint.hidden = !carrying;
+    if (carrying && this.pierBoardHint) {
+      this.pierBoardHint.textContent = this.pierWaveNear()
+        ? "Welle neben dem Pier: Caveman (C / Leertaste) landet direkt in der Welle!"
+        : "Mit Brett am Pier: Warte auf eine Welle, dann Caveman (C / Leertaste) – der Sprung zielt auf die nächste Welle.";
+    }
+    if (carrying && this.pierCavemanBtn) this.pierCavemanBtn.textContent = this.pierWaveNear() ? "Caveman in die Welle! (C)" : "Caveman! (C)";
   }
 
   private togglePierBoard(): void {
@@ -5192,12 +5217,64 @@ export class Game {
       dx = rx;
       dz = rz;
     }
-    const launchX = x + dx * 4.8;
-    const launchZ = z + dz * 4.8;
+    let launchX = x + dx * 4.8;
+    let launchZ = z + dz * 4.8;
+    const aimed = this.aimPierCaveman(x, z, dx, dz);
+    if (aimed) {
+      launchX = aimed.x;
+      launchZ = aimed.z;
+      dx = aimed.dirX;
+      dz = aimed.dirZ;
+    }
     this.wasOnPier = false;
     this.updatePierBoardHud(false);
     this.walk.exit();
     this.startSurfing(-1, { x: launchX, z: launchZ }, { x: launchX, y: deckY + 1.1, z: launchZ, dirX: dx, dirZ: dz });
+  }
+
+  /** Aim a Caveman at the nearest wave beside the pier, on its shore-side face, so the landing is in the wave. */
+  private aimPierCaveman(x: number, z: number, dx: number, dz: number): { x: number; z: number; dirX: number; dirZ: number } | null {
+    this.view.surfWaves.sync(this.city);
+    const sim = this.view.surfWaves.nearest(x, z);
+    if (!sim) return null;
+    const here = sim.worldToLocal(x, z);
+    let best: { gap: number; along: number; depth: number; peel: number } | null = null;
+    for (const w of sim.waves) {
+      if (!w.active || w.envelope < 0.35 || w.progress < 0.12 || w.progress > sim.runOut - 0.08) continue;
+      const crest = sim.crestDepth(w, here.along);
+      const gap = Math.abs(crest - here.depth);
+      if (gap > 70) continue;
+      if (!best || gap < best.gap) best = { gap, along: here.along, depth: crest, peel: sim.spot.peelDir };
+    }
+    if (!best) return null;
+    // Shore-side face, a few metres in front of the crest.
+    let along = best.along;
+    let depth = best.depth - 3.2;
+    let at = sim.localToWorld(along, depth);
+    // Stay off the deck itself.
+    if (pierDeckY(this.city, at.x, at.z) !== null) {
+      const side = sim.worldToLocal(x + dx * 8, z + dz * 8);
+      along = here.along + Math.sign(side.along - here.along || 1) * 9;
+      at = sim.localToWorld(along, depth);
+    }
+    if (pierDeckY(this.city, at.x, at.z) !== null) {
+      at = { x: x + dx * 6.5, z: z + dz * 6.5 };
+    }
+    const dirX = sim.spot.alongDirX * best.peel * 0.75 + sim.spot.shoreDirX * 0.55;
+    const dirZ = sim.spot.alongDirZ * best.peel * 0.75 + sim.spot.shoreDirZ * 0.55;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    return { x: at.x, z: at.z, dirX: dirX / len, dirZ: dirZ / len };
+  }
+
+  private pierWaveNear(): boolean {
+    const sim = this.view.surfWaves.nearest(this.walk.x, this.walk.z);
+    if (!sim) return false;
+    const here = sim.worldToLocal(this.walk.x, this.walk.z);
+    for (const w of sim.waves) {
+      if (!w.active || w.envelope < 0.35 || w.progress < 0.12) continue;
+      if (Math.abs(sim.crestDepth(w, here.along) - here.depth) < 28) return true;
+    }
+    return false;
   }
 
   private takeOffer(): void {
@@ -5986,7 +6063,7 @@ export class Game {
       const pt = this.pickWorldPoint(event.clientX, event.clientY);
       if (pt) {
         const plan = planPier(this.city, pt.x, pt.z, pt.x, pt.z);
-        this.pierDraft = { startX: pt.x, startZ: pt.z, endX: pt.x, endZ: pt.z, plan, dragging: true, pointerId: event.pointerId };
+        this.pierDraft = { startX: pt.x, startZ: pt.z, endX: pt.x, endZ: pt.z, heightC: this.pierHeightC, plan: planPier(this.city, pt.x, pt.z, pt.x, pt.z, undefined, this.pierHeightC), dragging: true, pointerId: event.pointerId };
         this.view.piers.setPreview(plan.pieces, plan.ok);
         this.renderCityConfirmBar();
         this.canvas.setPointerCapture(event.pointerId);
@@ -6075,15 +6152,7 @@ export class Game {
     const tapSlop = event.pointerType === "touch" || event.pointerType === "pen" ? 20 : 12;
     if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= tapSlop) this.tapMovedFar = true;
     if (this.pierDraft?.dragging && this.pierDraft.pointerId === event.pointerId) {
-      const pt = this.pickWorldPoint(event.clientX, event.clientY);
-      if (pt) {
-        this.pierDraft.endX = pt.x;
-        this.pierDraft.endZ = pt.z;
-        this.pierDraft.forcedDir = undefined;
-        this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, pt.x, pt.z);
-        this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
-        this.renderCityConfirmBar();
-      }
+      this.queuePierDrag(event.clientX, event.clientY);
       return;
     }
     if (this.liftDrag) {
@@ -6171,6 +6240,12 @@ export class Game {
       return;
     }
     if (this.pierDraft?.dragging && this.pierDraft.pointerId === event.pointerId) {
+      if (this.pierDragFrame) {
+        cancelAnimationFrame(this.pierDragFrame);
+        this.pierDragFrame = 0;
+      }
+      this.pierDragPoint = { x: event.clientX, y: event.clientY };
+      this.flushPierDrag();
       this.pierDraft.dragging = false;
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
@@ -8119,7 +8194,7 @@ export class Game {
     if (this.tool === "pier" && this.pierDraft) {
       const nextDir = (this.pierDraft.plan.dir + 1) % 8;
       this.pierDraft.forcedDir = nextDir;
-      this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, this.pierDraft.endX, this.pierDraft.endZ, nextDir);
+      this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, this.pierDraft.endX, this.pierDraft.endZ, nextDir, this.pierDraft.heightC);
       this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
       playSfx("click");
       this.renderCityConfirmBar();
@@ -8172,6 +8247,32 @@ export class Game {
     this.cityConfirmBar?.hide();
     this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cancelStroke(false);
+  }
+
+
+  /** Coalesce pier drag updates to one plan/preview per frame. */
+  private queuePierDrag(x: number, y: number): void {
+    this.pierDragPoint = { x, y };
+    if (this.pierDragFrame) return;
+    this.pierDragFrame = requestAnimationFrame(() => {
+      this.pierDragFrame = 0;
+      this.flushPierDrag();
+    });
+  }
+
+  private flushPierDrag(): void {
+    const draft = this.pierDraft;
+    const ptScreen = this.pierDragPoint;
+    this.pierDragPoint = null;
+    if (!draft || !ptScreen) return;
+    const pt = this.pickWorldPoint(ptScreen.x, ptScreen.y);
+    if (!pt) return;
+    draft.endX = pt.x;
+    draft.endZ = pt.z;
+    draft.forcedDir = undefined;
+    draft.plan = planPier(this.city, draft.startX, draft.startZ, pt.x, pt.z, draft.forcedDir, draft.heightC);
+    this.view.piers.setPreview(draft.plan.pieces, draft.plan.ok);
+    this.renderCityConfirmBar();
   }
 
   private commitCityConfirm(): void {
@@ -8241,6 +8342,17 @@ export class Game {
           onConfirm: () => this.commitCityConfirm(),
           onCancel: () => this.cancelCityConfirm(),
           onRotate: () => this.rotateCityPreview(),
+        onPart: (id) => {
+          if (!this.pierDraft) return;
+          const choice = PIER_HEIGHTS.find((h) => h.id === id);
+          if (!choice) return;
+          this.pierHeightC = choice.c;
+          this.pierDraft.heightC = choice.c;
+          this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, this.pierDraft.endX, this.pierDraft.endZ, this.pierDraft.forcedDir, choice.c);
+          this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
+          playSfx("click");
+          this.renderCityConfirmBar();
+        },
         });
       }
       const plan = this.pierDraft.plan;
@@ -8254,9 +8366,10 @@ export class Game {
           ? (plan.reason ?? "Nur am Wellenstrand baubar.")
           : this.city.funds < plan.cost
             ? `Zu wenig Geld (${plan.cost.toLocaleString("de-DE")} € nötig).`
-            : "Ziehen für Länge · R dreht · Stände & Riesenrad inklusive",
+            : "Ziehen für Länge · R dreht · Höhe wählen · Stände & Riesenrad inklusive",
         tone: ok ? "good" : "bad",
         canRotate: true,
+        parts: PIER_HEIGHTS.map((h) => ({ id: h.id, name: h.name + " " + h.y.toFixed(1).replace(".", ",") + " m", active: this.pierDraft!.heightC === h.c })),
       });
       return;
     }
@@ -8279,6 +8392,16 @@ export class Game {
         onRotate: () => this.rotateCityPreview(),
         onAlways: () => this.flash(BUILD_ASK_OFF),
         onPart: (id) => {
+          if (this.pierDraft && PIER_HEIGHTS.some((h) => h.id === id)) {
+            const choice = PIER_HEIGHTS.find((h) => h.id === id)!;
+            this.pierHeightC = choice.c;
+            this.pierDraft.heightC = choice.c;
+            this.pierDraft.plan = planPier(this.city, this.pierDraft.startX, this.pierDraft.startZ, this.pierDraft.endX, this.pierDraft.endZ, this.pierDraft.forcedDir, choice.c);
+            this.view.piers.setPreview(this.pierDraft.plan.pieces, this.pierDraft.plan.ok);
+            playSfx("click");
+            this.renderCityConfirmBar();
+            return;
+          }
           if (id !== "snap") {
             this.pickLiftEnd(id === "summit" ? "summit" : "valley");
             return;

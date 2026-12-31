@@ -16,6 +16,8 @@ import {
   pierAt,
   pierCount,
   pierDeckY,
+  pierPieceDeckY,
+  pierWaveCeiling,
   pierIncome,
   pierPieces,
   pierPylons,
@@ -107,8 +109,28 @@ hitState.z = py0.z;
 hitState.vx = 6;
 hitState.vz = 0;
 stepSurfPhysics(hitState, sim, { steer: 0, throttle: 1, actionHeld: false, actionPressed: false, diveHeld: false }, 0.04, () => true, pylons);
-assert.equal(hitState.mode, "wipeout", "hitting a pier pylon triggers wipeout");
-assert.equal(hitState.event, "pier_hit", "pier_hit event emitted");
+assert.equal(hitState.mode, "surfing", "slow pylon contact bounces instead of wiping out");
+assert.equal(hitState.event, "pier_bump", "pier_bump event emitted");
+assert.ok(hitState.wobble > 0, "bounce starts a short wobble");
+
+const hard = createSurfPhysicsState(spot);
+hard.mode = "surfing";
+hard.x = py0.x - 0.35;
+hard.z = py0.z;
+hard.vx = 12;
+hard.vz = 0;
+stepSurfPhysics(hard, sim, { steer: 0, throttle: 1, actionHeld: false, actionPressed: false, diveHeld: false }, 0.04, () => true, pylons);
+assert.equal(hard.mode, "wipeout", "hard fast frontal pylon crash triggers wipeout");
+assert.equal(hard.event, "pier_hit", "pier_hit event emitted");
+
+const glance = createSurfPhysicsState(spot);
+glance.mode = "surfing";
+glance.x = py0.x - 0.7;
+glance.z = py0.z + 0.95;
+glance.vx = 11;
+glance.vz = 0.4;
+stepSurfPhysics(glance, sim, { steer: 0, throttle: 1, actionHeld: false, actionPressed: false, diveHeld: false }, 0.04, () => true, pylons);
+assert.notEqual(glance.mode, "wipeout", "fast glancing pylon contact does not wipe out");
 
 // Shooting the pier between pylons: cross segment centerline at v = 0
 const a = (midSeg.r * Math.PI) / 4;
@@ -116,5 +138,18 @@ const cos = Math.cos(a);
 const sin = Math.sin(a);
 const passed = pierSurfPass(city, midSeg.x - 1.5 * cos, midSeg.z + 1.5 * sin, midSeg.x + 1.5 * cos, midSeg.z - 1.5 * sin);
 assert.equal(passed, true, "crossing pier centerline detected as shooting the pier");
+
+
+// 7. Deck height lives in piece.c and survives save/load without a new field.
+const low = planPier(city, longPlan.pieces[0]!.x, longPlan.pieces[0]!.z, longPlan.pieces[0]!.x, longPlan.pieces[0]!.z, undefined, 1);
+assert.ok(low.pieces.every((piece) => piece.c === 1), "low deck stored in c");
+assert.equal(pierPieceDeckY(low.pieces[0]!), 3.6);
+const high = planPier(city, longPlan.pieces[0]!.x, longPlan.pieces[0]!.z, longPlan.pieces[0]!.x, longPlan.pieces[0]!.z, undefined, 2);
+assert.equal(pierPieceDeckY(high.pieces[0]!), 7.6);
+const cleaned = cleanStreetPieces(high.pieces);
+assert.ok(cleaned.every((piece) => piece.c === 2), "height c survives command cleaning");
+const midSeg2 = longPlan.pieces[Math.floor(longPlan.pieces.length / 2)]!;
+const ceiling = pierWaveCeiling(city, midSeg2.x, midSeg2.z);
+assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays below the deck");
 
 console.log("pier-tests ok", { lengthMetres: longPlan.lengthMetres, cost: longPlan.cost, pylons: pylons.length, income: pierIncome(city), tourists: pierTourists(city) });

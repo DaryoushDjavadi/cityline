@@ -17,6 +17,23 @@ export const PIER_SEG_WIDTH = 6.4;
 export const PIER_END_SIZE = 14;
 /** Height of the wooden deck above y = 0 (high enough for breaking waves underneath). */
 export const PIER_DECK_Y = 5.0;
+/**
+ * Deck height chosen while building, stored in the existing paint field `c` of each pier piece
+ * (cleanStreetPieces keeps integers 0..7, so no save-format change). 0 = Mittel (existing piers).
+ */
+export const PIER_HEIGHTS: readonly { c: number; id: string; name: string; y: number }[] = [
+  { c: 1, id: "low", name: "Niedrig", y: 3.6 },
+  { c: 0, id: "mid", name: "Mittel", y: PIER_DECK_Y },
+  { c: 2, id: "high", name: "Hoch", y: 7.6 },
+];
+/** Deck surface height of one pier piece. */
+export function pierPieceDeckY(piece: { c: number }): number {
+  if (piece.c === 1) return 3.6;
+  if (piece.c === 2) return 7.6;
+  return PIER_DECK_Y;
+}
+/** Underside of the deck structure (beams), the ceiling waves must stay below. */
+export const PIER_UNDERSIDE = 0.9;
 /** Pylon collision radius (metres). */
 export const PIER_PYLON_RADIUS = 0.48;
 /** Lateral offset of each pylon pair on a deck segment. */
@@ -116,6 +133,7 @@ export function planPier(
   endX: number,
   endZ: number,
   forcedDir?: number,
+  heightC = 0,
 ): PierPlan {
   const spot = waveBeachAt(city, startX, startZ) ?? waveBeachAt(city, endX, endZ);
   const dx = endX - startX;
@@ -140,7 +158,7 @@ export function planPier(
       x: Math.round((startX + sin * dist) * 100) / 100,
       z: Math.round((startZ + cos * dist) * 100) / 100,
       r: dir,
-      c: 0,
+      c: heightC,
     });
   }
   const endDist = PIER_SEG_LEN * segs + PIER_END_SIZE / 2;
@@ -149,7 +167,7 @@ export function planPier(
     x: Math.round((startX + sin * endDist) * 100) / 100,
     z: Math.round((startZ + cos * endDist) * 100) / 100,
     r: dir,
-    c: 0,
+    c: heightC,
   };
   pieces.push(endPiece);
 
@@ -275,8 +293,8 @@ function pierCache(city: CityState): PierCache {
         x: wx,
         z: wz,
         yaw: (p.r * Math.PI) / 4,
-        deckY: PIER_DECK_Y,
-        hubY: PIER_DECK_Y + PIER_WHEEL_HUB_OVER_DECK,
+        deckY: pierPieceDeckY(p),
+        hubY: pierPieceDeckY(p) + PIER_WHEEL_HUB_OVER_DECK,
         radius: PIER_WHEEL_RADIUS,
         exitX: p.x + exitV * sin,
         exitZ: p.z + exitV * cos,
@@ -368,9 +386,9 @@ export function pierDeckY(city: CityState, x: number, z: number): number | null 
       if (p.k === "pier_seg" && c.shoreSet.has(p) && v < -s.d / 2 + 7.5) {
         const t = Math.max(0, Math.min(1, (v + s.d / 2) / 7.5));
         const shoreY = Math.max(0.25, sampleLiveTerrainHeight(city, p.x - sin * (s.d / 2), p.z - cos * (s.d / 2)));
-        return shoreY + (PIER_DECK_Y - shoreY) * t;
+        return shoreY + (pierPieceDeckY(p) - shoreY) * t;
       }
-      return PIER_DECK_Y;
+      return pierPieceDeckY(p);
     }
   }
   return null;
@@ -410,4 +428,34 @@ export function pierSurfPass(city: CityState, px: number, pz: number, x: number,
     }
   }
   return false;
+}
+
+/**
+ * Highest water surface allowed at (x, z) so waves never cut through a pier deck.
+ * Null when no pier covers this spot. Includes a small margin beside the deck for the curling lip.
+ */
+export function pierWaveCeiling(city: CityState, x: number, z: number): number | null {
+  const c = pierCache(city);
+  if (c.pieces.length === 0) return null;
+  let ceiling: number | null = null;
+  for (const p of c.pieces) {
+    const s = SKATE_SHAPES[p.k];
+    const dx = x - p.x;
+    const dz = z - p.z;
+    const reach = (s.w + s.d) * 0.55 + 2;
+    if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
+    const { sin, cos } = pieceTurn(p);
+    const u = dx * cos - dz * sin;
+    const v = dx * sin + dz * cos;
+    if (Math.abs(u) > s.w / 2 + 1.6 || Math.abs(v) > s.d / 2 + 1.2) continue;
+    let deck = pierPieceDeckY(p);
+    if (p.k === "pier_seg" && c.shoreSet.has(p) && v < -s.d / 2 + 7.5) {
+      const t = Math.max(0, Math.min(1, (v + s.d / 2) / 7.5));
+      const shoreY = Math.max(0.25, sampleLiveTerrainHeight(city, p.x - sin * (s.d / 2), p.z - cos * (s.d / 2)));
+      deck = shoreY + (deck - shoreY) * t;
+    }
+    const under = deck - PIER_UNDERSIDE;
+    ceiling = ceiling === null ? under : Math.min(ceiling, under);
+  }
+  return ceiling;
 }

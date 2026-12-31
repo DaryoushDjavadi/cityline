@@ -229,7 +229,20 @@ function landDistance(city: CityState): Float32Array {
 /**
  * Find good breaks all around the island: far outside in open water, land behind it, room between them.
  */
+// Keyed by terrain, not city.revision: the simulation bumps revision several times a second,
+// which made every pier drag step rescan the whole island.
+const surfSpotCache = new WeakMap<CityState, { terrain: number; deltas: unknown; limit: number; spots: SurfBreakSpot[] }>();
+
 export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBreakSpot[] {
+  const terrainRev = city.terrainDeltas?.rev ?? 0;
+  const hit = surfSpotCache.get(city);
+  if (hit && hit.terrain === terrainRev && hit.deltas === city.terrain && hit.limit === limit) return hit.spots;
+  const spots = computeSurfSpots(city, limit);
+  surfSpotCache.set(city, { terrain: terrainRev, deltas: city.terrain, limit, spots });
+  return spots;
+}
+
+function computeSurfSpots(city: CityState, limit: number): SurfBreakSpot[] {
   const w = city.width;
   const h = city.height;
 
