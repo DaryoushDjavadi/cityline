@@ -31,6 +31,20 @@ const LOCK_MS = 5000;
 const UNDO_MS = 10_000;
 /** Keep an empty coop room in memory so a dropped host can rejoin without resetting the map. */
 const EMPTY_ROOM_MS = 15 * 60 * 1000;
+/** Clients ping every 20 s, also from background tabs. Any incoming message counts as life. */
+const PRESENCE_TIMEOUT_MS = 90_000;
+
+interface Connection {
+  lastSeen: number;
+  retired: boolean;
+  /** Adapter pings (Cloudflare) and engine heartbeats (Node) never reach the room handlers themselves. */
+  adapter?: Socket & { lastSeen?: number };
+  end: () => void;
+}
+
+function sameProfileName(a: string, b: string): boolean {
+  return a.toLocaleLowerCase("de-DE") === b.toLocaleLowerCase("de-DE");
+}
 
 interface Player {
   id: string;
@@ -216,9 +230,35 @@ export function attachCityServer(io: Server): {
   saveAll: () => number;
 } {
   const rooms = new Map<string, Room>();
+  const connections = new Map<Socket, Connection>();
+
+  const pruneStale = (): void => {
+    const now = Date.now();
+    for (const [socket, connection] of connections) {
+      const seen = Math.max(connection.lastSeen, connection.adapter?.lastSeen ?? 0);
+      if (now - seen <= PRESENCE_TIMEOUT_MS) continue;
+      connection.retired = true;
+      connections.delete(socket);
+      connection.end();
+      socket.disconnect(true);
+    }
+  };
+
+  const removeConnection = (socket: Socket, replaced: boolean): void => {
+    const connection = connections.get(socket);
+    if (replaced) socket.emit("replaced");
+    if (connection) {
+      connection.retired = true;
+      connections.delete(socket);
+      connection.end();
+    }
+    socket.disconnect(true);
+  };
+
   let coming: { version: string; until: number } | null = null;
 
   const timer = setInterval(() => {
+    pruneStale();
     const now = Date.now();
     for (const [code, room] of rooms) {
       if (room.players.length === 0) {
@@ -247,8 +287,29 @@ export function attachCityServer(io: Server): {
 
   io.on("connection", (socket) => {
     let joined: { room: Room; player: Player } | null = null;
+    let disconnect: () => void = () => undefined;
+    const adapter = socket as Socket & { lastSeen?: number; conn?: { on?: (event: string, handler: () => void) => unknown } };
+    const connection: Connection = {
+      lastSeen: Date.now(),
+      retired: false,
+      adapter,
+      end: () => disconnect(),
+    };
+    adapter.conn?.on?.("heartbeat", () => {
+      if (!connection.retired) connection.lastSeen = Date.now();
+    });
 
-    socket.on("join", (payload: unknown) => {
+    /** Ignores everything from a connection that was replaced or expired. */
+    function on(event: string, handler: (payload: any) => void): void {
+      (socket.on as (event: string, handler: (payload: any) => void) => unknown).call(socket, event, (payload: unknown) => {
+        if (connection.retired) return;
+        if (joined && (joined.player.socket !== socket || !joined.room.players.includes(joined.player))) return;
+        connection.lastSeen = Date.now();
+        handler(payload);
+      });
+    }
+
+    on("join", (payload: unknown) => {
       if (joined) return;
       const body = payload as { room?: unknown; name?: unknown; level?: unknown; clientId?: unknown; patches?: unknown };
       const wanted = Number(body?.level);
@@ -271,7 +332,32 @@ export function attachCityServer(io: Server): {
       }
       const room = existing ?? createRoom(code);
       const clientId = cleanClientId(body?.clientId) ?? socket.id;
-      const seated = seatPlayer(room, socket, cleanName(body?.name), clientId);
+      const name = cleanName(body?.name);
+      // Joining carries no verified profile id; the profile name identifies the player, as in /api/players.
+      const same = (entry: Player): boolean => entry.clientId === clientId || sameProfileName(entry.name, name);
+      pruneStale();
+      if (!room.players.some(same) && room.players.length >= MAX_PLAYERS) {
+        socket.emit("joinError", { reason: "room_full" });
+        return;
+      }
+      // The same client keeps its seat (seatPlayer below). Other sessions of this profile are removed,
+      // and so are this player's connections to cities they have left.
+      for (const other of rooms.values()) {
+        for (const entry of [...other.players]) {
+          if (other === room) {
+            if (entry.clientId !== clientId && sameProfileName(entry.name, name)) removeConnection(entry.socket, true);
+          } else if (same(entry)) {
+            removeConnection(entry.socket, true);
+          }
+        }
+      }
+      const seated = seatPlayer(room, socket, name, clientId, (oldSocket) => {
+        const old = connections.get(oldSocket);
+        if (old) {
+          old.retired = true;
+          connections.delete(oldSocket);
+        }
+      });
       if (!seated) {
         socket.emit("joinError", { reason: "room_full" });
         return;
@@ -284,9 +370,11 @@ export function attachCityServer(io: Server): {
       seated.cellSeq = -1;
       seated.avatar = cleanAvatar((body as { avatar?: unknown })?.avatar) ?? seated.avatar;
       joined = { room, player: seated };
+      connection.lastSeen = Date.now();
+      connections.set(socket, connection);
       const { player } = joined;
       // The client missed a map: send all of it again with the next state
-      socket.on("resync", () => {
+      on("resync", () => {
         if (player.socket === socket) player.cellSeq = -1;
       });
       socket.emit("welcome", {
@@ -307,7 +395,7 @@ export function attachCityServer(io: Server): {
 
     // A client whose local save is bigger than this (empty) room hands it over. Only an empty
     // room accepts it, so nobody's live progress can be replaced this way.
-    socket.on("seed", (payload: unknown) => {
+    on("seed", (payload: unknown) => {
       if (!joined || joined.room.level) return;
       const { room } = joined;
       if (citySubstance(room.city) >= EMPTY_SUBSTANCE) {
@@ -329,7 +417,7 @@ export function attachCityServer(io: Server): {
 
     // 0.137: any player in the room may change the game speed; everyone gets it at once.
     let thumbAt = 0;
-    socket.on("roomThumb", (payload: unknown) => {
+    on("roomThumb", (payload: unknown) => {
       if (!joined || joined.room.level || Date.now() - thumbAt < 5000) return;
       const shot = readThumb((payload as { thumb?: unknown } | null)?.thumb);
       if (!shot) return;
@@ -337,7 +425,7 @@ export function attachCityServer(io: Server): {
       // Goes to the disk with the next save of the city
       joined.room.thumb = shot;
     });
-    socket.on("speed", (payload: unknown) => {
+    on("speed", (payload: unknown) => {
       if (!joined) return;
       const speed = cleanSpeed((payload as { speed?: unknown })?.speed);
       if (speed === null) return;
@@ -346,7 +434,7 @@ export function attachCityServer(io: Server): {
       for (const player of joined.room.players) player.socket.emit("speed", clock);
     });
 
-    socket.on("chat", (payload: unknown) => {
+    on("chat", (payload: unknown) => {
       if (!joined) return;
       const text = cleanChat((payload as { text?: unknown })?.text);
       if (!text) return;
@@ -364,7 +452,7 @@ export function attachCityServer(io: Server): {
       for (const player of joined.room.players) player.socket.emit("chat", message);
     });
 
-    socket.on("lock", (payload: unknown) => {
+    on("lock", (payload: unknown) => {
       if (!joined) return;
       const cells = uniqueCells(readCells(payload));
       const now = Date.now();
@@ -382,13 +470,13 @@ export function attachCityServer(io: Server): {
       broadcastLocks(joined.room);
     });
 
-    socket.on("unlock", () => {
+    on("unlock", () => {
       if (!joined) return;
       releaseLocks(joined.room, joined.player.id);
       broadcastLocks(joined.room);
     });
 
-    socket.on("look", (payload: unknown) => {
+    on("look", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { x?: unknown; z?: unknown; doing?: unknown; focus?: unknown; rideId?: unknown; rideSeat?: unknown; avatar?: unknown };
       let changed = false;
@@ -436,7 +524,7 @@ export function attachCityServer(io: Server): {
       if (changed || (Number.isFinite(x) && Number.isFinite(z))) broadcastPlayers(joined.room);
     });
 
-    socket.on("cursor", (payload: unknown) => {
+    on("cursor", (payload: unknown) => {
       if (!joined) return;
       const body = payload as { x?: unknown; z?: unknown };
       const x = Number(body?.x);
@@ -455,7 +543,7 @@ export function attachCityServer(io: Server): {
     });
 
     // Coop wakeboard: seats (helm / rope), role swap and pose relay
-    socket.on("wakeSeat", (payload: unknown) => {
+    on("wakeSeat", (payload: unknown) => {
       if (!joined) return;
       const { room, player } = joined;
       const want = (payload as { role?: unknown } | null)?.role;
@@ -467,12 +555,12 @@ export function attachCityServer(io: Server): {
       takeWakeSeat(seats, { id: player.id, name: player.name }, want);
       sendWakeSeats(room);
     });
-    socket.on("wakeSwap", () => {
+    on("wakeSwap", () => {
       if (!joined?.room.wake) return;
       if (swapWakeSeats(joined.room.wake, joined.player.id)) sendWakeSeats(joined.room);
     });
     let lastWakeAt = 0;
-    socket.on("wakePose", (payload: unknown) => {
+    on("wakePose", (payload: unknown) => {
       if (!joined?.room.wake) return;
       const now = Date.now();
       if (now - lastWakeAt < 35) return;
@@ -486,7 +574,7 @@ export function attachCityServer(io: Server): {
 
     // 0.207: Live multiplayer snowboarder pose relay (~20 Hz)
     let lastSnowboardAt = 0;
-    socket.on("snowboard", (payload: unknown) => {
+    on("snowboard", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as Record<string, unknown>;
       const active = body.active !== false;
@@ -548,7 +636,7 @@ export function attachCityServer(io: Server): {
     let peerSignalAt = 0;
     let peerTrainAt = 0;
     const peerRaceAt: Record<string, number> = {};
-    socket.on("peer", (payload: unknown) => {
+    on("peer", (payload: unknown) => {
       if (!joined || !payload || typeof payload !== "object") return;
       const body = payload as { k?: unknown; cells?: unknown; id?: unknown; text?: unknown };
       const now = Date.now();
@@ -668,7 +756,7 @@ export function attachCityServer(io: Server): {
     // Friends underground: figures, fuses and blows. What it does to the city goes through commands.
     let mineSecond = 0;
     let mineCount = 0;
-    socket.on("mine", (payload: unknown) => {
+    on("mine", (payload: unknown) => {
       if (!joined) return;
       const message = cleanMineMessage(payload);
       if (!message) return;
@@ -684,7 +772,7 @@ export function attachCityServer(io: Server): {
     // Divers see each other, the same monster and each other's catch
     let diveSecond = 0;
     let diveCount = 0;
-    socket.on("dive", (payload: unknown) => {
+    on("dive", (payload: unknown) => {
       if (!joined) return;
       const message = cleanDiveMessage(payload);
       if (!message) return;
@@ -698,7 +786,7 @@ export function attachCityServer(io: Server): {
     });
 
     // 0.177: Park-Prügelei 1v1 PvP & AI room sync
-    socket.on("brawlJoin", (payload: unknown) => {
+    on("brawlJoin", (payload: unknown) => {
       if (!joined) return;
       const req = parseBrawlJoin(payload);
       if (!req) return;
@@ -731,7 +819,7 @@ export function attachCityServer(io: Server): {
       broadcastBrawl(room);
     });
 
-    socket.on("brawlAction", (payload: unknown) => {
+    on("brawlAction", (payload: unknown) => {
       if (!joined) return;
       const action = parseBrawlAction(payload);
       if (!action) return;
@@ -747,19 +835,19 @@ export function attachCityServer(io: Server): {
       }
     });
 
-    socket.on("brawlLeave", () => {
+    on("brawlLeave", () => {
       if (!joined) return;
       leaveRoomBrawl(joined.room, joined.player.id);
     });
 
-    socket.on("levelReset", () => {
+    on("levelReset", () => {
       if (!joined?.room.level) return;
       resetLevel(joined.room);
       emitState(joined.room);
       broadcastLocks(joined.room);
     });
 
-    socket.on("command", (payload: unknown) => {
+    on("command", (payload: unknown) => {
       if (!joined) return;
       const body = payload as { id?: unknown; command?: unknown };
       const id = typeof body?.id === "string" ? body.id.slice(0, 64) : "";
@@ -838,7 +926,9 @@ export function attachCityServer(io: Server): {
       }
     });
 
-    socket.on("disconnect", () => {
+    disconnect = () => {
+      connections.delete(socket);
+      connection.retired = true;
       if (!joined) return;
       const { room, player } = joined;
       joined = null;
@@ -874,7 +964,8 @@ export function attachCityServer(io: Server): {
         if (!room.level && !room.pristine) saveCity(room.code, room.city, room.name, { thumb: room.thumb });
         room.emptyAt = Date.now();
       }
-    });
+    };
+    socket.on("disconnect", () => disconnect());
   });
 
   return {
@@ -993,6 +1084,7 @@ export function attachCityServer(io: Server): {
       return heard;
     },
     listPlayers() {
+      pruneStale();
       const byName = new Map<string, OnlinePlayerListing>();
       for (const room of rooms.values()) {
         if (room.players.length === 0) continue;
@@ -1058,7 +1150,7 @@ function seedInfo(room: Room): { substance: number; seedable: boolean } {
 }
 
 /** Place or replace a seat. Same clientId reclaims the old socket so a refresh is not room_full. */
-function seatPlayer(room: Room, socket: Socket, name: string, clientId: string): Player | null {
+function seatPlayer(room: Room, socket: Socket, name: string, clientId: string, onReplaced: (oldSocket: Socket) => void): Player | null {
   const previous = room.players.find((entry) => entry.clientId === clientId);
   if (previous) {
     const oldSocket = previous.socket;
@@ -1067,6 +1159,7 @@ function seatPlayer(room: Room, socket: Socket, name: string, clientId: string):
     previous.id = clientId;
     if (oldSocket !== socket) {
       oldSocket.emit("replaced");
+      onReplaced(oldSocket);
       oldSocket.disconnect(true);
     }
     return previous;
