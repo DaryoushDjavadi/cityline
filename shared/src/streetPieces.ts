@@ -27,7 +27,7 @@ export function streetProblem(city: CityState, piece: SkatePiece): string | null
     const c = worldToCell(city, at.x, at.z);
     if (!c || !inBounds(city, c.x, c.y)) return "Hier hört die Insel auf.";
     const i = cellIndex(city, c.x, c.y);
-    if (isWater(city, i) && !isRoad(city, i) && !isWakeStreet(piece.k) && !isPierStreet(piece.k)) return "Auf dem Wasser hält das nicht.";
+    if (isWater(city, i) && !isRoad(city, i) && SKATE_SHAPES[piece.k].dirt) return "Auf dem Wasser hält das nicht.";
     if (isRail(city, i)) return "Hier fährt die Bahn.";
     const service = city.services[i]!;
     if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart) return "Im Skatepark baust du mit „Umbauen“.";
@@ -103,10 +103,13 @@ export function streetLines(city: CityState, ground: (x: number, z: number) => n
   for (const piece of streetPieces(city)) {
     if (isPierStreet(piece.k)) continue;
     const { sin, cos } = pieceTurn(piece);
+    const wet = !isWakeStreet(piece.k) && onWater(city, piece.x, piece.z);
     for (const [u1, y1, v1, u2, y2, v2] of SKATE_SHAPES[piece.k].edges) {
       const a = { x: piece.x + u1 * cos + v1 * sin, z: piece.z - u1 * sin + v1 * cos };
       const b = { x: piece.x + u2 * cos + v2 * sin, z: piece.z - u2 * sin + v2 * cos };
-      out.push({ ax: a.x, ay: ground(a.x, a.z) + y1, az: a.z, bx: b.x, by: ground(b.x, b.z) + y2, bz: b.z, ...edgeMaterial(piece.k) });
+      const ga = wet ? 0.26 : ground(a.x, a.z);
+      const gb = wet ? 0.26 : ground(b.x, b.z);
+      out.push({ ax: a.x, ay: ga + y1, az: a.z, bx: b.x, by: gb + y2, bz: b.z, ...edgeMaterial(piece.k) });
     }
   }
   for (const rail of city.progress?.customRails ?? []) {

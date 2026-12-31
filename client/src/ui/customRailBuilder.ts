@@ -192,8 +192,16 @@ export class CustomRailBuilder {
     (this.part("delptBtn") as HTMLButtonElement).disabled = this.points.length <= 0 || this.activeIdx < 0;
     const saveBtn = this.root.querySelector<HTMLButtonElement>('[data-a="save"]');
     if (saveBtn) saveBtn.disabled = this.points.length < CUSTOM_RAIL_MIN_POINTS;
-    this.part("hint").textContent = `Tippen = neuer Anker · Ziehen = verschieben · Q/E = Höhe`;
-    this.part("sum").textContent = `${RAIL_PROFILE_INFO[this.profile].name} · ${this.points.length}/${CUSTOM_RAIL_MAX_POINTS} Ankerpunkte`;
+    if (this.points.length === 0) {
+      this.part("hint").textContent = "Tippe für den ersten Ankerpunkt";
+      this.part("sum").textContent = "Tippe für den ersten Ankerpunkt";
+    } else if (this.points.length === 1) {
+      this.part("hint").textContent = "Tippe für den zweiten Ankerpunkt · Ziehen = verschieben · Q/E = Höhe";
+      this.part("sum").textContent = `${RAIL_PROFILE_INFO[this.profile].name} · 1/${CUSTOM_RAIL_MAX_POINTS} Ankerpunkt (noch 1 nötig)`;
+    } else {
+      this.part("hint").textContent = "Tippen = neuer Anker · Ziehen = verschieben · Q/E = Höhe";
+      this.part("sum").textContent = `${RAIL_PROFILE_INFO[this.profile].name} · ${this.points.length}/${CUSTOM_RAIL_MAX_POINTS} Ankerpunkte`;
+    }
   }
 
   private setHeight(h: number): void {

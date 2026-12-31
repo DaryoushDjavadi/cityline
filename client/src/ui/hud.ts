@@ -1,7 +1,7 @@
 import { allNews, showNews } from "./news.ts";
 import { latest } from "./newsList.ts";
 import { SEASON_INFO, type SeasonPlan } from "../../../shared/src/season.ts";
-import type { PowerBreakdown, SkateKind, WakeKind } from "../../../shared/src/index.ts";
+import type { PowerBreakdown, SkateKind, WakeStreetKind } from "../../../shared/src/index.ts";
 import { viewClimate, viewSeason } from "../game/devPrefs.ts";
 import { devTap, openDevMenu } from "./devMenu.ts";
 import { closeSurfReport, renderSurfReport } from "./surfReport.ts";
@@ -146,7 +146,7 @@ export type ToolId =
   | `reef_${number}`
   | "wake_route"
   | "wake_custom_rail"
-  | `wake_${WakeKind}`
+  | WakeStreetKind
   | "seaworld"
   | "pier"
   | "deco_allotment"

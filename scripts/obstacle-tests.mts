@@ -64,7 +64,10 @@ wet.funds = 50_000;
 const w = cellToWorld(wet, 12, 12);
 const rail: SkatePiece = { k: "wake_rail", x: w.x, z: w.z, r: 2, c: 0 };
 assert.equal(streetProblem(wet, rail), null, "wake rail on water");
-assert.ok(streetProblem(wet, { ...rail, k: "rail" }), "skate rail not on water");
+assert.equal(streetProblem(wet, { ...rail, k: "rail" }), null, "skate rail allowed on water");
+assert.equal(streetProblem(wet, { ...rail, k: "wake_pad_m" }), null, "manual pad allowed on water");
+const { DIRT_KINDS: _DK } = await import("../shared/src/index.ts");
+assert.ok(streetProblem(wet, { ...rail, k: _DK[0]! }), "dirt jump not on water");
 const cmd = parseCommand({ type: "street", gone: [], fresh: [rail, { ...rail, k: "wake_rainbow", x: w.x + 10 }, { ...rail, k: "wake_uprail", x: w.x + 20 }] })!;
 assert.ok(applyCommand(wet, cmd).ok);
 assert.equal(streetPieces(wet).length, 3, "stay on the water");
@@ -235,3 +238,33 @@ assert.equal(cellIndex(wet, 0, 0) >= 0, true);
 }
 
 console.log("obstacle-tests ok (9 kinds, water floats vs land bases, kite/skate/bmx/snowboard grinds + mid-grind 180 re-grind)");
+
+// Unified Skateboard & Wakeboard obstacles (incl. Manual Pads S/M/L/XL) + Custom Rail in every sport obstacle category
+{
+  const { BUILD_MENU } = await import("../client/src/ui/buildMenu.ts");
+  const byId = new Map(BUILD_MENU.map((c) => [c.id, c]));
+  for (const catId of ["ski", "skate", "bike", "wake"] as const) {
+    const cat = byId.get(catId);
+    assert.ok(cat, "sport category exists: " + catId);
+    assert.ok(cat.items.some((i) => i.tool === "wake_custom_rail"), "Custom Rail in " + catId);
+  }
+  const skateTools = new Set(byId.get("skate")!.items.map((i) => i.tool));
+  const wakeTools = new Set(byId.get("wake")!.items.map((i) => i.tool));
+  for (const pad of ["wake_pad_s", "wake_pad_m", "wake_pad_l", "wake_pad_xl"] as const) {
+    assert.ok(skateTools.has(pad), "Manual Pad " + pad + " in Skaten");
+    assert.ok(wakeTools.has(pad), "Manual Pad " + pad + " in Wakeboard");
+  }
+  for (const sk of ["skate_rail", "skate_kicker", "skate_ledge"] as const) {
+    assert.ok(skateTools.has(sk), sk + " in Skaten");
+    assert.ok(wakeTools.has(sk), sk + " in Wakeboard");
+  }
+  for (const wk of ["wake_kicker", "wake_slider", "wake_rail"] as const) {
+    assert.ok(skateTools.has(wk), wk + " in Skaten");
+    assert.ok(wakeTools.has(wk), wk + " in Wakeboard");
+  }
+  // Every Skateboard + Wakeboard obstacle valid on water
+  const { STREET_KINDS, WAKE_STREET_KINDS } = await import("../shared/src/index.ts");
+  for (const k of [...STREET_KINDS, ...WAKE_STREET_KINDS]) {
+    assert.equal(streetProblem(wet, { ...rail, k }), null, k + " allowed on water");
+  }
+}
