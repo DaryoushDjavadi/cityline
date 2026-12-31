@@ -2503,6 +2503,14 @@ export class Game {
       focusCell(): { x: number; y: number } {
         return worldToCell(self.city, self.camera.target.x, self.camera.target.z) ?? { x: self.city.width >> 1, y: self.city.height >> 1 };
       },
+      focusWorld(x: number, z: number, dist = 30) {
+        self.camera.focusNear(x, z, dist, 0);
+      },
+      screenOfWorld(x: number, z: number, y = 0.2): { x: number; y: number } {
+        self.cursorNdc.set(x, y, z).project(self.camera.camera);
+        const rect = (document.querySelector("canvas") as HTMLCanvasElement).getBoundingClientRect();
+        return { x: rect.left + ((self.cursorNdc.x + 1) / 2) * rect.width, y: rect.top + ((1 - self.cursorNdc.y) / 2) * rect.height };
+      },
       /** Road side of the 3×3 Erlebnispark whose centre cell is given (screenshot scripts). */
       tierparkSide(x: number, y: number): { dx: number; dy: number } | null {
         return tierparkRoadSide(self.city, cellIndex(self.city, x, y));
