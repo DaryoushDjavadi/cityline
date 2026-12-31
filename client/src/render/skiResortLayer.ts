@@ -355,7 +355,7 @@ export class SkiResortLayer {
   private readonly cabinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: 0xffffff });
   private readonly riderMatrix = new THREE.Matrix4();
   private readonly chairSpot = { x: 0, y: 0, z: 0, yaw: 0 };
-  private readonly liftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+  private readonly liftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
   private readonly plumes = new SnowPlumes();
   private cannonsOn = 0;
   private readonly piste = new PisteLayer(pisteRider);
