@@ -22,7 +22,7 @@ for (const hollow of [0.8, 1.0, 1.25, 1.5]) {
   for (let ahead = 20; ahead >= -60; ahead -= 1) {
     shapeWaveColumn(col, ahead, 14, hollow, 110, 12.3, 18.5, 1);
     assert.ok(col.thrown >= 0 && col.thrown <= 1.0001, `thrown must stay in 0..1 (hollow=${hollow}, ahead=${ahead}, got ${col.thrown})`);
-    assert.ok(col.y[9]! > 0.1, `lip tip y[9] must stay above sea level (hollow=${hollow}, ahead=${ahead}, got ${col.y[9]})`);
+    assert.ok(col.y[9]! >= col.y[2]! - 0.35, `lip tip y[9] must not plunge below trough (hollow=${hollow}, ahead=${ahead}, y9=${col.y[9]}, trough=${col.y[2]})`);
     for (let k = 0; k < CP; k += 1) {
       assert.ok(Number.isFinite(col.y[k]) && Number.isFinite(col.z[k]), "control points must be finite");
     }
@@ -106,5 +106,33 @@ assert.equal(dbg.customBuoyCount, 0);
 dbg.toggleAll(false);
 dbg.update(sim);
 assert.equal(dbg.group.visible, false);
+
+// 6) Lip lands on the flat water/trough for hollow breaking waves (including 77% tube on 12.5 m Monsterriff & 3 m waves)
+for (const h of [3, 12.5]) {
+  for (const hol of [0.77, 1.0]) {
+    shapeWaveColumn(col, -8, h, hol, 110, 4, 0, 1);
+    const gap = col.y[9]! - col.y[2]!;
+    assert.ok(gap >= -0.35 && gap <= 0.45, `lip tip must touch down near trough (h=${h}, hol=${hol}, y9=${col.y[9]!.toFixed(2)}, y2=${col.y[2]!.toFixed(2)})`);
+  }
+}
+
+// 7) No second tube behind whitewater (even at reef edge inside < 1 or across non-monotonic Monsterriff sections)
+const mSim = new SurfWaveSim(findSurfBreakSpot(city));
+mSim.setMonster(true);
+for (let step = 0; step < 900; step += 1) {
+  mSim.step(0.05);
+  for (const w of mSim.waves) {
+    if (!w.active || w.progress < 0.3 || w.progress > 0.95) continue;
+    let seenBroken = false;
+    for (let d = 0; d <= 90; d += 3) {
+      const along = w.peelAlong - d * mSim.spot.peelDir;
+      if (!mSim.shapeColumn(w, along, col)) continue;
+      if (col.broken > 0.85) seenBroken = true;
+      if (seenBroken) {
+        assert.ok(col.thrown < 0.2, `no second tube behind whitewater (prog=${w.progress.toFixed(2)}, d=-${d}, thrown=${col.thrown.toFixed(2)}, broken=${col.broken.toFixed(2)})`);
+      }
+    }
+  }
+}
 
 console.log("wave-lifecycle-tests: ALL PASSED (giant wave stability, zero tube flutter, 5-stage fade lifecycle, debug overlays)");

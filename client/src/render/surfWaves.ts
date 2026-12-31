@@ -194,7 +194,7 @@ const SWELL: Cross = [[-9, 0], [-7, 0.05], [-5.3, 0.18], [-4, 0.38], [-2.9, 0.59
 /** The reef holds its foot back: hollow face, sharp crest. */
 const STEEP: Cross = [[-9, 0], [-6.3, -0.03], [-4.1, -0.01], [-2.7, 0.12], [-1.7, 0.35], [-1.05, 0.62], [-0.72, 0.83], [-0.6, 0.95], [-0.56, 1.01], [-0.5, 1.05], [-0.28, 1.08], [0.15, 1.07], [0.9, 1], [3.6, 0.5], [12, 0]];
 /** Thrown lip around an almond-shaped tube. */
-const TUBE: Cross = [[-9, 0], [-7, -0.03], [-4.3, -0.06], [-1.7, 0.01], [0.05, 0.19], [0.85, 0.52], [0.4, 0.87], [-1.05, 1.06], [-3.05, 0.98], [-4.95, 0.17], [-4.5, 0.8], [-2.8, 1.15], [-0.3, 1.22], [3.6, 0.56], [12, 0]];
+const TUBE: Cross = [[-9, 0], [-7, -0.03], [-4.3, -0.06], [-1.7, 0.01], [0.05, 0.19], [0.85, 0.52], [0.4, 0.87], [-1.05, 1.06], [-3.05, 0.98], [-4.95, -0.05], [-4.65, 0.48], [-2.8, 1.15], [-0.3, 1.22], [3.6, 0.56], [12, 0]];
 const BORE: Cross = [[-9, 0], [-6.8, 0], [-5.8, 0.07], [-5.25, 0.26], [-4.8, 0.43], [-4.2, 0.54], [-3.5, 0.61], [-2.8, 0.64], [-2.1, 0.64], [-1.4, 0.62], [-0.7, 0.585], [0.1, 0.54], [1.2, 0.46], [4, 0.23], [12, 0]];
 /** How fast each point follows the throw: the tip falls like a thrown body, the ceiling just bends after it. */
 const FALL: readonly number[] = [1, 1, 1, 1, 1, 1, 1, 1.1, 1.5, 2, 1.7, 1.25, 1, 1, 1];
@@ -247,9 +247,11 @@ export function shapeWaveColumn(
   time: number,
   along: number,
   breakGate = 1,
+  tubeHollow?: number,
 ): void {
   const gate = clamp01(breakGate);
   const hClamped = clamp01(hollow);
+  const hTube = tubeHollow === undefined ? hClamped : clamp01(tubeHollow);
   // Extra hollowness (> 1 on giant/super-hollow reefs) widens the barrel cleanly without ever extrapolating past TUBE
   const extraHollow = clamp01((hollow - 0.95) / 0.55);
   const steep = smootherstep((19 - ahead) / 15) * lerp(0.45, 1, gate);
@@ -257,9 +259,14 @@ export function shapeWaveColumn(
   // Progressive lip throw: larger waves pitch a broader, steadier arc forward from the pocket
   const throwSpan = 6.2 + Math.max(0, height - 6) * 0.24;
   const throwing = clamp01((2.4 - ahead) / throwSpan);
-  const thrown = clamp01(lerp(throwing, smootherstep(throwing), 0.72) * hClamped * gate);
-  // Soft sections crumble at once, hollow ones stay open smoothly along the peel
-  const broken = smootherstep((-ahead - tubeLength(hClamped)) / (3.4 + hClamped * 5.2)) * gate;
+  const throwProg = clamp01(lerp(throwing, smootherstep(throwing), 0.72) * gate);
+  const thrown = clamp01(throwProg * hClamped);
+  // Any hollow breaking wave drops its lip tip all the way onto the water surface (no floating gap at 60–90% hollow)
+  const lipDrop = clamp01(lerp(thrown, throwProg, smoothstep((hClamped - 0.32) / 0.26)));
+  // Soft sections crumble at once, hollow ones stay open smoothly along the peel (monotonic via hTube)
+  const broken = smootherstep((-ahead - tubeLength(hTube)) / (3.4 + hTube * 5.2)) * gate;
+  // Collapse the overhang monotonically before BORE completes so k=8..10 never fold into a secondary tunnel
+  const curlKeep = 1 - smootherstep(broken / 0.58);
   const tired = lerp(1, 0.52, smootherstep((-ahead - 14) / 48));
   const width = faceWidth(height);
   const back = backWidth(height);
@@ -272,16 +279,20 @@ export function shapeWaveColumn(
     const bo = BORE[k]!;
     let z = lerp(sw[0], st[0], steep);
     let y = lerp(sw[1], st[1], steep);
-    if (thrown > 0) {
+    const activeThrow = thrown * curlKeep;
+    const activeDrop = lipDrop * curlKeep;
+    if (activeThrow > 0 || activeDrop > 0) {
       let tz = tu[0];
       let ty = tu[1];
       if (extraHollow > 0) {
-        // Deepen the pocket wall slightly and keep the barrel roof proud instead of plunging the tip below sea level
+        // Deepen the pocket wall slightly and keep the barrel roof proud while the tip stays grounded on the trough
         if (k === 5 || k === 6) tz += 0.22 * extraHollow;
         if (k === 7 || k === 8 || k === 11) ty += 0.05 * extraHollow;
       }
-      z = lerp(z, tz, thrown);
-      y = lerp(y, ty, FALL[k] === 1 ? thrown : Math.pow(thrown, FALL[k]!));
+      const zMix = k === 9 || k === 10 ? lerp(activeThrow, activeDrop, 0.55) : activeThrow;
+      const yBase = k === 9 || k === 10 ? activeDrop : activeThrow;
+      z = lerp(z, tz, zMix);
+      y = lerp(y, ty, FALL[k] === 1 ? yBase : Math.pow(yBase, FALL[k]!));
     }
     if (broken > 0) {
       // Smooth, low-frequency rolling bore turbulence strictly in broken whitewater (never jitters the open tube)
@@ -289,16 +300,17 @@ export function shapeWaveColumn(
         ? 0.065 * Math.sin(along * 0.28 + k * 0.35 + time * 1.45) + 0.045 * Math.sin(along * 0.56 - k * 0.25 - time * 2.05)
         : 0;
       const boil = churn * boilGate;
-      z = lerp(z, bo[0] + boil * 2.2, broken);
-      y = lerp(y, Math.max(0.02, bo[1] * tired + boil * tired), broken);
+      const boreMix = smootherstep(broken);
+      z = lerp(z, bo[0] + boil * 2.2, boreMix);
+      y = lerp(y, Math.max(0.02, bo[1] * tired + boil * tired), boreMix);
     }
     const front = z < 0 ? width : back;
     out.z[k] = z * front;
     out.y[k] = y * h;
   }
-  out.thrown = thrown;
+  out.thrown = thrown * (1 - broken);
   out.broken = broken;
-  out.lip = clamp01(steep * 0.35 * smoothstep((5 - ahead) / 6) + thrown * 1.15) * (1 - broken);
+  out.lip = clamp01(steep * 0.35 * smoothstep((5 - ahead) / 6) + Math.max(thrown, lipDrop) * 1.15) * (1 - broken);
   out.height = h;
   out.width = width;
   out.back = back;
@@ -677,11 +689,29 @@ export class SurfWaveSim {
     const height = w.peakHeight * w.envelope * ends * sec.height * (1 + uneven);
     if (height <= 0.015) return false;
     const inside = 1 - smootherstep((Math.abs(along) - half * 0.8) / (half * 0.3));
-    // Out of the reef nothing breaks: the crest just bends down into the sea
+    // Out of the reef nothing breaks: ahead of the peel we bend to open swell, behind it we blend directly to SWELL (never sweeping through ahead=0!)
     const near = ahead / crestScale(w.peakHeight);
-    // Gentle, low-frequency hollow variation so tubeLength never jumps or collapses sections out of order
     const colHollow = Math.min(1.5, sec.hollow * w.hollow * this.tune.hollow * (1 + 0.06 * lump * Math.sin(along * 0.045 + phase * 3.1)));
-    shapeWaveColumn(out, inside < 1 && near < 20 ? lerp(20, near, inside) : near, height, colHollow, spot.zoneLength * (1.2 - 0.6 * peak), this.time, along, w.breakGate);
+    const peelHollow = Math.min(1.5, sectionAt(spot.style, w.ride).hollow * w.hollow * this.tune.hollow);
+    const tubeH = near < 0 ? Math.min(colHollow, peelHollow) : colHollow;
+    const effNear = inside < 1 && near >= 0 && near < 20 ? lerp(20, near, inside) : near;
+    shapeWaveColumn(out, effNear, height, colHollow, spot.zoneLength * (1.2 - 0.6 * peak), this.time, along, w.breakGate, tubeH);
+    if (inside < 1 && near < 0) {
+      // Smoothly melt broken whitewater/tube back into open-sea swell at the far edge of the reef without ever re-throwing a second lip
+      const wF = out.width;
+      const bF = out.back;
+      const hS = out.height;
+      for (let k = 0; k < CP; k += 1) {
+        const sw = SWELL[k]!;
+        const swZ = sw[0] * (sw[0] < 0 ? wF : bF);
+        const swY = sw[1] * hS;
+        out.z[k] = lerp(swZ, out.z[k]!, inside);
+        out.y[k] = lerp(swY, out.y[k]!, inside);
+      }
+      out.thrown *= inside;
+      out.broken *= inside;
+      out.lip *= inside;
+    }
     // Open-sea swell is wide and round, the reef pushes it together smoothly
     const broad = lean * (1 + 1.1 * (1 - smootherstep((w.progress + 0.24) / 0.42)) + 0.7 * (1 - inside));
     // Soft organic foam tongues strictly in broken whitewater
@@ -907,7 +937,7 @@ function makeUniforms() {
 type WaveUniforms = ReturnType<typeof makeUniforms>;
 
 function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.27, metalness: 0.04, transparent: true, side: THREE.DoubleSide, depthWrite: true });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.27, metalness: 0.04, transparent: true, side: THREE.DoubleSide, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, wu);
     shader.vertexShader = shader.vertexShader
@@ -1395,7 +1425,8 @@ export class SurfSpotView {
     // More slices around the breaking point, gently concentrated so vertex spacing stays smooth
     const focus = clamp((wave.peelAlong - spot.peelDir * 14) / half, -0.82, 0.82);
     const waveAlpha = wave.fade;
-    const baseFill = smootherstep(wave.envelope / 0.25) * 0.32;
+    // Deterministic draw order by wave progress so overlapping transparent slots never flip frame-to-frame
+    view.mesh.renderOrder = 4 + Math.round(clamp01((wave.progress + 0.5) / 2) * 3);
     let v = 0;
     for (let ia = 0; ia <= SEG_ALONG; ia += 1) {
       const t = (ia / SEG_ALONG) * 2 - 1;
@@ -1417,19 +1448,24 @@ export class SurfSpotView {
         const depth = crest - z;
         const p3 = v * 3;
         P[p3] = spot.originX + spot.alongDirX * along + spot.shoreDirX * depth;
-        P[p3 + 1] = SURF_WATER_Y - 0.02 + y;
+        P[p3 + 1] = SURF_WATER_Y + 0.005 + y;
         P[p3 + 2] = spot.originZ + spot.alongDirZ * along + spot.shoreDirZ * depth;
         const edge = alongEdge * smootherstep(Math.min(s, 1 - s) / 0.14);
         const boreFoam = Math.min(1, col.broken * 1.45) * dense * smoothstep((s - 0.08) / 0.1) * (1 - smoothstep((s - 0.68 + 0.2 * old) / 0.26));
-        // Soft splash zone where the thrown lip meets the trough
-        const landing = col.thrown > 0.68 ? ((col.thrown - 0.68) / 0.32) * 0.95 * Math.exp(-Math.pow((s - 0.15) / 0.085, 2)) : 0;
+        // Crisp whitewater splash where the falling lip touches down on the flat trough + lip tip spray
+        const landStrength = smoothstep((col.thrown - 0.42) / 0.36) * (1 - col.broken * 0.45);
+        const troughSplash = landStrength * 0.96 * Math.exp(-Math.pow((s - 0.16) / 0.075, 2));
+        const tipSplash = landStrength * 0.72 * Math.exp(-Math.pow((s - 0.64) / 0.045, 2));
+        const landing = Math.max(troughSplash, tipSplash);
         D[p3] = alive ? clamp01(Math.max(boreFoam, landing)) : 0;
         D[p3 + 1] = alive ? ROW_LIP[ic]! * col.lip : 0;
         D[p3 + 2] = alive ? clamp01(y / Math.max(0.8, wave.peakHeight)) : 0;
         F[p3] = along;
         F[p3 + 1] = s * 16;
         F[p3 + 2] = this.shelfOver(along, depth);
-        A[v] = alive ? edge * waveAlpha * clamp01(Math.max(clamp01(y * 1.55), D[p3]!, baseFill)) : 0;
+        // Flat skirts fade cleanly to 0 alpha (no coplanar z-fighting with reef or other wave slots)
+        const liftAlpha = clamp01(Math.abs(y) * 2.2);
+        A[v] = alive ? edge * waveAlpha * clamp01(Math.max(liftAlpha, D[p3]!, D[p3 + 1]! * 0.85)) : 0;
         v += 1;
       }
     }
@@ -1724,10 +1760,11 @@ export class SurfWavesLayer {
       const seen = this.frustum.intersectsSphere(this.sphere);
       this.wide.center.copy(this.sphere.center);
       view.group.visible = seen || this.frustum.intersectsSphere(this.wide);
-      view.detail(dist < 220 ? this.indices : this.farIndices);
-      // Full rate nearby, every third frame far away, nothing outside the picture
-      const turn = dist < 260 || (this.frame + i) % 3 === 0;
-      if (seen && turn) view.update(dt * (dist < 260 ? 1 : 3), dist < 420, this.drops, this.mist);
+      // Hysteresis prevents LOD index flipping at the boundary; full rate up to 380 m avoids 3-frame stutter
+      if (dist < 220) view.detail(this.indices);
+      else if (dist > 250) view.detail(this.farIndices);
+      const turn = dist < 380 || (this.frame + i) % 3 === 0;
+      if (seen && turn) view.update(dt * (dist < 380 ? 1 : 3), dist < 420, this.drops, this.mist);
     });
     if (dt > 0) {
       this.drops.update(dt);

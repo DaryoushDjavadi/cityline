@@ -139,6 +139,8 @@ export interface SurfPhysicsState {
   waveCount: number;
   rideTime: number;
   offWaveTimer: number;
+  /** Grace timer while standing at low speed before dropping back to prone/paddling. */
+  slowStandTimer: number;
   whitewaterTimer: number;
   wipeoutTimer: number;
   boostCooldown: number;
@@ -235,8 +237,12 @@ const DIVE_DEPTH = 1.35;
 const AIR_GRAVITY = 9.2;
 /** Pull down the face, a little stronger than on Earth: the rides are short. */
 const SURF_GRAVITY = 15;
-/** Water drag of a planing board, grows with the square of the speed. */
-const SURF_DRAG = 0.024;
+/** Water drag of a planing board, grows with the square of the speed (slightly higher so passive gliding bleeds speed). */
+const SURF_DRAG = 0.029;
+/** Grace period (seconds) a standing surfer keeps standing at low speed before dropping back to paddling. */
+const SLOW_STAND_GRACE = 1.35;
+/** Below this speed on the wave, the standing grace timer counts up unless the surfer pumps/catches speed again. */
+const SLOW_STAND_SPEED = 2.8;
 /** The board climbs over the edge this fast: the lip throws it into the air. */
 const AIR_CLIMB = 3.5;
 /** Height on the wave where a surfer who does nothing runs along. */
@@ -264,6 +270,7 @@ export function createSurfPhysicsState(spot: SurfBreakSpot): SurfPhysicsState {
     waveCount: 0,
     rideTime: 0,
     offWaveTimer: 0,
+    slowStandTimer: 0,
     whitewaterTimer: 0,
     wipeoutTimer: 0,
     boostCooldown: 0,
@@ -488,6 +495,7 @@ export function stepSurfPhysics(
       st.rideTime = 0;
       st.rideScore = 0;
       st.offWaveTimer = 0;
+      st.slowStandTimer = 0;
       st.whitewaterTimer = 0;
       st.barrelTime = 0;
       st.trim = Math.max(3.2, st.speed);
@@ -508,7 +516,6 @@ export function stepSurfPhysics(
     if (st.weak) {
       // A wave that comes in this moment still takes the surfer along
       if (sample.onFace && sample.waveProgress > -0.06 && sample.relDepth > -3.4 && sample.relDepth < 0.2 && sample.faceSlope > 0.2 && sample.distToPeel > -2) catchWave(st, spot, sample, true);
-      else st.offWaveTimer += cdt;
     }
     if (st.air && !input.actionPressed) {
       stepAir(st, sim, sample, input, steer, cdt);
@@ -532,8 +539,15 @@ export function stepSurfPhysics(
 
       // Tube & Score accumulation
       st.inBarrel = sample.inBarrel;
-      if (sample.onFace && !st.weak) {
-        st.offWaveTimer = 0;
+      const waveEnding = sample.waveIndex >= 0 && sample.waveProgress > 1.08;
+      if (sample.onFace && !st.weak && !waveEnding) {
+        st.offWaveTimer = Math.max(0, st.offWaveTimer - cdt * 2.5);
+        // Short standing grace period when slowing down: stay standing and let the surfer pump back up to speed
+        if (st.speed < SLOW_STAND_SPEED && st.rideTime > 0.45) {
+          st.slowStandTimer += cdt;
+        } else {
+          st.slowStandTimer = Math.max(0, st.slowStandTimer - cdt * 2.5);
+        }
         finishTurn(st, sim, sample, cdt);
         const mult = (0.7 + sim.surf.stars * 0.1) * (sample.inBarrel ? 5 + clamp(-3 - sample.distToPeel, 0, 9) * 0.6 : sample.inPocket ? 2.4 : 1.0);
         st.rideScore += (12 + st.speed * 2.2) * mult * cdt;
@@ -541,9 +555,11 @@ export function stepSurfPhysics(
           st.event = "pocket";
         }
       } else {
-        // In front of the wave it comes back, behind its crest it is gone
+        // Off the face or wave fading: keep standing through the grace period so the surfer can still catch speed again
         const here = sim.worldToLocal(st.x, st.z);
-        st.offWaveTimer += sample.relDepth < 0 || sim.waveBehind(here.along, here.depth) < 12 ? cdt * 0.45 : cdt * 1.5;
+        const waveComing = !waveEnding && (sample.relDepth < 0 || sim.waveBehind(here.along, here.depth) < 12);
+        st.offWaveTimer += waveComing ? cdt * 0.55 : cdt;
+        if (st.speed < SLOW_STAND_SPEED) st.slowStandTimer += cdt;
       }
 
       // Tube ride: the longer inside, the better the exit
@@ -576,8 +592,10 @@ export function stepSurfPhysics(
         st.score += Math.round(st.rideScore * 0.5);
         st.rideScore = 0;
         st.event = "wipeout";
-      } else if (st.offWaveTimer > 1.65 || (sample.waveIndex >= 0 && sample.waveProgress > 1.1)) {
+      } else if (st.offWaveTimer > SLOW_STAND_GRACE || st.slowStandTimer > SLOW_STAND_GRACE) {
         st.mode = "paddling";
+        st.offWaveTimer = 0;
+        st.slowStandTimer = 0;
         st.score += Math.round(st.rideScore);
         st.rideScore = 0;
         st.event = st.weak ? "lie_down" : "wave_end";
@@ -597,6 +615,7 @@ function catchWave(st: SurfPhysicsState, spot: SurfBreakSpot, sample: SurfSurfac
   st.rideTime = 0;
   st.rideScore = 0;
   st.offWaveTimer = 0;
+  st.slowStandTimer = 0;
   st.whitewaterTimer = 0;
   st.waveCount += 1;
   st.barrelTime = 0;
@@ -727,7 +746,7 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const crest = sample.waveIndex >= 0 ? sample.waveSpeed / q : 0;
   // Water in the trough stands still, near the lip it is thrown forward, foam rolls with the wave
   // The lip itself takes a slow board along, only speed carries it over the edge
-  const carried = 0.55 + 0.38 * smooth01((rel + 1) / 0.9) * (1 - smooth01((st.trim - 6) / 3));
+  const carried = 0.36 + 0.26 * smooth01((rel + 1) / 0.9) * (1 - smooth01((st.trim - 6) / 3));
   const flow = crest * Math.max(rel > 0 ? carried * Math.exp(-rel * 0.8) : carried * smooth01((rel + 3.4) / 3), sample.foam * 0.95);
 
   // 1. Where does the surfer want to go on the wave?
@@ -787,8 +806,9 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const down = SURF_GRAVITY * Math.sqrt(power) * sample.ny * (sample.nx * fx + sample.nz * fz);
   const turning = Math.abs(st.yawRate);
   const low = smooth01((-1.7 - rel) / 1);
-  // Pressing out of a bottom turn is what pumps the board, a hard turn up high scrubs speed
-  const legs = st.trim < 12.5 * Math.sqrt(power) ? low * Math.min(3, turning) * (3.3 + 1.6 * st.duck) * power : 0;
+  // Pressing through bottom & mid-face carves pumps the board; without carving you gradually fall behind
+  const pumpZone = 0.25 + 0.75 * low;
+  const legs = st.trim < 12.5 * Math.sqrt(power) ? pumpZone * Math.min(3, turning) * (4.1 + 1.8 * st.duck) * power : 0;
   const scrub = (1 - low) * turning * st.trim * 0.055 * (1 - 0.55 * st.duck);
   const ahead = push > 0.18 ? aim!.along * push : throttle;
   // A surfer who does nothing waits for the lip instead of running out onto the flat shoulder
@@ -796,15 +816,15 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const late = smooth01((sample.distToPeel - 4) / 4);
   const waits = push <= 0.18 && Math.abs(throttle) < 0.2 ? Math.max(0, st.trim - pace * (1 - 0.1 * late)) * 1.6 * late : 0;
   const brake = throttle < -0.2 ? -throttle * 6.5 : 0;
-  // In the tube the surfer trims with it, until the stick says something else
-  const tube = sample.inBarrel && push <= 0.18 && Math.abs(throttle) < 0.2 ? (pace * (1 + clamp((-5.5 - sample.distToPeel) * 0.05, -0.2, 0.3)) - st.trim) * 3 :
+  // In the tube the surfer gets gentle trim help, still needing speed/line to stay deep
+  const tube = sample.inBarrel && push <= 0.18 && Math.abs(throttle) < 0.2 ? (pace * (1 + clamp((-5.5 - sample.distToPeel) * 0.05, -0.2, 0.3)) - st.trim) * 1.8 :
     // Weight back: stall and let the lip run on, deeper and deeper, in the end the foam ball catches up
     sample.inBarrel && ahead < -0.2 ? (pace * (1 + clamp((-10 - st.barrelTime * 1.1 - sample.distToPeel) * 0.07, -0.3, 0.35)) - st.trim) * 3 :
     // Full speed ahead gets out of it again
     ahead > 0.6 && rel < 0 && sample.distToPeel < -1.8 && sample.foam < 0.6 ? Math.max(0, pace * (1.15 + clamp((-4 - sample.distToPeel) * 0.03, 0, 0.25)) - st.trim) * 3 : 0;
   // Without the push of a wave the board sinks in
   const sinks = sample.onFace ? 0 : 1.2 + 0.12 * st.trim;
-  const floor = sample.onFace && sample.foam < 0.5 ? (brake > 0 ? 2.2 : 3.4) : 1.2;
+  const floor = sample.onFace && sample.foam < 0.5 ? (brake > 0 ? 1.6 : 2.2) : 1.0;
   // White water shoves everything forward: a chance to get back to the open wall
   const shove = sample.foam > 0.4 && sample.distToPeel < 0 && ahead > -0.2 ? 5 * sample.foam : 0;
   st.trim += (down + legs + tube + shove - scrub - SURF_DRAG * (ahead > 0.6 ? 0.8 : 1) / power * st.trim * st.trim - waits - brake - sinks) * dt;

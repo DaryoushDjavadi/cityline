@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.10",
+    at: "31. Dez 2026, 00:40 Uhr",
+    title: "Wellen-Lippe, ruhige Tube & Surfbrett-Carving",
+    items: [
+      "Brechende Wellen-Lippe landet jetzt sauber auf dem Wasser (mit Spritzwasser, ohne schwebende Lücke).",
+      "Kein Flackern mehr durch überlappende Wellenflächen und keine zweite Tube mehr hinter dem Weißwasser.",
+      "Surfbrett: Kurze Stand-Gnadenfrist (~1,35 s) beim Langsamwerden statt sofortigem Hinlegen; weniger automatischer Wellenschub – aktives Carven/Pumpen hält dich in der Pocket.",
+    ],
+  },
+  {
     version: "0.303.9",
     at: "31. Dez 2026, 00:22 Uhr",
     title: "Sessellift-Strecke: Basis für Pfosten & Zwischenstationen",
