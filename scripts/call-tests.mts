@@ -1,5 +1,5 @@
 /** Fires, injured people and thieves: when they come, what they cost, what stopping them brings. */
-import { applyCommand, createShowTown, CALL_INFO, cleanCalls, createCity, isRoad, parseCommand, populationOf, ServiceKind, SHOW_TOWNS, stepCalls, type CityState } from "../shared/src/index.ts";
+import { applyCommand, createShowTown, CALL_INFO, cleanCalls, createCity, isRoad, parseCommand, populationOf, ServiceKind, crewPlan, crewPose, SHOW_TOWNS, stepCalls, type CityState } from "../shared/src/index.ts";
 
 let failed = 0;
 let passed = 0;
@@ -75,6 +75,40 @@ const run = (city: CityState, ticks: number): void => { for (let i = 0; i < tick
 }
 check("Unsinn wird abgewiesen", parseCommand({ type: "call", call: { act: "hose", id: 1, amount: 99 } }) === null && parseCommand({ type: "call", call: { act: "start", kind: "x" } }) === null && parseCommand({ type: "call" }) === null);
 check("Speichern hält alles", JSON.stringify(cleanCalls({ next: 5, list: [{ id: 1, kind: "fire", cell: 9, from: 1, until: 2, left: 50, drill: true, quatsch: 1 }, null, { id: 2 }], last: { id: 0, kind: "thief", how: "crew", cell: 3, pay: 0 } })) === '{"next":5,"list":[{"id":1,"kind":"fire","cell":9,"from":1,"until":2,"left":50,"drill":true}],"last":{"id":0,"kind":"thief","how":"crew","cell":3,"pay":0}}');
+
+{
+  // The crew of the city drives there and finishes before the call runs out
+  for (const kind of ["fire", "rescue", "thief"] as const) {
+    const city = town();
+    applyCommand(city, { type: "call", call: { act: "start", kind } });
+    const call = city.progress!.calls!.list[0]!;
+    const plan = crewPlan(city, call);
+    check(kind + ": Weg von der Wache", !!plan && plan.way.length >= 1 && plan.done < CALL_INFO[kind].ticks, plan);
+    if (!plan) continue;
+    const funds = city.funds;
+    let shrunk = false;
+    let ticks = 0;
+    while (city.progress!.calls!.list.length > 0 && ticks < 420) { run(city, 1); ticks += 1; if (kind === "fire" && (city.progress!.calls!.list[0]?.left ?? 100) < 100) shrunk = true; }
+    check(kind + ": Kollegen fertig vor Ablauf", ticks === plan.done && city.progress!.calls!.last?.how === "crew" && city.funds === funds, { ticks, done: plan.done });
+    if (kind === "fire") check("Brand wird beim Löschen kleiner", shrunk);
+    if (kind === "rescue") check("Rettungswagen fährt zurück", crewPose(city, call, plan, plan.done).phase === "back");
+  }
+  const city = town();
+  applyCommand(city, { type: "call", call: { act: "start", kind: "fire" } });
+  const call = city.progress!.calls!.list[0]!;
+  delete call.drill;
+  city.funds = 10_000;
+  run(city, 10);
+  while (city.progress!.calls!.list.length > 0) applyCommand(city, { type: "call", call: { act: "hose", id: call.id, amount: 10 } });
+  check("selbst schneller: Belohnung bleibt", city.progress!.calls!.last?.how === "player" && city.funds === 10_000 + CALL_INFO.fire.pay);
+  const bare = town();
+  for (let i = 0; i < bare.services.length; i += 1) if (bare.services[i] === ServiceKind.Police) bare.services[i] = ServiceKind.None;
+  applyCommand(bare, { type: "call", call: { act: "start", kind: "thief" } });
+  delete bare.progress!.calls!.list[0]!.drill;
+  check("ohne Wache kein Einsatzwagen", crewPlan(bare, bare.progress!.calls!.list[0]!) === null);
+  run(bare, CALL_INFO.thief.ticks + 1);
+  check("ohne Wache wie bisher verloren", bare.progress!.calls!.last?.how === "lost");
+}
 
 console.log(`call-tests: ${passed} ok, ${failed} Fehler`);
 if (failed) process.exit(1);

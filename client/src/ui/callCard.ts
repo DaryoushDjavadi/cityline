@@ -13,6 +13,9 @@ export interface CallHooks {
   take(call: CityCall): void;
   start(kind: DutyKind): void;
   look(call: CityCall): void;
+  /** Whether the crew of the city is on its way to this call. */
+  crew(call: CityCall): boolean;
+  follow(call: CityCall): void;
 }
 
 const TILES: readonly { kind: DutyKind; title: string; text: string; picture: string }[] = [
@@ -31,7 +34,7 @@ export class CallCard extends Sheet {
 
   show(): void {
     const list = this.hooks.list();
-    const row = (call: CityCall): string => `<div class="cc-row"><span><b>${WHAT[call.kind]}</b><span>${escapeText(call.drill ? "Übung" : `noch ${this.hooks.left(call)}`)}</span></span><button type="button" class="cc-look" data-act="look" data-id="${call.id}">Zeigen</button><button type="button" class="rc-main" data-act="take" data-id="${call.id}">Hinfahren</button></div>`;
+    const row = (call: CityCall): string => `<div class="cc-row"><span><b>${WHAT[call.kind]}</b><span>${escapeText(call.drill ? "Übung" : `noch ${this.hooks.left(call)}`)}</span></span><button type="button" class="cc-look" data-act="look" data-id="${call.id}">Zeigen</button>${this.hooks.crew(call) ? `<button type="button" class="cc-look" data-act="follow" data-id="${call.id}">Folgen</button>` : ""}<button type="button" class="rc-main" data-act="take" data-id="${call.id}">Hinfahren</button></div>`;
     const tile = ({ kind, title, text, picture }: (typeof TILES)[number]): string => {
       const why = this.hooks.problem(kind);
       return `<button type="button" class="cc-tile" data-act="start" data-kind="${kind}"${why ? " disabled" : ""}><img src="/karten/${picture}.webp" alt="" loading="lazy"><b>${title}</b><span>${escapeText(why ?? text)}</span></button>`;
@@ -51,5 +54,6 @@ export class CallCard extends Sheet {
     if (!call) return;
     if (name === "take") this.hooks.take(call);
     else if (name === "look") this.hooks.look(call);
+    else if (name === "follow") this.hooks.follow(call);
   }
 }
