@@ -3392,7 +3392,7 @@ export class Game {
       const fishingDt = Math.max(dt, realDt);
       const count = Math.max(1, Math.ceil(fishingDt / 0.05));
       for (let i = 0; i < count && this.fishingMode.active; i++) this.fishingMode.update(fishingDt / count);
-      this.fishingMode.cameraView(this.camera.camera, fishingDt);
+      this.fishingMode.cameraView(this.camera.camera, fishingDt, (x, z) => cityGroundY(this.city, x, z));
     }
     if (this.surfRide.active) {
       this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));

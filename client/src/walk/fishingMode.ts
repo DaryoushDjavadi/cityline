@@ -247,6 +247,8 @@ export class FishingMode {
     this.baitId = params.baitId;
     this.totalCatches = params.totalCatches;
     this.active = true;
+    this.cameraCacheKey = "";
+    this.cameraSnap = true;
     this.root.visible = true;
     this.holdingReel = false;
     this.lastCatch = null;
@@ -381,8 +383,12 @@ export class FishingMode {
     this.cb?.onExit();
   }
 
+  private cameraCacheKey = "";
+  private readonly cameraDesired = new THREE.Vector3();
+  private cameraSnap = true;
+
   /** Compute an attractive over-the-shoulder camera framing both angler and bobber. */
-  cameraView(camera: THREE.PerspectiveCamera, dt: number): void {
+  cameraView(camera: THREE.PerspectiveCamera, dt: number, groundAt?: (x: number, z: number) => number): void {
     if (!this.active || !this.origin) return;
     const o = this.origin;
     const dx = this.targetX - o.x;
@@ -392,23 +398,51 @@ export class FishingMode {
     const nz = dz / dist;
     const rx = nz;
     const rz = -nx;
+    const portrait = camera.aspect < 0.8;
+    const key = [o.x, o.y, o.z, this.targetX, this.targetZ, portrait].join(",");
 
-    // Position behind and slightly to the side of the angler, elevated to see both rod & water bubbles
-    const back = 6.2;
-    const side = 3.4 * Math.sin(this.camYawOffset);
-    const desiredX = o.x - nx * back + rx * side;
-    const desiredY = o.y + 4.3 + Math.min(2.5, dist * 0.04);
-    const desiredZ = o.z - nz * back + rz * side;
+    if (key !== this.cameraCacheKey) {
+      this.cameraCacheKey = key;
+      const back = portrait ? 8.8 : 7.6;
+      const side = portrait ? 1.5 : 3.4 * Math.sin(this.camYawOffset) + 1.2;
+      let bestScore = Infinity;
+      // Prefer behind the angler; turn sideways if a slope blocks the view.
+      for (const angle of [0, 0.55, -0.55, 1.05, -1.05, 1.45, -1.45]) {
+        const sx = side * Math.cos(angle) + back * Math.sin(angle);
+        const sz = -side * Math.sin(angle) + back * Math.cos(angle);
+        const x = o.x + rx * sx - nx * sz;
+        const z = o.z + rz * sx - nz * sz;
+        let y = o.y + (portrait ? 5.5 : 5.0) + Math.min(2.5, dist * 0.04);
+        let needed = y;
+        if (groundAt) {
+          const headY = o.y + 1.6;
+          for (let i = 1; i <= 8; i++) {
+            const t = i / 8;
+            const px = o.x + (x - o.x) * t;
+            const pz = o.z + (z - o.z) * t;
+            const ground = Math.max(0, groundAt(px, pz)) + 1.5;
+            needed = Math.max(needed, headY + (ground - headY) / t);
+          }
+        }
+        const score = Math.max(0, needed - y) + Math.abs(angle) * 2;
+        if (score < bestScore) {
+          bestScore = score;
+          y = needed;
+          this.cameraDesired.set(x, y, z);
+        }
+      }
+    }
 
-    // Look partway between angler and bobber (closer to bobber during bubbles/bite/reeling)
-    const lookT = this.phase === "bubbles" || this.phase === "bite" || this.phase === "reeling" ? 0.58 : 0.44;
+    const lookT = this.phase === "caught" ? 0.16 : this.phase === "bubbles" || this.phase === "bite" || this.phase === "reeling" ? 0.42 : 0.34;
     const lx = o.x + dx * lookT;
-    const ly = this.waterY + (1 - lookT) * (o.y + 0.9);
+    const ly = Math.max(this.waterY, o.y * 0.5) + 0.3;
     const lz = o.z + dz * lookT;
 
-    const k = Math.min(1, dt * 5.5);
-    camera.position.lerp(this.tmpTarget.set(desiredX, desiredY, desiredZ), k);
+    const k = this.cameraSnap ? 1 : Math.min(1, dt * 5.5);
+    this.cameraSnap = false;
+    camera.position.lerp(this.tmpTarget.copy(this.cameraDesired), k);
     camera.lookAt(lx, ly, lz);
+    camera.updateMatrixWorld();
   }
 
   update(dt: number, waterLevelAt?: (x: number, z: number) => number): void {
