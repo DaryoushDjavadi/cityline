@@ -76,6 +76,7 @@ import { buildLookCity, hourToTick } from "../render/lookCity.ts";
 import { loadGfxPreset, saveGfxPreset, type GfxPreset } from "../render/quality.ts";
 import { RtsCamera } from "../render/RtsCamera.ts";
 import { TwoFingerTracker, type TouchPoint } from "../input/twoFingerCam.ts";
+import { diffStormDamage, mergeStormDamage, sameStormDamage, storeStormDamage, type DamagedBuilding } from "../../../shared/src/index.ts";
 import {
   DEMO_BUDDY_ID,
   DEMO_BUDDY_NAME,
@@ -896,6 +897,7 @@ interface TickMessage {
   generation: number;
   cells: Uint8Array;
   meta: SimMeta;
+  stormRepairAck?: number;
 }
 
 /** 0.139: a teammate marker travels as chat text "Schau hier! [@x,y]" (server keeps it authoritative). */
@@ -919,6 +921,13 @@ export class Game {
   private readonly storm = new StormController();
   private readonly stormDamage = new InSessionStormDamageStore();
   private readonly stormWorkers: StormRepairWorker[] = [];
+  private stormSaveDirty = false;
+  private stormNetLoading = false;
+  private stormSent = new Map<number, DamagedBuilding>();
+  private stormFlight: { id: string; acked: boolean; paid: number } | null = null;
+  private stormSyncAt = 0;
+  private stormRepairSeq = 0;
+  private stormRepairPending: { seq: number; cost: number }[] = [];
   private stormPill: HTMLElement | null = null;
   private stormPillKey = "";
   private lastObservedStormEvent = "";
@@ -2384,6 +2393,8 @@ export class Game {
         this.cloud.citySaved(this.profileId, this.activeCityId, true);
       }
     });
+    // Reloading the page must keep storm damage and the repairs already paid for.
+    window.addEventListener("pagehide", () => this.saveStormDamageOnExit());
     this.publish();
     this.bootLookPreview();
     requestAnimationFrame((time) => this.frame(time));
@@ -3439,6 +3450,8 @@ export class Game {
   private serverSeq = -1;
 
   private tickStorm(dt: number): void {
+    // The joined room has not delivered its city yet.
+    if (this.mode === "multi" && (this.stormNetLoading || !this.cityReady)) return;
     // Watch for open Sturmwarnung event -> pre-storm evacuation & darkening sky
     const ev = this.city.progress?.event;
     if (ev && (ev.id === "storm" || ev.id === "tornado")) {
@@ -3465,11 +3478,18 @@ export class Game {
     const repResult = stepStormRepairs(dt, this.city, this.stormDamage, this.stormWorkers, (cost) => {
       if (this.city.funds < cost) return false;
       this.city.funds -= cost;
+      if (this.mode === "single") {
+        const seq = ++this.stormRepairSeq;
+        this.stormRepairPending.push({ seq, cost });
+        this.worker.postMessage({ t: "stormRepair", seq, cost });
+      }
       return true;
     });
     if (repResult.repaired.length > 0) {
       this.flash(`Bauarbeiter haben ${repResult.repaired.length === 1 ? "ein Gebäude" : `${repResult.repaired.length} Gebäude`} repariert.`);
     }
+    if (this.stormDamage.count() > 0 || repResult.repaired.length > 0) this.stormSaveDirty = true;
+    if (this.mode === "multi") this.sendStormDamage();
     const snap = this.storm.snapshot();
     this.view.setStorm(snap, this.stormDamage.list(), this.stormWorkers);
     this.paintStormPill();
@@ -5828,6 +5848,91 @@ export class Game {
     writeCity(this.city, cells, meta);
     afterLoadCity(this.city);
     this.lastPublish = null; // Same city object, other island
+    this.restoreStormDamage();
+  }
+
+  private restoreStormDamage(): void {
+    this.stormDamage.restore(this.city);
+    this.stormWorkers.length = 0;
+    this.stormSaveDirty = false;
+    this.stormRepairPending = [];
+    this.stormNetLoading = false;
+    this.stormFlight = null;
+    this.stormSent = stormDamageMap(this.city.progress?.stormDamage);
+    this.stormSyncAt = 0;
+  }
+
+  /** Server-hosted cities (also solo ones) save their damage on the server: send only what changed. */
+  private sendStormDamage(force = false): void {
+    if (this.mode !== "multi" || !this.cityReady || this.stormNetLoading || !this.socket?.connected) return;
+    if (this.stormDamage.count() === 0 && this.stormSent.size === 0) return;
+    if (this.stormFlight && !force) return;
+    const now = performance.now();
+    if (!force && now - this.stormSyncAt < 400) return;
+    this.stormSyncAt = now;
+    const current = this.stormDamage.list();
+    const changes = diffStormDamage(this.stormSent, current);
+    if (changes.length === 0) return;
+    if (!force && now - this.stormProgressSentAt < 1500) {
+      const structural = changes.some((c) => c.op !== "update" || !sameStormDamage(this.stormSent.get(c.cell), c.damage, true));
+      if (!structural) return;
+    }
+    let paid = 0;
+    for (const c of changes) {
+      if (c.damage?.paid && !this.stormSent.get(c.cell)?.paid) paid += c.damage.repairCost;
+    }
+    const id = crypto.randomUUID();
+    this.stormSent = stormDamageMap(current);
+    this.stormProgressSentAt = now;
+    this.stormFlight = { id, acked: false, paid: paid + (this.stormFlight?.paid ?? 0) };
+    this.socket.emit("command", { id, command: { type: "stormDamage", changes } });
+  }
+
+  private stormProgressSentAt = 0;
+
+  private receiveStormDamage(): void {
+    if (this.stormNetLoading || !this.cityReady) {
+      this.restoreStormDamage();
+      return;
+    }
+    const incoming = this.city.progress?.stormDamage ?? [];
+    if (this.stormFlight && this.stormFlight.acked) this.stormFlight = null;
+    if (this.stormFlight) {
+      // This state may predate our change. Keep the local repair payment until the server confirms it.
+      this.city.funds -= this.stormFlight.paid + this.stormUnsentPayment();
+      return;
+    }
+    if (incoming.length === 0 && this.stormSent.size === 0) {
+      if (this.stormDamage.count() > 0) this.city.funds -= this.stormUnsentPayment();
+      storeStormDamage(this.city, this.stormDamage);
+      return;
+    }
+    const unsent = this.stormUnsentPayment();
+    this.city.funds -= unsent;
+    const local = this.stormDamage.list();
+    let same = true;
+    let count = 0;
+    for (const d of incoming) {
+      count += 1;
+      if (!sameStormDamage(this.stormSent.get(d.cell), d)) { same = false; break; }
+    }
+    if (count !== this.stormSent.size) same = false;
+    if (!same) {
+      const merged = mergeStormDamage(this.stormSent, local, incoming);
+      this.stormDamage.hydrate(merged);
+      this.stormSent = stormDamageMap(incoming);
+      this.stormSaveDirty = true;
+    }
+    storeStormDamage(this.city, this.stormDamage);
+  }
+
+  private stormUnsentPayment(): number {
+    let paid = 0;
+    for (const d of this.stormDamage.list()) {
+      const sent = this.stormSent.get(d.cell);
+      if (d.paid && (!sent || sent.createdAt !== d.createdAt || !sent.paid)) paid += d.repairCost;
+    }
+    return paid;
   }
 
   private setPanMode(on: boolean): void {
@@ -8989,6 +9094,8 @@ export class Game {
       this.mode = "multi";
       this.playerId = payload.playerId;
       this.room = payload.room;
+      this.stormNetLoading = true;
+      this.stormFlight = null;
       // What the room has set comes right after this
       if (!isPlainTune(devTune())) this.useTune(plainTune());
       this.playing = true;
@@ -9035,6 +9142,7 @@ export class Game {
         return;
       }
       writeCity(this.city, cells, payload.meta);
+      this.receiveStormDamage();
       this.cityReady = true;
       applyRoomClock(payload.clock);
       if (payload.level) this.applyLevelSync(payload.level);
@@ -9144,6 +9252,7 @@ export class Game {
       if (this.stroke.length > 0) this.refreshPreview();
     });
     socket.on("commandResult", (result: CommandResult) => {
+      if (this.stormFlight && result.id === this.stormFlight.id) this.stormFlight.acked = true;
       if (!result.ok) this.flash(REASONS[result.reason ?? "rejected"] ?? "Die Aktion wurde abgelehnt.");
       else if (result.reason) this.flash(REASONS[result.reason] ?? result.reason);
     });
@@ -9187,6 +9296,8 @@ export class Game {
     this.resetChat();
     this.hud.setLobbyBackVisible(this.playing);
     if (wasMulti) {
+      this.stormNetLoading = false;
+      this.stormFlight = null;
       this.rememberWorker(true);
       this.flash("Getrennt. Diese Stadt läuft jetzt lokal weiter.");
     }
@@ -9755,12 +9866,34 @@ export class Game {
     const cells = asUint8Array(message.cells);
     if (!cells) return;
     writeCity(this.city, cells, message.meta);
+    storeStormDamage(this.city, this.stormDamage);
+    if (this.stormRepairPending.length > 0) {
+      const ack = message.stormRepairAck ?? 0;
+      this.stormRepairPending = this.stormRepairPending.filter((p) => p.seq > ack);
+      for (const p of this.stormRepairPending) this.city.funds -= p.cost;
+    }
     this.publish(message.meta);
     if (this.stroke.length > 0) this.refreshPreview();
   }
 
-  private rememberWorker(running: boolean, meta: SimMeta = buildMeta(this.city)): void {
+  private rememberWorker(running: boolean, meta?: SimMeta): void {
     this.generation += 1;
+    if (!this.stormNetLoading && (this.stormDamage.count() > 0 || this.city.progress?.stormDamage)) {
+      storeStormDamage(this.city, this.stormDamage);
+      if (meta) {
+        if (this.city.progress) meta = { ...meta, progress: { ...(meta.progress ?? this.city.progress) } };
+        if (meta.progress) {
+          if (this.city.progress?.stormDamage) meta.progress.stormDamage = this.stormDamage.serialize();
+          else delete meta.progress.stormDamage;
+        }
+      }
+    }
+    if (this.stormRepairPending.length > 0) {
+      // The current city already contains these payments; old ticks are discarded by the new generation.
+      if (meta) meta = { ...meta, funds: this.city.funds };
+      this.stormRepairPending = [];
+    }
+    meta ??= buildMeta(this.city);
     this.worker.postMessage({
       t: "reset",
       generation: this.generation,
@@ -10604,6 +10737,7 @@ export class Game {
     if (this.playKind === "level" || !this.activeCityId) return false;
     // Joined a room whose city has not arrived yet: memory holds some other city.
     if (!this.cityReady) return false;
+    if (!this.stormNetLoading) storeStormDamage(this.city, this.stormDamage);
     const id = this.activeCityId;
     // Shared and kept on the server: no copy that fills up this device (over half a megabyte each)
     if (this.mode === "multi" && readyTown(id)) {
@@ -10616,6 +10750,7 @@ export class Game {
     const thumb = this.captureCityThumb(auto) ?? existing?.thumb;
     const save = cityToSave(this.city, name, id, thumb);
     const written = writeCitySlotResult(id, save, localStorage, this.profileId ?? undefined);
+    if (written === "ok") this.stormSaveDirty = this.stormDamage.count() > 0;
     if (written !== "ok") {
       this.warnSaveRefused(written);
       return false;
@@ -10630,6 +10765,13 @@ export class Game {
     if (this.mode === "single" && this.mayAutoPush(id)) void this.pushCityToServer(save);
     if (this.profileId) this.cloud.citySaved(this.profileId, id);
     return true;
+  }
+
+  private saveStormDamageOnExit(): void {
+    if (!this.playing || !this.activeCityId || !this.cityReady || this.playKind === "level") return;
+    if (this.mode === "multi") this.sendStormDamage(true);
+    if (!this.stormSaveDirty || this.stormNetLoading) return;
+    this.persistActiveCity(undefined, true);
   }
 
   private warnSaveRefused(result: WriteResult): void {

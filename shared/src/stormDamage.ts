@@ -101,3 +101,35 @@ export function diffStormDamage(base: ReadonlyMap<number, DamagedBuilding>, curr
   }
   return changes;
 }
+
+/** Three-way merge: keep local changes not yet sent, accept changes made by other players. */
+export function mergeStormDamage(
+  base: ReadonlyMap<number, DamagedBuilding>,
+  localEntries: readonly DamagedBuilding[],
+  serverEntries: readonly DamagedBuilding[],
+): DamagedBuilding[] {
+  const local = new Map(localEntries.map((d) => [d.cell, d]));
+  const server = new Map(serverEntries.map((d) => [d.cell, d]));
+  const cells = new Set<number>([...server.keys(), ...local.keys(), ...base.keys()]);
+  const out: DamagedBuilding[] = [];
+  for (const cell of cells) {
+    const b = base.get(cell);
+    const l = local.get(cell);
+    const s = server.get(cell);
+    let result: DamagedBuilding | undefined;
+    if (sameStormDamage(l, b)) result = s;
+    else if (sameStormDamage(s, b)) result = l;
+    else if (!s) result = l && (!b || l.createdAt !== b.createdAt) ? l : undefined;
+    else if (!l) result = !b || s.createdAt !== b.createdAt ? s : undefined;
+    else if (l.createdAt !== s.createdAt) result = s;
+    else if (l.severity > s.severity) result = { ...l, paid: l.paid || s.paid };
+    else if (s.severity > l.severity) result = { ...s, paid: l.paid || s.paid };
+    else result = { ...s, paid: l.paid || s.paid, progress: Math.max(l.progress, s.progress) };
+    if (result && out.length < MAX_STORM_DAMAGE) out.push({ ...result });
+  }
+  return out;
+}
+
+export function stormDamageMap(entries: readonly DamagedBuilding[] | undefined): Map<number, DamagedBuilding> {
+  return new Map((entries ?? []).map((d) => [d.cell, { ...d }]));
+}
