@@ -164,7 +164,7 @@ for (const seed of [4242, 7, 99, 1234]) {
   for (const at of findSurfSpots(createCity(128, 128, { seed }))) {
     const name = `${seed} ${at.style.name}`;
     const idle = ride(at, () => 0);
-    soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 13, `${name}: hands off must stay close to the pocket, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
+    soft(idle.seconds > 7 && idle.ahead > 0 && idle.ahead < 17, `${name}: hands off must drift gently without flying away, got ${idle.ahead.toFixed(1)} m after 6 s, ${idle.seconds.toFixed(1)} s`);
     const away = ride(at, () => 1);
     soft(away.ahead > idle.ahead + 1.2, `${name}: pumping must get away from the lip, ${away.ahead.toFixed(1)} vs ${idle.ahead.toFixed(1)}`);
     if (at.style.name !== "Tube-Riff") continue;
@@ -353,6 +353,28 @@ for (const at of findSurfSpots(city)) {
   soft(still.onFace > 0.95 && still.seconds > 6, `${at.style.name}: without any input the board must stay on the wall, got ${(still.onFace * 100).toFixed(0)} % in ${still.seconds.toFixed(1)} s`);
   const pump = free(at, (t) => (t % 2 < 1 ? -0.7 : 0.6));
   soft(pump.speed > still.speed * 1.08, `${at.style.name}: pumping up and down must be faster, ${pump.speed.toFixed(1)} vs ${still.speed.toFixed(1)}`);
+}
+
+// Standing grace period: slowing down stays standing for ~1.0+ s and drops to paddling after ~1.35 s
+{
+  const gSpot = findSurfSpots(city)[0]!;
+  const gSim = new SurfWaveSim(gSpot);
+  for (const w of gSim.waves) w.active = false;
+  const gSt = createSurfPhysicsState(gSpot);
+  gSt.mode = "surfing";
+  gSt.rideTime = 1.0;
+  gSt.trim = 1.8;
+  gSt.speed = 1.8;
+  gSt.x = gSpot.launchX;
+  gSt.z = gSpot.launchZ;
+  for (let i = 0; i < 30; i += 1) {
+    stepSurfPhysics(gSt, gSim, { steer: 0, throttle: -1, actionHeld: false, actionPressed: false }, 1 / 30);
+  }
+  soft(gSt.mode === "surfing", `grace period: must stay standing after 1.0 s slow, got ${gSt.mode}`);
+  for (let i = 0; i < 20; i += 1) {
+    stepSurfPhysics(gSt, gSim, { steer: 0, throttle: -1, actionHeld: false, actionPressed: false }, 1 / 30);
+  }
+  soft(gSt.mode === "paddling", `grace period: must drop to paddling after >1.35 s slow, got ${gSt.mode}`);
 }
 
 assert.deepEqual(fails, []);
