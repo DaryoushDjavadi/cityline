@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.21",
+    at: "31. Dez 2026, 15:25 Uhr",
+    title: "Wakeboard-Hindernisse frei setzen",
+    items: ["Kicker, Slider, Rail, Regenbogen und Tisch frei auf Wasser und Land.", "Verschieben, drehen, entfernen wie bei den Skate-Teilen.", "An Land mit Snowboard, Ski, Skateboard und BMX, im Wasser mit Wakeboard und Kite."],
+  },
+  {
     version: "0.303.20",
     at: "31. Dez 2026, 08:58 Uhr",
     title: "Kamera in der Zeitlupe",
