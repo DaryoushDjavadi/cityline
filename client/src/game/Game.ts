@@ -244,6 +244,12 @@ import {
   citySnowDepth,
   isSkiEntryService,
   liftOfSummit,
+  liftOfMidStation,
+  skiLiftIncome,
+  skiLiftRanking,
+  pisteName,
+  pisteDifficulty,
+  RUN_HALF,
   formatSnowDepth,
   isSnowCannonActive,
   cellsWith,
@@ -996,9 +1002,12 @@ export class Game {
     },
     onShapeRun: (cell, run) => this.shapeRun(cell, run),
     onEditLift: (cell) => this.editLift(cell),
+    onOpenLift: (cell) => this.showCell(cellCoords(this.city, cell)),
     onLiftStyle: (cell, style) => {
+      const keepPiste = this.selected >= 0 && document.querySelector('input[aria-label="Pistenname"]') !== null;
+      const selected = keepPiste ? this.selected : cell;
       this.applyLocal({ type: "liftStyle", index: cell, ...style });
-      this.showCell(cellCoords(this.city, cell));
+      this.showCell(cellCoords(this.city, selected));
     },
     onLiftLight: (cell) => {
       if (this.city.services[cell] !== ServiceKind.SkiLift) return;
@@ -4652,7 +4661,8 @@ export class Game {
           if (!inBounds(this.city, cx, cy)) continue;
           const index = cellIndex(this.city, cx, cy);
           const summit = liftOfSummit(this.city, index);
-          if (summit < 0 && !isSkiEntryService(this.city.services[index] ?? 0)) continue;
+          const mid = summit < 0 ? liftOfMidStation(this.city, index) : -1;
+          if (summit < 0 && mid < 0 && !isSkiEntryService(this.city.services[index] ?? 0)) continue;
           const at = cellToWorld(this.city, cx, cy);
           const d = Math.hypot(at.x - x, at.z - z);
           if (d >= bestD) continue;
@@ -10842,7 +10852,8 @@ export class Game {
   private showCell(cell: { x: number; y: number }): void {
     let index = cellIndex(this.city, cell.x, cell.y);
     const liftBelow = liftOfSummit(this.city, index);
-    if (liftBelow >= 0) index = liftBelow;
+    const midBelow = liftBelow >= 0 ? liftBelow : liftOfMidStation(this.city, index);
+    if (midBelow >= 0) index = midBelow;
     // Any cell of the 3×2 Airport opens its Airport inspector (trade & flight).
     const airAnchor = airportAnchorOf(this.city, index);
     if (airAnchor >= 0) index = airAnchor;
@@ -10898,6 +10909,48 @@ export class Game {
     this.setRosterOpen(false);
     this.setChatOpen(false);
     this.shrinkCompactHud("inspect");
+    if (!occupied && this.city.zones[index] === Zone.None && this.city.roads[index] === 0 && !isWater(this.city, index)) {
+      const clickW = cellToWorld(this.city, cell.x, cell.y);
+      let bestRun: { liftCell: number; runIndex: number; route: ReturnType<typeof computeSkiRunRoute>; d: number } | null = null;
+      for (const lc of cellsWith(this.city.services, ServiceKind.SkiLift)) {
+        const allRuns = liftRuns(this.city, lc);
+        for (let ri = 0; ri < allRuns.length; ri += 1) {
+          const rt = allRuns[ri]!;
+          const hit = pisteNear(rt, clickW.x, clickW.z);
+          if (hit.dist <= RUN_HALF + 3.5 && (!bestRun || hit.dist < bestRun.d)) {
+            bestRun = { liftCell: lc, runIndex: ri, route: rt, d: hit.dist };
+          }
+        }
+      }
+      if (bestRun) {
+        const facts = runFacts(this.city, bestRun.route);
+        const diff = pisteDifficulty(facts.mean, facts.steepest);
+        const pName = pisteName(this.city, bestRun.liftCell, bestRun.runIndex);
+        const lName = this.city.progress?.skiLifts?.[bestRun.liftCell]?.name || liftModelOf(this.city, bestRun.liftCell).name;
+        const drop = Math.max(0, Math.round(bestRun.route.summit.y - bestRun.route.valley.y));
+        const rankEntry = skiLiftRanking(this.city).find((r) => r.cell === bestRun!.liftCell);
+        const popNote = rankEntry?.isMostPopular ? " · Beliebtester Lift" : "";
+        this.hud.showInspect({
+          kind: "field",
+          kicker: "Skipiste",
+          title: pName,
+          stats: [
+            { icon: "people", label: "Schwierigkeit", value: diff.label },
+            { icon: "work", label: "Länge", value: Math.round(facts.length) + " m" },
+            { icon: "home", label: "Höhenmeter", value: drop + " hm" },
+            { icon: "work", label: "Lift", value: lName + popNote, tone: rankEntry?.isMostPopular ? "good" : undefined },
+          ],
+          families: [],
+          hires: [],
+          pisteInfo: { liftCell: bestRun.liftCell, runIndex: bestRun.runIndex, pisteName: pName, liftName: lName },
+          note: diff.short + " (" + Math.round(facts.length) + " m, " + drop + " hm) am Lift " + lName + ".",
+          budget: null,
+          gift: null,
+          canRotate: false,
+        });
+        return;
+      }
+    }
     if (isSkiEntryService(this.city.services[index] ?? 0)) {
       const sk = this.city.services[index]!;
       const snowCm = Math.round(citySnowDepth(this.city));
@@ -10906,10 +10959,26 @@ export class Game {
         kind: "field",
         kicker: "Skigebiet & Wintertourismus",
         title,
-        stats: [
-          { icon: "home", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
-          { icon: "work", label: "Saison-Status", value: snowCm >= 35 ? "Piste befahrbar" : "Kunstschnee empfohlen", tone: snowCm >= 35 ? "good" : "bad" },
-        ],
+        stats: (() => {
+          const baseStats: Array<{ icon: "home" | "work" | "people"; label: string; value: string; tone?: "good" | "bad" }> = [
+            { icon: "home", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
+            { icon: "work", label: "Saison-Status", value: snowCm >= 35 ? "Piste befahrbar" : "Kunstschnee empfohlen", tone: snowCm >= 35 ? "good" : "bad" },
+          ];
+          if (sk === ServiceKind.SkiLift) {
+            const inc = skiLiftIncome(this.city, index);
+            const rankEntry = skiLiftRanking(this.city).find((r) => r.cell === index);
+            baseStats.push({ icon: "work", label: "Einnahmen", value: "+" + inc + " €/Monat", tone: inc > 0 ? "good" : undefined });
+            if (rankEntry) {
+              baseStats.push({
+                icon: "people",
+                label: "Beliebtheit",
+                value: rankEntry.isMostPopular ? "★ Beliebtester Lift" : "Platz #" + rankEntry.rank + " von " + rankEntry.total,
+                tone: rankEntry.isMostPopular ? "good" : undefined,
+              });
+            }
+          }
+          return baseStats;
+        })(),
         families: [],
         hires: [],
         skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },

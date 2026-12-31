@@ -455,10 +455,17 @@ export function parseCommand(raw: unknown): Command | null {
   }
   if (command.type === "liftLight") return Number.isInteger(command.index) ? { type: "liftLight", index: command.index as number } : null;
   if (command.type === "liftStyle") {
-    const { name, color } = raw as { name?: unknown; color?: unknown };
+    const { name, color, runIndex, runName } = raw as { name?: unknown; color?: unknown; runIndex?: unknown; runName?: unknown };
     const painted = Number.isInteger(color) && (color as number) >= 0 && (color as number) < FUNPARK_COLORS.length;
-    if (!Number.isInteger(command.index) || (typeof name !== "string" && !painted)) return null;
-    return { type: "liftStyle", index: command.index as number, ...(typeof name === "string" ? { name: cleanLiftName(name) } : {}), ...(painted ? { color: color as number } : {}) };
+    const hasRunRename = Number.isInteger(runIndex) && (runIndex as number) >= 0 && (runIndex as number) <= MORE_RUNS && typeof runName === "string";
+    if (!Number.isInteger(command.index) || (typeof name !== "string" && !painted && !hasRunRename)) return null;
+    return {
+      type: "liftStyle",
+      index: command.index as number,
+      ...(typeof name === "string" ? { name: cleanLiftName(name) } : {}),
+      ...(painted ? { color: color as number } : {}),
+      ...(hasRunRename ? { runIndex: runIndex as number, runName: cleanLiftName(runName as string) } : {}),
+    };
   }
   if (command.type === "liftEdit") {
     if (!Number.isInteger(command.index) || (command.index as number) < 0) return null;
