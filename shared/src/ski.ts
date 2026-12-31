@@ -402,7 +402,14 @@ export const LIFT_MODELS: readonly LiftModel[] = [
   { id: 0, name: "Holz-Zweier", note: "gemütlich", cost: COST.skiLift, speed: 3, income: 110 },
   { id: 1, name: "Vierersessel", note: "schnell, mit Haube", cost: 9800, speed: 4, income: 150 },
   { id: 2, name: "Gondel", note: "am schnellsten", cost: 14500, speed: 5, income: 200 },
+  { id: 3, name: "Schlepplift", note: "für Anfänger, selbst fahren", cost: 4200, speed: 2.6, income: 70 },
+  { id: 4, name: "Pendelbahn", note: "Großkabinen, Gipfelrestaurant", cost: 24000, speed: 7, income: 320 },
 ];
+
+/** Schlepplift: riders stand on the snow and are pulled up. */
+export const LIFT_DRAG = 3;
+/** Pendelbahn: two big cabins shuttle back and forth, the summit station has a restaurant. */
+export const LIFT_TRAM = 4;
 
 export function liftModelOf(city: CityState, cell: number): LiftModel {
   return LIFT_MODELS[city.progress?.skiLifts?.[cell]?.model ?? 0] ?? LIFT_MODELS[0]!;
@@ -1180,7 +1187,7 @@ export function downhillRot(city: CityState, cell: number): number {
 }
 
 /** Places for players on one carrier per LIFT_MODELS, sideways from its middle (metres at player size). */
-export const LIFT_PLAYER_SEATS: readonly (readonly number[])[] = [[-0.56, 0.56], [-0.47, 0.47, -1.42, 1.42], [-0.62, 0.62]];
+export const LIFT_PLAYER_SEATS: readonly (readonly number[])[] = [[-0.56, 0.56], [-0.47, 0.47, -1.42, 1.42], [-0.62, 0.62], [0], [0]];
 /** Players this close on the rope share a chair. */
 const SAME_CHAIR = 3.5;
 /** Nobody hops on just before the summit. */
@@ -1228,4 +1235,48 @@ export function cleanLiftSeat(value: unknown): { cell: number; along: number; se
   const { cell, along, seat } = value as Record<string, unknown>;
   if (!Number.isInteger(cell) || (cell as number) < 0 || typeof along !== "number" || !Number.isFinite(along) || Math.abs(along) > 4000) return null;
   return Number.isInteger(seat) && (seat as number) >= 0 && (seat as number) < 4 ? { cell: cell as number, along, seat: seat as number } : null;
+}
+
+/** Seats that board together at the valley station, per lift model. */
+const LIFT_BOARD_SEATS = [2, 4, 6, 2, 40] as const;
+/** Seconds between two carriers (or two cabin departures) at the valley station, per lift model. */
+const LIFT_BOARD_GAP = [20, 24, 32, 14, 0] as const;
+
+export interface LiftQueueInfo {
+  /** People waiting at the valley station. */
+  waiting: number;
+  /** Minutes until the last one in line boards. */
+  minutes: number;
+  /** Share of the lift that is used, 0..1. */
+  load: number;
+}
+
+/**
+ * Queue at the valley station of a lift. Derived from the lift itself (model, length, pistes, snow, time of day),
+ * nothing is stored: the same lift shows the same queue until the city or the hour changes.
+ */
+export function liftQueueInfo(city: CityState, cell: number): LiftQueueInfo {
+  const model = liftModelOf(city, cell);
+  const route = computeSkiRunRoute(city, cell);
+  const length = Math.max(1, route.length);
+  const extraRuns = Math.min(3, city.progress?.skiLifts?.[cell]?.more?.length ?? 0);
+  const snow = citySnowDepth(city);
+  const hour = climateAt(city.tick).hour;
+  // Busy late morning and early afternoon, quiet at the edges of the day
+  const day = hour < 8 || hour > 17 ? 0.35 : 1 - Math.abs(hour - 12) / 10;
+  const demand = (0.35 + 0.65 * Math.min(1, snow / 60)) * day * (1 + extraRuns * 0.3) * (0.8 + Math.min(0.6, length / 900));
+  const seats = LIFT_BOARD_SEATS[model.id] ?? 2;
+  const gap = model.id === LIFT_TRAM ? (2 * length) / model.speed + 40 : (LIFT_BOARD_GAP[model.id] ?? 20) / model.speed;
+  const perMinute = (seats * 60) / Math.max(1, gap);
+  // Arrivals per minute: a busy resort brings a few dozen skiers an hour to each lift
+  const arrivals = 1.1 * demand * (model.id === LIFT_TRAM ? 6 : model.id === LIFT_DRAG ? 0.9 : 1.6);
+  const load = Math.min(1.6, arrivals / Math.max(0.01, perMinute));
+  const waiting = Math.max(0, Math.round(Math.min(14, load * seats * (model.id === LIFT_TRAM ? 0.9 : 2.2) + (load > 0.5 ? 1 : 0))));
+  const minutes = waiting === 0 ? 0 : Math.max(1, Math.round(waiting / Math.max(0.2, perMinute)));
+  return { waiting, minutes: Math.round(minutes), load: Math.min(1, load) };
+}
+
+export function liftWaitText(info: LiftQueueInfo): string {
+  if (info.waiting === 0) return "keine Wartezeit";
+  return info.minutes <= 1 ? "ca. 1 Minute" : `ca. ${info.minutes} Minuten`;
 }
