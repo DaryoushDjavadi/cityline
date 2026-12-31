@@ -129,15 +129,17 @@ export function onWater(city: CityState, x: number, z: number): boolean {
   return isWater(city, i) && !isRoad(city, i);
 }
 
-/** Straight grind lines of free wakeboard obstacles on land, for snowboard and ski. */
+/** Grind lines of free wakeboard and street rail/box obstacles on land, for snowboard and ski. */
 export function wakeStreetGrinds(city: CityState): { x: number; y: number; z: number; yaw: number; len: number; rise: number; id: number }[] {
   const out: { x: number; y: number; z: number; yaw: number; len: number; rise: number; id: number }[] = [];
+  const streetGrindable = (k: SkatePiece["k"]): boolean =>
+    (isWakeStreet(k) && k !== "wake_kicker" && k !== "wake_big") ||
+    k === "rail" || k === "slant" || k === "rainbow" || k === "ledge" || k === "bench" || k === "funbox";
   streetPieces(city).forEach((piece, index) => {
-    if (!isWakeStreet(piece.k) || piece.k === "wake_kicker" || piece.k === "wake_big" || onWater(city, piece.x, piece.z)) return;
+    if (!streetGrindable(piece.k) || onWater(city, piece.x, piece.z)) return;
     const { sin, cos } = pieceTurn(piece);
     const edges = SKATE_SHAPES[piece.k].edges;
-    const parts = piece.k === "wake_rainbow" ? edges : edges.length ? [[edges[0]![0], edges[0]![1], edges[0]![2], edges[edges.length - 1]![3], edges[edges.length - 1]![4], edges[edges.length - 1]![5]] as const] : [];
-    parts.forEach((e, n) => {
+    edges.forEach((e, n) => {
       const [u1, y1, v1, u2, y2, v2] = e;
       const a = { x: piece.x + u1 * cos + v1 * sin, z: piece.z - u1 * sin + v1 * cos };
       const b = { x: piece.x + u2 * cos + v2 * sin, z: piece.z - u2 * sin + v2 * cos };
@@ -146,7 +148,7 @@ export function wakeStreetGrinds(city: CityState): { x: number; y: number; z: nu
       const mx = (a.x + b.x) / 2;
       const mz = (a.z + b.z) / 2;
       const ground = sampleLiveTerrainHeight(city, mx, mz);
-      out.push({ x: mx, y: ground + (y1 + y2) / 2, z: mz, yaw: Math.atan2(b.x - a.x, b.z - a.z), len, rise: (y2 - y1) / len, id: -(index * 20 + n + 1) });
+      out.push({ x: mx, y: ground + (y1 + y2) / 2, z: mz, yaw: Math.atan2(b.x - a.x, b.z - a.z), len, rise: (y2 - y1) / len, id: -(index * 40 + n + 1) });
     });
   });
   return out;

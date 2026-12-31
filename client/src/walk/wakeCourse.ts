@@ -92,21 +92,22 @@ export function wakeContact(list: readonly WakeObstacle[], x: number, z: number)
   return null;
 }
 
-/** Deck as a solid ribbon with side walls. */
-function deckGeometry(kind: WakeKind, half: number, from: number, to: number, lift: number, floor = -0.35): THREE.BufferGeometry {
-  const steps = kind === "rainbow" ? 22 : 16;
+/** Deck as a solid ribbon with side walls. Positive `thickness` builds a floating bar; otherwise the wall drops to `bottomY`. */
+function deckGeometry(kind: WakeKind, half: number, from: number, to: number, lift: number, thickness = 0, bottomY = -0.35): THREE.BufferGeometry {
+  const steps = kind === "rainbow" || kind === "uprail" || kind === "rooftop" ? 22 : 16;
   const pos: number[] = [];
   const quad = (a: number[], b: number[], c: number[], d: number[]): void => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); };
   const point = (i: number, side: number, top: boolean): number[] => {
     const t = from + ((to - from) * i) / steps;
     const y = deckHeight(kind, t) + lift;
-    return [side * half, top ? y : floor > -0.35 ? y - floor : floor, (t - 0.5) * WAKE_SHAPES[kind].length];
+    return [side * half, top ? y : thickness > 0 ? Math.max(bottomY, y - thickness) : bottomY, (t - 0.5) * WAKE_SHAPES[kind].length];
   };
   for (let i = 0; i < steps; i += 1) {
     quad(point(i, -1, true), point(i + 1, -1, true), point(i + 1, 1, true), point(i, 1, true));
     quad(point(i, 1, false), point(i, 1, true), point(i + 1, 1, true), point(i + 1, 1, false));
     quad(point(i, -1, false), point(i + 1, -1, false), point(i + 1, -1, true), point(i, -1, true));
   }
+  quad(point(0, -1, false), point(0, -1, true), point(0, 1, true), point(0, 1, false));
   quad(point(steps, -1, false), point(steps, 1, false), point(steps, 1, true), point(steps, -1, true));
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -116,9 +117,13 @@ function deckGeometry(kind: WakeKind, half: number, from: number, to: number, li
 
 const shapes = new Map<string, THREE.BufferGeometry>();
 
-/** The finished obstacle in one piece with its colours, front end at -z. The flag stands on `side`. */
-export function wakePieceGeometry(kind: WakeKind, side: 1 | -1 = 1): THREE.BufferGeometry {
-  const key = kind + side;
+/**
+ * The finished obstacle in one piece with its colours, front end at -z.
+ * On water (`floating = true`) every obstacle carries float pontoons underneath and a marker flag on `side`.
+ * On land (`floating = false`) it sits cleanly on the ground with steel feet/base and no pontoons.
+ */
+export function wakePieceGeometry(kind: WakeKind, side: 1 | -1 = 1, floating = true): THREE.BufferGeometry {
+  const key = `${kind}:${side}:${floating ? "w" : "l"}`;
   const known = shapes.get(key);
   if (known) return known;
   const parts: THREE.BufferGeometry[] = [];
@@ -132,31 +137,60 @@ export function wakePieceGeometry(kind: WakeKind, side: 1 | -1 = 1): THREE.Buffe
   const { length, width } = WAKE_SHAPES[kind];
   const half = width / 2;
   const jump = isKicker(kind);
-  const pipe = kind === "rail" || kind === "rainbow";
-  if (jump || kind === "table") {
-    const lane = kind === "kicker" ? STYLE.brick : kind === "big" ? STYLE.teal : STYLE.yellow;
-    add(deckGeometry(kind, half, 0, 1, 0), STYLE.cream);
-    add(deckGeometry(kind, half * 0.36, 0.04, jump ? 0.86 : 0.96, 0.025), lane);
-    if (jump) add(deckGeometry(kind, half, 0.88, 1, 0.03), STYLE.yellow);
-    else for (const from of [0.01, 0.93]) add(deckGeometry(kind, half, from, from + 0.06, 0.03), STYLE.brick);
+  const pipe = kind === "rail" || kind === "rainbow" || kind === "uprail" || kind === "flatbar";
+  const floorY = floating ? -0.35 : 0;
+
+  if (jump || kind === "table" || kind === "rooftop") {
+    const lane = kind === "kicker" ? STYLE.brick : kind === "big" ? STYLE.teal : kind === "rooftop" ? STYLE.brick : STYLE.yellow;
+    const base = kind === "rooftop" ? STYLE.teal : STYLE.cream;
+    add(deckGeometry(kind, half, 0, 1, 0, 0, floorY), base);
+    add(deckGeometry(kind, half * 0.36, 0.04, jump ? 0.86 : 0.96, 0.025, 0.06, floorY), lane);
+    if (jump) add(deckGeometry(kind, half, 0.88, 1, 0.03, 0.08, floorY), STYLE.yellow);
+    else for (const from of [0.01, 0.93]) add(deckGeometry(kind, half, from, from + 0.06, 0.03, 0.08, floorY), kind === "rooftop" ? STYLE.yellow : STYLE.brick);
   } else if (kind === "slider") {
-    add(deckGeometry(kind, half * 0.62, 0, 1, 0), STYLE.teal);
-    add(deckGeometry(kind, half * 0.2, 0.04, 1, 0.025), STYLE.yellow);
+    add(deckGeometry(kind, half * 0.62, 0, 1, 0, 0, floorY), STYLE.teal);
+    add(deckGeometry(kind, half * 0.2, 0.04, 1, 0.025, 0.06, floorY), STYLE.yellow);
   } else {
-    // A pipe on legs: the water shows underneath
-    add(deckGeometry(kind, 0.3, 0, 1, 0, 0.32), kind === "rail" ? STYLE.brick : STYLE.yellow);
-    for (let t = 0.12; t < 0.95; t += 0.19) {
+    // A pipe/rail on legs: open underneath
+    const barHalf = kind === "flatbar" ? 0.16 : kind === "uprail" ? 0.22 : 0.3;
+    const barThick = kind === "flatbar" ? 0.18 : 0.28;
+    const barColor = kind === "rail" ? STYLE.brick : kind === "uprail" ? STYLE.teal : kind === "flatbar" ? STYLE.brick : STYLE.yellow;
+    add(deckGeometry(kind, barHalf, 0, 1, 0, barThick, floorY), barColor);
+    const legStep = kind === "flatbar" ? 0.22 : 0.19;
+    for (let t = 0.12; t < 0.95; t += legStep) {
       const high = deckHeight(kind, t);
-      if (high > 0.3) add(new THREE.CylinderGeometry(0.09, 0.09, high + 0.3, 6).translate(0, high / 2 - 0.25, (t - 0.5) * length), STYLE.cream);
+      if (high > 0.22) {
+        const z = (t - 0.5) * length;
+        const legH = high - floorY;
+        add(new THREE.CylinderGeometry(0.08, 0.09, legH, 6).translate(0, floorY + legH / 2, z), STYLE.cream);
+        if (!floating) {
+          // Clean steel base plate resting flush on the ground
+          add(new THREE.BoxGeometry(0.68, 0.045, 0.36).translate(0, 0.022, z), STYLE.plum);
+        }
+      }
     }
   }
-  const apart = pipe ? 0.95 : half * (kind === "slider" ? 0.86 : 1.05);
-  for (const s of [-1, 1]) add(new THREE.CapsuleGeometry(0.3, length - 1.2, 3, 8).rotateX(Math.PI / 2).translate(s * apart, 0.05, 0), STYLE.plum);
-  if (pipe) for (const t of [0.16, 0.5, 0.84]) add(new THREE.BoxGeometry(2, 0.12, 0.3).translate(0, 0.05, (t - 0.5) * length), STYLE.plum);
-  // Flag at the far outer corner: seen from afar, out of the way of the camera
-  const out = -side * (half + 0.55);
-  add(new THREE.CylinderGeometry(0.05, 0.06, 4.2, 5).translate(out, 1.9, length / 2), STYLE.cream);
-  add(new THREE.BoxGeometry(1.1, 0.7, 0.04).translate(0.55, 0, 0).rotateY(Math.PI * 0.62).translate(out, 3.6, length / 2), jump ? STYLE.brick : STYLE.teal);
+
+  if (floating) {
+    // Logical float pontoons + crossbars underneath every obstacle on water
+    const apart = pipe ? 0.92 : half * (kind === "slider" ? 0.86 : 1.04);
+    const pontoonR = pipe ? 0.26 : 0.3;
+    for (const s of [-1, 1]) {
+      add(new THREE.CapsuleGeometry(pontoonR, Math.max(2, length - 1.2), 3, 8).rotateX(Math.PI / 2).translate(s * apart, 0.04, 0), STYLE.plum);
+      // Bright yellow buoyancy bands so the float drums read clearly on water
+      for (const band of [-0.32, 0.32]) {
+        add(new THREE.CylinderGeometry(pontoonR + 0.02, pontoonR + 0.02, 0.45, 8).rotateX(Math.PI / 2).translate(s * apart, 0.04, band * length), STYLE.yellow);
+      }
+    }
+    const crossCount = pipe ? [0.16, 0.5, 0.84] : [0.2, 0.8];
+    for (const t of crossCount) {
+      add(new THREE.BoxGeometry(apart * 2 + 0.12, 0.11, 0.28).translate(0, 0.04, (t - 0.5) * length), STYLE.plum);
+    }
+    // Flag at the far outer corner on water: seen from afar, out of the way of the camera
+    const out = -side * (half + 0.55);
+    add(new THREE.CylinderGeometry(0.05, 0.06, 4.2, 5).translate(out, 1.9, length / 2), STYLE.cream);
+    add(new THREE.BoxGeometry(1.1, 0.7, 0.04).translate(0.55, 0, 0).rotateY(Math.PI * 0.62).translate(out, 3.6, length / 2), jump ? STYLE.brick : STYLE.teal);
+  }
   const geo = mergeGeometries(parts)!;
   for (const part of parts) part.dispose();
   shapes.set(key, geo);
@@ -174,9 +208,13 @@ export class WakeCourse {
 
   constructor(readonly obstacles: readonly WakeObstacle[]) {
     const kinds = new Map<string, WakeObstacle[]>();
-    for (const o of obstacles) kinds.set(o.kind + o.side, [...(kinds.get(o.kind + o.side) ?? []), o]);
+    for (const o of obstacles) {
+      const k = `${o.kind}:${o.side}:${o.y === undefined ? "w" : "l"}`;
+      kinds.set(k, [...(kinds.get(k) ?? []), o]);
+    }
     for (const list of kinds.values()) {
-      const mesh = new THREE.InstancedMesh(wakePieceGeometry(list[0]!.kind, list[0]!.side), PAINT, list.length);
+      const first = list[0]!;
+      const mesh = new THREE.InstancedMesh(wakePieceGeometry(first.kind, first.side, first.y === undefined), PAINT, list.length);
       mesh.castShadow = mesh.receiveShadow = true;
       list.forEach((o, slot) => {
         const item = { o, mesh, slot, down: 0, near: false };
@@ -221,6 +259,7 @@ export class WakeCourse {
     this.time += dt;
     this.items.forEach((item, i) => {
       const { o } = item;
+      if (o.y !== undefined) return;
       const near = Math.abs(o.x - x) < 170 && Math.abs(o.z - z) < 170;
       if (!near && !item.near && item.down < 0.01) return;
       item.near = near;

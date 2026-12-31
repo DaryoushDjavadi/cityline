@@ -145,6 +145,7 @@ export class WaterBody {
   private slideSide = false;
   private grindDir: 1 | -1 = 1;
   private deckCooldown = 0;
+  private lastSteer = 0;
 
   constructor(readonly kind: WaterKind) {}
 
@@ -171,6 +172,7 @@ export class WaterBody {
   step(dt: number, input: WaterInput, world: WaterWorld): void {
     const k = this.tuning;
     const here = world.height(this.x, this.z);
+    this.lastSteer = input.steer;
     this.bumpWait -= dt;
     if (this.deckCooldown > 0) this.deckCooldown = Math.max(0, this.deckCooldown - dt);
 
@@ -329,14 +331,23 @@ export class WaterBody {
         this.events.push({ type: "trick", name: o.kind === "big" ? "Großer Kicker" : "Kicker", points: o.kind === "big" ? 180 : 120 });
       }
     } else {
-      vy = popped ? 5.8 + power * 1.8 : 2.0;
+      vy = popped ? 3.2 + power * 1.4 : 2.0;
+      // Steering sideways pops off the rail to that side; straight up stays aligned for mid-grind 180 + re-grind
+      if (popped && Math.abs(this.lastSteer) > 0.35) {
+        const rx = -Math.cos(o.yaw);
+        const rz = Math.sin(o.yaw);
+        const side = Math.sign(this.lastSteer);
+        this.x += rx * side * 0.55;
+        this.z += rz * side * 0.55;
+      }
     }
     if (popped && nollie) this.events.push({ type: "trick", name: "Nollie", points: 90 });
+    else if (popped && !kicker) this.events.push({ type: "trick", name: "Ollie", points: 60 });
     this.onDeck = null;
     this.deckAlong = 0;
     this.load = 0;
     this.held = false;
-    this.deckCooldown = 0.14;
+    this.deckCooldown = popped && Math.abs(this.lastSteer) > 0.35 ? 0.32 : 0.16;
     this.leave(vy, here);
   }
 
@@ -403,10 +414,15 @@ export class WaterBody {
     const touch = this.kind === "kite" && this.deckCooldown <= 0 ? (world.contact?.(this.x, this.z) ?? null) : null;
     const deckAbove = touch ? touch.height - WAKE_REST : -99;
     const deckY = touch ? here + deckAbove : -99;
-    const carried = touch !== null && deckAbove > -0.05 && (this.onDeck === touch.obstacle || this.y > deckY - 0.55);
+    const carried = touch !== null && deckAbove > -0.05 && (
+      this.onDeck === touch.obstacle ||
+      this.y > deckY - 0.85 ||
+      (touch.along < 0.25 && deckAbove < 1.15)
+    );
 
     if (this.mode === "air") {
       const wet = this.y < here;
+      const prevY = this.y;
       const airGravity = this.kind === "kite"
         ? k.gravity * (this.kiteY > 0 ? 1 - 0.22 * this.kiteY : 1 + 0.14 * (-this.kiteY))
         : k.gravity;
@@ -415,11 +431,11 @@ export class WaterBody {
       if (wet && this.y >= here) this.events.push({ type: "splash", hard: 0.6 });
       this.peak = Math.max(this.peak, this.y - here);
       this.pitch += (clamp(-this.vy * (this.kind === "dolphin" ? 0.13 : 0.05), -1, 0.9) - this.pitch) * Math.min(1, dt * 6);
-      if (this.vy < 0 && carried && this.y <= deckY) {
-        this.touch(deckY, touch!.obstacle, touch!.beside);
+      if (this.vy < 0 && touch !== null && deckAbove > -0.05 && prevY >= deckY - 0.65 && this.y <= deckY) {
+        this.touch(deckY, touch.obstacle, touch.beside, input.kiteY ?? 0);
         return;
       }
-      if (this.vy < 0 && this.y <= here) this.touch(here, null, 0);
+      if (this.vy < 0 && this.y <= here) this.touch(here, null, 0, 0);
       return;
     }
     if (this.mode === "under") {
@@ -453,9 +469,11 @@ export class WaterBody {
           this.onDeck = deck.obstacle;
           this.slidePoints = 0;
           this.slideSide = deck.beside >= 0;
-          this.grindMoves.start("");
           this.grindDir = Math.cos(wrapTurn(this.yaw - deck.obstacle.yaw)) >= 0 ? 1 : -1;
+          const initName = isKicker(deck.obstacle.kind) ? "" : grindName(this.boardTurn.angle, input.kiteY ?? 0, this.slideSide, false);
+          this.grindMoves.start(initName);
           this.events.push({ type: "grindStart" });
+          if (initName) this.events.push({ type: "grind", name: initName, bonus: 0 });
         }
         this.deckAlong = deck.along;
         this.y = deckY;
@@ -471,11 +489,11 @@ export class WaterBody {
             this.x = px;
             this.z = pz;
           }
-          if (deckAbove > 0.35) {
+          if (deckAbove > 0.15) {
             this.slidePoints += 190 * dt;
             const change = this.grindMoves.step(dt, grindName(this.boardTurn.angle, input.kiteY ?? 0, this.slideSide, false));
             if (change) {
-              const bonus = this.grindMoves.count > 2 && change.fresh ? 150 : 0;
+              const bonus = this.grindMoves.count >= 2 && change.fresh ? 150 : 0;
               this.slidePoints += bonus;
               this.events.push({ type: "grind", name: change.name, bonus });
             }
@@ -512,7 +530,7 @@ export class WaterBody {
     void input;
   }
 
-  private touch(surfaceY: number, ontoDeck: WaterObstacle | null, beside: number): void {
+  private touch(surfaceY: number, ontoDeck: WaterObstacle | null, beside: number, weight = 0): void {
     const hard = -this.vy;
     this.y = surfaceY;
     this.vy = 0;
@@ -547,9 +565,16 @@ export class WaterBody {
       this.onDeck = ontoDeck;
       this.slidePoints = 120;
       this.slideSide = beside >= 0;
-      this.grindMoves.start("");
+      // Preserve sideways landing angle as immediate Boardslide!
+      const relSpin = wrapTurn(this.spin);
+      if (Math.abs(relSpin) > 0.6 && Math.abs(relSpin) < Math.PI - 0.6) {
+        this.boardTurn.angle = Math.sign(relSpin) * (Math.PI / 2);
+      }
       this.grindDir = Math.cos(wrapTurn(this.yaw - ontoDeck.yaw)) >= 0 ? 1 : -1;
+      const initName = grindName(this.boardTurn.angle, weight, this.slideSide, false);
+      this.grindMoves.start(initName);
       this.events.push({ type: "grindStart" });
+      this.events.push({ type: "grind", name: initName, bonus: 0 });
     } else if (this.airTime > 0.35) {
       this.events.push({ type: "land", clean: offSpin < 0.5 && offFlip < 0.5 });
     }

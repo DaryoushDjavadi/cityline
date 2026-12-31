@@ -1214,21 +1214,23 @@ export class WakeboardRide {
         this.slidePoints = 0;
         this.jumpCooldown = Math.min(this.jumpCooldown, 0.08);
         this.slideSide = Math.random() < 0.5;
-        this.moves.start("");
+        const initName = isKicker(deck.obstacle.kind) ? "" : grindName(this.turn.angle, this.riderIsLocal() ? this.leanInput().y : 0, this.slideSide, false);
+        this.moves.start(initName);
+        if (initName) this.showCallout(initName.toUpperCase());
         if (this.crew.role !== "watch") playSfx("click");
       }
       this.deckAlong = deck.along;
       if (!isKicker(deck.obstacle.kind)) {
         // The board finds the middle of the box by itself, the stick only leans it
         this.angVel += (-deck.beside * 0.55 - this.angVel) * Math.min(1, clampedDt * 9);
-        if (deck.height > 0.4) {
+        if (deck.height > 0.2) {
           this.slidePoints += 190 * clampedDt;
           const y = this.riderIsLocal() ? this.leanInput().y : 0;
           const change = this.moves.step(clampedDt, grindName(this.turn.angle, y, this.slideSide, false));
           if (change) {
-            if (this.moves.count > 2 && change.fresh) this.slidePoints += 150;
+            if (this.moves.count >= 2 && change.fresh) this.slidePoints += 150;
             this.showCallout(change.name.toUpperCase());
-            if (this.moves.count > 2) playSfx("click");
+            if (this.moves.count >= 2) playSfx("click");
           }
         }
         if (Math.random() < 0.5) this.spawnParticle(this.riderX, this.riderY + 0.1, this.riderZ, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, 0.3, 0.5);
@@ -1330,9 +1332,14 @@ export class WakeboardRide {
           this.airPoints += Math.round(80 + Math.min(1, across) * 90);
           this.airCombo += 1;
         }
+        const onRail = carried && touch !== null && !isKicker(touch.obstacle.kind);
+        const relSpin = this.spin.angle % (Math.PI * 2);
         const badLanding =
           (flipped && over.grade === "crash") ||
-          (spun && landing.grade === "crash");
+          (!onRail && spun && landing.grade === "crash");
+        if (onRail && !badLanding && Math.abs(Math.sin(relSpin)) > 0.55) {
+          this.turn.angle = Math.sign(Math.sin(relSpin)) * (Math.PI / 2);
+        }
         this.spin.reset();
         if (flipped && !badLanding) {
           this.airPoints += Math.round((over.turns * 400 + Math.max(0, over.turns - 1) * 200) * (1 + Math.max(0, this.airCombo - 1) * 0.5) * (over.grade === "shaky" ? 0.5 : 1));
@@ -1825,7 +1832,7 @@ export class WakeboardRide {
       this.crew.role === "driver"
         ? '  <div class="sk-stick" data-role="ride" aria-label="Boot lenken, Gas und Bremse"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>'
         : '  <div class="sk-stick" data-role="ride" aria-label="Lenken, in der Luft Spin und Salto"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>'
-          + '<div class="sk-right"><div class="sk-holds"><button type="button" class="sk-hold" data-act="grab">Grab</button></div>'
+          + '<div class="sk-right"><div class="sk-holds"><button type="button" class="sk-hold" data-act="ollie">Ollie</button><button type="button" class="sk-hold" data-act="grab">Grab</button></div>'
           + '<div class="sk-stick sk-tricks" data-role="board" aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div></div>',
       '</div>',
     ].join("");
@@ -1848,6 +1855,10 @@ export class WakeboardRide {
     hud.querySelector('[data-act="far"]')?.addEventListener("click", () => this.zoomCamera(1.22));
     hud.querySelector('[data-act="camreset"]')?.addEventListener("click", () => this.resetCamera());
     this.rideCam.attach();
+    hud.querySelector('[data-act="ollie"]')?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.ollie(0.7, false);
+    });
     hud.querySelector('[data-act="grab"]')?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.triggerTrick("grab");

@@ -121,8 +121,13 @@ for (const [trick, steer] of [[null, 0], [null, 1], [SKATE_TRICKS.kickflip, 0], 
     }
     body.events.length = 0;
   }
-  assert.ok(out && again === 0 && body.mode === "ground" && Math.abs(body.x) > 0.4, `out ${out} again ${again} ${body.mode} x ${body.x}`);
-  if (steer) assert.equal(Math.sign(body.x), -steer, "to the side of the stick");
+  if (steer) {
+    assert.ok(out && again === 0 && body.mode === "ground" && Math.abs(body.x) > 0.4, `out ${out} again ${again} ${body.mode} x ${body.x}`);
+    assert.equal(Math.sign(body.x), -steer, "to the side of the stick");
+  } else {
+    // Straight mid-grind ollie stays aligned with the rail so players can do Ollie -> 180/Flip -> keep grinding
+    assert.ok(out && again > 0, `straight mid-grind ollie re-catches rail: out ${out} again ${again} ${body.mode} x ${body.x}`);
+  }
   if (trick) assert.ok(names.includes(trick.name), `${trick.name}: ${names}`);
 }
 console.log("skate-build-tests ok");
