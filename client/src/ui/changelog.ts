@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.30",
+    at: "31. Dez 2026, 20:18 Uhr",
+    title: "Tornado, Deiche, Blitzableiter & Reparatur",
+    items: [
+      "Neues Ereignis „Tornadowarnung“ (nie zufällig): Trichter zieht durch die Stadt, beschädigt Gebäude und wirbelt Autos in die Luft.",
+      "Neuer Schutz unter Freizeit: „Deich“ hält Hochwasser fern (4 Felder), „Blitzableiter“ fängt Blitze ab (6 Felder).",
+      "Sturm- und Tornadoschäden bleiben bestehen; Bauarbeiter rücken automatisch aus und reparieren gegen Kosten.",
+      "Dev-Menü (Himmel): Tornado direkt auslösen.",
+    ],
+  },
+  {
     version: "0.303.29",
     at: "31. Dez 2026, 20:05 Uhr",
     title: "Sichtbarer Sturm, Hochwasser & Sturmwellen",

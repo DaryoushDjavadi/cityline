@@ -28,7 +28,7 @@ import { cloneWildlife, type WildlifeState } from "./wildlife.ts";
 export const FIRST_EVENT_DELAY = 360;
 export type ChallengeKind = "homes" | "pop" | "jobs" | "parks" | "trade" | "happy" | "roads";
 export const CHALLENGE_KINDS: ChallengeKind[] = ["homes", "pop", "jobs", "parks", "trade", "happy", "roads"];
-export const EVENT_IDS = ["festival", "storm", "tourists", "harborfest", "heat", "harvest", "concert", "investor"] as const;
+export const EVENT_IDS = ["festival", "storm", "tornado", "tourists", "harborfest", "heat", "harvest", "concert", "investor"] as const;
 const RANK_COUNT = 7;
 
 export type EventId = (typeof EVENT_IDS)[number];

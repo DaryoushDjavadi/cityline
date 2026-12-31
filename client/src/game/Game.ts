@@ -545,6 +545,8 @@ import {
   type CityCall,
   InSessionStormDamageStore,
   StormController,
+  stepStormRepairs,
+  type StormRepairWorker,
   type CityState,
   type Command,
   type CommandResult,
@@ -690,6 +692,8 @@ const HINTS: Partial<Record<ToolId, string>> = {
   seaworld: `Meereswelt auf 3×3 freien Feldern an einer Straße. ${COST.seaworld.toLocaleString("de-DE")} €. Hier leben die Fische, die du beim Tauchen behältst.`,
   pier: "Pier am Wellenstrand: Am Ufer ansetzen und Länge ins Wasser ziehen. R dreht, danach bestätigen. Mit Anglern, Ständen & Riesenrad.",
   tackle_shop: `Angelladen (${COST.tackleShop.toLocaleString("de-DE")} €). Auf jedes freie Land- oder Strandfeld setzen – dort kaufst du bessere Köder für Taler.`,
+  dike: `Deich (${COST.dike.toLocaleString("de-DE")} €). An Küste oder Flussufer setzen – hält Hochwasser im Umkreis fern.`,
+  lightning_rod: `Blitzableiter (${COST.lightningRod.toLocaleString("de-DE")} €). Fängt Blitze im Umkreis ab und schützt Gebäude vor Sturmschäden.`,
   skatepark: `Skatepark auf 4×4 freien Feldern. ${COST.skatepark.toLocaleString("de-DE")} €. Danach antippen zum Fahren und Umbauen.`,
   tierpark: `Erlebnispark neben eine Straße. ${COST.tierpark.toLocaleString("de-DE")} €. Eingangstor zum eigenen Park-Level: Gehege, Wege und Stände baust du darin.`,
   deco_allotment: `Schrebergarten zum Verschönern, auf jedes freie Feld. ${COST.decoAllotment} €. R dreht.`,
@@ -730,6 +734,8 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   ski_lodge: ServiceKind.SkiLodge,
   ski_rental: ServiceKind.SkiRental,
   tackle_shop: ServiceKind.TackleShop,
+  dike: ServiceKind.Dike,
+  lightning_rod: ServiceKind.LightningRod,
   snow_cannon: ServiceKind.SnowCannon,
   fp_kicker: ServiceKind.FunparkKicker,
   fp_rail: ServiceKind.FunparkRail,
@@ -912,6 +918,7 @@ export class Game {
   private readonly view: CityRenderer;
   private readonly storm = new StormController();
   private readonly stormDamage = new InSessionStormDamageStore();
+  private readonly stormWorkers: StormRepairWorker[] = [];
   private stormPill: HTMLElement | null = null;
   private stormPillKey = "";
   private lastObservedStormEvent = "";
@@ -1810,6 +1817,11 @@ export class Game {
         this.flash("Sturmwarnung! Bewohner suchen Schutz, gleich zieht der Sturm auf.");
         return "Sturmwarnung ausgelöst (5 s Vorwarnzeit).";
       },
+      triggerTornado: () => {
+        this.storm.beginWarning("tornado", 4);
+        this.flash("Tornadowarnung! Bewohner suchen Schutz – ein Wirbelsturm zieht auf!");
+        return "Tornado ausgelöst (4 s Vorwarnzeit).";
+      },
       stopStorm: () => {
         this.storm.stop();
         this.view.setStorm(this.storm.snapshot());
@@ -1825,6 +1837,8 @@ export class Game {
         this.applyLocal({ type: "choose", event, option });
         if (event === "storm") {
           this.storm.startActive("storm", option === 0);
+        } else if (event === "tornado") {
+          this.storm.startActive("tornado", option === 0);
         }
       },
       sound: (cue) => playSfx(cue),
@@ -2402,7 +2416,66 @@ export class Game {
       },
       stopStorm() {
         self.storm.stop();
-        self.view.setStorm(self.storm.snapshot());
+        self.stormDamage.reset();
+        self.stormWorkers.length = 0;
+        self.view.setStorm(self.storm.snapshot(), [], []);
+      },
+      triggerTornado(prepared = false) {
+        self.storm.startActive("tornado", prepared, 60);
+        for (let i = 0; i < 20; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        // Position funnel right next to an active city road so nearby cars visibly lift into the vortex
+        if (self.storm.tornado) {
+          for (let i = 0; i < self.city.roads.length; i += 1) {
+            if (self.city.roads[i]) {
+              const rc = cellCoords(self.city, i);
+              const rw = cellToWorld(self.city, rc.x, rc.y);
+              self.storm.tornado.x = rw.x + 2;
+              self.storm.tornado.z = rw.z + 2;
+              break;
+            }
+          }
+        }
+        const snap = self.storm.snapshot();
+        self.view.setStorm(snap, self.stormDamage.list(), self.stormWorkers);
+        return snap;
+      },
+      triggerRepairScene() {
+        self.storm.stop();
+        self.stormDamage.reset();
+        self.stormWorkers.length = 0;
+        const targets: number[] = [];
+        for (let i = 0; i < self.city.width * self.city.height && targets.length < 4; i += 1) {
+          if (self.city.zones[i] !== Zone.None && self.city.levels[i] > 0) targets.push(i);
+        }
+        for (const c of targets) self.stormDamage.damage(self.city, c, "tornado", 3);
+        for (let i = 0; i < 20; i += 1) {
+          stepStormRepairs(0.15, self.city, self.stormDamage, self.stormWorkers, () => true);
+        }
+        self.view.setStorm(self.storm.snapshot(), self.stormDamage.list(), self.stormWorkers);
+        if (targets.length > 0) {
+          const coords = cellCoords(self.city, targets[0]!);
+          return coords;
+        }
+        return null;
+      },
+      placeDikeNearCoast() {
+        // Place a line of 3 Dikes + 1 LightningRod on free coastal land to test flood hold-back visually
+        const placed: { x: number; y: number }[] = [];
+        for (let y = 4; y < self.city.height - 4 && placed.length < 3; y += 1) {
+          for (let x = 4; x < self.city.width - 4 && placed.length < 3; x += 1) {
+            const idx = cellIndex(self.city, x, y);
+            if (isWater(self.city, idx) || self.city.zones[idx] !== Zone.None || self.city.services[idx] !== ServiceKind.None || self.city.roads[idx] !== 0) continue;
+            // Check adjacent to water
+            let nearWater = false;
+            for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]] as const) {
+              if (isWater(self.city, cellIndex(self.city, x + dx, y + dy))) nearWater = true;
+            }
+            if (!nearWater) continue;
+            self.applyLocal({ type: "service", index: idx, kind: ServiceKind.Dike });
+            placed.push({ x, y });
+          }
+        }
+        return placed;
       },
       snapshot() {
         let roads = 0;
@@ -3368,15 +3441,14 @@ export class Game {
   private tickStorm(dt: number): void {
     // Watch for open Sturmwarnung event -> pre-storm evacuation & darkening sky
     const ev = this.city.progress?.event;
-    if (ev && ev.id === "storm") {
+    if (ev && (ev.id === "storm" || ev.id === "tornado")) {
       const key = `${ev.id}:${ev.at}`;
       if (key !== this.lastObservedStormEvent) {
         this.lastObservedStormEvent = key;
-        this.storm.beginWarning("storm", 0);
+        this.storm.beginWarning(ev.id, 0);
       }
     } else if (this.storm.phase === "warning" && this.storm.duration === 0) {
-      // Event timed out without player choosing -> unprepared storm hits!
-      this.storm.startActive("storm", false);
+      this.storm.startActive(this.storm.kind, false);
     }
 
     const events = this.storm.step(dt, this.city, this.stormDamage);
@@ -3389,14 +3461,24 @@ export class Game {
     } else if (events.phaseChanged === "aftermath") {
       this.flash("Der Sturm zieht ab – riesige Sturmwellen rollen an die Küste zum Surfen!");
     }
+    // Automatic construction workers repair lasting storm damage for a cost
+    const repResult = stepStormRepairs(dt, this.city, this.stormDamage, this.stormWorkers, (cost) => {
+      if (this.city.funds < cost) return false;
+      this.city.funds -= cost;
+      return true;
+    });
+    if (repResult.repaired.length > 0) {
+      this.flash(`Bauarbeiter haben ${repResult.repaired.length === 1 ? "ein Gebäude" : `${repResult.repaired.length} Gebäude`} repariert.`);
+    }
     const snap = this.storm.snapshot();
-    this.view.setStorm(snap);
+    this.view.setStorm(snap, this.stormDamage.list(), this.stormWorkers);
     this.paintStormPill();
   }
 
   private paintStormPill(): void {
     const snap = this.storm.snapshot();
-    if (snap.phase === "idle") {
+    const dmgCount = this.stormDamage.count();
+    if (snap.phase === "idle" && dmgCount === 0) {
       if (this.stormPill) this.stormPill.hidden = true;
       this.stormPillKey = "";
       return;
@@ -3415,16 +3497,19 @@ export class Game {
     }
     let text = "";
     if (snap.phase === "warning") {
-      text = "Sturmwarnung · Bewohner suchen Schutz";
+      text = snap.kind === "tornado" ? "Tornadowarnung · Schutz suchen" : "Sturmwarnung · Bewohner suchen Schutz";
     } else if (snap.phase === "active") {
-      const parts = [snap.prepared ? "Sturm (gesichert)" : "Schwerer Sturm"];
+      const parts = [snap.kind === "tornado" ? "Tornado aktiv!" : snap.prepared ? "Sturm (gesichert)" : "Schwerer Sturm"];
       if (snap.hail > 0.2) parts.push("Hagel");
       if (snap.flood > 0.25) parts.push("Hochwasser");
+      if (dmgCount > 0) parts.push(`${dmgCount} Schäden`);
       text = parts.join(" · ");
     } else if (snap.phase === "aftermath") {
       const m = Math.floor(snap.aftermathLeft / 60);
       const s = Math.floor(snap.aftermathLeft % 60);
-      text = `Sturmwellen zum Surfen · ${m}:${String(s).padStart(2, "0")}`;
+      text = dmgCount > 0 ? `Sturmwellen ${m}:${String(s).padStart(2, "0")} · Reparatur (${dmgCount})` : `Sturmwellen zum Surfen · ${m}:${String(s).padStart(2, "0")}`;
+    } else if (dmgCount > 0) {
+      text = `Bauarbeiter reparieren · ${dmgCount} ${dmgCount === 1 ? "Gebäude" : "Gebäude"}`;
     }
     if (text !== this.stormPillKey) {
       this.stormPillKey = text;

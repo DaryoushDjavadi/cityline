@@ -134,6 +134,8 @@ export type ToolId =
   | "ski_lodge"
   | "ski_rental"
   | "tackle_shop"
+  | "dike"
+  | "lightning_rod"
   | "snow_cannon"
   | "fp_kicker"
   | "fp_rail"
