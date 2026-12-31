@@ -39,6 +39,8 @@ import {
   sampleLiveTerrainHeight,
   snowVisualLiftAt,
   LIFT_PLAYER_SEATS,
+  LIFT_DRAG,
+  LIFT_TRAM,
   freeLiftSeat,
   liftChairToJoin,
   onSameChair,
@@ -53,7 +55,7 @@ import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig, snowRider, standOnKit } from "../render/skiResortLayer.ts";
 import { kitIndex, myKit, pickKit } from "./snowKit.ts";
 import { GROOMER_SIZE, groomerSpot } from "../render/skiPiste.ts";
-import { LIFT_ROPE_ABOVE, RopeLine, liftPaint, playerChair, playerSeat } from "../render/skiLiftModels.ts";
+import { LIFT_ROPE_ABOVE, RopeLine, TRAM_FLOOR_DROP, liftPaint, playerChair, playerSeat } from "../render/skiLiftModels.ts";
 import { RiderAnimator, seatOnLift } from "../render/riderRig.ts";
 import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, planSnowGates, planSnowJumps, restBoard, snowJumpHeight, type SnowGate, type SnowJump } from "./snowTerrain.ts";
 import { builtPipes, dropIn, enterPipe, pipeAt, pipeFace, pipeHeight, pipePose, stepPipe, type PipeRide } from "./snowPipe.ts";
@@ -247,6 +249,12 @@ export class SnowboardRide {
   private liftSide = 0;
   private liftMates: LiftSeat[] = [];
   private lift: LiftModel = LIFT_MODELS[0]!;
+  /** Schlepplift: how far the rider leans off the track (-1..1) and its speed. */
+  private dragLean = 0;
+  private dragLeanVel = 0;
+  private dragStumble = 0;
+  private dragTime = 0;
+  private dragMeterEl: HTMLElement | null = null;
   private rope: RopeLine | null = null;
   private readonly ropeSpot = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -570,7 +578,7 @@ export class SnowboardRide {
     this.route = computeSkiRunRoute(city, anchorCell);
     if (opts.run) this.route = liftRuns(city, this.route.liftCell)[opts.run] ?? this.route;
     this.lift = liftModelOf(city, this.route.liftCell);
-    this.rope = new RopeLine(city, this.route);
+    this.rope = new RopeLine(city, this.route, this.lift.id);
     this.obstacles = snowObstacles(city);
     this.pipes = builtPipes(this.obstacles);
     this.boardsRevision = -1;
@@ -610,6 +618,17 @@ export class SnowboardRide {
     // 0.211: Detailed chairlift seat around the seated player during uphill lift rides
     const chairGrp = new THREE.Group();
     chairGrp.add(playerChair(this.lift.id, liftPaint(city, this.route.liftCell)));
+    if (this.lift.id === LIFT_DRAG) {
+      // The T-bar hangs from the rope down behind the rider: undo the chair offset and keep it at rope scale
+      chairGrp.children[0]!.scale.setScalar(1);
+      chairGrp.children[0]!.position.set(0, 0, 0);
+      chairGrp.position.y = LIFT_ROPE_ABOVE;
+    }
+    if (this.lift.id === LIFT_TRAM) {
+      // Big cabin at real size: its floor is TRAM_FLOOR_DROP below the rope, the player stands on it
+      chairGrp.children[0]!.scale.setScalar(1);
+      chairGrp.children[0]!.position.set(0, TRAM_FLOOR_DROP, 0);
+    }
     chairGrp.visible = false;
     this.liftChairGroup = chairGrp;
 
@@ -718,6 +737,8 @@ export class SnowboardRide {
     this.views.detach();
     this.ridingLift = on;
     document.body.classList.toggle("lift-ride", on);
+    if (!on) document.body.classList.remove("drag-ride");
+    if (!on && this.dragMeterEl) this.dragMeterEl.hidden = true;
     this.camInit = false;
     this.hangPost = -1;
     if (this.active) this.views.attach();
@@ -816,13 +837,23 @@ export class SnowboardRide {
     this.midBoardedAt = midAlong === undefined ? -1 : midAlong - 2;
     this.boardLift(midAlong);
     this.applySeatedLiftPose(true);
+    if (this.lift.id === LIFT_DRAG) {
+      // Standing, but the T-bar stays visible behind the rider
+      const rig = this.avatarRig;
+      if (rig) standOnKit(rig, this.boardMeshGroup);
+    }
+    this.dragLean = 0;
+    this.dragLeanVel = 0;
+    this.dragStumble = 0;
+    document.body.classList.toggle("drag-ride", this.lift.id === LIFT_DRAG);
+    if (this.dragMeterEl) this.dragMeterEl.hidden = this.lift.id !== LIFT_DRAG;
     this.x = this.route.valley.x;
     this.z = this.route.valley.z;
     this.y = this.route.valley.y + 3.2;
     this.yaw = this.rope?.valleyYaw ?? this.route.upYaw;
     this.carveRoll = 0;
     this.camRoll = 0;
-    this.showCallout(this.lift.id === 2 ? "MIT DER GONDEL ZUM GIPFEL" : "MIT DEM LIFT ZUM GIPFEL");
+    this.showCallout(this.lift.id === LIFT_DRAG ? "AM BÜGEL FESTHALTEN – LINKS/RECHTS HÄLT DIE SPUR" : this.lift.id === 2 ? "MIT DER GONDEL ZUM GIPFEL" : this.lift.id === LIFT_TRAM ? "MIT DER PENDELBAHN ZUM GIPFEL" : "MIT DEM LIFT ZUM GIPFEL");
   }
 
   /** Beside a friend who is on the way up already, or on a chair of its own. */
@@ -885,6 +916,8 @@ export class SnowboardRide {
 
   /** Metres per second: as fast as the other chairs, only very long lifts pull a little harder. */
   private get liftPace(): number {
+    // Beginners' drag lift and the big tramway keep their own, steady pace
+    if (this.lift.id === LIFT_DRAG || this.lift.id === LIFT_TRAM) return this.lift.speed;
     return Math.max(this.rope!.length / LIFT_LONGEST_SEC, this.lift.speed);
   }
 
@@ -1095,6 +1128,74 @@ export class SnowboardRide {
     }
   }
 
+  private rideDragLift(dt: number, rope: RopeLine): void {
+    this.readPad();
+    let steer = this.scriptSteer !== null ? this.scriptSteer : this.stickSteer;
+    if (this.scriptSteer === null) {
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
+    }
+    steer = Math.max(-1, Math.min(1, steer));
+    this.dragTime += dt;
+    const t = this.dragTime;
+    // Gentle, slow disturbances: bumps and a pull to one side
+    const push = Math.sin(t * 0.9) * 0.32 + Math.sin(t * 1.7 + 1.3) * 0.2 + Math.sin(t * 0.37 + 0.4) * 0.22;
+    if (this.dragStumble > 0) {
+      this.dragStumble -= dt;
+      this.dragLeanVel *= Math.exp(-dt * 4);
+      this.dragLean += (0 - this.dragLean) * Math.min(1, dt * 2.5);
+    } else {
+      // Slightly unstable, like standing on a moving bar, but the input is stronger than the drift
+      this.dragLeanVel += (this.dragLean * 0.9 + push - steer * 2.2) * dt;
+      this.dragLeanVel *= Math.exp(-dt * 1.6);
+      this.dragLean += this.dragLeanVel * dt;
+    }
+    if (Math.abs(this.dragLean) > 1) {
+      this.dragLean = Math.sign(this.dragLean);
+      this.dragStumble = 1.1;
+      this.showCallout('HUCH! GLEICHGEWICHT HALTEN');
+    }
+    this.liftProgress += (dt * this.liftPace * (this.dragStumble > 0 ? 0.55 : 1)) / rope.length;
+    const along = Math.min(1, this.liftProgress) * rope.length;
+    rope.place(along * 0.9999, this.ropeSpot);
+    playerSeat.cell = this.route!.liftCell;
+    playerSeat.along = along;
+    playerSeat.root = this.root;
+    const side = this.dragLean * 0.9;
+    const yaw = this.ropeSpot.yaw;
+    this.x = this.ropeSpot.x + Math.cos(yaw) * side;
+    this.z = this.ropeSpot.z - Math.sin(yaw) * side;
+    this.y = this.snowAt(this.x, this.z);
+    this.yaw = yaw;
+    this.speed = this.liftPace;
+    this.root.position.set(this.x, this.y, this.z);
+    this.root.rotation.set(0, yaw, 0);
+    // Lean into the correction, stumble crouches a little
+    this.boardPivot.rotation.set(this.dragStumble > 0 ? 0.25 : 0, 0, -this.dragLean * 0.28, 'YXZ');
+    this.boardPivot.position.y = this.dragStumble > 0 ? -0.18 : 0;
+    if (this.liftChairGroup) {
+      // The bar stays on the rope while the rider sways beside it
+      this.liftChairGroup.position.x = -side;
+      this.liftChairGroup.position.y = this.ropeSpot.y - this.y;
+      this.liftChairGroup.rotation.z = this.dragLean * 0.12;
+    }
+    loopSound('lift', 0.5, 0.4);
+    this.rider?.update(dt, { mode: 'ride', boardY: this.y, lean: -this.dragLean * 0.5, roll: 0, speed: 0.5, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: 'none', grinding: false });
+    this.updateCamera(dt);
+    this.updateHud();
+    this.emitLift();
+    if (this.dragMeterEl) {
+      const dot = this.dragMeterEl.querySelector<HTMLElement>('[data-sb-balance-dot]');
+      if (dot) dot.style.left = (50 + this.dragLean * 46) + '%';
+      this.dragMeterEl.classList.toggle('warn', Math.abs(this.dragLean) > 0.6);
+    }
+    if (this.liftProgress >= 1) {
+      this.boardPivot.rotation.set(0, 0, 0);
+      this.boardPivot.position.y = 0;
+      if (this.liftChairGroup) this.liftChairGroup.position.x = 0;
+      this.resetToSummit();
+    }
+  }
   skipLift(): void {
     if (!this.ridingLift) return;
     this.resetToSummit();
@@ -1888,13 +1989,18 @@ export class SnowboardRide {
         if (mast > 0 && this.liftProgress < 1) playSound("liftMast", 0.8);
         this.lastMast = mast;
       }
-      rope.place(Math.min(1, this.liftProgress) * rope.length * 0.9999, this.ropeSpot);
+      if (this.lift.id === LIFT_DRAG) {
+        this.rideDragLift(safeDt, rope);
+        return;
+      }
+      if (this.lift.id === LIFT_TRAM) rope.shuttle(Math.min(1, this.liftProgress) * rope.length * 0.9999, 1, this.ropeSpot);
+      else rope.place(Math.min(1, this.liftProgress) * rope.length * 0.9999, this.ropeSpot);
       playerSeat.cell = this.route.liftCell;
       playerSeat.along = Math.min(1, this.liftProgress) * rope.length;
       playerSeat.root = this.root;
       this.x = this.ropeSpot.x;
       this.z = this.ropeSpot.z;
-      this.y = this.ropeSpot.y - LIFT_ROPE_ABOVE;
+      this.y = this.ropeSpot.y - (this.lift.id === LIFT_TRAM ? TRAM_FLOOR_DROP : LIFT_ROPE_ABOVE);
       this.yaw = this.ropeSpot.yaw;
       this.speed = 6.5;
       this.root.position.set(this.x, this.y, this.z);
@@ -2682,6 +2788,7 @@ export class SnowboardRide {
       '  </div>',
       '</div>',
       '<div class="sb-callout" data-sb-callout></div>',
+      '<div class="sb-balance" data-sb-balance hidden><span>Gleichgewicht</span><i><b data-sb-balance-dot></b></i><small>Linker Stick oder A/D</small></div>',
       '<div class="sb-lift" data-sb-lift hidden>',
       '  <p class="sb-lift-way"><span>Tal</span><i><b data-sb-fill></b></i><span data-sb-left></span></p>',
       '  <div class="sb-lift-views" role="group" aria-label="Kamera im Lift">' + this.liftViews.all.map((v) => '<button type="button" data-view="' + v.id + '">' + v.name + "</button>").join("") + "</div>",
@@ -2713,6 +2820,7 @@ export class SnowboardRide {
     this.liftBarEl = el.querySelector("[data-sb-lift]");
     this.liftFillEl = el.querySelector("[data-sb-fill]");
     this.liftLeftEl = el.querySelector("[data-sb-left]");
+    this.dragMeterEl = el.querySelector("[data-sb-balance]");
     this.againEl = el.querySelector("[data-sb-again]");
     this.midExitEl = el.querySelector("[data-sb-mid]");
     this.midExitEl?.addEventListener("click", () => this.exitAtMidStation());

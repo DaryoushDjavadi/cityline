@@ -14,6 +14,7 @@ import {
   cityBuildingRot,
   cityRotYaw,
   citySnowDepth,
+  climateAt,
   snowSeasonOf,
   computeSkiRunRoute,
   liftRuns,
@@ -461,6 +462,8 @@ export class SkiResortLayer {
     }
     let built = 7;
     for (const cell of this.corridor) built = (built * 31 + city.services[cell]! * 7 + city.levels[cell]! * 3 + (city.roads[cell] ? 1 : 0) + (city.zones[cell] ? 2 : 0)) | 0;
+    // Queues follow the hour of the day and the snow, in coarse steps
+    lifts += "Q" + Math.floor(climateAt(city.tick).hour / 2) + ":" + Math.round(citySnowDepth(city) / 20);
     if (lifts + "#" + built !== this.liftSignature) {
       this.clearGroup(this.liftsGroup);
       this.lifts = [];

@@ -830,6 +830,9 @@ function tramTowerParts(height: number): Part[] {
   return parts;
 }
 
+/** Cabin floor of the tramway below the rope. */
+export const TRAM_FLOOR_DROP = 5.0;
+
 /** Big cabin for about 40 guests: hanger, carriage on the rope, box with window bands. White where it takes the paint. */
 function tramCabinParts(): Part[] {
   const w = 4.2;

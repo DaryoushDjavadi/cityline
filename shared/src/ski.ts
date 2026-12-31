@@ -1271,8 +1271,10 @@ export function liftQueueInfo(city: CityState, cell: number): LiftQueueInfo {
   // Arrivals per minute: a busy resort brings a few dozen skiers an hour to each lift
   const arrivals = 1.1 * demand * (model.id === LIFT_TRAM ? 6 : model.id === LIFT_DRAG ? 0.9 : 1.6);
   const load = Math.min(1.6, arrivals / Math.max(0.01, perMinute));
-  const waiting = Math.max(0, Math.round(Math.min(14, load * seats * (model.id === LIFT_TRAM ? 0.9 : 2.2) + (load > 0.5 ? 1 : 0))));
-  const minutes = waiting === 0 ? 0 : Math.max(1, Math.round(waiting / Math.max(0.2, perMinute)));
+  // Slow lifts with few seats fill their line sooner; a line of up to about a dozen is shown
+  const slow = model.id === LIFT_TRAM ? 1.3 : Math.min(1.6, 9 / Math.max(1, perMinute) + 0.55);
+  const waiting = Math.max(2, Math.min(12, Math.round(3 + demand * 5.5 * slow)));
+  const minutes = Math.max(1, Math.round(waiting / Math.max(0.2, perMinute)));
   return { waiting, minutes: Math.round(minutes), load: Math.min(1, load) };
 }
 

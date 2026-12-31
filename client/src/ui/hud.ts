@@ -372,7 +372,7 @@ export interface InspectView {
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
   pisteInfo?: { liftCell: number; runIndex: number; pisteName: string; liftName: string };
-  skiResort?: { light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
+  skiResort?: { queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean }; light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
@@ -2420,6 +2420,7 @@ export function createHud(events: HudControls): Hud {
               sr.snowDepthCm,
               () => events.onStartSnowboarding?.(sr.cell, false),
               () => events.onStartSnowboarding?.(sr.cell, true),
+              sr.queue,
             ),
           );
           if (sr.light) {
@@ -3838,6 +3839,7 @@ function skiResortPanel(
   snowDepthCm: number,
   onStartDropIn: () => void,
   onStartLift: () => void,
+  queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean },
 ): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-harbor insp-ski";
@@ -3845,7 +3847,7 @@ function skiResortPanel(
   const head = document.createElement("div");
   head.className = "insp-harbor-head";
   const title = document.createElement("strong");
-  title.textContent = "Skigebiet & Abfahrt";
+  title.textContent = queue ? queue.name : "Skigebiet & Abfahrt";
   const badge = document.createElement("span");
   badge.className = "insp-ski-snow";
   badge.textContent = String(Math.round(snowDepthCm)) + " cm Schnee";
@@ -3870,11 +3872,25 @@ function skiResortPanel(
   const liftBtn = document.createElement("button");
   liftBtn.type = "button";
   liftBtn.className = "insp-harbor-launch";
-  liftBtn.textContent = "Erst mit dem Sessellift hoch";
+  liftBtn.textContent = queue?.model === 3 ? "Erst mit dem Schlepplift hoch" : queue?.model === 4 ? "Erst mit der Pendelbahn hoch" : queue?.model === 2 ? "Erst mit der Gondel hoch" : "Erst mit dem Sessellift hoch";
   liftBtn.addEventListener("click", () => onStartLift());
 
   actions.append(...rides, liftBtn);
   wrap.append(head, actions);
+  if (queue) {
+    const line = document.createElement("p");
+    line.className = "insp-lift-queue";
+    line.dataset.liftQueue = "";
+    const people = queue.waiting === 0 ? "Niemand wartet" : queue.waiting === 1 ? "1 Person wartet" : `${queue.waiting} Personen warten`;
+    line.textContent = `Warteschlange an der Talstation: ${people} · Wartezeit ${queue.wait}`;
+    wrap.append(line);
+    if (queue.restaurant) {
+      const note = document.createElement("small");
+      note.className = "insp-treat-note";
+      note.textContent = "Oben an der Bergstation: Gipfelrestaurant mit Aussicht. Geh zu Fuß hinein.";
+      wrap.append(note);
+    }
+  }
   return wrap;
 }
 
