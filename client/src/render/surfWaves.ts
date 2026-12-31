@@ -388,6 +388,8 @@ const travelPace = (height: number): number => 2.8 + clamp(height - 3, -1, 3) * 
 export class SurfWaveSim {
   /** Extended shoreward wave run-out when a pier stands at this wave beach. */
   runOut = RUN_OUT;
+  /** Local pier footprint on this wave beach: keeps waves breaking along the full pier and under the deck. */
+  pierSpan: { along: number; minDepth: number; maxDepth: number } | null = null;
   /** Deck underside above this spot, or null. Waves are kept below it. */
   ceilingAt: ((x: number, z: number) => number | null) | null = null;
   readonly spot: SurfBreakSpot;
@@ -544,12 +546,18 @@ export class SurfWaveSim {
     w.depthLocal = lerp(-halfD * 1.05, halfD * 0.95, p);
 
     const L = this.spot.zoneLength;
-    const k = Math.min(this.rideTable.length - 2, Math.floor(clamp01((p - BREAKS.from) / BREAKS.over) * (this.rideTable.length - 1)));
     w.ride = this.rideAt(p);
-    const perSecond = ((this.rideTable[k + 1]! - this.rideTable[k]!) * (this.rideTable.length - 1)) / BREAKS.over * (w.travelSpeed / this.spot.zoneDepth);
     w.peelAlong = this.peelAt(w, p);
-    const sway = w.mood.gait * GAIT * Math.cos(p * GAIT + w.mood.phase) * (w.travelSpeed / this.spot.zoneDepth);
-    w.peelSpeed = (L * 0.76 * perSecond + sway * smoothstep((p - BREAKS.from) / 0.1)) * this.spot.peelDir;
+    if (this.pierSpan) {
+      const dp = 0.005;
+      const dPeel = (this.peelAt(w, p + dp) - this.peelAt(w, p - dp)) / (2 * dp);
+      w.peelSpeed = dPeel * (w.speedNow / this.spot.zoneDepth);
+    } else {
+      const k = Math.min(this.rideTable.length - 2, Math.floor(clamp01((p - BREAKS.from) / BREAKS.over) * (this.rideTable.length - 1)));
+      const perSecond = ((this.rideTable[k + 1]! - this.rideTable[k]!) * (this.rideTable.length - 1)) / BREAKS.over * (w.travelSpeed / this.spot.zoneDepth);
+      const sway = w.mood.gait * GAIT * Math.cos(p * GAIT + w.mood.phase) * (w.travelSpeed / this.spot.zoneDepth);
+      w.peelSpeed = (L * 0.76 * perSecond + sway * smoothstep((p - BREAKS.from) / 0.1)) * this.spot.peelDir;
+    }
 
     // Smooth 5-stage lifecycle: swell build-up -> steepening -> breaking/peeling -> whitewater -> decay
     const fadeIn = smootherstep((p + LEAD) / 0.36);
@@ -558,7 +566,7 @@ export class SurfWaveSim {
     w.fade = fadeIn * fadeOut;
     const build = lerp(0.34 * smootherstep((p + LEAD) / 0.52), 1, smootherstep((p + 0.14) / 0.34));
     const subside = end > RUN_OUT
-      ? lerp(1, 0.82, smootherstep((p - 0.9) / Math.max(0.25, end - 1.15))) * (1 - smootherstep((p - (end - 0.2)) / 0.2))
+      ? lerp(1, 0.88, smootherstep((p - 0.9) / Math.max(0.25, end - 1.15))) * (1 - smootherstep((p - (end - 0.16)) / 0.16))
       : 1 - smootherstep((p - 0.94) / (RUN_OUT - 0.94));
     w.envelope = build * subside;
     // Offshore swell stays clean and unbroken until it starts shoaling over the reef
@@ -573,15 +581,39 @@ export class SurfWaveSim {
     return (sum * this.spot.zoneDepth) / w.travelSpeed;
   }
 
+  /** Active breaking span in progress units (extended to the beach when a pier stands here). */
+  private breakOver(): number {
+    if (!this.pierSpan) return BREAKS.over;
+    return Math.max(BREAKS.over, this.runOut - 0.14 - BREAKS.from);
+  }
+
   /** Share of the ride 0..1 at this progress. */
   private rideAt(p: number): number {
-    const t = clamp01((p - BREAKS.from) / BREAKS.over) * (this.rideTable.length - 1);
+    const over = this.breakOver();
+    const t = clamp01((p - BREAKS.from) / over) * (this.rideTable.length - 1);
     const k = Math.min(this.rideTable.length - 2, Math.floor(t));
     return lerp(this.rideTable[k]!, this.rideTable[k + 1]!, t - k);
   }
 
   /** Where along the coast this wave breaks (or will break) when it has come this far. */
   peelAt(w: SurfWaveInstance, p: number): number {
+    if (this.pierSpan) {
+      const halfD = this.spot.zoneDepth * 0.5;
+      const breakEnd = BREAKS.from + this.breakOver();
+      const pHead = clamp((this.pierSpan.minDepth / halfD + 1.05) * 0.5, BREAKS.from, breakEnd - 0.25);
+      const pShore = clamp((this.pierSpan.maxDepth / halfD + 1.05) * 0.5, pHead + 0.25, breakEnd);
+      const dir = this.spot.peelDir;
+      // Keep the breaking peak peeling right past and across the pier along its entire length.
+      // Per-wave shift varies where the lip crosses the pier (outer head, mid-pier, or inner beach break).
+      const shift = clamp(w.shift * 0.55, -16, 16);
+      const startAlong = this.pierSpan.along - 18 * dir + shift;
+      const endAlong = this.pierSpan.along + 14 * dir + shift;
+      const u = clamp01((p - pHead) / Math.max(0.25, pShore - pHead));
+      const pre = p < pHead ? (p - pHead) * 38 * dir : 0;
+      const post = p > pShore ? (p - pShore) * 30 * dir : 0;
+      const sway = w.mood.gait * 0.55 * Math.sin(p * GAIT + w.mood.phase) * smootherstep((p - BREAKS.from) / 0.12) * dir;
+      return lerp(startAlong, endAlong, u) + pre + post + sway;
+    }
     const L = this.spot.zoneLength;
     const ride = this.rideAt(p);
     // Before the first break the lip glides smoothly into the takeoff pocket without lurching
@@ -689,7 +721,7 @@ export class SurfWaveSim {
     const ends = 1 - smoothstep((Math.abs(along) - half * 0.66) / (half * (REACH - 0.66)));
     const ahead = (along - w.peelAlong) * spot.peelDir;
     // Smooth C1 blend across the breaking point (eliminates the seam/jump at ahead = 0)
-    const ride = clamp01((along * spot.peelDir + spot.zoneLength * 0.36) / (spot.zoneLength * 0.76));
+    const ride = this.pierSpan ? w.ride : clamp01((along * spot.peelDir + spot.zoneLength * 0.36) / (spot.zoneLength * 0.76));
     const secRide = lerp(ride, lerp(w.ride, ride, 0.58), smoothstep((ahead + 3) / 10));
     const sec = sectionAt(spot.style, secRide);
     const { phase, peak } = w.mood;
@@ -1662,11 +1694,15 @@ export class SurfWavesLayer {
     for (const sim of this.sims) {
       sim.calm = false;
       sim.runOut = RUN_OUT;
+      sim.pierSpan = null;
       sim.chosen = reefKind(city.progress?.reefs, sim.spot.originX, sim.spot.originZ);
       sim.ceilingAt = piers.length > 0 ? (x, z) => pierWaveCeiling(city, x, z) : null;
       if (piers.length > 0) {
         const sp = sim.spot;
         const halfD = sp.zoneDepth * 0.5;
+        let sumAlong = 0;
+        let count = 0;
+        let minDepth = Infinity;
         let maxDepth = -Infinity;
         for (const p of piers) {
           const dx = p.x - sp.originX;
@@ -1674,13 +1710,19 @@ export class SurfWavesLayer {
           const along = dx * sp.alongDirX + dz * sp.alongDirZ;
           const depth = dx * sp.shoreDirX + dz * sp.shoreDirZ;
           if (Math.abs(along) <= sp.zoneLength * 0.72 && depth >= -sp.zoneDepth * 0.65 && depth <= sp.zoneDepth * 1.65) {
+            sumAlong += along;
+            count += 1;
+            if (depth < minDepth) minDepth = depth;
             if (depth > maxDepth) maxDepth = depth;
           }
         }
-        if (maxDepth > halfD * 0.95) {
-          // Reach the shore end of the pier (and a little past it) so waves roll along the whole deck.
-          const needed = (maxDepth / halfD + 1.05) / 2.0 + 0.12;
-          sim.runOut = Math.max(RUN_OUT, Math.min(2.35, needed));
+        if (count > 0) {
+          sim.pierSpan = { along: sumAlong / count, minDepth, maxDepth };
+          if (maxDepth > halfD * 0.95) {
+            // Reach the shore end of the pier (and a little past it) so waves roll along the whole deck.
+            const needed = (maxDepth / halfD + 1.05) / 2.0 + 0.14;
+            sim.runOut = Math.max(RUN_OUT, Math.min(2.35, needed));
+          }
         }
       }
     }

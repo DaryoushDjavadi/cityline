@@ -30,7 +30,8 @@ import {
   surfLocalToWorld,
   type SkatePiece,
 } from "../shared/src/index.ts";
-import { SurfWaveSim } from "../client/src/render/surfWaves.ts";
+import { makeWaveColumn, SurfWaveSim } from "../client/src/render/surfWaves.ts";
+import { SurfCrew } from "../client/src/render/npcSurf.ts";
 import { createSurfPhysicsState, stepSurfPhysics } from "../client/src/walk/surfRide.ts";
 
 const city = createCity();
@@ -151,5 +152,63 @@ assert.ok(cleaned.every((piece) => piece.c === 2), "height c survives command cl
 const midSeg2 = longPlan.pieces[Math.floor(longPlan.pieces.length / 2)]!;
 const ceiling = pierWaveCeiling(city, midSeg2.x, midSeg2.z);
 assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays below the deck");
+
+
+// 8. Pier waves keep a real breaking lip/face along the full pier and NPC surfers ride right past & under the deck.
+{
+  const pierSim = new SurfWaveSim(spot);
+  const locs = longPlan.pieces.map((p) => pierSim.worldToLocal(p.x, p.z));
+  const avgAlong = locs.reduce((s, l) => s + l.along, 0) / locs.length;
+  const minDepth = Math.min(...locs.map((l) => l.depth));
+  const maxDepth = Math.max(...locs.map((l) => l.depth));
+  const halfD = spot.zoneDepth * 0.5;
+  pierSim.pierSpan = { along: avgAlong, minDepth, maxDepth };
+  pierSim.runOut = Math.max(1.32, Math.min(2.35, (maxDepth / halfD + 1.05) / 2.0 + 0.14));
+  pierSim.ceilingAt = (x, z) => pierWaveCeiling(city, x, z);
+
+  const crew = new SurfCrew(pierSim, 4, false);
+  const col = makeWaveColumn();
+  let breakingMidPier = 0;
+  let breakingInnerPier = 0;
+  let surferNearPier = 0;
+  let surferUnderPier = 0;
+  let maxOverCeiling = 0;
+  const midD = (minDepth + maxDepth) * 0.5;
+
+  for (let i = 0; i < 900; i += 1) {
+    pierSim.step(0.05);
+    crew.step(0.05, null);
+    for (const w of pierSim.waves) {
+      if (!w.active || w.envelope < 0.4) continue;
+      if (w.depthLocal > minDepth && w.depthLocal < maxDepth) {
+        if (pierSim.shapeColumn(w, avgAlong, col) && col.height > 1.2 && (col.lip > 0.25 || col.thrown > 0.25 || col.broken < 0.6)) {
+          if (w.depthLocal >= midD - 25 && w.depthLocal <= midD + 25) breakingMidPier += 1;
+          if (w.depthLocal >= maxDepth - 45) breakingInnerPier += 1;
+        }
+        // Check ceiling under mid-pier
+        const pt = pierSim.localToWorld(avgAlong, w.depthLocal);
+        const ceil = pierWaveCeiling(city, pt.x, pt.z);
+        if (ceil !== null) {
+          const y = pierSim.heightAt(pt.x, pt.z);
+          if (y - ceil > maxOverCeiling) maxOverCeiling = y - ceil;
+        }
+      }
+    }
+    for (const s of crew.surfers) {
+      if (s.state !== "ride") continue;
+      if (s.depth >= minDepth - 5 && s.depth <= maxDepth + 5) {
+        const dist = Math.abs(s.along - avgAlong);
+        if (dist < 14) surferNearPier += 1;
+        if (dist < 4.5) surferUnderPier += 1;
+      }
+    }
+  }
+  assert.ok(breakingMidPier > 20, "real breaking wave face/lip must reach mid-pier, got " + breakingMidPier);
+  assert.ok(breakingInnerPier > 10, "real breaking wave face/lip must reach inner pier, got " + breakingInnerPier);
+  assert.ok(surferNearPier > 20, "NPC surfers must ride right beside the pier, got " + surferNearPier);
+  assert.ok(surferUnderPier > 5, "NPC surfers must shoot right under the pier between pylons, got " + surferUnderPier);
+  assert.ok(maxOverCeiling <= 0.02, "pier wave ceiling must prevent clipping through deck, got over=" + maxOverCeiling);
+  console.log("pier-waves ok", { breakingMidPier, breakingInnerPier, surferNearPier, surferUnderPier, maxOverCeiling: +maxOverCeiling.toFixed(3) });
+}
 
 console.log("pier-tests ok", { lengthMetres: longPlan.lengthMetres, cost: longPlan.cost, pylons: pylons.length, income: pierIncome(city), tourists: pierTourists(city) });
