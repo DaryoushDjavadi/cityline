@@ -610,7 +610,7 @@ export class WaterRide {
       ? `<div class="sk-pads">
         <div class="sk-stick" data-r="stick" aria-label="Brett lenken, in der Luft Spin und Salto"><i></i><span class="t">Vor</span><span class="b">Bremse</span></div>
         <div class="sk-right">
-          <div class="sk-holds"><button type="button" class="sk-hold" data-h="grab">Grab</button></div>
+          <div class="sk-holds"><button type="button" class="sk-hold" data-tap="ollie">Ollie</button><button type="button" class="sk-hold" data-h="grab">Grab</button></div>
           <div class="sk-stick sk-tricks" data-r="kiteStick" aria-label="Schirm steuern: links/rechts schwenken, runter für Zug, hoch schnippen für Ollie"><i></i><span class="t">Ollie</span><span class="l">Kite</span><span class="r">Kite</span><span class="b">Zug</span></div>
         </div>
       </div>`
@@ -661,6 +661,10 @@ export class WaterRide {
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(true); });
       for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(end, () => set(false));
     }
+    hud.querySelector('[data-tap="ollie"]')?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.pendingPop = { power: 0.72, nollie: false };
+    });
     this.stick = new PadStick(this.el.stick!, () => {});
     this.kiteStick = this.el.kiteStick
       ? new PadStick(this.el.kiteStick, () => {

@@ -1,7 +1,7 @@
 /** Routes for the wakeboard boat: named rounds on the water, each with its own floating obstacles. */
 import { smoothPath, type SmoothPath } from "./smoothPath.ts";
 
-export const WAKE_KINDS = ["kicker", "big", "slider", "rail", "rainbow", "table"] as const;
+export const WAKE_KINDS = ["kicker", "big", "slider", "rail", "rainbow", "table", "uprail", "rooftop", "flatbar"] as const;
 export type WakeKind = (typeof WAKE_KINDS)[number];
 
 export interface WakeShape { name: string; blurb: string; length: number; width: number; height: number; ramp: number }
@@ -13,6 +13,9 @@ export const WAKE_SHAPES: Record<WakeKind, WakeShape> = {
   rail: { name: "Rail", blurb: "Schmales Rohr mit kurzer Rampe, für genaue Slides.", length: 18, width: 1.7, height: 1.05, ramp: 2.6 },
   rainbow: { name: "Regenbogen", blurb: "Gebogenes Rail, oben ist der beste Absprung.", length: 17, width: 1.9, height: 2.1, ramp: 0 },
   table: { name: "Tisch", blurb: "Hoch, gerade und wieder runter: breite Rampe von beiden Seiten.", length: 17, width: 4.4, height: 1.5, ramp: 5 },
+  uprail: { name: "A-Frame Rail", blurb: "Hoch, gerade oben drüber und wieder runter: perfekt für Grind-Wechsel am Knick.", length: 18, width: 1.8, height: 1.45, ramp: 5.8 },
+  rooftop: { name: "Rooftop-Box", blurb: "Breite Dach-Box mit Rampe, Plateau und Abfahrt für Ollie-180-Kombos.", length: 17, width: 3.2, height: 1.35, ramp: 5.5 },
+  flatbar: { name: "Flach-Rail", blurb: "Langes, niedriges Rohr von beiden Seiten: ideal zum Üben von Boardslide und 50-50.", length: 14, width: 1.6, height: 0.72, ramp: 2.1 },
 };
 
 export const isKicker = (kind: WakeKind): boolean => kind === "kicker" || kind === "big";
@@ -23,8 +26,9 @@ export function deckHeight(kind: WakeKind, along: number): number {
   const shape = WAKE_SHAPES[kind];
   if (isKicker(kind)) return shape.height * Math.pow(along, 1.5);
   if (kind === "rainbow") return shape.height * Math.pow(Math.sin(along * Math.PI), 0.8);
-  // Box and rail end at full height, the table comes down again
-  const metres = (kind === "table" ? Math.min(along, 1 - along) : along) * shape.length;
+  // A-frame up-flat-down obstacles (table, uprail, rooftop) and two-way flatbar come down again
+  const twoWay = kind === "table" || kind === "uprail" || kind === "rooftop" || kind === "flatbar";
+  const metres = (twoWay ? Math.min(along, 1 - along) : along) * shape.length;
   const s = Math.min(1, metres / shape.ramp);
   return shape.height * s * s * (3 - 2 * s);
 }

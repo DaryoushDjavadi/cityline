@@ -7,7 +7,7 @@ export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funb
 /** Pier at a wave beach: deck segments and Santa Monica end plaza (progress.street). */
 export type PierKind = "pier_seg" | "pier_end";
 /** Wakeboard obstacles standing free in the city, on water or on land (streetPieces.ts). */
-export type WakeStreetKind = "wake_kicker" | "wake_big" | "wake_slider" | "wake_rail" | "wake_rainbow" | "wake_table";
+export type WakeStreetKind = "wake_kicker" | "wake_big" | "wake_slider" | "wake_rail" | "wake_rainbow" | "wake_table" | "wake_uprail" | "wake_rooftop" | "wake_flatbar";
 /** Heaps of earth for the motocross bike, also fun on the BMX. They stand free in the city, never in a skate park. */
 export type DirtKind = "dirtkick" | "dirttable" | "dirtdouble" | "dirtroll" | "dirtwhoops" | "dirtberm" | "dirtgate";
 
@@ -174,7 +174,8 @@ function wakeDeck(kind: WakeStreetKind, along: number): number {
   const shape = WAKE_STREET[kind];
   if (kind === "wake_kicker" || kind === "wake_big") return shape.h * Math.pow(along, 1.5);
   if (kind === "wake_rainbow") return shape.h * Math.pow(Math.sin(along * Math.PI), 0.8);
-  const metres = (kind === "wake_table" ? Math.min(along, 1 - along) : along) * shape.d;
+  const twoWay = kind === "wake_table" || kind === "wake_uprail" || kind === "wake_rooftop" || kind === "wake_flatbar";
+  const metres = (twoWay ? Math.min(along, 1 - along) : along) * shape.d;
   const t = Math.min(1, metres / shape.ramp);
   return shape.h * t * t * (3 - 2 * t);
 }
@@ -185,16 +186,24 @@ const WAKE_STREET: Record<WakeStreetKind, { name: string; blurb: string; w: numb
   wake_rail: { name: "Wake-Rail", blurb: "Schmales Rohr mit kurzer Rampe, für genaue Slides.", w: 1.7, d: 18, h: 1.05, ramp: 2.6 },
   wake_rainbow: { name: "Regenbogen", blurb: "Gebogenes Rail, oben ist der beste Absprung.", w: 1.9, d: 17, h: 2.1, ramp: 0 },
   wake_table: { name: "Tisch", blurb: "Hoch, gerade und wieder runter: Rampe von beiden Seiten.", w: 4.4, d: 17, h: 1.5, ramp: 5 },
+  wake_uprail: { name: "A-Frame Rail", blurb: "Hoch, gerade oben drüber und wieder runter: perfekt für Grind-Wechsel am Knick.", w: 1.8, d: 18, h: 1.45, ramp: 5.8 },
+  wake_rooftop: { name: "Rooftop-Box", blurb: "Breite Dach-Box mit Rampe, Plateau und Abfahrt für Ollie-180-Kombos.", w: 3.2, d: 17, h: 1.35, ramp: 5.5 },
+  wake_flatbar: { name: "Flach-Rail", blurb: "Langes, niedriges Rohr von beiden Seiten: ideal für Boardslide und 50-50.", w: 1.6, d: 14, h: 0.72, ramp: 2.1 },
 };
-/** How far the feet of a wakeboard obstacle stand above the ground on land. */
-export const WAKE_STREET_LIFT = 0.25;
+/** On land, wakeboard obstacles sit flush on the ground with no float pontoons underneath. */
+export const WAKE_STREET_LIFT = 0;
 function wakeShape(kind: WakeStreetKind): SkateShape {
   const s = WAKE_STREET[kind];
-  const n = kind === "wake_rainbow" ? 16 : 12;
-  const profile: Point[] = Array.from({ length: n + 1 }, (_, i): Point => [-s.d / 2 + (s.d * i) / n, WAKE_STREET_LIFT + wakeDeck(kind, i / n)]);
+  const n = kind === "wake_rainbow" || kind === "wake_uprail" || kind === "wake_rooftop" ? 16 : 12;
+  const pts: Point[] = Array.from({ length: n + 1 }, (_, i): Point => [-s.d / 2 + (s.d * i) / n, WAKE_STREET_LIFT + wakeDeck(kind, i / n)]);
   const jump = kind === "wake_kicker" || kind === "wake_big";
-  const edges: SkateEdge[] = jump ? [] : Array.from({ length: n }, (_, i): SkateEdge => [0, profile[i]![1], profile[i]![0], 0, profile[i + 1]![1], profile[i + 1]![0]]);
-  return { name: s.name, blurb: s.blurb, cost: 0, w: s.w, d: s.d, profile, edges, wake: true };
+  const pipe = kind === "wake_rail" || kind === "wake_rainbow" || kind === "wake_uprail" || kind === "wake_flatbar";
+  const line = (u: number): SkateEdge[] => Array.from({ length: n }, (_, i): SkateEdge => [u, pts[i]![1], pts[i]![0], u, pts[i + 1]![1], pts[i + 1]![0]]);
+  // Pipes are open underneath (no invisible solid wall); boxes/tables/rooftops have a rideable deck + centre and side grind edges
+  const edges: SkateEdge[] = jump ? [] : pipe ? line(0) : [...line(0), ...line(-s.w * 0.3), ...line(s.w * 0.3)];
+  return pipe
+    ? { name: s.name, blurb: s.blurb, cost: 0, w: s.w, d: s.d, edges, bars: true, wake: true }
+    : { name: s.name, blurb: s.blurb, cost: 0, w: s.w, d: s.d, profile: pts, edges, wake: true };
 }
 
 
@@ -232,6 +241,9 @@ export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   wake_rail: wakeShape("wake_rail"),
   wake_rainbow: wakeShape("wake_rainbow"),
   wake_table: wakeShape("wake_table"),
+  wake_uprail: wakeShape("wake_uprail"),
+  wake_rooftop: wakeShape("wake_rooftop"),
+  wake_flatbar: wakeShape("wake_flatbar"),
   pier_seg: { name: "Pier-Steg", blurb: "Holzsteg auf Pfosten am Wellenstrand.", cost: 280, w: 6.4, d: 12, pier: true, edges: [] },
   pier_end: { name: "Pier-Kopf", blurb: "Pier-Ende mit Essensständen und Riesenrad.", cost: 1400, w: 14, d: 14, pier: true, edges: [] },
 };

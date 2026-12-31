@@ -356,7 +356,7 @@ export class LandBody {
       const [px, pz] = [line.ax + dx * part, line.az + dz * part];
       if (Math.hypot(px - this.x, pz - this.z) > 0.65) continue;
       const py = line.ay + (line.by - line.ay) * part;
-      if (Math.abs(this.y - py) > 0.36) continue;
+      if (Math.abs(this.y - py) > 0.44) continue;
       const along = (vx * dx + vz * dz) / len;
       if (Math.abs(along) < Math.max(1.1, Math.abs(this.speed) * 0.42)) continue;
       const dir = along < 0 ? -1 : 1;
@@ -461,7 +461,7 @@ export class LandBody {
       this.grind = null;
       this.balance = 0;
       this.yaw = this.way;
-      this.cool = 0.3;
+      this.cool = 0.16;
     }
     if (this.manual) this.endManual();
     if (this.drifting) this.endDrift(true);

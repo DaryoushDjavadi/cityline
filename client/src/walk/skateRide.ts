@@ -624,6 +624,7 @@ export class SkateRide {
         <div class="sk-stick" data-r="stickL" aria-label="Lenken und Schwung"><i></i><span class="t">Schwung</span><span class="b">Bremse</span></div>
         <div class="sk-right">
           <div class="sk-holds">
+            <button type="button" class="sk-hold" data-tap="ollie">Ollie</button>
             <button type="button" class="sk-hold" data-h="grab">Grab</button>
             <button type="button" class="sk-hold" data-h="hold">Manual</button>
           </div>
@@ -650,6 +651,10 @@ export class SkateRide {
       b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); set(true); });
       for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(end, () => set(false));
     }
+    hud.querySelector('[data-tap="ollie"]')?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.body.pop(0.7, null, false);
+    });
     this.left = new PadStick(this.el.stickL!, () => {});
     this.right = new PadStick(this.el.stickR!, () => this.flick(this.right?.x ?? 0, this.right?.y ?? 0));
     hud.addEventListener("contextmenu", (e) => e.preventDefault());

@@ -1167,22 +1167,18 @@ export class SnowboardRide {
       this.takeOff(7 + power * 3.4);
       if (board) this.leaveBoard(board);
       else {
-        // Leaning to a side jumps off that way
+        // Leaning sideways jumps off to that side; straight ollie stays over the rail so Ollie -> 180 -> keep grinding works!
         const side = this.steerInput();
-        // Straight up drifts off a little as well, so the landing is beside the rail and not inside it
-        const push = Math.abs(side) > 0.3 ? side * 5.2 : (this.grindSide || 1) * 2.6;
-        this.vx += Math.cos(this.yaw) * push;
-        this.vz -= Math.sin(this.yaw) * push;
-        this.leftRail.clear();
-        for (const dir of [railDir, -railDir as 1 | -1]) {
-          let at = rail;
-          for (let way = dir, n = 0; at && n < 12; n += 1) {
-            this.leftRail.add(at.cell);
-            const next = nextGrind(this.obstacles, at, way);
-            at = next && !this.leftRail.has(next.obstacle.cell) ? next.obstacle : null;
-            if (next) way = next.dir;
-          }
+        if (Math.abs(side) > 0.3) {
+          const push = side * 4.8;
+          this.vx += Math.cos(this.yaw) * push;
+          this.vz -= Math.sin(this.yaw) * push;
+          this.grindCooldown = 0.45;
+        } else {
+          this.grindCooldown = 0.16;
         }
+        void rail;
+        void railDir;
       }
       return true;
     }
@@ -2441,6 +2437,18 @@ export class SnowboardRide {
         if (Math.abs(dot) < Math.hypot(this.vx, this.vz) * 0.5 || beside > 2.4 || along < -obs.len / 2 - 1.2 || along > obs.len / 2 - 1.5) continue;
         // Out of the air only on the way down and close above it
         if (this.y > obs.y + 7 || (this.airborne && (this.vy > 1 || this.y > obs.y + GRIND_TOP + 1.6 + Math.abs(obs.rise) * obs.len * 0.5))) continue;
+        const wasAir = this.airborne;
+        const spinDeg = wasAir ? Math.round(Math.abs(this.spin.angle) / Math.PI) * 180 : 0;
+        const relSpin = wasAir ? this.spin.angle % (Math.PI * 2) : 0;
+        if (spinDeg >= 180) {
+          this.pendingPoints += Math.round(spinDeg * 0.9);
+          this.combo += 1;
+          if ((spinDeg / 180) % 2 === 1) this.stanceYaw = this.stanceYaw > 0.1 ? 0 : Math.PI;
+        }
+        if (wasAir && Math.abs(Math.sin(relSpin)) > 0.55) {
+          this.turn.angle = Math.sign(Math.sin(relSpin)) * (Math.PI / 2);
+        }
+        this.spin.reset();
         this.grindDir = dot >= 0 ? 1 : -1;
         this.grinding = true;
         this.grindObs = obs;
@@ -2450,9 +2458,9 @@ export class SnowboardRide {
         this.combo += 1;
         const from = (dx * axisZ - dz * axisX) * this.grindDir;
         this.grindSide = Math.abs(from) < 0.4 ? 0 : Math.sign(from);
-        this.trickLabel = "50-50";
+        this.trickLabel = grindName(this.turn.angle, 0, this.grindSide * this.turn.angle > 0, false);
         this.moves.start(this.trickLabel);
-        this.showCallout(obs.kind === ServiceKind.FunparkRail ? "50-50 AUF DEM RAIL" : "50-50 AUF DER BOX");
+        this.showCallout(spinDeg >= 180 ? `${spinDeg}° → ${this.trickLabel.toUpperCase()}` : this.trickLabel.toUpperCase());
         playSfx("click");
         return;
       }
@@ -2675,7 +2683,7 @@ export class SnowboardRide {
       '<div class="sk-pads">',
       '  <div class="sk-stick" data-sb-left-stick aria-label="Lenken, Schuss und Bremse"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>',
       '  <div class="sk-right">',
-      '    <div class="sk-holds"><button type="button" class="sk-hold" data-sb-grab>Grab</button></div>',
+      '    <div class="sk-holds"><button type="button" class="sk-hold" data-sb-ollie>Ollie</button><button type="button" class="sk-hold" data-sb-grab>Grab</button></div>',
       '    <div class="sk-stick sk-tricks" data-sb-right-stick aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div>',
       '  </div>',
       '</div>',
@@ -2718,6 +2726,10 @@ export class SnowboardRide {
     el.querySelector("[data-sb-spot]")?.addEventListener("click", () => this.toStart());
     this.resetBtnEl?.addEventListener("click", () => this.resetToSummit());
     el.querySelector("[data-sb-exit]")?.addEventListener("click", () => this.stop(true));
+    el.querySelector("[data-sb-ollie]")?.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      this.triggerJump(0.7, false);
+    });
     const hold = (selector: string, press: (held: boolean) => void): void => {
       const btn = el.querySelector(selector) as HTMLElement | null;
       if (!btn) return;

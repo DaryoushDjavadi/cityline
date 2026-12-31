@@ -161,16 +161,19 @@ export class SkateBody {
       this.leaveGrind(jump * (stall ? 1.1 : 0.9));
       if (stall) this.offCoping(stall);
       else {
-        // Off to the side the stick points to, otherwise to the lower one: down beside the rail and not back onto it
-        const rx = -Math.cos(this.yaw);
-        const rz = Math.sin(this.yaw);
-        const ground = (side: number): number => this.world.height(this.x + rx * side, this.z + rz * side) + (this.world.blocked(this.x + rx * side, this.z + rz * side) ? 9 : 0);
-        const side = Math.abs(this.steering) > 0.25 ? Math.sign(this.steering) : ground(1) <= ground(-1) + 0.05 ? 1 : -1;
-        const away = 1.4 + 1.8 * Math.max(0, Math.abs(this.steering) - 0.25);
-        this.vx += rx * side * away;
-        this.vz += rz * side * away;
+        // Steering sideways pops off the rail to that side; straight ollie stays aligned for mid-grind 180 + re-grind
+        if (Math.abs(this.steering) > 0.25) {
+          const rx = -Math.cos(this.yaw);
+          const rz = Math.sin(this.yaw);
+          const side = Math.sign(this.steering);
+          const away = 1.4 + 1.8 * Math.max(0, Math.abs(this.steering) - 0.25);
+          this.vx += rx * side * away;
+          this.vz += rz * side * away;
+          this.offRail = this.time + 0.45;
+        } else {
+          this.cool = 0.16;
+        }
         this.speed = Math.max(from, 1);
-        this.offRail = this.time + 0.75;
       }
     } else {
       const cp = 1 / Math.hypot(1, this.rise);
@@ -471,9 +474,9 @@ export class SkateBody {
       const at = clamp(((this.x - line.ax) * dx + (this.z - line.az) * dz) / (span * span), 0, 1);
       const px = line.ax + dx * at;
       const pz = line.az + dz * at;
-      if (Math.hypot(px - this.x, pz - this.z) > 0.5) continue;
+      if (Math.hypot(px - this.x, pz - this.z) > 0.62) continue;
       const py = line.ay + (line.by - line.ay) * at;
-      if (this.y - py > 0.3 || this.y - py < -0.28) continue;
+      if (this.y - py > 0.36 || this.y - py < -0.34) continue;
       const along = (this.vx * dx + this.vz * dz) / span;
       const straight = Math.abs(along) < Math.max(1.1, flat * 0.42);
       // Above a ramp: forwards or the button holds the board on the coping, with the stick to a side it slides there
@@ -492,6 +495,13 @@ export class SkateBody {
       const from = (this.x - px) * Math.cos(line3) - (this.z - pz) * Math.sin(line3);
       const came = Math.abs(from) < 0.04 ? 0 : Math.sign(from);
       const name = grindName(rest, input.push, came * rest > 0, true);
+      // Award in-air spin (e.g. mid-grind Ollie -> 180 -> re-grind!)
+      const airSpin = judgeSpinLanding(this.spin.angle);
+      if (airSpin.halfTurns > 0) {
+        const half = airSpin.halfTurns;
+        this.events.push({ type: "trick", name: `${half * 180}°`, points: 100 * half * (1 + (half - 1) * 0.25) });
+        if (half % 2 === 1) this.fakie = !this.fakie;
+      }
       this.grind = { line, dir, at: at * span, len: span, v: Math.max(this.vert ? 2.4 : 1.8, Math.abs(along)), name, rest, side: came };
       this.moves.start(name);
       this.turn.angle = rest;
