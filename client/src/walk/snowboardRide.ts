@@ -256,6 +256,7 @@ export class SnowboardRide {
   private dragTime = 0;
   private dragMeterEl: HTMLElement | null = null;
   private readonly dragTop = new THREE.Vector3();
+  private readonly dragBottom = new THREE.Vector3();
   private readonly dragDir = new THREE.Vector3();
   private readonly dragUp = new THREE.Vector3(0, 1, 0);
   private readonly dragLeft = new THREE.Vector3();
@@ -1201,8 +1202,16 @@ export class SnowboardRide {
     this.y = surface(this.x, this.z);
     this.yaw = yaw;
     this.speed = this.liftPace;
-    this.slopePitch = -Math.atan2(surface(this.x + fx * 0.7, this.z + fz * 0.7) - surface(this.x - fx * 0.7, this.z - fz * 0.7), 1.4);
+    // The whole length follows uneven ground: neither nose nor tail sinks into it
+    this.slopePitch = -Math.atan2(surface(this.x + fx, this.z + fz) - surface(this.x - fx, this.z - fz), 2);
     this.root.position.set(this.x, this.y, this.z);
+    const slope = -Math.tan(this.slopePitch);
+    let clear = 0;
+    for (let d = -1.25; d <= 1.25; d += 0.25) {
+      const rise = surface(this.x + fx * d, this.z + fz * d) - (this.y + slope * d);
+      if (rise > clear) clear = rise;
+    }
+    this.root.position.y += Math.min(clear, 0.9) + 0.01;
     this.root.rotation.set(0, yaw, 0);
     // The whole length of the board or skis follows the snow; the underside of the deck sits on it
     this.boardPivot.rotation.set(this.slopePitch, 0, 0, 'YXZ');
@@ -1227,12 +1236,14 @@ export class SnowboardRide {
       bar.rotation.set(this.slopePitch, rig.rotation.y, 0, 'YXZ');
       this.dragLeft.set(-0.34, 0, 0);
       this.dragRight.set(0.34, 0, 0);
-      // First straight up in front of the rider, then above the head over to the rope
+      // Beside the rider, at the end of the bar: the face stays visible. Then above the head over to the rope
       const upper = drag.children[2]!;
-      this.dragTop.set(bar.position.x, bar.position.y + 1.45, bar.position.z);
-      this.dragDir.subVectors(this.dragTop, bar.position);
+      bar.updateMatrix();
+      this.dragBottom.set(0.93, 0, 0).applyMatrix4(bar.matrix);
+      this.dragTop.set(this.dragBottom.x, this.dragBottom.y + 1.45, this.dragBottom.z);
+      this.dragDir.subVectors(this.dragTop, this.dragBottom);
       const length = this.dragDir.length();
-      stem.position.copy(bar.position).addScaledVector(this.dragDir, 0.5);
+      stem.position.copy(this.dragBottom).addScaledVector(this.dragDir, 0.5);
       stem.quaternion.setFromUnitVectors(this.dragUp, this.dragDir.divideScalar(Math.max(0.001, length)));
       stem.scale.set(1, length, 1);
       this.dragDir.set(-side, Math.max(this.dragTop.y + 0.3, this.ropeSpot.y - this.y), 0).sub(this.dragTop);

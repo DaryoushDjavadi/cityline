@@ -286,10 +286,7 @@ export function playerDragBar(): THREE.Group {
     box(0.34, 0, 0, 0.3, 0.15, 0.17, PLUM),
   ]), material);
   bar.name = "drag-bar";
-  const stem = new THREE.Mesh(compose([
-    cyl(0, 0, 0, 0.055, 1, ROPE),
-    box(0, -0.4, 0, 0.16, 0.12, 0.16, STYLE.yellow),
-  ]), material);
+  const stem = new THREE.Mesh(compose([cyl(0, 0, 0, 0.045, 1, ROPE)]), material);
   stem.name = "drag-stem";
   const upper = new THREE.Mesh(compose([cyl(0, 0, 0, 0.045, 1, ROPE)]), material);
   upper.name = "drag-upper";
