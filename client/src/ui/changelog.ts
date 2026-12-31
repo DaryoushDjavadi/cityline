@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.26",
+    at: "31. Dez 2026, 18:45 Uhr",
+    title: "Pier: Echte brechende Wellen & Surfer durch die Pfosten",
+    items: [
+      "Am Pier laufen echte brechende Wellen mit Lippe und Wand über die ganze Länge bis ans Ufer – nicht nur Schaum.",
+      "NPC-Surfer starten direkt am Pier-Kopf, reiten dicht am Deck vorbei und schießen unter dem Pier durch die Pfosten.",
+      "Wellen bleiben sauber unter dem Deck.",
+    ],
+  },
+  {
     version: "0.303.25",
     at: "31. Dez 2026, 18:05 Uhr",
     title: "Pier: Abprallen, Deckhöhe & Vorschau",
