@@ -274,6 +274,27 @@ export function playerChair(model: number, paint: number | null = null): THREE.M
   return chair;
 }
 
+/** The player's own T-bar: wide cross bar in the hands and a hanger that reaches up to the rope. */
+export function playerDragBar(): THREE.Group {
+  const group = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
+  const bar = new THREE.Mesh(compose([
+    box(0, 0, 0, 1.9, 0.12, 0.14, STYLE.brick),
+    box(-0.93, 0, 0, 0.14, 0.16, 0.18, PLUM),
+    box(0.93, 0, 0, 0.14, 0.16, 0.18, PLUM),
+    box(-0.34, 0, 0, 0.3, 0.15, 0.17, PLUM),
+    box(0.34, 0, 0, 0.3, 0.15, 0.17, PLUM),
+  ]), material);
+  bar.name = "drag-bar";
+  const stem = new THREE.Mesh(compose([
+    cyl(0, 0, 0, 0.055, 1, ROPE),
+    box(0, -0.4, 0, 0.16, 0.12, 0.16, STYLE.yellow),
+  ]), material);
+  stem.name = "drag-stem";
+  group.add(bar, stem);
+  return group;
+}
+
 /** Lift and distance of the player's own chair: the resort layer leaves that place on the rope free. */
 export const playerSeat: { cell: number; along: number; root: THREE.Object3D | null; mates: string[] } = { cell: -1, along: 0, root: null, mates: [] };
 /** The same for the chairs of the others in the room. */
@@ -816,7 +837,7 @@ export function tramRestaurantParts(): Part[] {
     }
     piece(cursor, b, sill, lintel, CREAM_WALL);
   };
-  wall(true, R.z0 + t / 2, R.x0, R.x1, [3.2, 6.0, 8.8, 11.0].slice(0, 3).concat([11.1]), 2.0);
+  wall(true, R.z0 + t / 2, R.x0, R.x1, [3.0, 5.6, 8.2, 10.9], 2.0);
   wall(false, R.x1 - t / 2, R.z0, R.z1, [-3.8, -0.8, 2.2], 2.2);
   // Valley wall with the door in the middle
   wall(true, R.z1 - t / 2, R.x0, R.doorX - R.doorHalf, [2.4, 4.4], 1.5);

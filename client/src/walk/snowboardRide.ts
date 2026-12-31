@@ -55,7 +55,7 @@ import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { SNOW_RIDER_SCALE, addWinterGearToRig, makeWinterAvatarConfig, snowRider, standOnKit } from "../render/skiResortLayer.ts";
 import { kitIndex, myKit, pickKit } from "./snowKit.ts";
 import { GROOMER_SIZE, groomerSpot } from "../render/skiPiste.ts";
-import { LIFT_ROPE_ABOVE, RopeLine, TRAM_FLOOR_DROP, liftPaint, playerChair, playerSeat } from "../render/skiLiftModels.ts";
+import { LIFT_ROPE_ABOVE, RopeLine, TRAM_FLOOR_DROP, liftPaint, playerChair, playerDragBar, playerSeat } from "../render/skiLiftModels.ts";
 import { RiderAnimator, seatOnLift } from "../render/riderRig.ts";
 import { SnowTrack, builtKickers, buildSnowGates, buildSnowJumps, passGate, planSnowGates, planSnowJumps, restBoard, snowJumpHeight, type SnowGate, type SnowJump } from "./snowTerrain.ts";
 import { builtPipes, dropIn, enterPipe, pipeAt, pipeFace, pipeHeight, pipePose, stepPipe, type PipeRide } from "./snowPipe.ts";
@@ -255,6 +255,11 @@ export class SnowboardRide {
   private dragStumble = 0;
   private dragTime = 0;
   private dragMeterEl: HTMLElement | null = null;
+  private readonly dragTop = new THREE.Vector3();
+  private readonly dragDir = new THREE.Vector3();
+  private readonly dragUp = new THREE.Vector3(0, 1, 0);
+  private readonly dragLeft = new THREE.Vector3();
+  private readonly dragRight = new THREE.Vector3();
   private rope: RopeLine | null = null;
   private readonly ropeSpot = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -619,10 +624,11 @@ export class SnowboardRide {
     const chairGrp = new THREE.Group();
     chairGrp.add(playerChair(this.lift.id, liftPaint(city, this.route.liftCell)));
     if (this.lift.id === LIFT_DRAG) {
-      // The T-bar hangs from the rope down behind the rider: undo the chair offset and keep it at rope scale
-      chairGrp.children[0]!.scale.setScalar(1);
-      chairGrp.children[0]!.position.set(0, 0, 0);
-      chairGrp.position.y = LIFT_ROPE_ABOVE;
+      const unused = chairGrp.children[0]!;
+      chairGrp.remove(unused);
+      disposeObject3D(unused);
+      chairGrp.add(playerDragBar());
+      chairGrp.position.set(0, 0, 0);
     }
     if (this.lift.id === LIFT_TRAM) {
       // Big cabin at real size: its floor is TRAM_FLOOR_DROP below the rope, the player stands on it
@@ -737,7 +743,10 @@ export class SnowboardRide {
     this.views.detach();
     this.ridingLift = on;
     document.body.classList.toggle("lift-ride", on);
-    if (!on) document.body.classList.remove("drag-ride");
+    if (!on) {
+      document.body.classList.remove("drag-ride");
+      if (this.riderGroup) this.riderGroup.position.y = 0;
+    }
     if (!on && this.dragMeterEl) this.dragMeterEl.hidden = true;
     this.camInit = false;
     this.hangPost = -1;
@@ -1121,7 +1130,7 @@ export class SnowboardRide {
     const rig = this.avatarRig;
     const board = this.boardMeshGroup;
     if (!rig) return;
-    if (seated) {
+    if (seated && this.lift.id !== LIFT_DRAG) {
       seatOnLift(rig, board);
     } else {
       standOnKit(rig, board);
@@ -1165,22 +1174,49 @@ export class SnowboardRide {
     const yaw = this.ropeSpot.yaw;
     this.x = this.ropeSpot.x + Math.cos(yaw) * side;
     this.z = this.ropeSpot.z - Math.sin(yaw) * side;
-    this.y = this.snowAt(this.x, this.z);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const surface = this.heightAt;
+    this.y = surface(this.x, this.z);
     this.yaw = yaw;
     this.speed = this.liftPace;
+    this.slopePitch = -Math.atan2(surface(this.x + fx * 0.7, this.z + fz * 0.7) - surface(this.x - fx * 0.7, this.z - fz * 0.7), 1.4);
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.set(0, yaw, 0);
-    // Lean into the correction, stumble crouches a little
-    this.boardPivot.rotation.set(this.dragStumble > 0 ? 0.25 : 0, 0, -this.dragLean * 0.28, 'YXZ');
-    this.boardPivot.position.y = this.dragStumble > 0 ? -0.18 : 0;
-    if (this.liftChairGroup) {
-      // The bar stays on the rope while the rider sways beside it
-      this.liftChairGroup.position.x = -side;
-      this.liftChairGroup.position.y = this.ropeSpot.y - this.y;
-      this.liftChairGroup.rotation.z = this.dragLean * 0.12;
+    // The whole length of the board or skis follows the snow; the underside of the deck sits on it
+    this.boardPivot.rotation.set(this.slopePitch, 0, 0, 'YXZ');
+    this.boardPivot.position.set(0, 0, 0);
+    const rig = this.avatarRig;
+    if (rig) standOnKit(rig, this.boardMeshGroup);
+    if (this.riderGroup) this.riderGroup.position.y = -0.036 * SNOW_RIDER_SCALE;
+    loopSound('lift', 0.5, 0.4);    loopSound('lift', 0.5, 0.4);
+    this.rider?.update(dt, { mode: 'ride', boardY: this.y, lean: -this.dragLean * 0.5, roll: 0, speed: 0.5, load: this.dragStumble > 0 ? 0.7 : 0, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: 'none', grinding: false });
+    const holder = this.liftChairGroup;
+    if (holder && rig) {
+      holder.position.set(0, 0, 0);
+      holder.rotation.set(0, 0, 0);
+      const drag = holder.children[0]!;
+      const bar = drag.children[0]!;
+      const stem = drag.children[1]!;
+      // In front of the rider's hips, across the body, where both hands can hold it
+      bar.position.set(0, 0.86, 0.3);
+      rig.localToWorld(bar.position);
+      holder.updateWorldMatrix(true, false);
+      holder.worldToLocal(bar.position);
+      bar.rotation.set(this.slopePitch, rig.rotation.y, 0, 'YXZ');
+      this.dragLeft.set(-0.34, 0, 0);
+      this.dragRight.set(0.34, 0, 0);
+      // The hanger goes up from the middle of the bar to the rope
+      this.dragTop.set(-side, Math.max(bar.position.y + 1, this.ropeSpot.y - this.y), 0);
+      this.dragDir.subVectors(this.dragTop, bar.position);
+      const length = this.dragDir.length();
+      stem.position.copy(bar.position).addScaledVector(this.dragDir, 0.5);
+      stem.quaternion.setFromUnitVectors(this.dragUp, this.dragDir.divideScalar(Math.max(0.001, length)));
+      stem.scale.set(1, length, 1);
+      holder.updateWorldMatrix(true, true);
+      bar.localToWorld(this.dragLeft);
+      bar.localToWorld(this.dragRight);
+      this.rider?.holdBar(this.dragLeft, this.dragRight);
     }
-    loopSound('lift', 0.5, 0.4);
-    this.rider?.update(dt, { mode: 'ride', boardY: this.y, lean: -this.dragLean * 0.5, roll: 0, speed: 0.5, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: 'none', grinding: false });
     this.updateCamera(dt);
     this.updateHud();
     this.emitLift();
@@ -2700,6 +2736,16 @@ export class SnowboardRide {
       } else if (view === "hang") this.standOnSlope(pos, look);
       // From the open side, so neither the rope nor the backrest is in the way
       else pos.set(this.x + fwdX * 3.4 + sideX * 7.4, this.y + 2.4, this.z + fwdZ * 3.4 + sideZ * 7.4);
+      if (this.lift.id === LIFT_TRAM && view !== "hang") {
+        // The big cabin needs more room: show the whole cabin and the landscape around it
+        this.camPivot.set(this.x, this.y + 1.8, this.z);
+        if (view === "neben") {
+          pos.set(this.x - fwdX * 12 + sideX * 22, this.y + 9.5, this.z - fwdZ * 12 + sideZ * 22);
+        } else {
+          pos.set((pos.x - this.x) * (view === "oben" ? 1.5 : 2.7), (pos.y - this.y - 1.5) * (view === "oben" ? 1.5 : 2.7), (pos.z - this.z) * (view === "oben" ? 1.5 : 2.7)).add(this.camPivot);
+        }
+        look.set(this.x + fwdX * 2.5, this.y + 1.8, this.z + fwdZ * 2.5);
+      }
     } else {
       // Low and close to the snow, further back the faster it gets
       const far = view === "weit" ? 1.75 : view === "oben" ? 1.5 : 1;
@@ -2715,7 +2761,10 @@ export class SnowboardRide {
     else {
       cam.apply(pos, look, this.camPivot, -Infinity);
       if (cam.yaw !== 0) look.lerp(this.camPivot, Math.min(1, Math.abs(cam.yaw)));
-      pos.sub(this.camPivot).multiplyScalar(wide).add(this.camPivot);
+      const back = this.ridingLift && this.lift.id === LIFT_TRAM
+        ? (camera.aspect < 1 ? 1 + Math.min(0.75, (1 - camera.aspect) * 1.35) : 1)
+        : wide;
+      pos.sub(this.camPivot).multiplyScalar(back).add(this.camPivot);
       // A ledge or crest behind the rider must not hide them: the camera climbs until it looks over the edge
       let over = pos.y;
       const feet = this.y + 0.35;

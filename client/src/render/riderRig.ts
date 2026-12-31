@@ -244,6 +244,27 @@ export class RiderAnimator {
     this.seed = (avatar.id * 7919) % 97;
   }
 
+  private readonly holdTarget = new THREE.Vector3();
+  private readonly holdPole = new THREE.Vector3();
+
+  /** Both hands on the cross bar of a drag lift; targets are world positions for the avatar's left and right hand. */
+  holdBar(left: THREE.Vector3, right: THREE.Vector3): void {
+    if (!this.avatar) return;
+    // Turn the chest back towards the bar so both hands reach it
+    this.hips.rotation.y *= 0.35;
+    this.spine.rotation.y *= 0.35;
+    this.head.rotation.y *= 0.5;
+    this.avatar.updateWorldMatrix(true, true);
+    for (const arm of this.arms) {
+      const parent = arm.shoulder.parent;
+      if (!parent) continue;
+      this.holdTarget.copy(arm.side === -1 ? left : right);
+      parent.worldToLocal(this.holdTarget);
+      this.holdPole.set(arm.side * 0.8, -0.45, -0.2);
+      solveLimb(arm.shoulder, arm.elbow, arm.shoulder.position, this.holdTarget, this.holdPole, RIDER_JOINTS.upperArm, RIDER_JOINTS.forearm);
+    }
+  }
+
   /** Current hip height above the board in avatar units (for tests and the camera). */
   get hipHeight(): number {
     return this.hipWorld;
