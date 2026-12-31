@@ -7,7 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
-    version: "0.303.26",
+    version: "0.303.27",
+    at: "31. Dez 2026, 19:30 Uhr",
+    title: "Manual-Pads & Grind-Drehung",
+    items: [
+      "Manual-Pads S/M/L/XL frei an Land und auf dem Wasser (dort mit Schwimmkörpern).",
+      "Skateboard und BMX fahren und manualen auf Pads, auch auf schwimmenden; Snowboard/Ski nur an Land.",
+      "Rails und Custom-Rail-Anker rasten an Pad-Enden ein.",
+      "Custom Rail in der normalen Ansicht antippen öffnet den Editor wieder (Handy und PC).",
+      "Im Grind dreht der linke Stick (A/D) das Board: 50-50 → Boardslide/Lipslide, auf der Box auch 360 Slide. Ollie bleibt auf dem rechten Stick.",
     at: "31. Dez 2026, 18:45 Uhr",
     title: "Pier: Echte brechende Wellen & Surfer durch die Pfosten",
     items: [

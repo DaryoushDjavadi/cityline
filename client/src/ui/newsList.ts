@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.27", shot: "manual-pads", title: "Manual-Pads & Grind-Drehung", text: "Manual-Pads in vier Größen, an Land und schwimmend im Wasser, für Grind-Linien über das Wasser. Custom Rails öffnest du wieder per Tipp. Im Grind drehst du das Board mit dem linken Stick." },
   { version: "0.303.26", shot: "pier", title: "Brechende Wellen direkt am Pier", text: "Bau einen Pier am Wellenstrand und schau vom Deck aus zu, wie echte brechende Wellen mit Lippe über die ganze Länge rollen – inklusive Surfern, die dicht vorbei und unter dem Deck durch die Pfosten schießen!" },
   { version: "0.303.25", shot: "pier", title: "Pier: Abprallen & Deckhöhe", text: "Am Pier prallst du beim Surfen von den Pfosten ab, statt gleich zu stürzen – nur ein harter Frontalcrash ist ein Wipeout. Beim Bauen wählst du die Deckhöhe: niedrig, mittel oder hoch. Die Vorschau zeigt den Pier schon beim Ziehen." },
   { version: "0.303.24", shot: "custom-rail", title: "Custom Rail & Insel-Grinds", text: "Bau dein eigenes Traum-Rail mit Ankerpunkten, Höhen und sieben Profilen von Handrail bis Riffeltube und Box. Zieh es vom Wasser über Inseln zurück ins Meer – Wakeboard und Kitesurf grinden einfach weiter!" },
