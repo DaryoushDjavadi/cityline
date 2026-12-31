@@ -394,6 +394,10 @@ import {
   liftQueueInfo,
   liftWaitText,
   LIFT_TRAM,
+  summitRestaurantOf,
+  restaurantWorld,
+  SUMMIT_RESTAURANT,
+  insideSummitRestaurant,
   isSkiLiftStationFree,
   orderSkiLiftStations,
   suggestSkiLiftPartner,
@@ -1062,6 +1066,18 @@ export class Game {
     onDwelling: (cell, act) => this.homeAct(cell, act),
     onSkateBuild: (cell) => this.buildSkatepark(cell),
     onStartSnowboarding: (cell, rideLift, run) => this.startSnowboarding(cell, rideLift, undefined, run),
+    onEnterSummitRestaurant: (cell) => {
+      const r = summitRestaurantOf(this.city, cell) ?? summitRestaurantOf(this.city, liftOfSummit(this.city, cell));
+      if (!r) return;
+      this.exitSpecialModes({ closePark: true });
+      if (this.walk.active) this.walk.exit();
+      this.closeAllPanels();
+      this.hud.hideInspect();
+      this.focus = null;
+      const at = restaurantWorld(r, SUMMIT_RESTAURANT.doorX, 3.3);
+      // The station's +z looks down to the valley; walking yaw equal to it looks into the room
+      if (this.commitWalkStart(at.x, at.z, r.yaw)) this.hud.setMenuOpen(false);
+    },
     onSnowCannonMode: (mode: SnowCannonMode) => {
       if (this.selected < 0) return;
       this.setBudget(snowCannonBudgetForMode(mode));
@@ -2012,7 +2028,7 @@ export class Game {
           const y = streetY(this.city, x, z);
           return y < TERRAIN_WATER_LEVEL ? TERRAIN_WATER_LEVEL : y;
         },
-        top: (x, z) => this.solids.roofAt(x, z),
+        top: (x, z) => (insideSummitRestaurant(this.city, x, z) ? -Infinity : this.solids.roofAt(x, z)),
         blocked: (x, z) => cityPointBlocked(this.city, x, z),
         water: (x, z) => {
           const cell = worldToCell(this.city, x, z);

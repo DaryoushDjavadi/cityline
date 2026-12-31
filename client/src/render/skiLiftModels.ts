@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, SUMMIT_RESTAURANT, RESTAURANT_LANDING, RESTAURANT_RAMP_HALF, summitRestaurantOf, type SummitRestaurant, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -83,9 +83,9 @@ export function midStationParts(model: number): Part[] {
 }
 
 /** Station seen from its own spot: +z looks along the rope to the other station, the wheel turns around z = 0. */
-export function stationParts(model: number, summit: boolean): Part[] {
+export function stationParts(model: number, summit: boolean, withoutRestaurant = false): Part[] {
   if (model === 3) return dragStationParts(summit);
-  if (model === 4) return tramStationParts(summit);
+  if (model === 4) return tramStationParts(summit, withoutRestaurant);
   // Deep foundation: the downhill side of a summit is far below the deck
   const parts: Part[] = [box(0, -1.4, -0.2, 7.4, 3.1, 7.4, STYLE.stone), cyl(0, STATION_ROPE - 0.05, 0, ROPE_SIDE - 0.05, 0.2, STYLE.brick), cyl(0, STATION_ROPE - 0.05, 0, 0.4, 0.5, PLUM)];
   for (let i = 0; i < 3; i += 1) parts.push(box(0, STATION_ROPE - 0.05, 0, 3, 0.26, 0.18, STYLE.cream, { ry: (i * Math.PI) / 3 }));
@@ -332,6 +332,7 @@ interface SegDir {
 
 /** Rope from station to station: straight between towers (and through optional custom nodes/mid stations), high enough over every hump. */
 export class RopeLine {
+  private readonly city: CityState;
   readonly stops: RopeStop[] = [];
   readonly length: number;
   readonly valleyYaw: number;
@@ -342,6 +343,7 @@ export class RopeLine {
   private readonly segs: SegDir[] = [];
 
   constructor(city: CityState, readonly route: SkiRunRoute, readonly model = 0) {
+    this.city = city;
     const { valley, summit, nodes } = route;
     if (nodes && nodes.length > 0) {
       // Multi-segment polyline through custom anchor nodes (pylons & mid stations)
@@ -602,7 +604,10 @@ export class RopeLine {
     const add = (parts: Part[], x: number, y: number, z: number, yaw: number) =>
       pieces.push(compose(parts).applyMatrix4(matrix.compose(new THREE.Vector3(x, y, z), turn.setFromAxisAngle(up, yaw), one)));
     add(painted(stationParts(model, false), model, paint), valley.x, valley.y, valley.z, this.valleyYaw);
-    add(painted(stationParts(model, true), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
+    const restaurant = model === 4 && this.city ? summitRestaurantOf(this.city, this.route.liftCell) : undefined;
+    const raised = restaurant && Math.hypot(restaurant.x - summit.x, restaurant.z - summit.z) < 0.1 ? restaurant : undefined;
+    add(painted(stationParts(model, true, !!raised), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
+    if (raised) add(painted(raisedRestaurantParts(raised), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
     for (const stop of this.stops.slice(1, -1)) {
       if (stop.kind === 1) add(painted(midStationParts(model), model, paint), stop.x, stop.ground, stop.z, stop.yaw);
       else add(towerParts(model, stop.y - stop.ground), stop.x, stop.ground, stop.z, stop.yaw);
@@ -735,7 +740,7 @@ function dragCarrierParts(): Part[] {
   ];
 }
 
-function tramStationParts(summit: boolean): Part[] {
+function tramStationParts(summit: boolean, withoutRestaurant = false): Part[] {
   const side = TRAM_SIDE;
   const parts: Part[] = [box(0, -2.2, -0.4, 15, 4.6, 13, STYLE.stone)];
   if (!summit) {
@@ -764,7 +769,7 @@ function tramStationParts(summit: boolean): Part[] {
   );
   for (const s of [-1, 1]) parts.push(cyl(s * side, TRAM_STATION_ROPE, -4.4, 1.6, 0.4, PLUM), box(s * side, TRAM_STATION_ROPE + 0.4, -0.8, 0.5, 0.5, 7.2, STEEL));
   parts.push(box(0, TRAM_STATION_ROPE + 0.6, -4.4, side * 2 + 1.2, 0.5, 0.6, STEEL));
-  parts.push(...tramRestaurantParts());
+  if (!withoutRestaurant) parts.push(...tramRestaurantParts());
   return parts;
 }
 
@@ -772,7 +777,7 @@ function tramStationParts(summit: boolean): Part[] {
  * Summit restaurant of the tramway, in station coordinates (the station's +z looks down to the valley).
  * Open inside: floor, walls with a door on the valley side, big windows, tables. Walkers go in through the door.
  */
-export const TRAM_RESTAURANT = { x0: 1.2, x1: 12.4, z0: -6.0, z1: 4.6, doorX: 6.8, doorHalf: 1.25, floor: 0.36, wallTop: 4.3 } as const;
+export const TRAM_RESTAURANT = SUMMIT_RESTAURANT;
 
 export function tramRestaurantParts(): Part[] {
   const R = TRAM_RESTAURANT;
@@ -786,23 +791,40 @@ export function tramRestaurantParts(): Part[] {
   const parts: Part[] = [
     box(cx, R.floor - 0.12, cz, w + 0.6, 0.24, d + 0.6, 0xb07a4c),
   ];
-  // Back wall (mountain side) and the outer side wall, with windows
-  parts.push(box(cx, mid, R.z0 + t / 2, w, h, t, CREAM_WALL), box(R.x1 - t / 2, mid, cz, t, h, d, CREAM_WALL));
+  // Walls with open panorama windows: from inside one sees the mountains and the valley
+  const sill = R.floor + 1.0;
+  const lintel = R.wallTop - 0.7;
+  const wall = (alongX: boolean, fixed: number, a: number, b: number, windows: number[], width: number) => {
+    const piece = (from: number, to: number, y0: number, y1: number, color: number, thick = t) => {
+      if (to - from <= 0.001 || y1 - y0 <= 0.001) return;
+      const c = (from + to) / 2;
+      parts.push(alongX
+        ? box(c, (y0 + y1) / 2, fixed, to - from, y1 - y0, thick, color)
+        : box(fixed, (y0 + y1) / 2, c, thick, y1 - y0, to - from, color));
+    };
+    piece(a, b, R.floor, sill, STYLE.wood);
+    piece(a, b, lintel, R.wallTop, CREAM_WALL);
+    let cursor = a;
+    for (const c of windows) {
+      const l = Math.max(a, c - width / 2), r = Math.min(b, c + width / 2);
+      piece(cursor, l, sill, lintel, CREAM_WALL);
+      piece(l - 0.06, l + 0.04, sill, lintel, STYLE.white, t + 0.08);
+      piece(r - 0.04, r + 0.06, sill, lintel, STYLE.white, t + 0.08);
+      piece(l, r, sill - 0.07, sill + 0.03, STYLE.white, t + 0.14);
+      piece(c - 0.035, c + 0.035, sill, lintel, STYLE.white, 0.08);
+      cursor = r;
+    }
+    piece(cursor, b, sill, lintel, CREAM_WALL);
+  };
+  wall(true, R.z0 + t / 2, R.x0, R.x1, [3.2, 6.0, 8.8, 11.0].slice(0, 3).concat([11.1]), 2.0);
+  wall(false, R.x1 - t / 2, R.z0, R.z1, [-3.8, -0.8, 2.2], 2.2);
   // Valley wall with the door in the middle
-  const left = R.doorX - R.doorHalf - R.x0;
-  const right = R.x1 - (R.doorX + R.doorHalf);
-  parts.push(box(R.x0 + left / 2, mid, R.z1 - t / 2, left, h, t, CREAM_WALL), box(R.x1 - right / 2, mid, R.z1 - t / 2, right, h, t, CREAM_WALL));
+  wall(true, R.z1 - t / 2, R.x0, R.doorX - R.doorHalf, [2.4, 4.4], 1.5);
+  wall(true, R.z1 - t / 2, R.doorX + R.doorHalf, R.x1, [9.1, 11.2], 1.6);
   parts.push(box(R.doorX, R.wallTop - 0.45, R.z1 - t / 2, R.doorHalf * 2, 0.9, t, CREAM_WALL));
   parts.push(box(R.doorX, R.wallTop - 0.95, R.z1 + 0.35, R.doorHalf * 2 + 0.8, 0.14, 1.0, STYLE.brick));
   // Wall towards the station: doorway from the platform
   parts.push(box(R.x0 + t / 2, mid, R.z0 + 1.6, t, h, 3.2, CREAM_WALL), box(R.x0 + t / 2, mid, R.z1 - 1.4, t, h, 2.8, CREAM_WALL), box(R.x0 + t / 2, R.wallTop - 0.45, cz + 0.2, t, 0.9, d - 6, CREAM_WALL));
-  // Windows: wide glass with white frames
-  for (const x of [2.8, 5.0, 8.6, 10.9]) {
-    if (Math.abs(x - R.doorX) < R.doorHalf + 0.9) continue;
-    parts.push(box(x, mid + 0.25, R.z1 - t - 0.02, 1.7, 2.2, 0.06, STYLE.glass), box(x, mid + 0.25, R.z1 - t - 0.06, 0.07, 2.2, 0.04, STYLE.white), box(x, mid + 0.25, R.z1 - t - 0.06, 1.7, 0.07, 0.04, STYLE.white));
-  }
-  for (const x of [3.2, 6.0, 8.8, 11.0]) parts.push(box(x, mid + 0.25, R.z0 + t + 0.02, 2.0, 2.3, 0.06, STYLE.glass), box(x, mid + 0.25, R.z0 + t + 0.06, 0.07, 2.3, 0.04, STYLE.white));
-  for (const z of [-3.8, -0.8, 2.2]) parts.push(box(R.x1 - t - 0.02, mid + 0.25, z, 0.06, 2.3, 2.1, STYLE.glass), box(R.x1 - t - 0.06, mid + 0.25, z, 0.04, 2.3, 0.07, STYLE.white));
   // Roof with overhang and snow, chimney
   parts.push(box(cx, R.wallTop + 0.2, cz, w + 1.2, 0.4, d + 1.2, STYLE.brick), box(cx, R.wallTop + 0.5, cz, w + 0.8, 0.22, d + 0.8, SNOW));
   parts.push(box(R.x1 - 1.6, R.wallTop + 1.3, R.z0 + 1.6, 0.8, 1.6, 0.8, STYLE.stone), box(R.x1 - 1.6, R.wallTop + 2.15, R.z0 + 1.6, 1.0, 0.14, 1.0, PLUM));
@@ -817,6 +839,55 @@ export function tramRestaurantParts(): Part[] {
   parts.push(box(R.x1 - 1.6, R.floor + 0.9, R.z0 + 1.6, 1.0, 1.8, 1.0, STYLE.stone), box(R.x1 - 1.6, R.floor + 1.85, R.z0 + 1.6, 0.4, 0.3, 0.4, PLUM));
   // Sign over the door
   parts.push(box(R.doorX, R.wallTop + 0.05, R.z1 + 0.2, 4.2, 0.7, 0.12, STYLE.brick));
+  return parts;
+}
+
+/** The restaurant above the hillside, on a stone terrace with a ramp from the valley and stairs from the station. */
+function raisedRestaurantParts(r: SummitRestaurant): Part[] {
+  const R = TRAM_RESTAURANT;
+  const parts = tramRestaurantParts().map((p) => ({ ...p, y: p.y + r.rise }));
+  const floor = r.floor - r.y;
+  const bottom = r.bottom - r.y;
+  const cx = (R.x0 + R.x1) / 2;
+  const z0 = R.z0 - 0.3;
+  const depth = RESTAURANT_LANDING - R.z1;
+  // Foundation under the whole building and the front landing
+  parts.push(box(cx, (bottom + floor - 0.24) / 2, (z0 + RESTAURANT_LANDING) / 2, R.x1 - R.x0 + 0.6, floor - 0.24 - bottom, RESTAURANT_LANDING - z0, STYLE.stone));
+  parts.push(box(cx, floor - 0.12, R.z1 + depth / 2, R.x1 - R.x0 + 0.6, 0.24, depth, 0xb07a4c));
+  // Low railings on the front landing, open at the ramp
+  for (const [a, b] of [[R.x0, R.doorX - RESTAURANT_RAMP_HALF], [R.doorX + RESTAURANT_RAMP_HALF, R.x1]] as const) {
+    parts.push(box((a + b) / 2, floor + 0.9, RESTAURANT_LANDING - 0.08, b - a, 0.1, 0.1, DARK_WOOD));
+    for (const x of [a + 0.1, (a + b) / 2, b - 0.1]) parts.push(post(x, RESTAURANT_LANDING - 0.08, floor, floor + 0.95, 0.12, DARK_WOOD));
+  }
+  // Front ramp: sloping wooden deck with handrails
+  const drop = r.floor - r.rampEnd;
+  const slope = Math.atan2(drop, r.rampLength);
+  const len = Math.hypot(drop, r.rampLength);
+  const midZ = RESTAURANT_LANDING + r.rampLength / 2;
+  const midY = floor - drop / 2;
+  parts.push(box(R.doorX, midY - 0.1, midZ, RESTAURANT_RAMP_HALF * 2, 0.2, len, 0xb07a4c, { rx: slope }));
+  for (const s of [-1, 1]) {
+    parts.push(box(R.doorX + s * RESTAURANT_RAMP_HALF, midY + 0.9, midZ, 0.1, 0.1, len, DARK_WOOD, { rx: slope }));
+  }
+  const supports = Math.max(1, Math.ceil(r.rampLength / 4));
+  for (let i = 0; i < supports; i++) {
+    const t = i / supports;
+    const y = floor - drop * t;
+    const z = RESTAURANT_LANDING + r.rampLength * t;
+    for (const s of [-1, 1]) {
+      const x = R.doorX + s * RESTAURANT_RAMP_HALF;
+      parts.push(post(x, z, Math.min(bottom, y - 0.2), y + 0.9, 0.14, DARK_WOOD));
+    }
+    if (y - bottom > 0.4) parts.push(box(R.doorX, (bottom + y - 0.18) / 2, z, 2.8, y - 0.18 - bottom, 0.3, STYLE.stone));
+  }
+  // Stairs on the station side
+  const steps = Math.max(1, Math.ceil((r.floor - r.sideEnd) / 0.3));
+  for (let i = 0; i < steps; i++) {
+    const t = (i + 0.5) / steps;
+    const y = floor + (r.sideEnd - r.floor) * t;
+    const x = R.x0 - r.sideLength * t;
+    if (y > bottom) parts.push(box(x, (bottom + y) / 2, -0.5, r.sideLength / steps + 0.02, y - bottom, 3.8, i % 2 ? STYLE.wood : 0xb07a4c));
+  }
   return parts;
 }
 

@@ -452,6 +452,7 @@ export interface HudControls {
   onTackleShop?: (tab?: "baits" | "records") => void;
   onDwelling?: (cell: number, act: HomeAct) => void;
   onStartSnowboarding?: (cell: number, rideLift?: boolean, run?: number) => void;
+  onEnterSummitRestaurant?: (cell: number) => void;
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
   onShapeRun?: (cell: number, run?: number) => void;
@@ -2421,6 +2422,7 @@ export function createHud(events: HudControls): Hud {
               () => events.onStartSnowboarding?.(sr.cell, false),
               () => events.onStartSnowboarding?.(sr.cell, true),
               sr.queue,
+              () => events.onEnterSummitRestaurant?.(sr.cell),
             ),
           );
           if (sr.light) {
@@ -3840,6 +3842,7 @@ function skiResortPanel(
   onStartDropIn: () => void,
   onStartLift: () => void,
   queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean },
+  onEnterRestaurant?: () => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-harbor insp-ski";
@@ -3889,6 +3892,15 @@ function skiResortPanel(
       note.className = "insp-treat-note";
       note.textContent = "Oben an der Bergstation: Gipfelrestaurant mit Aussicht. Geh zu Fuß hinein.";
       wrap.append(note);
+      const enter = document.createElement("button");
+      enter.type = "button";
+      enter.className = "insp-harbor-launch";
+      enter.dataset.liftRestaurant = "";
+      enter.style.width = "100%";
+      enter.style.marginTop = "8px";
+      enter.textContent = "Zu Fuß ins Gipfelrestaurant";
+      enter.addEventListener("click", () => onEnterRestaurant?.());
+      wrap.append(enter);
     }
   }
   return wrap;
