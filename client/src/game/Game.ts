@@ -64,6 +64,7 @@ import { initQuestNudge } from "../ui/questNudge.ts";
 import { Coach } from "../ui/coach.ts";
 import { COACHED } from "../ui/coachText.ts";
 import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
+import { isOwnPresence, PeerPresence, PEER_HEARTBEAT_MS } from "./peerPresence.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CloudProfile, type CloudStatus } from "./cloudProfile.ts";
 import { CityRenderer, lampHasPower, nameSign } from "../render/CityRenderer.ts";
@@ -1564,6 +1565,10 @@ export class Game {
   private lastMilestoneAt = 0;
   /** Real socket peers (without the local Testgast). */
   private netPeers: PublicPlayer[] = [];
+  private readonly peerPresence = new PeerPresence();
+  private presenceTickAt = 0;
+  private presenceHeartbeatAt = 0;
+  private ownPoseSentAt = -Infinity;
   private readonly demoBuddy = new DemoBuddy();
   private lastDemoPaint = 0;
   private rosterSig = "";
@@ -3185,6 +3190,7 @@ export class Game {
 
   private frame(time: number): void {
     if (this.canvasSize?.take()) this.resize();
+    this.tickPeerPresence();
     const dt = Math.max(0, Math.min(0.05, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     // 0.137: everything that lives (cars, people, boats, rides, animals) runs on game time; the camera on real time.
@@ -3737,6 +3743,7 @@ export class Game {
       towBy: (x, z, reach) => (this.mode === "multi" ? this.view.peerFigures.sled(x, z, reach) : null),
       onPose: (pose) => {
         if (this.socket && this.socket.connected) {
+          this.ownPoseSentAt = performance.now();
           this.socket.emit("snowboard", { ...pose, board: sportGoals.worn });
         }
       },
@@ -3909,7 +3916,10 @@ export class Game {
       playerName: profile?.name ?? "Spieler",
       onShow: (px, pz) => this.view.applaud(px, pz),
       onPose: (pose) => {
-        if (this.socket?.connected) this.socket.emit("snowboard", { ...pose, board: sportGoals.worn });
+        if (this.socket?.connected) {
+          this.ownPoseSentAt = performance.now();
+          this.socket.emit("snowboard", { ...pose, board: sportGoals.worn });
+        }
       },
       onDismount: (px, pz, dir) => {
         this.view.setWalking(false);
@@ -7772,6 +7782,8 @@ export class Game {
 
   private join(room: string, name: string, level?: number): void {
     this.leaveSocket();
+    if (this.peerPresence.snapshot.length > 0 || this.netPeers.length > 0 || this.peers.length > 0) this.clearRemotePresence();
+    this.view.peerFigures.keep(new Set(this.demoBuddy.enabled ? [DEMO_BUDDY_ID] : []));
     this.joinIntent = { room, name, level };
     const socket = openRoomSocket(socketUrl());
     this.socket = socket;
@@ -7789,6 +7801,7 @@ export class Game {
     socket.on("connect_error", () => this.flash(isDevServer ? "Server nicht erreichbar. Starte ihn auf Port 8787." : "Server nicht erreichbar. Versuch es gleich noch einmal."));
     socket.on("disconnect", (reason) => {
       if (!this.joinIntent || reason === "io client disconnect") return;
+      this.clearRemotePresence();
       this.flash("Verbindung unterbrochen. Verbinde neu…");
       setNetLost(true, () => { if (this.socket === socket && !socket.connected) socket.connect(); });
     });
@@ -7847,6 +7860,10 @@ export class Game {
         this.lastSave = performance.now();
       }
       this.playerSlot = payload.slot ?? 0;
+      // A new welcome starts a new connection: nothing of the previous one carries over.
+      this.clearRemotePresence();
+      this.figureOut = false;
+      this.presenceHeartbeatAt = performance.now();
       this.applyNetPlayers(payload.players);
       // Back after a connection gap: take the seat on the water again
       if (this.wakeboardRide.active) socket.emit("wakeSeat", { role: this.wakeboardRide.state.role });
@@ -7879,16 +7896,34 @@ export class Game {
       const message = parseChatMessage(payload);
       if (message) this.receiveChat(message, false);
     });
-    socket.on("peer", (payload: unknown) => this.receivePeer(payload));
-    socket.on("mine", (payload: unknown) => this.receiveMine(payload));
-    socket.on("dive", (payload: unknown) => this.receiveDive(payload));
+    socket.on("peer", (payload: unknown) => {
+      const p = payload as { playerId?: unknown; name?: unknown } | null;
+      if (typeof p?.playerId === "string") {
+        if (this.isDuplicatePresence(p.playerId, typeof p.name === "string" ? p.name : undefined)) return;
+        this.notePeerActivity(p.playerId);
+      }
+      this.receivePeer(payload);
+    });
+    socket.on("mine", (payload: unknown) => {
+      const id = (payload as { playerId?: unknown } | null)?.playerId;
+      if (typeof id === "string" && this.hidesRemotePresence(id)) return;
+      if (typeof id === "string") this.notePeerActivity(id);
+      this.receiveMine(payload);
+    });
+    socket.on("dive", (payload: unknown) => {
+      const id = (payload as { playerId?: unknown } | null)?.playerId;
+      if (typeof id === "string" && this.hidesRemotePresence(id)) return;
+      if (typeof id === "string") this.notePeerActivity(id);
+      this.receiveDive(payload);
+    });
     socket.on("update", updateComing);
     socket.on("brawlState", (payload: unknown) => {
       this.parkView.receiveNetBrawl(payload ? parseBrawlSnapshot(payload) : null);
     });
     socket.on("cursor", (payload: unknown) => {
       const cursor = parseCursor(payload);
-      if (!cursor || cursor.playerId === this.playerId) return;
+      if (!cursor || this.hidesRemotePresence(cursor.playerId, cursor.name)) return;
+      this.notePeerActivity(cursor.playerId);
       this.remoteCursors.set(cursor.playerId, { name: cursor.name, x: cursor.x, z: cursor.z, at: performance.now() });
     });
     socket.on("wakeSeats", (seats: WakeSeats) => this.receiveWakeSeats(seats));
@@ -7896,7 +7931,8 @@ export class Game {
     socket.on("snowboard", (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
       const p = payload as SnowboardPosePayload;
-      if (!p.playerId || p.playerId === this.playerId) return;
+      if (!p.playerId || this.hidesRemotePresence(p.playerId, p.name)) return;
+      this.notePeerActivity(p.playerId);
       // Whoever is in the Meereswelt is not seen in the city
       if (p.active && p.trick === SEAWORLD_TAG) {
         if (this.view.peerFigures.has(p.playerId)) {
@@ -7927,13 +7963,24 @@ export class Game {
     socket.on("snowboardGone", (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
       const id = (payload as { playerId?: unknown }).playerId;
-      if (typeof id === "string") this.view.removePeerFigure(id);
+      if (typeof id === "string") {
+        this.view.removePeerFigure(id);
+        if (!this.hidesRemotePresence(id)) this.notePeerActivity(id);
+      }
     });
     socket.on("cursorGone", (payload: unknown) => {
       const playerId = typeof (payload as { playerId?: unknown })?.playerId === "string"
         ? (payload as { playerId: string }).playerId
         : "";
-      if (playerId) this.remoteCursors.delete(playerId);
+      if (playerId) {
+        this.remoteCursors.delete(playerId);
+        // The server sends this only when that player's connection ended.
+        if (this.peerPresence.get(playerId) && !this.isSelfPlayer(playerId)) {
+          this.forgetPeerVisuals(playerId);
+          this.peerPresence.remove(playerId);
+          this.applyNetPlayers(this.peerPresence.snapshot);
+        }
+      }
     });
     socket.on("locks", (payload: LockSnapshot) => {
       const foreign = payload.locks.filter((lock) => lock.playerId !== this.playerId).map((lock) => lock.cell);
@@ -7971,6 +8018,7 @@ export class Game {
     this.wakeSeats = emptyWakeSeats();
     this.wakeBoat = null;
     if (this.wakeboardRide.active) this.wakeboardRide.setCrew({ role: this.wakeboardRide.state.role, driver: null, rider: null });
+    this.clearRemotePresence();
     this.peers = [];
     this.netPeers = [];
     this.rosterSig = "";
@@ -8039,8 +8087,100 @@ export class Game {
     this.paintPresence(time);
   }
 
+  private localPresence(): { playerId: string; clientId: string; name: string } {
+    const id = this.playerId || this.clientId;
+    const self = this.peerPresence.get(id);
+    return { playerId: id, clientId: this.clientId, name: self?.name ?? this.joinIntent?.name ?? this.hud.playerName() };
+  }
+
+  /** Another connection of the same player, for example one left behind by reopening the game. */
+  private isDuplicatePresence(id: string, name?: string): boolean {
+    if (id === DEMO_BUDDY_ID || id === GHOST_ID || id === REPLAY_ID) return false;
+    if (id === this.playerId && this.playerId) return false;
+    if (this.mode !== "multi" && !this.joinIntent) return false;
+    return isOwnPresence({ id, name: name ?? this.peerPresence.get(id)?.name }, this.localPresence());
+  }
+
+  private hidesRemotePresence(id: string, name?: string): boolean {
+    if (id === this.playerId && this.playerId) return true;
+    if (this.isDuplicatePresence(id, name)) return true;
+    return this.peerPresence.get(id) ? this.isDuplicatePresence(id) : false;
+  }
+
+  private forgetPeerVisuals(id: string): void {
+    if (id === DEMO_BUDDY_ID || id === GHOST_ID || id === REPLAY_ID) return;
+    this.view.removePeerFigure(id);
+    this.remoteCursors.delete(id);
+    this.homeView?.friendGone(id);
+    this.seaworld?.friendGone(id);
+    this.mineFriends.delete(id);
+    this.mineScene?.removeFriend(id);
+  }
+
+  private clearRemotePresence(): void {
+    const ids = new Set([
+      ...this.peerPresence.snapshot.map((player) => player.id),
+      ...this.netPeers.map((player) => player.id),
+      ...this.peers.map((player) => player.id),
+      ...this.remoteCursors.keys(),
+      ...this.mineFriends.keys(),
+    ]);
+    for (const id of ids) if (id !== DEMO_BUDDY_ID) this.forgetPeerVisuals(id);
+    this.view.peerFigures.keep(new Set(this.demoBuddy.enabled ? [DEMO_BUDDY_ID] : []));
+    this.peerPresence.clear();
+    this.netPeers = [];
+    this.rosterSig = "";
+    this.hud.setPeerCursors([]);
+    this.view.setPeers([]);
+    this.parkView.setPeers([], { id: this.playerId, name: this.hud.playerName(), slot: this.playerSlot });
+    this.parkView.setPeerActivity([]);
+    this.peers = [];
+    this.hud.setPeerDoing([]);
+    if (this.demoBuddy.enabled) this.paintPresence(performance.now());
+  }
+
+  private visibleNetPlayers(): PublicPlayer[] {
+    return this.peerPresence.snapshot.filter((player) =>
+      player.id === this.playerId || (!this.isDuplicatePresence(player.id, player.name) && !this.peerPresence.hidden(player.id)));
+  }
+
+  private notePeerActivity(id: string): void {
+    if (this.peerPresence.touch(id, performance.now())) this.applyNetPlayers(this.peerPresence.snapshot);
+  }
+
+  private tickPeerPresence(): void {
+    if (this.mode !== "multi" || !this.socket?.connected) return;
+    const now = performance.now();
+    const previous = this.presenceTickAt;
+    if (now - previous < 1000) return;
+    this.presenceTickAt = now;
+    // Returning from a suspended tab: messages could not be processed meanwhile.
+    if (previous > 0 && now - previous > 5000) this.peerPresence.resume(now);
+    let changed = false;
+    for (const id of this.peerPresence.expire(now)) {
+      if (id === this.playerId) continue;
+      this.forgetPeerVisuals(id);
+      changed = true;
+    }
+    if (changed) this.applyNetPlayers(this.peerPresence.snapshot);
+    if (now - this.presenceHeartbeatAt >= PEER_HEARTBEAT_MS) {
+      this.presenceHeartbeatAt = now;
+      const others = this.peerPresence.snapshot.some((player) => player.id !== this.playerId);
+      // Active figures already tell the others that this connection lives. Otherwise the existing
+      // "no figure" message is a harmless sign of life, also for players who only stand on the map.
+      if (others && !this.snowboardRide.active && !this.skateRide.active && now - this.ownPoseSentAt > 6000) {
+        this.socket.emit("snowboard", { active: false });
+        this.figureOut = false;
+      }
+    }
+  }
+
   private applyNetPlayers(players: PublicPlayer[]): void {
-    this.netPeers = players.filter((player) => player.id !== DEMO_BUDDY_ID);
+    this.peerPresence.update(players.filter((player) => player.id !== DEMO_BUDDY_ID), performance.now());
+    for (const player of this.peerPresence.snapshot) {
+      if (this.isDuplicatePresence(player.id, player.name)) this.forgetPeerVisuals(player.id);
+    }
+    this.netPeers = this.visibleNetPlayers();
     // Left in the middle of building: what was not saved goes with them
     for (const [id, { cell, name }] of this.skateDrafts) if (!players.some((player) => player.id === id)) this.receiveSkateDraft(id, name, cell, null);
     if (this.mode === "multi") coopPresence(this.netPeers.filter((player) => !this.isSelfPlayer(player.id)));
@@ -8087,6 +8227,9 @@ export class Game {
   }
 
   private renderPlayers(players: PublicPlayer[]): void {
+    if (this.mode === "multi") {
+      players = players.filter((player) => this.isSelfPlayer(player.id) || (!this.isDuplicatePresence(player.id, player.name) && !this.peerPresence.hidden(player.id)));
+    }
     this.peers = players;
     const self = players.find((player) => this.isSelfPlayer(player.id));
     if (self && this.mode === "multi") this.playerSlot = self.slot;
@@ -8381,6 +8524,7 @@ export class Game {
     this.figureKey = key;
     this.figureAt = time;
     this.figureOut = true;
+    this.ownPoseSentAt = performance.now();
     this.socket.emit("snowboard", { ...pose, ...(pose.gear === "surf" || pose.gear === "pitbike" || this.waterRide.active || this.landRide.active ? { board: sportGoals.worn } : {}), active: true });
   }
 
