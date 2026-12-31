@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.31",
-    at: "31. Dez 2026, 20:18 Uhr",
+    at: "31. Dez 2026, 20:29 Uhr",
     title: "Sturmschäden bleiben gespeichert",
     items: [
       "Sturm- und Tornadoschäden bleiben nach dem Neuladen bis zur Reparatur erhalten.",
