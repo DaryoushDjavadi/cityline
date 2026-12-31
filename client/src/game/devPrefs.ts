@@ -2,7 +2,7 @@
  * 0.137: Dev-Menü settings (stored in localStorage): camera sensitivities, stats overlay,
  * plus waves, time of day and weather, which everybody in the room shares.
  */
-import { seasonAt, seasonMix, type SeasonMix, type SeasonNow, type SeasonPlan } from "../../../shared/src/season.ts";
+import { seasonAt, seasonMix, setSnowSeasonView, type SeasonMix, type SeasonNow, type SeasonPlan } from "../../../shared/src/season.ts";
 import { DAY_TICKS, SKY_NAMES, climateAt, skyWeather, type Climate, type SkyKind } from "../../../shared/src/climate.ts";
 import { plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 
@@ -81,6 +81,7 @@ export function lookSens(): number {
 // ------------------------------------------------------------------ shared with the room
 
 let preview: DevTune = plainTune();
+setSnowSeasonView(() => preview.season ?? null);
 
 export function devTune(): Readonly<DevTune> {
   return preview;

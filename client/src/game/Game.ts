@@ -1,6 +1,6 @@
 import { FIND_NAMES } from "../render/seasonDecor.ts";
 import { FIND_ALL_COINS, FIND_COINS, SeasonFinds } from "../walk/seasonFinds.ts";
-import { SEASON_INFO, SEASONS, seasonOf } from "../../../shared/src/season.ts";
+import { SEASON_INFO, SEASONS, seasonOf, snowSeasonOf } from "../../../shared/src/season.ts";
 import { snowUnder } from "../walk/winterSnow.ts";
 import { CitySolids } from "../walk/citySolids.ts";
 import { MateCam } from "../walk/mateCam.ts";
@@ -1862,6 +1862,7 @@ export class Game {
       },
       closed: () => {
         this.selected = -1;
+      this.view.setSnowCannonRadius(null, null);
       },
     });
     useDrawnSolids((city, x, z) => (city === this.view.shownCity() ? (this.parked.covers(x, z) || this.solids.at(x, z)) : undefined));
@@ -7913,6 +7914,7 @@ export class Game {
     const base = model ? baseKey(model.key) : "";
     this.focus = null;
     this.selected = -1;
+      this.view.setSnowCannonRadius(null, null);
     this.hud.hideInspect();
     document.body.dataset.looks = "on";
     if (document.pointerLockElement) document.exitPointerLock();
@@ -7959,6 +7961,7 @@ export class Game {
     this.applyLocal({ type: "rotate", index: this.selected });
     this.focus = null;
     this.selected = -1;
+      this.view.setSnowCannonRadius(null, null);
     this.hud.hideInspect();
   }
 
@@ -9119,6 +9122,7 @@ export class Game {
     if (!isPlainTune(devTune())) this.useTune(plainTune());
     this.focus = null;
     this.selected = -1;
+      this.view.setSnowCannonRadius(null, null);
     this.lastShipments = [];
     this.life.reset();
     this.orders.reset();
@@ -11202,6 +11206,21 @@ export class Game {
     this.plane.startFromAirport(this.city, airportCell, kind, this.hasTierpark());
   }
 
+  /** Local snow at this cell, in cm, same value the terrain and piste draw. */
+  private localSnowCmAtCell(index: number): number {
+    const c = cellCoords(this.city, index);
+    const w = cellToWorld(this.city, c.x, c.y);
+    return localSnowDepthMeters(this.city, w.x, w.z) * 100;
+  }
+
+  private snowSeasonStatus(snowCm: number): string {
+    const season = snowSeasonOf(this.city);
+    const name = season === "summer" ? "Sommer" : season === "winter" ? "Winter" : season === "spring" ? "Frühling" : "Herbst";
+    if (snowCm >= 35) return name + " · Piste befahrbar";
+    if (season === "summer") return name + " · Schnee geschmolzen";
+    return name + " · Kunstschnee empfohlen";
+  }
+
   private showCell(cell: { x: number; y: number }): void {
     let index = cellIndex(this.city, cell.x, cell.y);
     const liftBelow = liftOfSummit(this.city, index);
@@ -11228,6 +11247,7 @@ export class Game {
     this.zooView.hide();
     if (this.selected !== index) this.hud.inspectFromTop();
     this.selected = index;
+    this.view.setSnowCannonRadius(this.city.services[index] === ServiceKind.SnowCannon ? this.city : null, this.city.services[index] === ServiceKind.SnowCannon ? index : null);
     this.focus = "cell";
     this.selectedTruckId = null;
     this.followTruckId = null;
@@ -11292,6 +11312,8 @@ export class Game {
             { icon: "work", label: "Länge", value: Math.round(facts.length) + " m" },
             { icon: "home", label: "Höhenmeter", value: drop + " hm" },
             { icon: "work", label: "Lift", value: lName + popNote, tone: rankEntry?.isMostPopular ? "good" : undefined },
+            { icon: "home", label: "Schneehöhe", value: formatSnowDepth(this.localSnowCmAtCell(index) / 100), tone: this.localSnowCmAtCell(index) >= 35 ? "good" : "bad" },
+            { icon: "work", label: "Saison-Status", value: this.snowSeasonStatus(this.localSnowCmAtCell(index)), tone: this.localSnowCmAtCell(index) >= 35 ? "good" : "bad" },
           ],
           families: [],
           hires: [],
@@ -11306,7 +11328,7 @@ export class Game {
     }
     if (isSkiEntryService(this.city.services[index] ?? 0)) {
       const sk = this.city.services[index]!;
-      const snowCm = Math.round(citySnowDepth(this.city));
+      const snowCm = Math.round(this.localSnowCmAtCell(index));
       const title = sk === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[index]?.name ?? "Sessellift" : sk === ServiceKind.SkiLodge ? "Berghütte mit Skibar" : "Equipment-Verleih";
       this.hud.showInspect({
         kind: "field",
@@ -11315,7 +11337,7 @@ export class Game {
         stats: (() => {
           const baseStats: Array<{ icon: "home" | "work" | "people"; label: string; value: string; tone?: "good" | "bad" }> = [
             { icon: "home", label: "Schneehöhe", value: String(snowCm) + " cm", tone: snowCm >= 50 ? "good" : "bad" },
-            { icon: "work", label: "Saison-Status", value: snowCm >= 35 ? "Piste befahrbar" : "Kunstschnee empfohlen", tone: snowCm >= 35 ? "good" : "bad" },
+            { icon: "work", label: "Saison-Status", value: this.snowSeasonStatus(snowCm), tone: snowCm >= 35 ? "good" : "bad" },
           ];
           if (sk === ServiceKind.SkiLift) {
             const inc = skiLiftIncome(this.city, index);

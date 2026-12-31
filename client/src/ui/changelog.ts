@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.18",
+    at: "31. Dez 2026, 03:39 Uhr",
+    title: "Schnee nach Jahreszeit und Höhe",
+    items: ["Im Sommer schmilzt Schnee unter der Schneegrenze, Gletscher bleiben verschneit.", "Lift- und Pisten-Menü zeigen die Schneehöhe vor Ort.", "Angetippte Schneekanonen zeigen ihren Radius."],
+  },
+  {
     version: "0.303.17",
     at: "31. Dez 2026, 03:37 Uhr",
     title: "Funpark auf der Piste & Einstieg an Zwischenstationen",
