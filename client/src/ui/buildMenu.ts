@@ -319,7 +319,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "wake",
     label: "Wakeboard",
     icon: "wake",
-    blurb: "Eigene Runden für das Boot, mit Kickern, Rails und Slidern auf dem Wasser.",
+    blurb: "Eigene Runden für das Boot. Kicker, Slider und Rails stehen frei auf dem Wasser und an Land.",
     items: [
       { tool: "wake_route", label: "Bootsstrecke", name: "Bootsstrecke", cost: 0, group: "Strecke", blurb: "Punkte aufs Wasser setzen und ziehen, das Boot fährt genau diese Runde. Mit Namen, für alle in der Stadt.", needs: ["Offenes Wasser"] },
       ...WAKE_KINDS.map((kind): BuildItem => ({
@@ -327,9 +327,9 @@ export const BUILD_MENU: BuildCategory[] = [
         label: WAKE_SHAPES[kind].name,
         name: WAKE_SHAPES[kind].name,
         cost: 0,
-        group: "Auf dem Wasser",
-        blurb: WAKE_SHAPES[kind].blurb,
-        needs: ["Neben einer Bootsstrecke"],
+        group: "Frei platzieren",
+        blurb: WAKE_SHAPES[kind].blurb + " Frei auf Wasser und Land. An Land für Snowboard, Ski, Skateboard und BMX, auf dem Wasser für Wakeboard und Kite.",
+        needs: ["Wasser oder freies Land"],
       })),
     ],
   },

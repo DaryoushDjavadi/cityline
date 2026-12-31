@@ -3,10 +3,11 @@
  * Same pieces as in the park, only that x and z are metres of the world and each one follows the ground below it.
  */
 import { isRoad, isWater } from "./city.ts";
+import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { cellIndex, inBounds, worldToCell } from "./grid.ts";
 import { isRail } from "./monorail.ts";
 import { ServiceKind, type CityState } from "./types.ts";
-import { edgeMaterial, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
+import { edgeMaterial, isWakeStreet, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
 
 /** Corners, middles of the sides and the centre of a piece in the world. */
 export function pieceSpots(piece: SkatePiece): { x: number; z: number }[] {
@@ -23,7 +24,7 @@ export function streetProblem(city: CityState, piece: SkatePiece): string | null
     const c = worldToCell(city, at.x, at.z);
     if (!c || !inBounds(city, c.x, c.y)) return "Hier hört die Insel auf.";
     const i = cellIndex(city, c.x, c.y);
-    if (isWater(city, i) && !isRoad(city, i)) return "Auf dem Wasser hält das nicht.";
+    if (isWater(city, i) && !isRoad(city, i) && !isWakeStreet(piece.k)) return "Auf dem Wasser hält das nicht.";
     if (isRail(city, i)) return "Hier fährt die Bahn.";
     const service = city.services[i]!;
     if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart) return "Im Skatepark baust du mit „Umbauen“.";
@@ -101,5 +102,48 @@ export function streetLines(city: CityState, ground: (x: number, z: number) => n
       out.push({ ax: a.x, ay: ground(a.x, a.z) + y1, az: a.z, bx: b.x, by: ground(b.x, b.z) + y2, bz: b.z, ...edgeMaterial(piece.k) });
     }
   }
+  return out;
+}
+
+/** Height a free wakeboard obstacle on land adds over the ground, 0 beside it. Pieces on the water do not count. */
+export function wakeStreetTop(city: CityState, x: number, z: number): number {
+  let top = 0;
+  for (const piece of streetPiecesOn(city, x, z)) {
+    if (!isWakeStreet(piece.k) || onWater(city, piece.x, piece.z)) continue;
+    const { sin, cos } = pieceTurn(piece);
+    const dx = x - piece.x;
+    const dz = z - piece.z;
+    top = Math.max(top, shapeHeight(piece.k, dx * cos - dz * sin, dx * sin + dz * cos));
+  }
+  return top;
+}
+
+export function onWater(city: CityState, x: number, z: number): boolean {
+  const c = worldToCell(city, x, z);
+  if (!c || !inBounds(city, c.x, c.y)) return false;
+  const i = cellIndex(city, c.x, c.y);
+  return isWater(city, i) && !isRoad(city, i);
+}
+
+/** Straight grind lines of free wakeboard obstacles on land, for snowboard and ski. */
+export function wakeStreetGrinds(city: CityState): { x: number; y: number; z: number; yaw: number; len: number; rise: number; id: number }[] {
+  const out: { x: number; y: number; z: number; yaw: number; len: number; rise: number; id: number }[] = [];
+  streetPieces(city).forEach((piece, index) => {
+    if (!isWakeStreet(piece.k) || piece.k === "wake_kicker" || piece.k === "wake_big" || onWater(city, piece.x, piece.z)) return;
+    const { sin, cos } = pieceTurn(piece);
+    const edges = SKATE_SHAPES[piece.k].edges;
+    const parts = piece.k === "wake_rainbow" ? edges : edges.length ? [[edges[0]![0], edges[0]![1], edges[0]![2], edges[edges.length - 1]![3], edges[edges.length - 1]![4], edges[edges.length - 1]![5]] as const] : [];
+    parts.forEach((e, n) => {
+      const [u1, y1, v1, u2, y2, v2] = e;
+      const a = { x: piece.x + u1 * cos + v1 * sin, z: piece.z - u1 * sin + v1 * cos };
+      const b = { x: piece.x + u2 * cos + v2 * sin, z: piece.z - u2 * sin + v2 * cos };
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 0.2) return;
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.z + b.z) / 2;
+      const ground = sampleLiveTerrainHeight(city, mx, mz);
+      out.push({ x: mx, y: ground + (y1 + y2) / 2, z: mz, yaw: Math.atan2(b.x - a.x, b.z - a.z), len, rise: (y2 - y1) / len, id: -(index * 20 + n + 1) });
+    });
+  });
   return out;
 }

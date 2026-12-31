@@ -17,6 +17,8 @@ export interface WakeObstacle {
   yaw: number;
   /** 1 = right of the boat, -1 = left. */
   side: 1 | -1;
+  /** Height of the model origin for one standing on land; without it the piece floats on the water. */
+  y?: number;
 }
 
 export interface WakeContact {
@@ -187,7 +189,7 @@ export class WakeCourse {
   }
 
   private lay(item: (typeof this.items)[number], bob: number, tilt: number): void {
-    this.dummy.position.set(item.o.x, WAKE_WATER_Y + WAKE_REST + bob - item.down * 5, item.o.z);
+    this.dummy.position.set(item.o.x, item.o.y ?? WAKE_WATER_Y + WAKE_REST + bob - item.down * 5, item.o.z);
     this.dummy.rotation.set(0, item.o.yaw, tilt, "YXZ");
     this.dummy.updateMatrix();
     item.mesh.setMatrixAt(item.slot, this.dummy.matrix);

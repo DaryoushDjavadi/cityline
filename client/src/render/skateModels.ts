@@ -1,6 +1,6 @@
 /** Models of the skate park, built from the same side views that the riding uses. */
 import * as THREE from "three";
-import { pieceTurn, SKATE_PAINTS, SKATE_SHAPES, shapeHeight, skateBounds, type SkateBounds, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { isWakeStreet, pieceTurn, SKATE_PAINTS, SKATE_SHAPES, shapeHeight, skateBounds, type SkateBounds, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
 import { box, compose, signText, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -398,7 +398,9 @@ function slabSolid(depth: number, { x0, z0, x1, z1 }: SkateBounds): Solid {
 }
 
 /** Pieces standing free in the city, in metres of the world: every corner follows the ground below it. */
-export function streetGeometry(pieces: readonly SkatePiece[], ground: (x: number, z: number) => number): THREE.BufferGeometry {
+export function streetGeometry(all: readonly SkatePiece[], ground: (x: number, z: number) => number): THREE.BufferGeometry {
+  // Wakeboard obstacles are drawn with their own models (routeLayer.ts)
+  const pieces = all.filter((p) => !isWakeStreet(p.k));
   const geometry = join(pieces.map((p) => ({ s: pieceSolid(p.k), color: SKATE_PAINTS[p.c]!.hex, ...pieceTurn(p), x: p.x, y: 0.02, z: p.z })));
   const at = geometry.getAttribute("position") as THREE.BufferAttribute;
   for (let i = 0; i < at.count; i += 1) at.setY(i, at.getY(i) + ground(at.getX(i), at.getZ(i)));

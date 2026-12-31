@@ -1,8 +1,9 @@
 /** Boat routes on the water: their obstacles, a start buoy with the name, and the lanes while one is laid out. */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { ROPE_LANE, routePath, waterAround, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
-import { routeObstacles, WakeCourse } from "../walk/wakeCourse.ts";
+import { isRoad, isWater, isWakeStreet, pieceTurn, streetPieces, ROPE_LANE, routePath, WAKE_STREET_LIFT, waterAround, worldToCell, cellIndex, inBounds, type BoatRoute, type CityState, type SkatePiece, type WakeKind } from "../../../shared/src/index.ts";
+import { streetGround } from "./roadTiles.ts";
+import { routeObstacles, WakeCourse, type WakeObstacle } from "../walk/wakeCourse.ts";
 import { WAKE_WATER_Y } from "../walk/wakeboardBoat.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -34,11 +35,33 @@ export function routeMiddle(points: readonly number[]): [x: number, z: number, d
   return [(x0 + x1) / 2, (z0 + z1) / 2, Math.max(150, Math.min(620, Math.max(x1 - x0, z1 - z0) * 1.45))];
 }
 
+
+/** Wakeboard obstacles placed free in the city, as the riders and the map see them. */
+export function freeWakeObstacles(city: CityState, pieces: readonly SkatePiece[] = streetPieces(city)): WakeObstacle[] {
+  return pieces.filter((p) => isWakeStreet(p.k)).map((p) => {
+    const c = worldToCell(city, p.x, p.z);
+    const i = c && inBounds(city, c.x, c.y) ? cellIndex(city, c.x, c.y) : -1;
+    const wet = i >= 0 && isWater(city, i) && !isRoad(city, i);
+    const { sin, cos } = pieceTurn(p);
+    return {
+      kind: p.k.slice(5) as WakeKind,
+      x: p.x,
+      z: p.z,
+      yaw: Math.atan2(sin, cos),
+      side: 1 as const,
+      ...(wet ? {} : { y: streetGround(city, p.x, p.z) + WAKE_STREET_LIFT }),
+    };
+  });
+}
+
 export class RouteLayer {
   readonly group = new THREE.Group();
   /** The obstacles as they float there now. */
   park: WakeCourse | null = null;
   private seen: unknown = null;
+  private seenStreet: unknown = null;
+  /** Pieces shown while somebody builds free in the city, null = the saved ones. */
+  private streetDraft: readonly SkatePiece[] | null = null;
   private key = "";
   private routes: readonly BoatRoute[] = [];
   private city: CityState | null = null;
@@ -54,10 +77,12 @@ export class RouteLayer {
 
   show(city: CityState): void {
     const routes = city.progress?.routes ?? null;
-    if (this.city === city && routes === this.seen) return;
+    const street = city.progress?.street ?? null;
+    if (this.city === city && routes === this.seen && street === this.seenStreet) return;
+    this.seenStreet = street;
     this.seen = routes;
     // The same routes come again with every state of the room
-    const key = JSON.stringify(routes) + city.gen?.seed;
+    const key = JSON.stringify(routes) + JSON.stringify(street) + city.gen?.seed;
     this.city = city;
     if (key === this.key) return;
     this.key = key;
@@ -88,9 +113,19 @@ export class RouteLayer {
     });
   }
 
+  private parkRoutes: readonly { points: number[]; pieces: number[] }[] = [];
+
+  /** While somebody builds free pieces in the city: show these instead of the saved ones. */
+  draftStreet(city: CityState, pieces: readonly SkatePiece[] | null): void {
+    this.city = city;
+    this.streetDraft = pieces;
+    this.setPark(this.parkRoutes);
+  }
+
   private setPark(routes: readonly { points: number[]; pieces: number[] }[]): void {
+    this.parkRoutes = routes;
     this.park?.dispose();
-    const all = routes.flatMap((route) => routeObstacles(route.points, route.pieces));
+    const all = [...routes.flatMap((route) => routeObstacles(route.points, route.pieces)), ...(this.city ? freeWakeObstacles(this.city, this.streetDraft ?? undefined) : [])];
     this.park = all.length ? new WakeCourse(all) : null;
     if (this.park) this.group.add(this.park.group);
   }
