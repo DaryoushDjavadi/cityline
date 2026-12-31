@@ -2422,7 +2422,19 @@ export class Game {
       },
       triggerTornado(prepared = false) {
         self.storm.startActive("tornado", prepared, 60);
-        for (let i = 0; i < 45; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        for (let i = 0; i < 20; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        // Position funnel right next to an active city road so nearby cars visibly lift into the vortex
+        if (self.storm.tornado) {
+          for (let i = 0; i < self.city.roads.length; i += 1) {
+            if (self.city.roads[i]) {
+              const rc = cellCoords(self.city, i);
+              const rw = cellToWorld(self.city, rc.x, rc.y);
+              self.storm.tornado.x = rw.x + 2;
+              self.storm.tornado.z = rw.z + 2;
+              break;
+            }
+          }
+        }
         const snap = self.storm.snapshot();
         self.view.setStorm(snap, self.stormDamage.list(), self.stormWorkers);
         return snap;
@@ -2452,11 +2464,11 @@ export class Game {
         for (let y = 4; y < self.city.height - 4 && placed.length < 3; y += 1) {
           for (let x = 4; x < self.city.width - 4 && placed.length < 3; x += 1) {
             const idx = cellIndex(self.city, x, y);
-            if (self.city.terrain[idx] !== 0 || self.city.zones[idx] !== Zone.None || self.city.services[idx] !== ServiceKind.None || self.city.roads[idx] !== 0) continue;
+            if (isWater(self.city, idx) || self.city.zones[idx] !== Zone.None || self.city.services[idx] !== ServiceKind.None || self.city.roads[idx] !== 0) continue;
             // Check adjacent to water
             let nearWater = false;
             for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]] as const) {
-              if (self.city.terrain[cellIndex(self.city, x + dx, y + dy)] === 1) nearWater = true;
+              if (isWater(self.city, cellIndex(self.city, x + dx, y + dy))) nearWater = true;
             }
             if (!nearWater) continue;
             self.applyLocal({ type: "service", index: idx, kind: ServiceKind.Dike });
