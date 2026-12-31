@@ -706,6 +706,8 @@ body.lift-ride .snowboard-hud .sb-callout { position: absolute; left: 0; right: 
 .snowboard-hud .sb-lift small { font-size: 14px; opacity: 0.8; text-align: center; }
 .snowboard-hud .sb-again { pointer-events: auto; position: absolute; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); min-height: 46px; padding: 8px 18px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 #c98f1f; font: 700 17px/1 var(--cl-text); white-space: nowrap; cursor: pointer; }
 .snowboard-hud .sb-again kbd { font: inherit; font-size: 14px; padding: 1px 6px; border-radius: 5px; background: rgba(48, 35, 45, 0.16); }
+.snowboard-hud [data-sb-mid] { bottom: calc(164px + env(safe-area-inset-bottom, 0px)); z-index: 2; }
+@media (max-width: 640px) { .snowboard-hud [data-sb-mid] { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); } }
 @media (max-width: 640px) {
   .snowboard-hud .sb-lift-views { grid-template-columns: repeat(3, 1fr); }
   .snowboard-hud .sb-again { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
@@ -2048,3 +2050,11 @@ body:is(.skate-mode, .wakeboard-mode, .surf-mode, .pitbike-mode, .snowboard-acti
   .run-build[data-pending-lift] .sk-build-bar p { grid-column: 1 / -1; order: -1; font-size: 13px; }
   .run-build[data-pending-lift] .sk-build-bar .sk-tool { min-height: 44px; min-width: 0; padding: 0 4px; font-size: 14px; }
 }
+.piste-funpark { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 8px; padding: 8px; border-radius: 12px; background: var(--ls-pflaume); }
+#inspector .piste-funpark > b { grid-column: 1 / -1; font-size: 15px; color: #fff; }
+#inspector .piste-funpark > button { min-height: 46px; margin: 0; padding: 6px 8px; border: 0; border-radius: 10px; font: 700 14px/1.15 var(--cl-text); cursor: pointer; }
+#inspector .piste-funpark > .piste-funpark-roll { background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 #382d36; }
+#inspector .piste-funpark > .piste-funpark-remove { background: #f6ebd9; color: var(--ls-tinte); box-shadow: 0 3px 0 #382d36; }
+#inspector .lift-runs.piste-actions > button:not(:first-child), #inspector .piste-rename > button { background: var(--ls-karte-2); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); }
+#inspector .piste-funpark { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#inspector .piste-funpark > button { padding-inline: 4px; white-space: normal; overflow-wrap: normal; }

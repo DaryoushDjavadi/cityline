@@ -18,6 +18,8 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.17", shot: "piste-funpark", title: "Funpark auf deiner Piste", text: "Würfle im Pisten-Menü Rails, Kicker und Boxen entlang der Piste. Würfle neu oder entferne den Funpark wieder." },
+  { version: "0.303.17", shot: "zwischenstation-ausstieg", title: "An Zwischenstationen ein- und aussteigen", text: "Steig während der Liftfahrt an einer Zwischenstation aus und später zu Fuß oder mit dem Snowboard wieder ein." },
   { version: "0.303.16", shot: "piste-entwurf", title: "Piste vor dem Liftbau formen", text: "Beim neuen Sessellift siehst du die automatische Piste sofort. Forme sie an ihren Punkten und baue dann Lift und Piste zusammen." },
   { version: "0.303.16", shot: "lift-stationen", title: "Tal- und Gipfelstation verschieben", text: "Ziehe im Lift-Editor beide Stationen an neue Orte, auch auf einen anderen Berg. Mit T wählst du die Talstation, mit G die Gipfelstation." },
   { version: "0.303.13", shot: "lift-editor", title: "Sessellifte nachträglich bearbeiten", text: "Verschiebe Pfosten, baue Zwischenstationen und verlängere Lifte bis zum Gipfel. Mit dem Pisten-Menü benennst du Pisten und Lifte um." },
