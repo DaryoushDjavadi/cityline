@@ -21,6 +21,7 @@ import {
   type SkiRunRoute,
   liftLight,
   liftModelOf,
+  summitRestaurantOf,
   liftQueueInfo,
   pisteDownYaw,
   pisteNear,
@@ -775,7 +776,7 @@ export class SkiResortLayer {
         spots.forEach(([lx, lz, turn], i) => {
           const [x, z] = local(lx, lz);
           // Sitting: the seat is at bench height
-          diners.push({ look: i % 2, m: place(x, top.ground + R.floor + 0.45 - 0.2, z, ty + turn) });
+          diners.push({ look: i % 2, m: place(x, (summitRestaurantOf(city, lift.cell)?.floor ?? top.ground + R.floor) + 0.45 - 0.2, z, ty + turn) });
         });
       }
     }

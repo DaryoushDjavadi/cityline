@@ -9,6 +9,7 @@ import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { PARK_SIZE, PARK_TILE, walkable } from "./park.ts";
 import { onSlab, siteHeight, skateparkAnchorOf, skateSite } from "./skatepark.ts";
 import { pierDeckY } from "./pier.ts";
+import { summitRestaurantBlocked, summitRestaurantY } from "./summitRestaurant.ts";
 import { ServiceKind, Zone, isDeco, type CityState } from "./types.ts";
 
 /** Person size: eye height, body radius, walking speeds (world units per second). */
@@ -66,6 +67,8 @@ export function cityPointBlocked(city: CityState, wx: number, wz: number): boole
   if (!cell) return true;
   const index = cellIndex(city, cell.x, cell.y);
   if (pierDeckY(city, wx, wz) !== null) return false;
+  const restaurant = summitRestaurantBlocked(city, wx, wz);
+  if (restaurant !== null) return restaurant;
   if (isWater(city, index) && !isBridge(city, index)) return true;
   const service = city.services[index];
   if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart) {
@@ -157,6 +160,8 @@ function walkCorner(city: CityState, vx: number, vy: number): number {
 export function cityGroundY(city: CityState, wx: number, wz: number): number {
   const pierY = pierDeckY(city, wx, wz);
   if (pierY !== null) return pierY;
+  const restaurantY = summitRestaurantY(city, wx, wz);
+  if (restaurantY !== null) return restaurantY;
   const u = wx / CELL_SIZE + city.width / 2;
   const v = wz / CELL_SIZE + city.height / 2;
   const x0 = Math.floor(u);

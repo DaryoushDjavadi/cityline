@@ -1247,6 +1247,8 @@ export interface LiftQueueInfo {
   waiting: number;
   /** Minutes until the last one in line boards. */
   minutes: number;
+  /** Exact seconds until the last one in line boards. */
+  seconds?: number;
   /** Share of the lift that is used, 0..1. */
   load: number;
 }
@@ -1274,11 +1276,22 @@ export function liftQueueInfo(city: CityState, cell: number): LiftQueueInfo {
   // Slow lifts with few seats fill their line sooner; a line of up to about a dozen is shown
   const slow = model.id === LIFT_TRAM ? 1.3 : Math.min(1.6, 9 / Math.max(1, perMinute) + 0.55);
   const waiting = Math.max(2, Math.min(12, Math.round(3 + demand * 5.5 * slow)));
-  const minutes = Math.max(1, Math.round(waiting / Math.max(0.2, perMinute)));
-  return { waiting, minutes: Math.round(minutes), load: Math.min(1, load) };
+  const seconds = liftWaitSeconds(waiting, seats, gap);
+  return { waiting, minutes: Math.max(1, Math.round(seconds / 60)), seconds, load: Math.min(1, load) };
+}
+
+/** Time to carry the waiting line away: every carrier takes that many people, one carrier per departure interval. */
+export function liftWaitSeconds(waiting: number, seats: number, gap: number): number {
+  if (waiting <= 0) return 0;
+  return (waiting * Math.max(1, gap)) / Math.max(1, seats);
 }
 
 export function liftWaitText(info: LiftQueueInfo): string {
   if (info.waiting === 0) return "keine Wartezeit";
-  return info.minutes <= 1 ? "ca. 1 Minute" : `ca. ${info.minutes} Minuten`;
+  const raw = info.seconds ?? info.minutes * 60;
+  const total = Math.max(5, Math.round(raw / 5) * 5);
+  if (total < 60) return `ca. ${total} s`;
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `ca. ${minutes}:${String(seconds).padStart(2, "0")} min`;
 }
