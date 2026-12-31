@@ -98,6 +98,8 @@ export class Duty {
   get active(): boolean { return this.job !== null; }
   get kind(): DutyKind | null { return this.job?.kind ?? null; }
   get hosing(): boolean { return this.screen !== null; }
+  /** The call one drives oneself right now. */
+  get callId(): number | null { return this.job?.call?.id ?? null; }
 
   /** A place to head for, for the arrow in the picture. */
   get target(): { name: string; x: number; z: number } | null {

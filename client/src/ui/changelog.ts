@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.19",
+    at: "31. Dez 2026, 05:10 Uhr",
+    title: "Automatischer Löschzug",
+    items: ["Löschzug, Rettungswagen und Streife fahren selbst zum Einsatz.", "Im Einsatzmenü folgt die Kamera dem Fahrzeug.", "Wer selbst schneller ist, bekommt weiter die Belohnung."],
+  },
+  {
     version: "0.303.18",
     at: "31. Dez 2026, 03:39 Uhr",
     title: "Schnee nach Jahreszeit und Höhe",

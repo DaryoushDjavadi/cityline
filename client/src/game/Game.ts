@@ -590,6 +590,7 @@ import { CallCard } from "../ui/callCard.ts";
 import { goToJail, leaveJail } from "../ui/jail.ts";
 import { Duty, type DutyKind } from "../walk/duty.ts";
 import { CallLayer, type ShownCar } from "../render/callLayer.ts";
+import { CrewLayer } from "../render/crewLayer.ts";
 import { loadSticks, stickSize } from "../ui/stickLook.ts";
 import { StickSheet } from "../ui/stickSettings.ts";
 import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
@@ -1221,6 +1222,9 @@ export class Game {
     },
   });
   private readonly callLayer = new CallLayer();
+  private readonly crewLayer = new CrewLayer();
+  private followCrewId: number | null = null;
+  private followCrewArmed = false;
   private readonly duty: Duty = new Duty({
     city: () => this.city,
     layer: this.callLayer,
@@ -1260,6 +1264,8 @@ export class Game {
     problem: (kind) => (kind === "rescue" && !this.city.services.includes(ServiceKind.Clinic) ? "Dafür braucht die Stadt eine Klinik." : null),
     take: (call) => { if (!this.duty.take(call)) this.flash("Dorthin führt keine Straße."); },
     start: (kind) => this.startDuty(kind),
+    crew: (call) => this.crewLayer.has(this.city, call) && this.duty.callId !== call.id,
+    follow: (call) => this.followCrew(call.id),
     look: (call) => {
       const { x, y } = cellCoords(this.city, call.cell);
       const at = cellToWorld(this.city, x, y);
@@ -2028,6 +2034,8 @@ export class Game {
     this.view.attach(this.homeSigns.group);
     this.view.attach(this.view.fests.group);
     this.view.attach(this.callLayer.group);
+    this.view.attach(this.crewLayer.group);
+    this.crewLayer.skip = (call) => this.duty.callId === call.id;
     this.view.attach(this.view.storm.group);
     this.view.fests.groundAt = (x, z) => cityGroundY(this.city, x, z);
     this.view.fests.waterAt = (x, z) => {
@@ -3238,6 +3246,7 @@ export class Game {
     }
     this.balloon.update(dt, this.city);
     this.callLayer.update(this.city, dt, this.view.nightNow);
+    this.crewLayer.update(this.city, dt, this.callLayer);
     this.parked.step(dt);
     if ((this.leftCarsIn -= dt) < 0) {
       this.leftCarsIn = 0.4;
@@ -3327,6 +3336,17 @@ export class Game {
     this.stepMate(dt);
     this.wedding.step();
     this.stepCamIntro();
+    if (this.followCrewId !== null) {
+      const pos = this.crewLayer.at(this.followCrewId);
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z) && this.looksFromAbove) {
+        const k = Math.min(1, dt * 4);
+        this.camera.target.x += (pos.x - this.camera.target.x) * k;
+        this.camera.target.z += (pos.z - this.camera.target.z) * k;
+      } else {
+        this.followCrewId = null;
+        if (!pos) this.flash("Der Einsatz ist vorbei.");
+      }
+    }
     if (this.followTruckId !== null) {
       const pos = this.view.truckWorldPos(this.followTruckId);
       if (pos) {
@@ -12346,6 +12366,22 @@ export class Game {
     if (!this.callsSeen.has(last.id) || (last.pay === 0 && last.how !== "lost")) return;
     const what = CALL_INFO[last.kind].name;
     this.bell.add(last.how === "lost" ? { icon: "warn", title: `${what}: Niemand war da`, text: `${last.pay.toLocaleString("de-DE")} €. Eine ${CALL_INFO[last.kind].station} hilft beim nächsten Mal.` } : { icon: "good", title: `${what}: Gut gemacht`, text: `Die Stadt dankt mit ${last.pay.toLocaleString("de-DE")} €.` });
+  }
+
+  /** Camera rides along with the fire engine, ambulance or patrol car of the city. */
+  private followCrew(id: number): void {
+    if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
+    else if (this.tour.active) this.endTour();
+    this.followCrewId = id;
+    const pos = this.crewLayer.at(id);
+    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) this.camera.focusNear(pos.x, pos.z, 46, 1);
+    this.flash("Die Kamera folgt dem Einsatzfahrzeug. Tippe oder ziehe, um sie zu lösen.");
+    if (!this.followCrewArmed) {
+      this.followCrewArmed = true;
+      const stop = (): void => { this.followCrewId = null; };
+      this.canvas.addEventListener("pointerdown", stop, { capture: true });
+      this.canvas.addEventListener("wheel", stop, { capture: true, passive: true });
+    }
   }
 
   private startDuty(kind: DutyKind): void {
