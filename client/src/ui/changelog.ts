@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.22",
+    at: "31. Dez 2026, 16:30 Uhr",
+    title: "Pier am Wellenstrand & Caveman-Sprung",
+    items: [
+      "Pier (Freizeit) am Wellenstrand frei in die Länge ziehen – mit Bogen, Ständen, Anglern und fahrbarem Riesenrad.",
+      "Wellen brechen weiter am und unterm Pier; zwischen den Pfeilern durchsurfen gibt Bonus.",
+      "Zu Fuß am Pier: Surfbrett unter den Arm (B) und übers Geländer (C / Leertaste) als Caveman direkt in die Welle.",
+    ],
+  },
+  {
     version: "0.303.21",
     at: "31. Dez 2026, 15:25 Uhr",
     title: "Wakeboard-Hindernisse frei setzen",

@@ -1,0 +1,120 @@
+/** Wave-beach pier tests: planning, drag length, save/load in progress.street, deck walkability, income/tourists, pylon collision & shooting the pier. */
+import assert from "node:assert/strict";
+import {
+  applyCommand,
+  cityBlocked,
+  cityGroundY,
+  cityToSave,
+  cleanSkatePieces,
+  cleanStreetPieces,
+  createCity,
+  findSurfSpots,
+  incomeBoost,
+  parseCommand,
+  PIER_DECK_Y,
+  PIER_KINDS,
+  pierAt,
+  pierCount,
+  pierDeckY,
+  pierIncome,
+  pierPieces,
+  pierPylons,
+  pierSurfPass,
+  pierTourists,
+  pierWheels,
+  planPier,
+  saveToCity,
+  streetProblem,
+  surfLocalToWorld,
+  type SkatePiece,
+} from "../shared/src/index.ts";
+import { SurfWaveSim } from "../client/src/render/surfWaves.ts";
+import { createSurfPhysicsState, stepSurfPhysics } from "../client/src/walk/surfRide.ts";
+
+const city = createCity();
+city.funds = 100_000;
+const spots = findSurfSpots(city);
+assert.ok(spots.length > 0, "default island has at least one wave beach");
+const spot = spots[0]!;
+
+// 1. Pier kinds stay in progress.street and never inside a skate park
+assert.equal(PIER_KINDS.length, 2);
+const samplePieces: SkatePiece[] = [
+  { k: "pier_seg", x: spot.originX, z: spot.originZ, r: 0, c: 0 },
+  { k: "pier_end", x: spot.originX, z: spot.originZ + 12, r: 0, c: 0 },
+];
+assert.equal(cleanStreetPieces(samplePieces).length, 2, "kept in cleanStreetPieces");
+assert.equal(cleanSkatePieces(samplePieces).length, 0, "excluded from skate park");
+
+// 2. Find shoreline point on the wave beach and drag pier out into the surf zone
+let shorePt = surfLocalToWorld(spot, 0, spot.zoneDepth * 1.25);
+let seaPt = surfLocalToWorld(spot, 0, spot.zoneDepth * 0.6);
+for (let d = spot.zoneDepth * 0.5; d <= spot.zoneDepth * 1.6; d += 4) {
+  const pt = surfLocalToWorld(spot, 0, d);
+  const shortEnd = surfLocalToWorld(spot, 0, d - 28);
+  const longEnd = surfLocalToWorld(spot, 0, d - 84);
+  if (planPier(city, pt.x, pt.z, shortEnd.x, shortEnd.z).ok && planPier(city, pt.x, pt.z, longEnd.x, longEnd.z).ok) {
+    shorePt = pt;
+    seaPt = longEnd;
+    break;
+  }
+}
+const shortPlan = planPier(city, shorePt.x, shorePt.z, shorePt.x - spot.shoreDirX * 26, shorePt.z - spot.shoreDirZ * 26);
+const longPlan = planPier(city, shorePt.x, shorePt.z, seaPt.x, seaPt.z);
+assert.ok(shortPlan.ok, "short pier valid: " + shortPlan.reason);
+assert.ok(longPlan.ok, "long pier valid: " + longPlan.reason);
+assert.ok(longPlan.lengthMetres > shortPlan.lengthMetres, "dragging further makes a longer pier");
+assert.ok(longPlan.cost > shortPlan.cost, "cost scales with dragged length");
+
+// 3. Inland / non-wave-beach placement is rejected
+const inland = planPier(city, 0, 0, 0, 40);
+assert.equal(inland.ok, false, "inland pier rejected");
+assert.ok(streetProblem(city, { k: "pier_seg", x: 0, z: 0, r: 0, c: 0 }) !== null, "streetProblem rejects away from wave beach");
+
+// 4. Build via existing "street" command (zero new save fields / zero server changes), save & reload
+const cmd = parseCommand(JSON.parse(JSON.stringify({ type: "street", gone: [], fresh: longPlan.pieces })))!;
+assert.ok(cmd, "street command parsed");
+const res = applyCommand(city, cmd);
+assert.ok(res.ok, "pier built via street command");
+assert.equal(pierCount(city), 1);
+assert.equal(pierPieces(city).length, longPlan.pieces.length);
+
+const reloaded = saveToCity(JSON.parse(JSON.stringify(cityToSave(city, "PierTest"))))!;
+assert.ok(reloaded, "save reloaded cleanly");
+assert.equal(pierCount(reloaded), 1, "pier survives save/load");
+assert.equal(pierPieces(reloaded).length, longPlan.pieces.length);
+
+// 5. Deck height & walkability over water + Ferris wheel + income & tourists
+const midSeg = longPlan.pieces[Math.floor(longPlan.pieces.length / 2)]!;
+assert.equal(pierDeckY(city, midSeg.x, midSeg.z), PIER_DECK_Y, "deck height over water");
+assert.equal(cityGroundY(city, midSeg.x, midSeg.z), PIER_DECK_Y, "cityGroundY matches pier deck");
+assert.equal(cityBlocked(city, midSeg.x, midSeg.z), false, "pier deck is walkable over water");
+assert.ok(pierAt(city, midSeg.x, midSeg.z) !== null, "pierAt finds pier group");
+assert.equal(pierWheels(city).length, 1, "one Ferris wheel at pier end");
+assert.ok(pierIncome(city) >= 160, "food stands & Ferris wheel generate income");
+assert.ok(pierTourists(city) >= 18, "pier attracts tourists");
+assert.ok(incomeBoost(city).lines.some((l) => l.label.includes("Pier")), "incomeBoost lists Pier income");
+
+// 6. Pylons exist, surfing into a pylon causes wipeout, surfing between pylons triggers shooting the pier!
+const pylons = pierPylons(city);
+assert.ok(pylons.length >= 6, "pier has pylons");
+const sim = new SurfWaveSim(spot);
+const hitState = createSurfPhysicsState(spot);
+const py0 = pylons[0]!;
+hitState.mode = "surfing";
+hitState.x = py0.x - 0.1;
+hitState.z = py0.z;
+hitState.vx = 6;
+hitState.vz = 0;
+stepSurfPhysics(hitState, sim, { steer: 0, throttle: 1, actionHeld: false, actionPressed: false, diveHeld: false }, 0.04, () => true, pylons);
+assert.equal(hitState.mode, "wipeout", "hitting a pier pylon triggers wipeout");
+assert.equal(hitState.event, "pier_hit", "pier_hit event emitted");
+
+// Shooting the pier between pylons: cross segment centerline at v = 0
+const a = (midSeg.r * Math.PI) / 4;
+const cos = Math.cos(a);
+const sin = Math.sin(a);
+const passed = pierSurfPass(city, midSeg.x - 1.5 * cos, midSeg.z + 1.5 * sin, midSeg.x + 1.5 * cos, midSeg.z - 1.5 * sin);
+assert.equal(passed, true, "crossing pier centerline detected as shooting the pier");
+
+console.log("pier-tests ok", { lengthMetres: longPlan.lengthMetres, cost: longPlan.cost, pylons: pylons.length, income: pierIncome(city), tourists: pierTourists(city) });

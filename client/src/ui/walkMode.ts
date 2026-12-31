@@ -121,6 +121,7 @@ export class WalkMode {
   private third = localStorage.getItem(CAM_KEY) === "3p";
   private camBack = 4.2;
   private body: WalkBody | null = null;
+  private boardCarry = false;
   private readonly parkour: Parkour | null;
   private readonly eyes = new EyeCam();
   private readonly middle = new Vector3();
@@ -250,6 +251,23 @@ export class WalkMode {
   }
 
   /** Which way the figure looks for the others (0 = +z). */
+  setCarryBoard(on: boolean): void {
+    this.boardCarry = on;
+    if (on && !this.third && this.active) {
+      this.lent = true;
+      this.third = true;
+      this.syncView();
+    } else if (!on && this.lent) {
+      this.lent = false;
+      this.third = false;
+      this.syncView();
+    } else if (this.body) {
+      this.body.carryBoard = on;
+    }
+  }
+  get carryingBoard(): boolean {
+    return this.boardCarry;
+  }
   get facing(): number {
     if (this.seat) return this.seat.yaw;
     return this.body?.facing ?? this.yaw + Math.PI;
@@ -400,6 +418,7 @@ export class WalkMode {
     this.body?.dispose();
     const own = this.third && this.active ? this.host.body?.() : null;
     this.body = own ? new WalkBody(own.parent, own.avatar, this.x, this.z, this.yaw) : null;
+    if (this.body) this.body.carryBoard = this.boardCarry;
   }
 
   private moveStick(event: PointerEvent): void {

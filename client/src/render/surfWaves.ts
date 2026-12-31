@@ -20,6 +20,7 @@ import { CELL_SIZE,
   type WaveTune,
   type SurfSpotStyle,
   findSurfSpots,
+  pierPieces,
   sectionAt,
   type CityState,
   type SurfBreakSpot,
@@ -384,6 +385,8 @@ const travelPace = (height: number): number => 2.8 + clamp(height - 3, -1, 3) * 
  * Can be stepped in Node unit tests or in the Three.js render loop.
  */
 export class SurfWaveSim {
+  /** Extended shoreward wave run-out when a pier stands at this wave beach. */
+  runOut = RUN_OUT;
   readonly spot: SurfBreakSpot;
   /** The one beach with the giants. */
   monster = false;
@@ -531,7 +534,8 @@ export class SurfWaveSim {
   }
 
   private syncWaveKinematics(w: SurfWaveInstance): void {
-    const p = Math.min(RUN_OUT, w.progress);
+    const end = this.runOut;
+    const p = Math.min(end, w.progress);
     w.speedNow = w.travelSpeed * deepPace(p);
     const halfD = this.spot.zoneDepth * 0.5;
     w.depthLocal = lerp(-halfD * 1.05, halfD * 0.95, p);
@@ -546,10 +550,13 @@ export class SurfWaveSim {
 
     // Smooth 5-stage lifecycle: swell build-up -> steepening -> breaking/peeling -> whitewater -> decay
     const fadeIn = smootherstep((p + LEAD) / 0.36);
-    const fadeOut = 1 - smootherstep((p - 0.96) / (RUN_OUT - 0.96));
+    const fadeStart = end > RUN_OUT ? end - 0.28 : 0.96;
+    const fadeOut = 1 - smootherstep((p - fadeStart) / Math.max(0.18, end - fadeStart));
     w.fade = fadeIn * fadeOut;
     const build = lerp(0.34 * smootherstep((p + LEAD) / 0.52), 1, smootherstep((p + 0.14) / 0.34));
-    const subside = 1 - smootherstep((p - 0.94) / (RUN_OUT - 0.94));
+    const subside = end > RUN_OUT
+      ? lerp(1, 0.58, smootherstep((p - 0.9) / Math.max(0.25, end - 1.15))) * (1 - smootherstep((p - (end - 0.24)) / 0.24))
+      : 1 - smootherstep((p - 0.94) / (RUN_OUT - 0.94));
     w.envelope = build * subside;
     // Offshore swell stays clean and unbroken until it starts shoaling over the reef
     w.breakGate = smootherstep((p - 0.01) / 0.15);
@@ -642,7 +649,7 @@ export class SurfWaveSim {
         if (o.active && o !== w && o.travelSpeed < w.travelSpeed && o.progress > w.progress && (o.progress - w.progress) * totalDist < 34 + 1.4 * w.peakHeight) w.travelSpeed = o.travelSpeed;
       }
       w.progress += ((w.travelSpeed * deepPace(w.progress)) / Math.max(1, totalDist)) * cdt;
-      if (w.progress >= RUN_OUT) {
+      if (w.progress >= this.runOut) {
         w.active = false;
         w.envelope = 0;
         w.fade = 0;
@@ -1641,9 +1648,29 @@ export class SurfWavesLayer {
 
   /** Waves rest where the ships of a harbour come and go. */
   private calmHarbors(city: CityState): void {
+    const piers = pierPieces(city);
     for (const sim of this.sims) {
       sim.calm = false;
+      sim.runOut = RUN_OUT;
       sim.chosen = reefKind(city.progress?.reefs, sim.spot.originX, sim.spot.originZ);
+      if (piers.length > 0) {
+        const sp = sim.spot;
+        const halfD = sp.zoneDepth * 0.5;
+        let maxDepth = -Infinity;
+        for (const p of piers) {
+          const dx = p.x - sp.originX;
+          const dz = p.z - sp.originZ;
+          const along = dx * sp.alongDirX + dz * sp.alongDirZ;
+          const depth = dx * sp.shoreDirX + dz * sp.shoreDirZ;
+          if (Math.abs(along) <= sp.zoneLength * 0.72 && depth >= -sp.zoneDepth * 0.65 && depth <= sp.zoneDepth * 1.65) {
+            if (depth > maxDepth) maxDepth = depth;
+          }
+        }
+        if (maxDepth > halfD * 0.95) {
+          const needed = (maxDepth / halfD + 1.05) / 2.0;
+          sim.runOut = Math.max(RUN_OUT, Math.min(2.15, needed));
+        }
+      }
     }
     for (let i = 0; i < city.services.length; i += 1) {
       if (city.services[i] !== ServiceKind.Harbor) continue;

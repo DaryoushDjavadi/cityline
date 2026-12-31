@@ -66,6 +66,7 @@ export * from "./funparkTune.ts";
 export * from "./skatePieces.ts";
 export * from "./skatepark.ts";
 export * from "./streetPieces.ts";
+export * from "./pier.ts";
 export * from "./reefs.ts";
 export * from "./moneytown.ts";
 export * from "./showPark.ts";

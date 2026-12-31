@@ -22,6 +22,7 @@ import { RouteLayer } from "./routeLayer.ts";
 import { FunparkLayer, funparkTurn } from "./funparkLayer.ts";
 import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
+import { PierLayer } from "./pierLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
 import { PeerFigures } from "./peerFigures.ts";
 import { SeaAnimals } from "./seaAnimals.ts";
@@ -1409,7 +1410,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.funpark = new FunparkLayer(litBuildings);
     this.shadowCasters.push(...this.funpark.meshes);
-    this.scene.add(this.funpark.group, this.skateparks.group, this.runEdit.group, this.powerLayer.group, this.coast.group);
+    this.scene.add(this.funpark.group, this.skateparks.group, this.piers.group, this.runEdit.group, this.powerLayer.group, this.coast.group);
     // Kenney / Quaternius packs: swap in when baked (procedural stays until then).
     void this.installExternalModels();
     void this.installFleet();
@@ -3447,6 +3448,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.skiResort.sync(this.shown);
       if (this.funpark.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
       if (this.skateparks.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
+      if (this.piers.sync(this.shown)) this.renderer.shadowMap.needsUpdate = true;
       this.surfWaves.sync(this.shown);
       this.jetskis.sync(this.shown, this.surfWaves, this.population);
       this.seaAnimals.sync(this.shown);
@@ -3475,6 +3477,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const npcBoat = this.waterPeople.group.visible ? this.waterPeople.wake?.state : null;
     this.boatRoutes.update(dt, this.camPos, target, npcBoat ? [...this.wakeBoats, npcBoat] : this.wakeBoats);
     if (this.shown) this.skateparks.update(dt, this.shown, this.viewCamera ?? null);
+    this.piers.step(dt, this.isNight);
     this.jetskis.others = this.waterPeople.places;
     this.jetskis.update(dt, this.surfWaves, this.boatSpots, nightAmt, this.viewCamera ?? undefined);
     this.riders.length = 0;
@@ -8255,6 +8258,7 @@ uniform float uRoadDeckSplit;`)
 
   private funpark!: FunparkLayer;
   readonly skateparks = new SkateparkLayer();
+  readonly piers = new PierLayer();
   readonly runEdit = new RunEditLayer();
 
   /** Free ramps while somebody builds; null shows the saved ones again. */
