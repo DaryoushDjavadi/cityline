@@ -607,9 +607,9 @@ export class SurfWaveSim {
       const dir = this.spot.peelDir;
       // Keep the breaking peak peeling right past and across the pier along its entire length.
       // Per-wave shift varies where the lip crosses the pier (outer head, mid-pier, or inner beach break).
-      const shift = clamp(w.shift * 0.55, -16, 16);
-      const startAlong = this.pierSpan.along - 18 * dir + shift;
-      const endAlong = this.pierSpan.along + 14 * dir + shift;
+      const shift = clamp(w.shift * 0.55, -18, 18);
+      const startAlong = this.pierSpan.along - 36 * dir + shift;
+      const endAlong = this.pierSpan.along + 32 * dir + shift;
       const u = clamp01((p - pHead) / Math.max(0.25, pShore - pHead));
       const pre = p < pHead ? (p - pHead) * 38 * dir : 0;
       const post = p > pShore ? (p - pShore) * 30 * dir : 0;

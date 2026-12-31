@@ -287,6 +287,8 @@ import {
   nearWaveBeach,
   pierAt,
   pierDeckY,
+  pierGroups,
+  pierPieceDeckY,
   PIER_HEIGHTS,
   pierWheels,
   FISH_SPECIES,
@@ -3660,6 +3662,7 @@ export class Game {
       if (this.walk.active) {
         const onPierNow = pierDeckY(this.city, this.walk.x, this.walk.z) !== null;
         this.updatePierBoardHud(onPierNow);
+        let jumpedOffPier = false;
         if (this.wasOnPier && !onPierNow) {
           const wc = worldToCell(this.city, this.walk.x, this.walk.z);
           if (wc && isWater(this.city, cellIndex(this.city, wc.x, wc.y)) && nearWaveBeach(this.city, this.walk.x, this.walk.z)) {
@@ -3677,15 +3680,17 @@ export class Game {
               this.startSurfing(-1, aimed ? { x: aimed.x, z: aimed.z } : { x: sx, z: sz }, { x: aimed?.x ?? sx, y: deck + 1.1, z: aimed?.z ?? sz, dirX: aimed?.dirX ?? dx, dirZ: aimed?.dirZ ?? dz });
             }
             else this.startSurfing(-1, { x: sx, z: sz });
-            return;
+            jumpedOffPier = true;
           }
         }
-        this.wasOnPier = onPierNow;
-        this.frameTalk(dt);
-        this.graffiti.step(ride, { x: this.walk.x, z: this.walk.z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
-        this.walk.spray(this.graffiti.spraying);
-        this.lookForOffer(dt);
-        if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
+        if (!jumpedOffPier && this.walk.active) {
+          this.wasOnPier = onPierNow;
+          this.frameTalk(dt);
+          this.graffiti.step(ride, { x: this.walk.x, z: this.walk.z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
+          this.walk.spray(this.graffiti.spraying);
+          this.lookForOffer(dt);
+          if (!this.walk.high) this.view.coast.walk(this.city, "me", this.walk.x, this.walk.y - WALK_EYE, this.walk.z);
+        }
       }
     }
     if (!this.walk.active) {
@@ -7117,13 +7122,57 @@ export class Game {
   /** An editor is open in which taps on the map set points or pieces. */
   private get laying(): boolean { return this.skateBuilder.active || this.runBuilder.active || this.liftBuilder.active || this.raceBuilder.active || this.trainBuilder.active || this.wakeBuilder.active || this.customRailBuilder.active || this.photo.active || this.reefCard.open; }
 
+  private pickPierSpot(clientX: number, clientY: number): { x: number; z: number; deckY: number; yaw: number } | null {
+    const groups = pierGroups(this.city);
+    if (groups.length === 0) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera.camera);
+    const heights = new Set<number>();
+    for (const g of groups) {
+      const ref = g.shoreSeg ?? g.end ?? g.pieces[0];
+      if (ref) heights.add(pierPieceDeckY(ref));
+    }
+    let best: { x: number; z: number; deckY: number; yaw: number; dist: number } | null = null;
+    const hit = new THREE.Vector3();
+    for (const h of heights) {
+      if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), hit)) continue;
+      const deck = pierDeckY(this.city, hit.x, hit.z);
+      if (deck === null) continue;
+      const dist = ray.ray.origin.distanceTo(hit);
+      if (!best || dist < best.dist) {
+        const grp = pierAt(this.city, hit.x, hit.z);
+        const yaw = grp ? (grp.dir * Math.PI) / 4 + Math.PI : this.camera.azimuth;
+        best = { x: hit.x, z: hit.z, deckY: deck, yaw, dist };
+      }
+    }
+    return best ? { x: best.x, z: best.z, deckY: best.deckY, yaw: best.yaw } : null;
+  }
+
   private openWheel(x: number, y: number, cell: { x: number; y: number } | null, finger?: number): void {
     if (this.laying) return;
+    const pierHit = this.pickPierSpot(x, y);
     const water = this.pickWaterSpot(x, y);
-    const at = water ?? (cell ? cellToWorld(this.city, cell.x, cell.y) : null);
+    const pierDeckFallback = !pierHit && water ? pierDeckY(this.city, water.x, water.z) : null;
+    const pier = pierHit ?? (pierDeckFallback !== null && water
+      ? { x: water.x, z: water.z, deckY: pierDeckFallback, yaw: ((pierAt(this.city, water.x, water.z)?.dir ?? 0) * Math.PI) / 4 + Math.PI }
+      : null);
+    const at = pier ?? water ?? (cell ? cellToWorld(this.city, cell.x, cell.y) : null);
     if (!at) return;
     this.funFound();
-    const { items, more } = water ? this.waterItems(water) : { items: this.landItems(cell!, at), more: [] };
+    const waterForPier = pier ? (water ?? { x: pier.x, z: pier.z, depth: 4 }) : water;
+    const { items, more } = waterForPier ? this.waterItems(waterForPier) : { items: this.landItems(cell!, at), more: [] };
+    if (pier) {
+      items.unshift({
+        id: "walk",
+        label: "Zu Fuß",
+        image: "walk",
+        note: "Auf dem Pier laufen",
+        onPick: () => this.commitWalkStart(pier.x, pier.z, pier.yaw),
+      });
+      while (items.length > 6) more.unshift(items.pop()!);
+    }
     const mate = this.mode === "multi" ? this.peers.find((peer) => peer.id !== this.playerId) : undefined;
     // Seven fields at most, so pictures and names stay large
     if (mate) (items.length < 6 ? items : more).push({ id: "friend", label: mate.name, image: "friend", note: "Hinspringen", onPick: () => this.jumpToMate(mate.id) });
@@ -7142,10 +7191,10 @@ export class Game {
     );
     items.push({ id: "more", label: "Mehr", image: "more", note: more.slice(0, 3).map((item) => item.label).join(", "), items: more });
     const snow = water || !cell ? 0 : snowUnder(this.city, at.x, at.z);
-    const title = water ? (water.depth >= 12 ? "Tiefsee" : water.depth >= 6 ? "Meer" : "Flachwasser") : snow >= 0.15 ? "Schnee" : "Was jetzt?";
+    const title = pier ? "Pier" : water ? (water.depth >= 12 ? "Tiefsee" : water.depth >= 6 ? "Meer" : "Flachwasser") : snow >= 0.15 ? "Schnee" : "Was jetzt?";
     this.wheel.show(x, y, {
       title,
-      note: water ? `${Math.max(1, Math.round(water.depth))} m tief` : snow >= 0.15 ? formatSnowDepth(snow) : "",
+      note: pier ? `Deck ${pier.deckY.toFixed(1).replace(".", ",")} m` : water ? `${Math.max(1, Math.round(water.depth))} m tief` : snow >= 0.15 ? formatSnowDepth(snow) : "",
       items,
       pointerId: finger,
       onClose: () => this.seaLayer.setPlan(-1, null),

@@ -442,19 +442,27 @@ export function pierWaveCeiling(city: CityState, x: number, z: number): number |
     const s = SKATE_SHAPES[p.k];
     const dx = x - p.x;
     const dz = z - p.z;
-    const reach = (s.w + s.d) * 0.55 + 2;
+    const reach = (s.w + s.d) * 0.55 + 8.5;
     if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
     const { sin, cos } = pieceTurn(p);
     const u = dx * cos - dz * sin;
     const v = dx * sin + dz * cos;
-    if (Math.abs(u) > s.w / 2 + 1.6 || Math.abs(v) > s.d / 2 + 1.2) continue;
+    const halfW = s.w / 2 + 0.9;
+    const halfD = s.d / 2 + 0.9;
+    const feather = 6.5;
+    const overU = Math.max(0, Math.abs(u) - halfW);
+    const overV = Math.max(0, Math.abs(v) - halfD);
+    if (overU >= feather || overV >= feather) continue;
     let deck = pierPieceDeckY(p);
     if (p.k === "pier_seg" && c.shoreSet.has(p) && v < -s.d / 2 + 7.5) {
       const t = Math.max(0, Math.min(1, (v + s.d / 2) / 7.5));
       const shoreY = Math.max(0.25, sampleLiveTerrainHeight(city, p.x - sin * (s.d / 2), p.z - cos * (s.d / 2)));
       deck = shoreY + (deck - shoreY) * t;
     }
-    const under = deck - PIER_UNDERSIDE;
+    // Smoothly feather the ceiling outward beside the deck so waves duck under naturally instead of a sharp vertical chop
+    const edgeT = Math.min(1, Math.hypot(overU, overV) / feather);
+    const smooth = edgeT * edgeT * (3 - 2 * edgeT);
+    const under = deck - PIER_UNDERSIDE + smooth * 4.2;
     ceiling = ceiling === null ? under : Math.min(ceiling, under);
   }
   return ceiling;

@@ -232,6 +232,7 @@ function lerp(a: number, b: number, t: number): number {
 }
 
 function wrapAngle(a: number): number {
+  if (!Number.isFinite(a)) return 0;
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
