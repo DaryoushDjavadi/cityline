@@ -10,7 +10,8 @@
 #replay-offer svg, #replay-bar svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 #replay-offer kbd { padding: 3px 7px; border-radius: 6px; background: var(--ls-karte); font: inherit; font-size: 14px; }
 @media (pointer: coarse) { #replay-offer kbd { display: none; } }
-#replay-bar { position: fixed; inset: 0; z-index: 320; display: flex; flex-direction: column; justify-content: space-between; color: var(--ls-karte); font: 700 16px/1 var(--cl-text); touch-action: none; }
+#replay-bar { position: fixed; inset: 0; z-index: 320; display: flex; flex-direction: column; justify-content: space-between; color: var(--ls-karte); font: 700 16px/1 var(--cl-text); touch-action: none; pointer-events: none; }
+#replay-bar > div { pointer-events: auto; }
 #replay-bar > div { display: flex; align-items: center; gap: 12px; padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); background: var(--ls-pflaume); }
 #replay-bar .rp-top { justify-content: space-between; padding-top: max(8px, env(safe-area-inset-top)); }
 #replay-bar .rp-bottom { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
@@ -28,3 +29,9 @@
 .rp-track input::-moz-range-thumb { width: 22px; height: 30px; border: 0; border-radius: 8px; background: var(--ls-gelb); }
 @media (max-width: 560px) { #replay-bar .rp-bottom { flex-wrap: wrap; } .rp-track { order: -1; flex: 1 0 100%; } #replay-bar output { flex: 1; text-align: center; } }
 body.replaying :is(.skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-list, .mate-arrow, .cl-note, #topbar, #dock) { visibility: hidden; }
+
+#slow-ride { position: fixed; right: max(10px, env(safe-area-inset-right)); top: 38%; z-index: 58; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+#slow-ride[hidden] { display: none; }
+#slow-ride .sr-btn { min-width: 48px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 rgba(91, 76, 88, 0.35); touch-action: manipulation; cursor: pointer; }
+#slow-ride .sr-btn.on { background: var(--ls-gelb); }
+@media (max-width: 420px) { #slow-ride { top: 34%; } #slow-ride .sr-btn { font-size: 14px; padding: 6px 8px; } }

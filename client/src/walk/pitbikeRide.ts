@@ -13,6 +13,7 @@ import { sportGoals } from "./sportGoals.ts";
 import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import { RideCam } from "./rideCam.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { RideMarker } from "../render/rideMarker.ts";
 import { eyeFlip, eyeRoll } from "./eyeCam.ts";
@@ -150,6 +151,8 @@ export class PitbikeRide {
 
   // Camera smoothing helpers
   private readonly camPos = new THREE.Vector3();
+  readonly rideCam = new RideCam("cityline-pitcam");
+  private readonly camPivot = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
   private readonly tmpQ = new THREE.Quaternion();
   private readonly yawQ = new THREE.Quaternion();
@@ -286,6 +289,7 @@ export class PitbikeRide {
     this.mountHud();
     document.body.classList.add("pitbike-mode");
     window.addEventListener("keydown", this.onKeyDown);
+    this.rideCam.attach();
     window.addEventListener("keyup", this.onKeyUp);
   }
 
@@ -297,6 +301,7 @@ export class PitbikeRide {
     this.marker.clear();
     document.body.classList.remove("pitbike-mode");
     window.removeEventListener("keydown", this.onKeyDown);
+    this.rideCam.detach();
     window.removeEventListener("keyup", this.onKeyUp);
     this.keys.clear();
 
@@ -704,6 +709,8 @@ export class PitbikeRide {
       this.camLook.z += (wantLookZ - this.camLook.z) * follow;
 
       cam.position.copy(this.camPos);
+      this.camPivot.set(this.x, this.y + 1, this.z);
+      this.rideCam.apply(cam.position, this.camLook, this.camPivot, this.y - 2);
       cam.up.set(0, 1, 0);
       cam.lookAt(this.camLook);
       const wantFov = 52 + Math.max(0, Math.abs(this.speed) - 12) * 0.9;

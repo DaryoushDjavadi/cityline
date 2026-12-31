@@ -46,6 +46,7 @@ import { FestCard } from "../ui/festCard.ts";
 import { MiniMap } from "../ui/miniMap.ts";
 import { MateArrows, type ArrowMate } from "../ui/mateArrows.ts";
 import { RideReplay, type RidePose } from "../walk/rideReplay.ts";
+import { SlowRide } from "../walk/slowRide.ts";
 import { GHOST_ID, REPLAY_ID } from "../render/peerFigures.ts";
 import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
 import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
@@ -1174,6 +1175,7 @@ export class Game {
   });
   /** Models of the ride that hide during a replay, and what they were before. */
   private readonly curtained = new Map<THREE.Object3D, boolean>();
+  private readonly slowRide = new SlowRide();
   private readonly replay = new RideReplay({
     figure: (pose) => {
       if (!pose) return this.view.removePeerFigure(REPLAY_ID);
@@ -3258,13 +3260,13 @@ export class Game {
     this.plane.update(dt, this.city);
     this.races.step(dt);
     // Before the start of a race everything stands still
-    const ride = this.races.frozen || this.replay.active ? 0.0004 : dt;
+    const ride = this.races.frozen || this.replay.active ? 0.0004 : dt * this.slowRide.factor;
     if (this.wakeWatch.active) this.wakeWatch.step(dt);
     if (this.wakeboardRide.active) {
-      this.wakeboardRide.step(dt);
+      this.wakeboardRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
     if (this.surfRide.active) {
-      this.surfRide.step(dt);
+      this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
     if (this.waterRide.active) this.waterRide.step(ride);
     setWaveDebugSurfMode(this.surfRide.active || this.waterRide.active);
@@ -3315,6 +3317,14 @@ export class Game {
     this.view.wallTags.update(dt, this.camera.camera.position, () => this.view.solidMeshes());
     this.lookForFinds();
     this.stepReplay(dt);
+    this.slowRide.replaying = () => this.replay.active;
+    this.slowRide.onReplay = () => this.replay.play();
+    this.replay.left = (camera) => {
+      if (this.ridePose()) this.slowRide.hold(camera);
+    };
+    const riding = this.ridePose() !== null;
+    this.slowRide.setRiding(riding);
+    if (!this.replay.active) this.slowRide.applyHold(this.camera.camera);
     const e = this.camera.camera.matrixWorld.elements;
     if (Math.abs(e[8]!) + Math.abs(e[10]!) > 0.01) this.hud.setCompass(Math.atan2(e[8]!, e[10]!));
     // Leute und Autos sollen merken, wer da unterwegs ist
@@ -3384,7 +3394,7 @@ export class Game {
     figures.ownId = this.playerId ?? "";
     figures.ownRide = this.landRide.craft ? { craft: this.landRide.craft, speed: this.landRide.body.speed } : null;
     if (figures.ownRide && this.mode === "multi") this.landRide.guests = figures.guestCount(figures.ownId) + figures.towed(figures.ownId);
-    this.view.update(simDt, this.camera.target);
+    this.view.update(simDt * this.slowRide.factor, this.camera.target);
     if (this.landGuest.active) this.landGuest.step(dt, figures.seat, figures.groundAt);
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
@@ -6445,6 +6455,11 @@ export class Game {
   /** What the own figure does on a board, bike or the water, as friends see it. Surf and wakeboard need their wave and boat. */
   private ridePose(): RidePose | null {
     if (this.races.riding) return null;
+    if (this.surfRide.active) return this.surfRide.pose;
+    if (this.wakeboardRide.active) {
+      const st = this.wakeboardRide.state;
+      return { x: st.riderX, y: st.riderY, z: st.riderZ, yaw: 0, pitch: 0, roll: 0, speed: st.boatSpeedKmh / 3.6, trick: st.lastTrick, grinding: false, airborne: st.airborne, lookSeed: 1, gear: "surf" };
+    }
     if (this.skateRide.active) return this.skateRide.pose;
     if (this.snowboardRide.active) return this.snowboardRide.pose;
     if (this.pitbikeRide.active) return this.pitbikeRide.pose;
@@ -6460,7 +6475,7 @@ export class Game {
     if (!this.replay.active) return;
     this.replay.step(dt, this.camera.camera);
     if (!this.replay.active) return;
-    const ride = this.skateRide.active ? this.skateRide : this.snowboardRide.active ? this.snowboardRide : this.pitbikeRide.active ? this.pitbikeRide : this.landRide.active ? this.landRide : this.waterRide;
+    const ride = this.surfRide.active ? this.surfRide : this.wakeboardRide.active ? this.wakeboardRide : this.skateRide.active ? this.skateRide : this.snowboardRide.active ? this.snowboardRide : this.pitbikeRide.active ? this.pitbikeRide : this.landRide.active ? this.landRide : this.waterRide;
     for (const model of ride.models) {
       if (!this.curtained.has(model)) this.curtained.set(model, model.visible);
       model.visible = false;

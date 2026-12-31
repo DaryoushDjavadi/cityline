@@ -338,6 +338,10 @@ export class WakeboardRide {
     return this.host !== null;
   }
 
+  get models(): THREE.Object3D[] { return [this.riderRig?.root, this.boatRig?.root].filter((root): root is THREE.Group => Boolean(root)); }
+
+  get cameraRig(): RideCam { return this.rideCam; }
+
   get state(): WakeboardPublicState {
     const b = this.boatController?.state;
     return {

@@ -1220,6 +1220,10 @@ export class SurfRide {
   }
 
   /** For the other players: where the board lies and how it leans. */
+  get models(): THREE.Object3D[] { return this.rig ? [this.rig.root] : []; }
+
+  get cameraRig(): RideCam | null { return this.camFor(); }
+
   get pose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: "surf" } | null {
     const p = this.phys;
     const rig = this.rig;
