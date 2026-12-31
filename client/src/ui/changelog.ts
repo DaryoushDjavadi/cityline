@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.32",
+    at: "31. Dez 2026, 22:57 Uhr",
+    title: "Pier: Caveman, Zu Fuß & Wellen",
+    items: [
+      "Caveman-Sprung vom Pier hängt das Spiel nicht mehr auf (alle Deckhöhen).",
+      "Langes Drücken auf dem Pier bietet „Zu Fuß“ und startet direkt auf dem Deck.",
+      "Bewohner laufen flüssig mit Laufanimation über den Pier statt zu springen.",
+      "Wellen brechen natürlicher neben und unter dem Pier.",
+    ],
+  },
+  {
     version: "0.303.31",
     at: "31. Dez 2026, 20:29 Uhr",
     title: "Sturmschäden bleiben gespeichert",

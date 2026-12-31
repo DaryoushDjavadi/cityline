@@ -54,13 +54,23 @@ interface WalkerAnim {
   root: THREE.Group;
   leftLeg: THREE.Object3D;
   rightLeg: THREE.Object3D;
+  leftKnee: THREE.Object3D | null;
+  rightKnee: THREE.Object3D | null;
   leftArm: THREE.Object3D;
   rightArm: THREE.Object3D;
+  leftElbow: THREE.Object3D | null;
+  rightElbow: THREE.Object3D | null;
   ax: number;
   az: number;
-  bx: number;
-  bz: number;
+  ux: number;
+  uz: number;
+  len: number;
+  dist: number;
+  dir: 1 | -1;
   speed: number;
+  yaw: number;
+  stride: number;
+  pause: number;
   phase: number;
 }
 
@@ -480,18 +490,40 @@ export class PierLayer {
           const lane = ((t % 3) - 1) * 1.45;
           const rig = buildAvatarRig(defaultAvatarForSeed("pier-tourist-" + gIdx + "-" + t));
           this.built.add(rig);
+          const ax = startX + lane * cos;
+          const az = startZ - lane * sin;
+          const bx = endX + lane * cos;
+          const bz = endZ - lane * sin;
+          const len = Math.max(4, Math.hypot(bx - ax, bz - az));
+          const ux = (bx - ax) / len;
+          const uz = (bz - az) / len;
+          const dir: 1 | -1 = t % 2 === 0 ? 1 : -1;
+          const dist = ((t + 0.5) / touristCount) * len;
+          const yaw = Math.atan2(ux * dir, uz * dir);
+          rig.position.set(ax + ux * dist, pierPieceDeckY(grp.shoreSeg), az + uz * dist);
+          rig.rotation.y = yaw;
           this.walkers.push({
             deckY: pierPieceDeckY(grp.shoreSeg),
             root: rig,
             leftLeg: (rig.userData.leftLeg as THREE.Object3D | undefined) ?? rig,
             rightLeg: (rig.userData.rightLeg as THREE.Object3D | undefined) ?? rig,
+            leftKnee: (rig.userData.leftKnee as THREE.Object3D | undefined) ?? null,
+            rightKnee: (rig.userData.rightKnee as THREE.Object3D | undefined) ?? null,
             leftArm: (rig.userData.leftArm as THREE.Object3D | undefined) ?? rig,
             rightArm: (rig.userData.rightArm as THREE.Object3D | undefined) ?? rig,
-            ax: startX + lane * cos,
-            az: startZ - lane * sin,
-            bx: endX + lane * cos,
-            bz: endZ - lane * sin,
-            speed: 0.045 + (t % 4) * 0.012,
+            leftElbow: (rig.userData.leftElbow as THREE.Object3D | undefined) ?? null,
+            rightElbow: (rig.userData.rightElbow as THREE.Object3D | undefined) ?? null,
+            ax,
+            az,
+            ux,
+            uz,
+            len,
+            dist,
+            dir,
+            speed: 1.25 + (t % 4) * 0.22,
+            yaw,
+            stride: (t / touristCount) * Math.PI * 2,
+            pause: 0,
             phase: (t / touristCount) * Math.PI * 2,
           });
         }
@@ -604,18 +636,43 @@ export class PierLayer {
       a.rod.rotation.x = Math.sin(this.clock * 1.4 + a.phase) * 0.045;
     }
     for (const w of this.walkers) {
-      const s = Math.sin(this.clock * w.speed * Math.PI * 2 + w.phase);
-      const t = 0.5 + 0.5 * s;
-      const nx = w.ax + (w.bx - w.ax) * t;
-      const nz = w.az + (w.bz - w.az) * t;
-      const dir = Math.cos(this.clock * w.speed * Math.PI * 2 + w.phase) >= 0 ? 1 : -1;
-      w.root.position.set(nx, w.deckY, nz);
-      w.root.rotation.y = Math.atan2((w.bx - w.ax) * dir, (w.bz - w.az) * dir);
-      const swing = Math.sin(this.clock * 5.2 + w.phase) * 0.42;
-      w.leftLeg.rotation.x = swing;
-      w.rightLeg.rotation.x = -swing;
-      w.leftArm.rotation.x = -swing * 0.65;
-      w.rightArm.rotation.x = swing * 0.65;
+      let moveFactor = 1;
+      if (w.pause > 0) {
+        w.pause = Math.max(0, w.pause - cdt);
+        moveFactor = 0;
+      } else {
+        w.dist += w.dir * w.speed * cdt;
+        if (w.dist >= w.len) {
+          w.dist = w.len;
+          w.dir = -1;
+          w.pause = 0.9 + ((w.phase * 1.7) % 1.3);
+          moveFactor = 0;
+        } else if (w.dist <= 0) {
+          w.dist = 0;
+          w.dir = 1;
+          w.pause = 0.8 + ((w.phase * 2.3) % 1.2);
+          moveFactor = 0;
+        }
+      }
+      const targetYaw = Math.atan2(w.ux * w.dir, w.uz * w.dir);
+      let dYaw = targetYaw - w.yaw;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      w.yaw += dYaw * Math.min(1, cdt * 7);
+      if (moveFactor > 0) w.stride += w.speed * cdt * 3.1;
+      const s = moveFactor > 0 ? Math.sin(w.stride) : 0;
+      const bob = moveFactor > 0 ? Math.abs(Math.sin(w.stride)) * 0.045 : 0;
+      w.root.position.set(w.ax + w.ux * w.dist, w.deckY + bob, w.az + w.uz * w.dist);
+      w.root.rotation.y = w.yaw;
+      const damp = moveFactor > 0 ? 1 : Math.max(0, 1 - cdt * 10);
+      w.leftLeg.rotation.x = moveFactor > 0 ? s * 0.52 : w.leftLeg.rotation.x * damp;
+      w.rightLeg.rotation.x = moveFactor > 0 ? -s * 0.52 : w.rightLeg.rotation.x * damp;
+      if (w.leftKnee) w.leftKnee.rotation.x = moveFactor > 0 ? Math.max(0, -s) * 0.58 : w.leftKnee.rotation.x * damp;
+      if (w.rightKnee) w.rightKnee.rotation.x = moveFactor > 0 ? Math.max(0, s) * 0.58 : w.rightKnee.rotation.x * damp;
+      w.leftArm.rotation.x = moveFactor > 0 ? -s * 0.44 : w.leftArm.rotation.x * damp;
+      w.rightArm.rotation.x = moveFactor > 0 ? s * 0.44 : w.rightArm.rotation.x * damp;
+      if (w.leftElbow) w.leftElbow.rotation.x = moveFactor > 0 ? -0.18 - Math.max(0, s) * 0.28 : -0.16;
+      if (w.rightElbow) w.rightElbow.rotation.x = moveFactor > 0 ? -0.18 - Math.max(0, -s) * 0.28 : -0.16;
     }
   }
 

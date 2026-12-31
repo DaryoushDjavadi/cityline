@@ -175,7 +175,7 @@ assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays b
   let maxOverCeiling = 0;
   const midD = (minDepth + maxDepth) * 0.5;
 
-  for (let i = 0; i < 900; i += 1) {
+  for (let i = 0; i < 1400; i += 1) {
     pierSim.step(0.05);
     crew.step(0.05, null);
     for (const w of pierSim.waves) {
@@ -209,6 +209,62 @@ assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays b
   assert.ok(surferUnderPier > 5, "NPC surfers must shoot right under the pier between pylons, got " + surferUnderPier);
   assert.ok(maxOverCeiling <= 0.02, "pier wave ceiling must prevent clipping through deck, got over=" + maxOverCeiling);
   console.log("pier-waves ok", { breakingMidPier, breakingInnerPier, surferNearPier, surferUnderPier, maxOverCeiling: +maxOverCeiling.toFixed(3) });
+}
+
+
+// 9. Smooth pierWaveCeiling feathering beside the pier (no hard vertical chop)
+{
+  const midP = longPlan.pieces[Math.floor(longPlan.pieces.length / 2)]!;
+  const ang = (midP.r * Math.PI) / 4;
+  const cUnder = pierWaveCeiling(city, midP.x, midP.z);
+  const cBeside = pierWaveCeiling(city, midP.x + Math.cos(ang) * 7.2, midP.z - Math.sin(ang) * 7.2);
+  assert.ok(cUnder !== null && cUnder < PIER_DECK_Y - 0.5, "strict ceiling directly under pier");
+  assert.ok(cBeside !== null && cBeside > cUnder + 1.0, "ceiling feathers smoothly beside pier instead of razor cliff");
+}
+
+// 10. Caveman jump physics regression across all 3 deck heights (Niedrig 3.6, Mittel 5.0, Hoch 7.6)
+{
+  const cSim = new SurfWaveSim(spot);
+  for (let i = 0; i < 200; i += 1) cSim.step(0.05);
+  for (const h of [3.6, 5.0, 7.6]) {
+    const st = createSurfPhysicsState(spot);
+    const launch = surfLocalToWorld(spot, 6, (spot.zoneDepth * 0.2));
+    st.x = launch.x;
+    st.y = h + 1.1;
+    st.z = launch.z;
+    st.mode = "surfing";
+    st.air = true;
+    st.standBlend = 1;
+    st.vy = 2.8;
+    st.vx = spot.alongDirX * spot.peelDir * 6 + spot.shoreDirX * 4;
+    st.vz = spot.alongDirZ * spot.peelDir * 6 + spot.shoreDirZ * 4;
+    st.speed = Math.hypot(st.vx, st.vz);
+    st.trim = st.speed;
+    st.yaw = Math.atan2(st.vx, st.vz);
+    for (let step = 0; step < 180; step += 1) {
+      stepSurfPhysics(st, cSim, { steer: 0, throttle: 0.4, actionHeld: false, actionPressed: false, diveHeld: false }, 0.016, () => true, pylons);
+      assert.ok(Number.isFinite(st.x) && Number.isFinite(st.y) && Number.isFinite(st.z) && Number.isFinite(st.yaw), "caveman finite at deckY=" + h);
+    }
+    assert.equal(st.air, false, "caveman landed in water from deckY=" + h);
+  }
+}
+
+// 11. Regression guard: Game.frame() must never execute a bare return without scheduling requestAnimationFrame
+{
+  const { readFileSync } = await import("node:fs");
+  const gameSrc = readFileSync(new URL("../client/src/game/Game.ts", import.meta.url), "utf8");
+  const start = gameSrc.indexOf("private frame(time: number): void {");
+  assert.ok(start > 0, "Game.frame found");
+  const end = gameSrc.indexOf("requestAnimationFrame((next) => this.frame(next));\n  }", start);
+  assert.ok(end > start, "Game.frame end found");
+  const body = gameSrc.slice(start, end);
+  const lines = body.split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*return;\s*$/.test(lines[i]!)) {
+      const prev = lines.slice(Math.max(0, i - 3), i).join("\n");
+      assert.ok(prev.includes("requestAnimationFrame"), "bare return in Game.frame without rAF near line offset " + i);
+    }
+  }
 }
 
 console.log("pier-tests ok", { lengthMetres: longPlan.lengthMetres, cost: longPlan.cost, pylons: pylons.length, income: pierIncome(city), tourists: pierTourists(city) });
