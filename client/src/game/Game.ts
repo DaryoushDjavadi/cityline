@@ -2383,6 +2383,27 @@ export class Game {
   private attachE2e(): void {
     const self = this;
     (window as unknown as { __citylineE2E: unknown }).__citylineE2E = {
+      stormState() {
+        return self.storm.snapshot();
+      },
+      triggerStorm(phase: "warning" | "active" | "aftermath" = "active", prepared = false) {
+        if (phase === "warning") self.storm.beginWarning("storm", 12);
+        else if (phase === "active") {
+          self.storm.startActive("storm", prepared, 60);
+          // Fast-forward slightly into peak so rain, hail, flood, wind are all visible immediately
+          for (let i = 0; i < 65; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        } else {
+          self.storm.startActive("storm", prepared, 5);
+          for (let i = 0; i < 25; i += 1) self.storm.step(0.25, self.city, self.stormDamage);
+        }
+        const snap = self.storm.snapshot();
+        self.view.setStorm(snap);
+        return snap;
+      },
+      stopStorm() {
+        self.storm.stop();
+        self.view.setStorm(self.storm.snapshot());
+      },
       snapshot() {
         let roads = 0;
         let homes = 0;
