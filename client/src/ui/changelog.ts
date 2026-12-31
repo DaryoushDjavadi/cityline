@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.28",
-    at: "31. Dez 2026, 19:23 Uhr",
+    at: "31. Dez 2026, 19:28 Uhr",
     title: "Angeln & Angelladen",
     items: [
       "Langes Drücken auf Wasser, Ufer oder Pier → „Angeln“ (bis 150 m).",
