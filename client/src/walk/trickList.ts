@@ -141,6 +141,12 @@ export const TRICKS: Record<Sport, readonly TrickEntry[]> = {
     t("Smith Grind", "Kante + R:r", "L"),
     t("Doppelter Backflip", "Luft + L:d", "S"),
   ],
+  hunt: [
+    t("Schuss", "Schuss-Knopf", "Linksklick"),
+    t("Zielfernrohr", "Zielfernrohr", "Q / Rechtsklick"),
+    t("Schleichen", "Schleichen", "C"),
+    t("Gewehr", "Jagen-Knopf", "J"),
+  ],
   drive: [
     t("Drift", "Auto + Handbremse + L:l", "Leertaste + A / D"),
     t("Langer Drift", "Auto, im Drift auf dem Gas bleiben", "W + A / D"),

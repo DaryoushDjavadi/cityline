@@ -110,6 +110,9 @@ import { BalloonRide } from "../walk/balloonRide.ts";
 import { PierWheelRide } from "../walk/pierWheelRide.ts";
 import { FishingMode } from "../walk/fishingMode.ts";
 import { FishingUi } from "../ui/fishingUi.ts";
+import { InMemoryHuntingStore, HUNTING_SPECIES_BY_KIND, type HuntingAnimalKind, type HuntingCatch } from "../walk/huntingStore.ts";
+import { HuntingSim, cityHourOf, timePeriodOf } from "../walk/huntingSim.ts";
+import { HuntingUi } from "../ui/huntingUi.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
@@ -1600,6 +1603,19 @@ export class Game {
   private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk" | "ferris" | "pier_jump"; mid?: { x: number; z: number }; wheel?: PierWheel; splash?: { x: number; z: number } } | null = null;
   private pierWheel!: PierWheelRide;
   private readonly fishingMode = new FishingMode();
+  private readonly huntingStore = new InMemoryHuntingStore();
+  private readonly huntingSim = new HuntingSim(this.huntingStore);
+  private huntActive = false;
+  private huntScoped = false;
+  private huntSneaking = false;
+  private huntShotCooldown = 0;
+  private huntShotJustFired = false;
+  private readonly huntingUi = new HuntingUi({
+    onFire: () => this.fireHuntingShot(),
+    onToggleScope: () => this.toggleHuntScope(),
+    onToggleSneak: () => this.toggleHuntSneak(),
+    onAimDelta: (dx, dy) => this.walk.nudgeLook(dx, dy),
+  });
   private pendingFishSpot: { origin: FishingOrigin; targetX: number; targetZ: number; depth: number } | null = null;
   private readonly fishingUi = new FishingUi({
     getState: () => this.city.progress?.fishing,
@@ -2020,7 +2036,8 @@ export class Game {
         this.view.setWalking(true);
         // In a talk the camera comes closer
         const wide = this.camera.camera.aspect < 0.8 ? 78 : 70;
-        this.camera.setWalkPose(x, y, z, yaw, pitch, this.talkNear > 0.01 ? wide * (1 - 0.34 * this.talkNear) : undefined);
+        const fov = this.huntActive && this.huntScoped ? 24 : this.talkNear > 0.01 ? wide * (1 - 0.34 * this.talkNear) : undefined;
+        this.camera.setWalkPose(x, y, z, yaw, pitch, fov);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
       parkour: {
@@ -2045,9 +2062,14 @@ export class Game {
       onCallPitbike: () => this.callVehicle(),
       body: () => ({ parent: this.view.stage, avatar: this.ownAvatar() ?? defaultAvatarForSeed(this.myName()) }),
       gestures: true,
+      onToggleHunt: () => this.toggleHunting(),
+      onHuntFire: () => this.fireHuntingShot(),
+      onHuntScope: () => this.toggleHuntScope(),
+      onHuntSneak: () => this.toggleHuntSneak(),
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
       ended: () => {
+        this.setHunting(false);
         this.view.setWalking(false);
         this.camera.endWalk();
         document.querySelector("#toggle-walk")?.setAttribute("aria-pressed", "false");
@@ -3332,6 +3354,28 @@ export class Game {
       },
       walkEnter: () => self.enterWalkDefault(),
       walkExit: () => self.walk.exit(),
+      huntState: () => ({
+        active: self.huntActive,
+        scoped: self.huntScoped,
+        sneaking: self.huntSneaking,
+        stock: self.huntingStore.getStock(),
+        totalCaught: self.huntingStore.getTotalCaught(),
+        totalPoints: self.huntingStore.getTotalPoints(),
+        forestAnchors: self.huntingSim.forestAnchorCount,
+        animals: self.huntingSim.animals.map((a) => ({ id: a.id, kind: a.kind, x: a.x, y: a.y, z: a.z, state: a.state, yaw: a.yaw })),
+      }),
+      huntToggle: (on?: boolean) => self.setHunting(on === undefined ? !self.huntActive : on),
+      huntScope: (on?: boolean) => { if (!self.huntActive) self.setHunting(true); self.huntScoped = on === undefined ? !self.huntScoped : on; self.walk.setHuntingState({ active: self.huntActive, scoped: self.huntScoped, sneaking: self.huntSneaking }); },
+      huntSneak: (on?: boolean) => { if (!self.huntActive) self.setHunting(true); self.huntSneaking = on === undefined ? !self.huntSneaking : on; self.walk.setHuntingState({ active: self.huntActive, scoped: self.huntScoped, sneaking: self.huntSneaking }); },
+      huntFire: () => self.fireHuntingShot(),
+      huntSpawn: (kind: HuntingAnimalKind, x: number, z: number, yaw = 0) => self.huntingSim.spawnAt(self.city, kind, x, z, yaw),
+      huntTeleportForest: () => {
+        const a = self.huntingSim.nearestForestAnchor(self.walk.active ? self.walk.x : self.camera.target.x, self.walk.active ? self.walk.z : self.camera.target.z);
+        if (!a) return null;
+        if (!self.walk.active) self.enterWalkDefault();
+        self.walk.x = a.x; self.walk.z = a.z; self.walk.y = streetY(self.city, a.x, a.z) + WALK_EYE;
+        return a;
+      },
       /** Teleport the walker to the free spot nearest to a city cell (tests, screenshots). */
       walkAt: (cx: number, cy: number, yaw = 0, pitch = -0.06) => {
         const wanted = cellToWorld(self.city, cx, cy);
@@ -3724,6 +3768,7 @@ export class Game {
       far.step(dt, (x, z) => streetY(this.city, x, z) + snowVisualLiftAt(this.city, x, z));
       if (far.silent > 3) this.dropOfficer(id);
     }
+    this.stepHunting(dt);
     this.view.wallTags.update(dt, this.camera.camera.position, () => this.view.solidMeshes());
     this.lookForFinds();
     this.stepReplay(dt);
@@ -5408,6 +5453,141 @@ export class Game {
   private findsAt = 0;
   private toldSeason = "";
   /** Hidden things of the season: on foot and from every vehicle. */
+  // ------------------------------------------------------------ hunting (Jagen Phase 1)
+
+  private toggleHunting(): void {
+    if (!this.walk.active) return;
+    this.setHunting(!this.huntActive);
+  }
+
+  private setHunting(on: boolean): void {
+    this.huntActive = on;
+    if (!on) {
+      this.huntScoped = false;
+      this.huntSneaking = false;
+      this.huntingUi.hide();
+      sportGoals.end();
+    } else {
+      this.huntingUi.show();
+      sportGoals.begin("hunt", () => undefined);
+      this.walk.say("Gewehr bereit · Klick/Schuss: feuern · Q/Rechtsklick: Zielfernrohr · C: Schleichen");
+    }
+    this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
+  }
+
+  private toggleHuntScope(): void {
+    if (!this.walk.active || !this.huntActive) return;
+    this.huntScoped = !this.huntScoped;
+    playSfx("click");
+    this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
+  }
+
+  private toggleHuntSneak(): void {
+    if (!this.walk.active || !this.huntActive) return;
+    this.huntSneaking = !this.huntSneaking;
+    playSfx("click");
+    this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
+  }
+
+  private fireHuntingShot(): { hit: boolean; kind?: HuntingAnimalKind } {
+    if (!this.walk.active || !this.huntActive) return { hit: false };
+    if (this.huntShotCooldown > 0) return { hit: false };
+    this.huntShotCooldown = 0.42;
+    this.huntShotJustFired = true;
+    this.huntingUi.pulseFlash();
+    playSfx("whoosh");
+
+    const cam = this.camera.camera;
+    const origin = cam.position;
+    const dir = new THREE.Vector3();
+    cam.getWorldDirection(dir);
+    const res = this.huntingSim.fireShot(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z);
+    if (!res.hit) return { hit: false };
+
+    playSfx("land");
+    const spec = HUNTING_SPECIES_BY_KIND[res.animal.kind];
+    const { isNewSpecies, isNewRecord } = this.huntingStore.recordCatch(res.animal.kind, res.weightKg, res.sizeCm, res.points);
+    wallet.earn("ride", res.coins);
+    sportGoals.hit("catch");
+    if (this.huntSneaking) sportGoals.hit("sneak_catch");
+    if (this.huntScoped) sportGoals.hit("scope_catch");
+    if (res.distanceM >= 45) sportGoals.hit("long_shot");
+    const period = timePeriodOf(cityHourOf(this.city, devTune().hour));
+    if (period === "night" && (res.animal.kind === "boar" || res.animal.kind === "wolf")) sportGoals.hit("night_catch");
+    sportGoals.points(this.huntingStore.getTotalPoints());
+
+    const catchEntry: HuntingCatch = {
+      kind: res.animal.kind,
+      name: spec.name,
+      weightKg: res.weightKg,
+      sizeCm: res.sizeCm,
+      distanceM: res.distanceM,
+      coins: res.coins,
+      points: res.points,
+      isNewSpecies,
+      isNewRecord,
+      at: Date.now(),
+    };
+    const count = this.huntingStore.getRecord(res.animal.kind)?.count ?? 1;
+    this.huntingUi.showCatchCard(catchEntry, count);
+    return { hit: true, kind: res.animal.kind };
+  }
+
+  private stepHunting(dt: number): void {
+    if (this.huntShotCooldown > 0) this.huntShotCooldown = Math.max(0, this.huntShotCooldown - dt);
+    const inWalk = this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active;
+    const focusX = inWalk ? this.walk.x : this.camera.target.x;
+    const focusZ = inWalk ? this.walk.z : this.camera.target.z;
+    const hunterSpeed = inWalk ? this.walk.currentSpeed : 0;
+    const attack = this.huntingSim.update(
+      dt,
+      this.city,
+      focusX,
+      focusZ,
+      {
+        active: inWalk && this.huntActive,
+        x: this.walk.x,
+        y: this.walk.y,
+        z: this.walk.z,
+        speed: hunterSpeed,
+        sneaking: this.huntSneaking,
+        shotFired: this.huntShotJustFired,
+      },
+      devTune().hour,
+    );
+    this.huntShotJustFired = false;
+
+    if (attack && inWalk && this.huntActive) {
+      const lost = wallet.penalizeLocal(attack.penaltyCoins);
+      playSfx("land");
+      const msg = lost > 0
+        ? attack.name + " hat dich erwischt! -" + lost + " Taler"
+        : attack.name + " hat dich erwischt! (-" + attack.penaltyCoins + " Taler)";
+      this.huntingUi.showAlert(msg, 3400);
+    }
+
+    this.view.hunting.paint(this.huntingSim.animals, this.camera.camera.position, inWalk ? 1.0 : 1.35);
+
+    if (inWalk && this.huntActive) {
+      this.huntingUi.stepAimStick(dt, this.huntScoped);
+      const windAng = windDirAt(this.city.tick);
+      const relWindDeg = ((windAng - this.walk.yaw) * 180) / Math.PI;
+      const noiseLevel: "quiet" | "mid" | "loud" =
+        hunterSpeed <= 0.4 || this.huntSneaking ? "quiet" : hunterSpeed > 7.2 ? "loud" : "mid";
+      const period = timePeriodOf(cityHourOf(this.city, devTune().hour));
+      const chaser = this.huntingSim.animals.find((a) => a.state === "chase");
+      this.huntingUi.update({
+        windDeg: relWindDeg,
+        windPower: windAt(this.city.tick),
+        noiseLevel,
+        stockPct: this.huntingStore.getStock() * 100,
+        period,
+        scoped: this.huntScoped,
+        sneaking: this.huntSneaking,
+        chasingPredator: chaser ? HUNTING_SPECIES_BY_KIND[chaser.kind].name : null,
+      });
+    }
+  }
   private lookForFinds(): void {
     const now = performance.now();
     if (now < this.findsAt || !this.activeCityId || this.city.progress?.off) return;

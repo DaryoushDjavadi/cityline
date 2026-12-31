@@ -31,6 +31,7 @@
     "obstacle-tests": "tsx scripts/obstacle-tests.mts",
     "pier-tests": "tsx scripts/pier-tests.mts",
     "fishing-tests": "tsx scripts/fishing-tests.mts",
+    "hunting-tests": "tsx scripts/hunting-tests.mts",
     "trick-tests": "tsx scripts/trick-tests.ts",
     "shore-tests": "tsx scripts/shore-tests.ts",
     "land-ride-tests": "tsx scripts/land-ride-tests.ts",

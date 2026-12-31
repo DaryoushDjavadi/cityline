@@ -1,0 +1,645 @@
+/**
+ * Headless simulation for Cityline forest wildlife & hunting ("Jagen", Phase 1).
+ *
+ * Performance rules:
+ * - Forest spawn anchors are cached per city revision/seed; never scanned every frame.
+ * - Only simulates a small local pool of animals (<= 22) around the player or build camera.
+ * - Pure math: testable in Node without Three.js or DOM.
+ */
+
+import {
+  CELL_SIZE,
+  cellIndex,
+  cityGroundY,
+  cityTreeAt,
+  isWater,
+  windAt,
+  windDirAt,
+  worldToCell,
+  type CityState,
+} from "../../../shared/src/index.ts";
+import {
+  HUNTING_SPECIES,
+  HUNTING_SPECIES_BY_KIND,
+  type HuntingAnimalKind,
+  type HuntingSpeciesDef,
+  type HuntingStore,
+} from "./huntingStore.ts";
+
+export type AnimalAiState = "graze" | "walk" | "alert" | "flee" | "chase" | "fallen";
+
+export interface HuntingAnimal {
+  id: number;
+  kind: HuntingAnimalKind;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  state: AnimalAiState;
+  stateTimer: number;
+  /** Target world point for walking/fleeing. */
+  tx: number;
+  tz: number;
+  /** Animation phase for walking/hopping. */
+  phase: number;
+  /** 0..1.45 stylized tip-over & disappear progress (NO blood). */
+  fallProgress: number;
+  /** Individual size/weight factor (0..1). */
+  sizeRoll: number;
+  /** Cooldown before a hostile predator can strike again (seconds). */
+  attackCooldown: number;
+  /** Optional pack id for wolves/flocks. */
+  packId: number;
+}
+
+export interface HunterSenseInput {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  /** Current horizontal movement speed (m/s). */
+  speed: number;
+  sneaking: boolean;
+  /** True during the frame a shot was fired. */
+  shotFired?: boolean;
+}
+
+export interface PredatorAttackEvent {
+  animalId: number;
+  kind: HuntingAnimalKind;
+  name: string;
+  penaltyCoins: number;
+}
+
+export interface ShotHitResult {
+  hit: true;
+  animal: HuntingAnimal;
+  distanceM: number;
+  weightKg: number;
+  sizeCm: number;
+  coins: number;
+  points: number;
+}
+
+export interface ShotMissResult {
+  hit: false;
+}
+
+export type ShotResult = ShotHitResult | ShotMissResult;
+
+export interface ForestAnchor {
+  x: number;
+  z: number;
+  nearWater: boolean;
+}
+
+export interface SenseCheck {
+  heard: boolean;
+  smelled: boolean;
+  detected: boolean;
+}
+
+/** Max active animals simulated near the focus point at once. */
+export const MAX_LOCAL_ANIMALS = 22;
+/** Active simulation radius around player / build camera (metres). */
+export const SIM_RADIUS = 115;
+/** Despawn radius for distant animals (metres). */
+export const DESPAWN_RADIUS = 148;
+/** Stock lost per animal shot (overhunting empties the forest). */
+export const STOCK_LOSS_PER_KILL = 0.085;
+/** Stock regrowth rate per second when not overhunted. */
+export const STOCK_REGROWTH_PER_SEC = 0.0045;
+/** Maximum shot range (metres). */
+export const MAX_SHOT_RANGE = 125;
+
+/** Convert city tick (600 ticks = 24 h) to hour 0..24. */
+export function cityHourOf(city: CityState, overrideHour?: number | null): number {
+  if (typeof overrideHour === "number" && Number.isFinite(overrideHour)) {
+    return ((overrideHour % 24) + 24) % 24;
+  }
+  return ((((city.tick % 600) + 600) % 600) / 600) * 24;
+}
+
+/** Dusk/dawn (17-21h or 5-8h) brings extra game; night (21-5h) brings boar & wolves. */
+export function timePeriodOf(hour: number): "day" | "dusk" | "night" {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 21 || h < 5) return "night";
+  if ((h >= 17 && h < 21) || (h >= 5 && h < 8)) return "dusk";
+  return "day";
+}
+
+/** Step wildlife stock regrowth (pure, unit-testable). */
+export function stepWildlifeRegrowth(stock: number, dt: number): number {
+  if (dt <= 0) return Math.max(0, Math.min(1, stock));
+  const clamped = Math.max(0, Math.min(1, stock));
+  if (clamped >= 1) return 1;
+  const factor = clamped < 0.15 ? 0.55 : 1;
+  return Math.min(1, clamped + STOCK_REGROWTH_PER_SEC * factor * dt);
+}
+
+/**
+ * Pure sensing check: does an animal hear or smell the hunter?
+ * - Hearing depends on hunter speed and sneaking state.
+ * - Smell uses wind direction (windDirX, windDirZ) & wind power: hunter upwind carries scent.
+ */
+export function senseHunter(
+  animalX: number,
+  animalZ: number,
+  spec: HuntingSpeciesDef,
+  hunter: HunterSenseInput,
+  windDirX: number,
+  windDirZ: number,
+  windPower: number,
+): SenseCheck {
+  if (!hunter.active) return { heard: false, smelled: false, detected: false };
+  const dx = animalX - hunter.x;
+  const dz = animalZ - hunter.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.001) return { heard: true, smelled: true, detected: true };
+
+  let noiseMult = 0.28;
+  if (hunter.speed > 0.4) {
+    if (hunter.sneaking) noiseMult = 0.34;
+    else if (hunter.speed > 7.2) noiseMult = 1.75;
+    else noiseMult = 1.0;
+  }
+  const effectiveHear = spec.hearRadius * noiseMult;
+  const heard = dist <= effectiveHear || (!!hunter.shotFired && dist <= 58);
+
+  const dirToAnimalX = dx / dist;
+  const dirToAnimalZ = dz / dist;
+  const downwindDot = dirToAnimalX * windDirX + dirToAnimalZ * windDirZ;
+  const effectiveSmell = spec.smellRadius * (0.55 + 0.75 * Math.max(0, Math.min(1.5, windPower)));
+  const smelled = downwindDot > 0.35 && dist <= effectiveSmell * (0.55 + 0.45 * downwindDot);
+
+  return { heard, smelled, detected: heard || smelled };
+}
+
+/**
+ * Pure arcade ray-sphere hit test ONLY against active hunting animals.
+ * Never touches residents, cars, or buildings.
+ */
+export function evaluateHuntingShot(
+  originX: number,
+  originY: number,
+  originZ: number,
+  dirX: number,
+  dirY: number,
+  dirZ: number,
+  animals: readonly HuntingAnimal[],
+  maxRange = MAX_SHOT_RANGE,
+  aimAssistBonus = 0.22,
+): ShotResult {
+  const dirLen = Math.hypot(dirX, dirY, dirZ);
+  if (dirLen < 1e-6) return { hit: false };
+  const dx = dirX / dirLen;
+  const dy = dirY / dirLen;
+  const dz = dirZ / dirLen;
+
+  let best: HuntingAnimal | null = null;
+  let bestT = maxRange;
+
+  for (const a of animals) {
+    if (a.state === "fallen") continue;
+    const spec = HUNTING_SPECIES_BY_KIND[a.kind];
+    const cx = a.x;
+    const cy = a.y + spec.hitHeight;
+    const cz = a.z;
+    const ocx = cx - originX;
+    const ocy = cy - originY;
+    const ocz = cz - originZ;
+    const proj = ocx * dx + ocy * dy + ocz * dz;
+    if (proj < 1.0 || proj > bestT) continue;
+    const px = originX + dx * proj - cx;
+    const py = originY + dy * proj - cy;
+    const pz = originZ + dz * proj - cz;
+    const perpSq = px * px + py * py + pz * pz;
+    const r = spec.hitRadius + aimAssistBonus + Math.min(0.35, proj * 0.004);
+    if (perpSq <= r * r) {
+      bestT = proj;
+      best = a;
+    }
+  }
+
+  if (!best) return { hit: false };
+  const spec = HUNTING_SPECIES_BY_KIND[best.kind];
+  const weightKg = Number(
+    (spec.minWeightKg + (spec.maxWeightKg - spec.minWeightKg) * best.sizeRoll).toFixed(1),
+  );
+  const sizeCm = Math.round(spec.minSizeCm + (spec.maxSizeCm - spec.minSizeCm) * best.sizeRoll);
+  const distBonus = bestT >= 45 ? 1.25 : 1;
+  const points = Math.round(spec.points * (0.85 + 0.35 * best.sizeRoll) * distBonus);
+  return {
+    hit: true,
+    animal: best,
+    distanceM: Math.round(bestT),
+    weightKg,
+    sizeCm,
+    coins: spec.coins,
+    points,
+  };
+}
+
+/** Collect forest anchors once per city revision (coarse stride = 2 cells for speed). */
+export function scanForestAnchors(city: CityState): ForestAnchor[] {
+  const anchors: ForestAnchor[] = [];
+  const stride = 2;
+  for (let y = 2; y < city.height - 2; y += stride) {
+    for (let x = 2; x < city.width - 2; x += stride) {
+      const tree = cityTreeAt(city, x, y);
+      if (!tree) continue;
+      let nearWater = false;
+      for (let oy = -2; oy <= 2 && !nearWater; oy += 2) {
+        for (let ox = -2; ox <= 2 && !nearWater; ox += 2) {
+          const nx = x + ox;
+          const ny = y + oy;
+          if (nx >= 0 && nx < city.width && ny >= 0 && ny < city.height) {
+            if (isWater(city, cellIndex(city, nx, ny))) nearWater = true;
+          }
+        }
+      }
+      anchors.push({ x: tree.x, z: tree.z, nearWater });
+    }
+  }
+  return anchors;
+}
+
+export class HuntingSim {
+  readonly animals: HuntingAnimal[] = [];
+  private nextId = 1;
+  private nextPackId = 1;
+  private anchors: ForestAnchor[] = [];
+  private cachedCity: CityState | null = null;
+  private cachedRev = -1;
+  private spawnTimer = 0;
+  private rngState = 0x9e3779b9;
+
+  constructor(readonly store: HuntingStore) {}
+
+  private rand(): number {
+    let x = this.rngState;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.rngState = x >>> 0;
+    return this.rngState / 0xffffffff;
+  }
+
+  private ensureAnchors(city: CityState): void {
+    const rev = city.revision ?? 0;
+    if (this.cachedCity !== city || this.cachedRev !== rev) {
+      const isNewCity = this.cachedCity !== city;
+      this.cachedCity = city;
+      this.cachedRev = rev;
+      this.anchors = scanForestAnchors(city);
+      if (isNewCity) {
+        const key = String(city.gen?.seed ?? 1) + ":" + String(city.width) + "x" + String(city.height);
+        this.store.resetForCity(key);
+        this.animals.length = 0;
+        this.rngState = (((city.gen?.seed ?? 1) * 2654435761) >>> 0) || 0x12345678;
+      }
+    }
+  }
+
+  get forestAnchorCount(): number {
+    return this.anchors.length;
+  }
+
+  /** Find a forest anchor near (x, z), useful for quick test/playtest positioning. */
+  nearestForestAnchor(x: number, z: number): ForestAnchor | null {
+    let best: ForestAnchor | null = null;
+    let bestD = Infinity;
+    for (const a of this.anchors) {
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    return best;
+  }
+
+  private pickSpecies(period: "day" | "dusk" | "night", nearWater: boolean): HuntingSpeciesDef {
+    let total = 0;
+    const weights: number[] = [];
+    for (const s of HUNTING_SPECIES) {
+      let w = s.weight;
+      if (s.nearWater && !nearWater) w *= 0.25;
+      if (s.nearWater && nearWater) w *= 2.8;
+      if (period === "dusk") {
+        if (s.timePref === "dusk") w *= 1.85;
+      } else if (period === "night") {
+        if (s.kind === "boar" || s.kind === "wolf") w *= 3.2;
+        else if (s.kind === "duck" || s.kind === "pheasant") w *= 0.35;
+      } else {
+        if (s.kind === "wolf") w *= 0.45;
+        if (s.kind === "boar") w *= 0.7;
+      }
+      weights.push(w);
+      total += w;
+    }
+    let roll = this.rand() * total;
+    for (let i = 0; i < HUNTING_SPECIES.length; i += 1) {
+      roll -= weights[i]!;
+      if (roll <= 0) return HUNTING_SPECIES[i]!;
+    }
+    return HUNTING_SPECIES[0]!;
+  }
+
+  targetCount(period: "day" | "dusk" | "night"): number {
+    const stock = this.store.getStock();
+    if (stock <= 0.04 || this.anchors.length === 0) return 0;
+    const base = period === "dusk" ? 18 : period === "night" ? 14 : 12;
+    return Math.min(MAX_LOCAL_ANIMALS, Math.max(1, Math.round(base * stock)));
+  }
+
+  private trySpawnNear(city: CityState, focusX: number, focusZ: number, period: "day" | "dusk" | "night", minDist = 16): boolean {
+    if (this.anchors.length === 0) return false;
+    let chosen: ForestAnchor | null = null;
+    for (let tries = 0; tries < 24; tries += 1) {
+      const a = this.anchors[Math.floor(this.rand() * this.anchors.length)]!;
+      const d = Math.hypot(a.x - focusX, a.z - focusZ);
+      if (d >= minDist && d <= SIM_RADIUS - 8) {
+        chosen = a;
+        break;
+      }
+    }
+    if (!chosen) return false;
+    const spec = this.pickSpecies(period, chosen.nearWater);
+    const count =
+      spec.packMin === spec.packMax
+        ? spec.packMin
+        : spec.packMin + Math.floor(this.rand() * (spec.packMax - spec.packMin + 1));
+    const packId = count > 1 ? this.nextPackId++ : 0;
+    for (let i = 0; i < count && this.animals.length < MAX_LOCAL_ANIMALS; i += 1) {
+      const ang = this.rand() * Math.PI * 2;
+      const spread = i === 0 ? 0 : 2.2 + this.rand() * 3.8;
+      const x = chosen.x + Math.cos(ang) * spread;
+      const z = chosen.z + Math.sin(ang) * spread;
+      const cell = worldToCell(city, x, z);
+      if (!cell || isWater(city, cellIndex(city, cell.x, cell.y))) continue;
+      const y = cityGroundY(city, x, z);
+      this.animals.push({
+        id: this.nextId++,
+        kind: spec.kind,
+        x,
+        y,
+        z,
+        yaw: this.rand() * Math.PI * 2,
+        speed: 0,
+        state: "graze",
+        stateTimer: 1.5 + this.rand() * 4,
+        tx: x,
+        tz: z,
+        phase: this.rand() * Math.PI * 2,
+        fallProgress: 0,
+        sizeRoll: this.rand(),
+        attackCooldown: 0,
+        packId,
+      });
+    }
+    return true;
+  }
+
+  fireShot(
+    originX: number,
+    originY: number,
+    originZ: number,
+    dirX: number,
+    dirY: number,
+    dirZ: number,
+  ): ShotResult {
+    const result = evaluateHuntingShot(originX, originY, originZ, dirX, dirY, dirZ, this.animals);
+    if (result.hit) {
+      result.animal.state = "fallen";
+      result.animal.fallProgress = 0;
+      result.animal.speed = 0;
+      this.store.setStock(Math.max(0, this.store.getStock() - STOCK_LOSS_PER_KILL));
+    }
+    for (const a of this.animals) {
+      if (a.state === "fallen") continue;
+      if (result.hit && a.id === result.animal.id) continue;
+      const d = Math.hypot(a.x - originX, a.z - originZ);
+      if (d <= 58) {
+        const spec = HUNTING_SPECIES_BY_KIND[a.kind];
+        if (spec.hostile && d <= 26) {
+          a.state = "chase";
+          a.stateTimer = 7;
+        } else {
+          this.setFleeFrom(a, originX, originZ, 6 + this.rand() * 4);
+        }
+      }
+    }
+    return result;
+  }
+
+  private setFleeFrom(a: HuntingAnimal, fromX: number, fromZ: number, duration: number): void {
+    const dx = a.x - fromX;
+    const dz = a.z - fromZ;
+    const len = Math.hypot(dx, dz) || 1;
+    const jitter = (this.rand() - 0.5) * 0.55;
+    const baseAng = Math.atan2(dx / len, dz / len) + jitter;
+    a.state = "flee";
+    a.stateTimer = duration;
+    a.tx = a.x + Math.sin(baseAng) * 45;
+    a.tz = a.z + Math.cos(baseAng) * 45;
+  }
+
+  update(
+    dt: number,
+    city: CityState,
+    focusX: number,
+    focusZ: number,
+    hunter: HunterSenseInput,
+    overrideHour?: number | null,
+  ): PredatorAttackEvent | null {
+    const clampedDt = Math.min(0.1, Math.max(0, dt));
+    if (clampedDt <= 0) return null;
+
+    this.ensureAnchors(city);
+    this.store.setStock(stepWildlifeRegrowth(this.store.getStock(), clampedDt));
+
+    const hour = cityHourOf(city, overrideHour);
+    const period = timePeriodOf(hour);
+    const windAngle = windDirAt(city.tick);
+    const windDirX = Math.cos(windAngle);
+    const windDirZ = Math.sin(windAngle);
+    const windPower = windAt(city.tick);
+
+    for (let i = this.animals.length - 1; i >= 0; i -= 1) {
+      const a = this.animals[i]!;
+      if (a.state === "fallen") {
+        a.fallProgress += clampedDt * 1.15;
+        if (a.fallProgress >= 1.45) {
+          this.animals.splice(i, 1);
+        }
+        continue;
+      }
+      if (Math.hypot(a.x - focusX, a.z - focusZ) > DESPAWN_RADIUS) {
+        this.animals.splice(i, 1);
+      }
+    }
+
+    const target = this.targetCount(period);
+    this.spawnTimer -= clampedDt;
+    if (this.animals.length < target && this.spawnTimer <= 0) {
+      const batch = this.animals.length < Math.min(6, target) ? 3 : 1;
+      for (let b = 0; b < batch && this.animals.length < target; b += 1) {
+        this.trySpawnNear(city, focusX, focusZ, period, hunter.active ? 22 : 8);
+      }
+      this.spawnTimer = 1.2;
+    }
+
+    let attackEvent: PredatorAttackEvent | null = null;
+    const halfW = (city.width * CELL_SIZE) / 2 - CELL_SIZE * 2;
+    const halfH = (city.height * CELL_SIZE) / 2 - CELL_SIZE * 2;
+
+    for (const a of this.animals) {
+      if (a.state === "fallen") continue;
+      if (a.attackCooldown > 0) a.attackCooldown = Math.max(0, a.attackCooldown - clampedDt);
+
+      const spec = HUNTING_SPECIES_BY_KIND[a.kind];
+      a.stateTimer -= clampedDt;
+
+      if (hunter.active && a.state !== "flee" && a.state !== "chase") {
+        const sense = senseHunter(a.x, a.z, spec, hunter, windDirX, windDirZ, windPower);
+        if (sense.detected) {
+          const dist = Math.hypot(a.x - hunter.x, a.z - hunter.z);
+          if (spec.hostile && dist <= 22 && a.attackCooldown <= 0) {
+            a.state = "chase";
+            a.stateTimer = 8;
+            if (a.packId > 0) {
+              for (const mate of this.animals) {
+                if (mate.packId === a.packId && mate.state !== "fallen") {
+                  mate.state = "chase";
+                  mate.stateTimer = 8;
+                }
+              }
+            }
+          } else if (a.state === "alert" && a.stateTimer <= 0.4) {
+            this.setFleeFrom(a, hunter.x, hunter.z, 5.5 + this.rand() * 3.5);
+          } else if (dist <= spec.hearRadius * 0.65 || sense.smelled) {
+            this.setFleeFrom(a, hunter.x, hunter.z, 5.5 + this.rand() * 3.5);
+          } else {
+            a.state = "alert";
+            a.stateTimer = 0.85;
+            a.yaw = Math.atan2(hunter.x - a.x, hunter.z - a.z);
+          }
+        }
+      }
+
+      let moveSpeed = 0;
+      if (a.state === "graze") {
+        moveSpeed = 0;
+        if (a.stateTimer <= 0) {
+          a.state = "walk";
+          a.stateTimer = 3.5 + this.rand() * 5;
+          const ang = this.rand() * Math.PI * 2;
+          const r = 8 + this.rand() * 14;
+          a.tx = Math.max(-halfW, Math.min(halfW, a.x + Math.sin(ang) * r));
+          a.tz = Math.max(-halfH, Math.min(halfH, a.z + Math.cos(ang) * r));
+        }
+      } else if (a.state === "alert") {
+        moveSpeed = 0;
+        if (a.stateTimer <= 0) {
+          if (hunter.active) this.setFleeFrom(a, hunter.x, hunter.z, 5 + this.rand() * 3);
+          else {
+            a.state = "graze";
+            a.stateTimer = 2 + this.rand() * 3;
+          }
+        }
+      } else if (a.state === "walk") {
+        moveSpeed = spec.walkSpeed;
+        const d = Math.hypot(a.tx - a.x, a.tz - a.z);
+        if (d < 1.2 || a.stateTimer <= 0) {
+          a.state = "graze";
+          a.stateTimer = 2 + this.rand() * 4.5;
+          moveSpeed = 0;
+        }
+      } else if (a.state === "flee") {
+        moveSpeed = spec.fleeSpeed;
+        if (a.stateTimer <= 0 || Math.hypot(a.tx - a.x, a.tz - a.z) < 2) {
+          a.state = "graze";
+          a.stateTimer = 2 + this.rand() * 3;
+          moveSpeed = 0;
+        }
+      } else if (a.state === "chase") {
+        if (!hunter.active || a.stateTimer <= 0 || Math.hypot(hunter.x - a.x, hunter.z - a.z) > 42) {
+          a.state = "walk";
+          a.stateTimer = 3;
+          a.tx = a.x + (this.rand() - 0.5) * 16;
+          a.tz = a.z + (this.rand() - 0.5) * 16;
+        } else {
+          a.tx = hunter.x;
+          a.tz = hunter.z;
+          moveSpeed = spec.fleeSpeed * 0.92;
+          const dist = Math.hypot(hunter.x - a.x, hunter.z - a.z);
+          if (dist < 1.85 && a.attackCooldown <= 0) {
+            a.attackCooldown = 6;
+            if (!attackEvent) {
+              attackEvent = {
+                animalId: a.id,
+                kind: a.kind,
+                name: spec.name,
+                penaltyCoins: spec.penaltyCoins,
+              };
+            }
+            this.setFleeFrom(a, hunter.x, hunter.z, 3.2);
+          }
+        }
+      }
+
+      a.speed = moveSpeed;
+      if (moveSpeed > 0.05) {
+        const dx = a.tx - a.x;
+        const dz = a.tz - a.z;
+        const targetYaw = Math.atan2(dx, dz);
+        const diff = Math.atan2(Math.sin(targetYaw - a.yaw), Math.cos(targetYaw - a.yaw));
+        a.yaw += diff * Math.min(1, clampedDt * 8);
+        const nx = Math.max(-halfW, Math.min(halfW, a.x + Math.sin(a.yaw) * moveSpeed * clampedDt));
+        const nz = Math.max(-halfH, Math.min(halfH, a.z + Math.cos(a.yaw) * moveSpeed * clampedDt));
+        const cell = worldToCell(city, nx, nz);
+        if (cell && !isWater(city, cellIndex(city, cell.x, cell.y))) {
+          a.x = nx;
+          a.z = nz;
+          a.y = cityGroundY(city, nx, nz);
+        } else {
+          a.yaw += Math.PI * 0.7;
+          a.tx = a.x + Math.sin(a.yaw) * 12;
+          a.tz = a.z + Math.cos(a.yaw) * 12;
+        }
+        a.phase += clampedDt * (moveSpeed > spec.walkSpeed * 1.5 ? 12 : 6.5);
+      } else {
+        a.phase += clampedDt * 1.5;
+      }
+    }
+
+    return attackEvent;
+  }
+
+  /** Helper for tests & screenshots: spawn a specific animal at an exact world point. */
+  spawnAt(city: CityState, kind: HuntingAnimalKind, x: number, z: number, yaw = 0): HuntingAnimal {
+    const y = cityGroundY(city, x, z);
+    const animal: HuntingAnimal = {
+      id: this.nextId++,
+      kind,
+      x,
+      y,
+      z,
+      yaw,
+      speed: 0,
+      state: "graze",
+      stateTimer: 5,
+      tx: x,
+      tz: z,
+      phase: 0,
+      fallProgress: 0,
+      sizeRoll: 0.65,
+      attackCooldown: 0,
+      packId: 0,
+    };
+    this.animals.push(animal);
+    return animal;
+  }
+}

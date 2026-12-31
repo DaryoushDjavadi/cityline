@@ -52,6 +52,11 @@ export interface WalkHost {
   /** 0.203: Optional "Pitbike rufen" button in City Walk Mode. */
   onCallPitbike?: () => void;
   onCallSkateboard?: () => void;
+  /** Phase 1 Hunting ("Jagen"): toggle rifle, fire, scope, sneak inside WalkMode. */
+  onToggleHunt?: () => void;
+  onHuntFire?: () => void;
+  onHuntScope?: () => void;
+  onHuntSneak?: () => void;
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */
@@ -90,10 +95,11 @@ const WALK_ICONS = {
   eye: pic('<path d="M2.500 12c2.500-4.500 5.700-6.500 9.500-6.500s7 2 9.500 6.500c-2.500 4.500-5.700 6.500-9.500 6.500S5 16.500 2.500 12Z"/><circle cx="12" cy="12" r="3"/>'),
   close: pic('<path d="M6 6l12 12M18 6 6 18"/>'),
   can: pic('<path d="M7 10.500c0-2 1.500-3 3-3h2c1.500 0 3 1 3 3V21H7Z"/><path d="M9.500 7.500V4.500h3v3M7 14h8M17.500 4.500h.01M20.500 3h.01M20.500 6h.01"/>'),
+  hunt: pic('<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.5"/>'),
 } as const;
 /** On foot in the city: small round buttons like above the city. */
 const WALK_BAR = [
-  ["walk-skate-btn", "skate", "Skateboard", "K"], ["walk-pitbike-btn", "car", "Fahrzeuge und Bagger", "F"], ["walk-gesture-btn", "hand", "Gesten", "G"], ["walk-cam-btn", "eye", "Ansicht wechseln", "V"], ["walk-exit", "close", "Zu Fuß beenden", ""],
+  ["walk-hunt-btn", "hunt", "Jagen (Gewehr)", "J"], ["walk-skate-btn", "skate", "Skateboard", "K"], ["walk-pitbike-btn", "car", "Fahrzeuge und Bagger", "F"], ["walk-gesture-btn", "hand", "Gesten", "G"], ["walk-cam-btn", "eye", "Ansicht wechseln", "V"], ["walk-exit", "close", "Zu Fuß beenden", ""],
 ] as const;
 
 export class WalkMode {
@@ -148,6 +154,7 @@ export class WalkMode {
       ${where === "city" ? '<div class="walk-bar" role="group" aria-label="Zu Fuß"></div>' : ""}
       <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
       ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Fahrzeug rufen">Fahrzeuge</button>' : ""}
+      ${host.onToggleHunt ? '<button type="button" class="walk-hunt-btn" aria-pressed="false">Jagen</button>' : ""}
       ${host.onCallSkateboard ? '<button type="button" class="walk-skate-btn">Skateboard</button>' : ""}
       ${host.body ? '<button type="button" class="walk-cam-btn" title="Ansicht wechseln (V)"></button>' : ""}
       ${host.onOffer ? `<button type="button" class="walk-offer" hidden><kbd>E</kbd>${WALK_ICONS.can}<span></span></button>` : ""}
@@ -180,6 +187,7 @@ export class WalkMode {
     this.offerBtn = this.hud.querySelector(".walk-offer");
     this.offerBtn?.addEventListener("click", () => host.onOffer?.());
     this.hud.querySelector(".walk-pitbike-btn")?.addEventListener("click", () => host.onCallPitbike?.());
+    this.hud.querySelector(".walk-hunt-btn")?.addEventListener("click", () => host.onToggleHunt?.());
     this.hud.querySelector(".walk-skate-btn")?.addEventListener("click", () => host.onCallSkateboard?.());
     this.camBtn = this.hud.querySelector(".walk-cam-btn");
     this.camBtn?.addEventListener("click", () => this.switchView());
@@ -267,6 +275,43 @@ export class WalkMode {
   }
   get carryingBoard(): boolean {
     return this.boardCarry;
+  }
+
+  private huntOn = false;
+  private huntScoped = false;
+  private huntSneak = false;
+  private lastSpeed = 0;
+
+  /** Current horizontal movement speed (m/s) for wildlife hearing checks. */
+  get currentSpeed(): number {
+    return this.lastSpeed;
+  }
+
+  /** Sync hunting rifle / scope / sneak visual & control state. */
+  setHuntingState(state: { active: boolean; scoped: boolean; sneaking: boolean }): void {
+    this.huntOn = state.active;
+    this.huntScoped = state.active && state.scoped;
+    this.huntSneak = state.active && state.sneaking;
+    const huntBtn = this.hud.querySelector<HTMLElement>(".walk-hunt-btn");
+    if (huntBtn) {
+      huntBtn.setAttribute("aria-pressed", String(this.huntOn));
+      huntBtn.classList.toggle("active", this.huntOn);
+    }
+    const tricksEl = this.hud.querySelector<HTMLElement>(".walk-tricks");
+    if (tricksEl) tricksEl.hidden = this.huntOn;
+    const crossEl = this.hud.querySelector<HTMLElement>(".walk-cross");
+    if (crossEl) crossEl.hidden = this.huntOn;
+    if (this.body) {
+      this.body.carryRifle = this.huntOn;
+      this.body.scoped = this.huntScoped;
+      this.body.sneaking = this.huntSneak;
+    }
+  }
+
+  /** Smooth aim delta from touch aim stick (radians). */
+  nudgeLook(dYaw: number, dPitch: number): void {
+    this.yaw -= dYaw;
+    this.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, this.pitch - dPitch));
   }
   get facing(): number {
     if (this.seat) return this.seat.yaw;
@@ -418,7 +463,12 @@ export class WalkMode {
     this.body?.dispose();
     const own = this.third && this.active ? this.host.body?.() : null;
     this.body = own ? new WalkBody(own.parent, own.avatar, this.x, this.z, this.yaw) : null;
-    if (this.body) this.body.carryBoard = this.boardCarry;
+    if (this.body) {
+      this.body.carryBoard = this.boardCarry;
+      this.body.carryRifle = this.huntOn;
+      this.body.scoped = this.huntScoped;
+      this.body.sneaking = this.huntSneak;
+    }
   }
 
   private moveStick(event: PointerEvent): void {
@@ -614,6 +664,24 @@ export class WalkMode {
       else this.gesture(GESTURES[Number(event.code.slice(5)) - 1]!.id);
       return;
     }
+    if (down && event.code === "KeyJ" && this.host.onToggleHunt && !event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.host.onToggleHunt();
+      return;
+    }
+    if (down && this.huntOn && event.code === "KeyQ" && this.host.onHuntScope && !event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.host.onHuntScope();
+      return;
+    }
+    if (down && this.huntOn && (event.code === "KeyC" || event.code === "ControlLeft") && this.host.onHuntSneak && !event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.host.onHuntSneak();
+      return;
+    }
     if (down && event.code === "KeyV" && this.camBtn && !event.repeat) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -631,6 +699,11 @@ export class WalkMode {
 
   private onDown(event: PointerEvent): void {
     event.stopImmediatePropagation();
+    if (event.button === 2 && event.pointerType === "mouse" && this.huntOn) {
+      event.preventDefault();
+      this.host.onHuntScope?.();
+      return;
+    }
     if (event.button > 0 && event.pointerType === "mouse") return;
     this.looks.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.clientX, sy: event.clientY, t: performance.now(), moved: false, type: event.pointerType });
     try {
@@ -670,14 +743,19 @@ export class WalkMode {
       x = rect.left + rect.width / 2;
       y = rect.top + rect.height / 2;
     }
+    if (this.huntOn && look.type === "mouse") {
+      if (!this.locked) this.lock();
+      else this.host.onHuntFire?.();
+      return;
+    }
     const opened = this.host.pick(x, y, this.locked);
     if (opened) this.releaseLock();
     else if (look.type === "mouse" && !this.locked) this.lock();
   }
 
   private look(dx: number, dy: number, k0: number): void {
-    // 0.137: Dev-Menü "Zu-Fuß-Blick" sensitivity.
-    const k = k0 * lookSens();
+    // 0.137: Dev-Menü "Zu-Fuß-Blick" sensitivity (finer when looking through rifle scope).
+    const k = k0 * lookSens() * (this.huntScoped ? 0.42 : 1);
     this.yaw -= dx * k;
     this.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, this.pitch - dy * k));
   }
@@ -800,12 +878,13 @@ export class WalkMode {
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const hold = this.keys.has("Space") || (this.tricks?.y ?? 0) > 0.5;
+    const sneakScale = this.huntSneak ? 0.46 : 1;
     const go: ParkourInput = {
-      x: (-sin * want.z + cos * want.x) / len,
-      z: (-cos * want.z - sin * want.x) / len,
-      // On the phone the stick pushed all the way forward runs
-      run: this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.stickY < -0.93,
-      hold,
+      x: ((-sin * want.z + cos * want.x) / len) * sneakScale,
+      z: ((-cos * want.z - sin * want.x) / len) * sneakScale,
+      // On the phone the stick pushed all the way forward runs (disabled while sneaking)
+      run: !this.huntSneak && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.stickY < -0.93),
+      hold: !this.huntOn && hold,
     };
     // Long falls end in slow motion
     const slow = p.mode === "crash" && p.hard && p.time < 0.7 ? 0.4 : 1;
@@ -813,7 +892,8 @@ export class WalkMode {
     p.step(dt * slow, go);
     this.x = p.x;
     this.z = p.z;
-    const goal = p.y + host.eye;
+    this.lastSpeed = p.speed;
+    const goal = p.y + host.eye - (this.huntSneak ? 0.24 : 0);
     this.y = p.mode === "ground" && Math.abs(goal - this.y) < 1.2 ? this.y + (goal - this.y) * Math.min(1, dt * 14) : goal;
     this.tell(p, dt);
     const moving = p.mode === "ground" && p.speed > 0.4;
@@ -827,8 +907,12 @@ export class WalkMode {
     if (this.body) {
       const move = p.mode === "ground" ? null : { mode: p.mode, flip: p.flip, spin: p.spin, time: p.time, vy: p.vy, side: p.side, quick: p.quick, facing };
       this.body.update(dt * slow, this.x, this.y - host.eye, this.z, this.yaw, this.pitch, this.camBack, (x, z, y) => p.solid(x, z, y), host.groundY, move);
-      const eye = this.body.eye;
-      host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch);
+      if (this.huntScoped) {
+        host.pose(this.x, this.y, this.z, this.yaw, this.pitch);
+      } else {
+        const eye = this.body.eye;
+        host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch);
+      }
       return;
     }
     // Through the eyes: steps, breath of the run, and the whole turn of a flip
