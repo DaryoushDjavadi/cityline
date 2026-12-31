@@ -104,7 +104,7 @@ export class SkateBuilder {
       </div>`;
     document.body.append(root);
     this.root = root;
-    this.part("palette").innerHTML = (host.street ? (host.street.wake ? WAKE_STREET_KINDS : host.street.dirt ? DIRT_KINDS : STREET_KINDS) : SKATE_KINDS).map((k) => `<button type="button" class="sk-kind" data-k="${k}"><img src="${BASE_URL}karten/${k.startsWith("wake_") ? k : "skate_" + k}.webp" alt="" width="92" height="66" loading="lazy" /><b>${SKATE_SHAPES[k].name}</b><span>${euro(SKATE_SHAPES[k].cost)}</span></button>`).join("");
+    this.part("palette").innerHTML = (host.street ? (host.street.dirt ? DIRT_KINDS : [...STREET_KINDS, ...WAKE_STREET_KINDS]) : SKATE_KINDS).map((k) => `<button type="button" class="sk-kind" data-k="${k}"><img src="${BASE_URL}karten/${k.startsWith("wake_") ? k : "skate_" + k}.webp" alt="" width="92" height="66" loading="lazy" /><b>${SKATE_SHAPES[k].name}</b><span>${euro(SKATE_SHAPES[k].cost)}</span></button>`).join("");
     this.part("swatches").innerHTML = SKATE_PAINTS.map((p, i) => `<button type="button" data-c="${i}" aria-label="${p.name}" style="--c:${hex(p.hex)}"></button>`).join("");
     this.part("plans").innerHTML = SKATE_PLANS.map((p) => `<button type="button" data-p="${p.id}"><b>${p.name}</b><span>${p.blurb}</span></button>`).join("");
     root.addEventListener("click", this.onClick);

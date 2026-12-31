@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.33",
+    at: "31. Dez 2026, 23:12 Uhr",
+    title: "Einheitliche Obstacles & Custom Rail",
+    items: [
+      "Skateboard und Wakeboard teilen sich alle Obstacles inkl. Manual-Pads (S/M/L/XL) — frei an Land und schwimmend auf dem Wasser.",
+      "Custom Rail jetzt in jeder Sport-Kategorie (Skaten, Wakeboard, Skigebiet, Pitbike/BMX).",
+      "Custom Rail setzt den ersten Ankerpunkt nicht mehr automatisch — du tippst ihn selbst.",
+    ],
+  },
+  {
     version: "0.303.32",
     at: "31. Dez 2026, 22:57 Uhr",
     title: "Pier: Caveman, Zu Fuß & Wellen",

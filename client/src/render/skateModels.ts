@@ -397,14 +397,82 @@ function slabSolid(depth: number, { x0, z0, x1, z1 }: SkateBounds): Solid {
   return s;
 }
 
-/** Pieces standing free in the city, in metres of the world: every corner follows the ground below it. */
-export function streetGeometry(all: readonly SkatePiece[], ground: (x: number, z: number) => number): THREE.BufferGeometry {
+/** Floating pontoon base under any street obstacle placed on water. */
+const floatPontoonCache = new Map<SkateKind, Solid>();
+function floatPontoonSolid(kind: SkateKind): Solid {
+  const hit = floatPontoonCache.get(kind);
+  if (hit) return hit;
+  const { w, d } = SKATE_SHAPES[kind];
+  const pw = Math.max(2.0, w + 0.5);
+  const pd = Math.max(2.6, d + 0.5);
+  const apart = Math.max(0.75, pw / 2 - 0.3);
+  const parts: Part[] = [
+    // Thin support deck right at y=0 (piece rests on top)
+    box(0, -0.05, 0, pw, 0.1, pd, STYLE.plum),
+  ];
+  for (const s of [-1, 1]) {
+    parts.push(box(s * apart, -0.24, 0, 0.44, 0.34, pd, STYLE.plum));
+    for (const band of [-0.32, 0.32]) {
+      parts.push(box(s * apart, -0.24, band * pd, 0.48, 0.36, 0.38, STYLE.yellow));
+    }
+  }
+  for (const t of [-0.32, 0.32]) {
+    parts.push(box(0, -0.2, t * pd, apart * 2 + 0.12, 0.12, 0.24, STYLE.cream));
+  }
+  const s = solid();
+  addParts(s, parts);
+  floatPontoonCache.set(kind, s);
+  return s;
+}
+
+/** Pieces standing free in the city, in metres of the world: dry pieces follow the ground, wet pieces float on pontoons. */
+export function streetGeometry(all: readonly SkatePiece[], ground: (x: number, z: number) => number, isWet?: (x: number, z: number) => boolean): THREE.BufferGeometry {
   // Wakeboard obstacles are drawn with their own models (routeLayer.ts)
   const pieces = all.filter((p) => !isWakeStreet(p.k));
-  const geometry = join(pieces.map((p) => ({ s: pieceSolid(p.k), color: SKATE_PAINTS[p.c]!.hex, ...pieceTurn(p), x: p.x, y: 0.02, z: p.z })));
-  const at = geometry.getAttribute("position") as THREE.BufferAttribute;
+  const dry = isWet ? pieces.filter((p) => !isWet(p.x, p.z)) : pieces;
+  const wet = isWet ? pieces.filter((p) => isWet(p.x, p.z)) : [];
+  const dryGeo = join(dry.map((p) => ({ s: pieceSolid(p.k), color: SKATE_PAINTS[p.c]!.hex, ...pieceTurn(p), x: p.x, y: 0.02, z: p.z })));
+  const at = dryGeo.getAttribute("position") as THREE.BufferAttribute;
   for (let i = 0; i < at.count; i += 1) at.setY(i, at.getY(i) + ground(at.getX(i), at.getZ(i)));
-  return geometry;
+  if (wet.length === 0) return dryGeo;
+  const wetItems = wet.flatMap((p) => {
+    const turn = pieceTurn(p);
+    return [
+      { s: floatPontoonSolid(p.k), color: 0, ...turn, x: p.x, y: 0.26, z: p.z },
+      { s: pieceSolid(p.k), color: SKATE_PAINTS[p.c]!.hex, ...turn, x: p.x, y: 0.26, z: p.z },
+    ];
+  });
+  const wetGeo = join(wetItems);
+  if (dry.length === 0) {
+    dryGeo.dispose();
+    return wetGeo;
+  }
+  const merged = new THREE.BufferGeometry();
+  const dp = (dryGeo.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+  const wp = (wetGeo.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+  const dn = (dryGeo.getAttribute("normal") as THREE.BufferAttribute).array as Float32Array;
+  const wn = (wetGeo.getAttribute("normal") as THREE.BufferAttribute).array as Float32Array;
+  const dc = (dryGeo.getAttribute("color") as THREE.BufferAttribute).array as Float32Array;
+  const wc = (wetGeo.getAttribute("color") as THREE.BufferAttribute).array as Float32Array;
+  const di = dryGeo.getIndex()!.array;
+  const wi = wetGeo.getIndex()!.array;
+  const pos = new Float32Array(dp.length + wp.length);
+  pos.set(dp, 0); pos.set(wp, dp.length);
+  const norm = new Float32Array(dn.length + wn.length);
+  norm.set(dn, 0); norm.set(wn, dn.length);
+  const col = new Float32Array(dc.length + wc.length);
+  col.set(dc, 0); col.set(wc, dc.length);
+  const idx = new Uint32Array(di.length + wi.length);
+  idx.set(di, 0);
+  const vOff = dp.length / 3;
+  for (let i = 0; i < wi.length; i += 1) idx[di.length + i] = wi[i]! + vOff;
+  merged.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  merged.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+  merged.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  merged.setIndex(new THREE.BufferAttribute(idx, 1));
+  dryGeo.dispose();
+  wetGeo.dispose();
+  return merged;
 }
 
 /** The whole park as one shape around its middle. */

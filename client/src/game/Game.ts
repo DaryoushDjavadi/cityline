@@ -7663,7 +7663,6 @@ export class Game {
   private editCustomRail(existing: CustomRail | null, initialAnchor?: { x: number; z: number }): void {
     const list = this.city.progress?.customRails ?? [];
     if (!existing && list.length >= CUSTOM_RAILS_MAX) return this.flash("Mehr Custom Rails passen nicht in diese Stadt.");
-    const anchor = initialAnchor ?? { x: this.camera.target.x, z: this.camera.target.z };
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -7708,7 +7707,7 @@ export class Game {
       onClose: () => {
         this.view.boatRoutes.customRails.draft(this.city, null, null, -1);
       },
-    }, existing ? undefined : anchor);
+    }, existing ? undefined : initialAnchor);
   }
 
   private editRoute(picked: BoatRoute | null | undefined, kind: WakeKind | null = null): void {

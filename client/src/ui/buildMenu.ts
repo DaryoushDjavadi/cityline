@@ -1,5 +1,5 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, DIRT_KINDS, HOME_KINDS, REEF_COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_KINDS, WAKE_SHAPES } from "../../../shared/src/index.ts";
+import { BUILDINGS, COST, DIRT_KINDS, HOME_KINDS, REEF_COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_STREET_KINDS } from "../../../shared/src/index.ts";
 import { wallet } from "../game/wallet.ts";
 import type { ToolId } from "./hud.ts";
 
@@ -158,6 +158,38 @@ const service = (tool: ToolId, kind: number, label: string, needs: string[], blu
  * 4. Verkehr (Straße, Parkplatz, Spedition, Hafen, Flughafen)
  * 5. Freizeit (Park, Erlebnispark, Tourismus, Wahrzeichen, Gelände & Abriss)
  */
+const CUSTOM_RAIL_ITEM: BuildItem = {
+  tool: "wake_custom_rail",
+  label: "Custom Rail",
+  name: "Custom Rail",
+  cost: 0,
+  group: "Frei platzieren",
+  blurb: "Eigenes Traum-Rail mit Ankerpunkten, Höhen und Profilwahl (Vierkant, Rund, Schmal, Handrail, Dicke Tube, Riffeltube, Box). Auf Wasser mit Schwimmkörpern, an Land ohne.",
+  needs: ["Wasser oder freies Land"],
+};
+
+const SHARED_BOARD_OBSTACLES: readonly BuildItem[] = [
+  CUSTOM_RAIL_ITEM,
+  ...WAKE_STREET_KINDS.map((kind): BuildItem => ({
+    tool: kind as ToolId,
+    label: SKATE_SHAPES[kind].name,
+    name: SKATE_SHAPES[kind].name,
+    cost: SKATE_SHAPES[kind].cost,
+    group: "Frei platzieren",
+    blurb: SKATE_SHAPES[kind].blurb + " Frei auf Wasser und Land.",
+    needs: ["Wasser oder freies Land"],
+  })),
+  ...STREET_KINDS.map((kind): BuildItem => ({
+    tool: `skate_${kind}`,
+    label: SKATE_SHAPES[kind].name,
+    name: SKATE_SHAPES[kind].name,
+    cost: SKATE_SHAPES[kind].cost,
+    group: "In der Stadt",
+    blurb: SKATE_SHAPES[kind].blurb + " Auf Wasser schwimmend, an Land fest.",
+    needs: ["Wasser oder freies Land"],
+  })),
+];
+
 export const BUILD_MENU: BuildCategory[] = [
   {
     id: "city",
@@ -288,6 +320,7 @@ export const BUILD_MENU: BuildCategory[] = [
       service("fp_rail", ServiceKind.FunparkRail, "Rail", ["Auf der Piste drehbar (R)"], "Stahl-Rail für 50-50- und Boardslide-Grinds mit Kombo-Punkten.", "Funpark"),
       service("fp_box", ServiceKind.FunparkBox, "Funbox", ["Auf der Piste drehbar (R)"], "Breite Snowpark-Box für geschmeidige Grinds und Trick-Kombos.", "Funpark"),
       service("fp_pipe", ServiceKind.FunparkPipe, "Halfpipe", ["Auf der Piste drehbar (R)"], "Geschwungene Schnee-Pipe für gewaltige Airs und Backflips.", "Funpark"),
+      CUSTOM_RAIL_ITEM,
     ],
   },
   {
@@ -297,15 +330,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Ein ganzer Skatepark oder einzelne Rampen, Rails und Kanten überall in der Stadt.",
     items: [
       service("skatepark", ServiceKind.Skatepark, "Skatepark", ["4×4 freie Felder", "Nicht zu steil"], "Selbst mit dem Skateboard fahren und den Park Teil für Teil umbauen: Rampen, Bowl, Rails, Curbs, Treppe.", "Skatepark"),
-      ...STREET_KINDS.map((kind): BuildItem => ({
-        tool: `skate_${kind}`,
-        label: SKATE_SHAPES[kind].name,
-        name: SKATE_SHAPES[kind].name,
-        cost: SKATE_SHAPES[kind].cost,
-        group: "In der Stadt",
-        blurb: SKATE_SHAPES[kind].blurb,
-        needs: ["Straße, Parkplatz oder Wiese"],
-      })),
+      ...SHARED_BOARD_OBSTACLES,
     ],
   },
   {
@@ -313,15 +338,18 @@ export const BUILD_MENU: BuildCategory[] = [
     label: "Pitbike",
     icon: "bike",
     blurb: "Eigene Crossstrecke aus Erde: Absprünge, Tables, Steilkurven und Whoops. Auch mit dem BMX fahrbar.",
-    items: DIRT_KINDS.map((kind): BuildItem => ({
-      tool: `skate_${kind}`,
-      label: SKATE_SHAPES[kind].name,
-      name: SKATE_SHAPES[kind].name,
-      cost: SKATE_SHAPES[kind].cost,
-      group: "Crossstrecke",
-      blurb: SKATE_SHAPES[kind].blurb,
-      needs: ["Wiese, Parkplatz oder Straße"],
-    })),
+    items: [
+      CUSTOM_RAIL_ITEM,
+      ...DIRT_KINDS.map((kind): BuildItem => ({
+        tool: `skate_${kind}`,
+        label: SKATE_SHAPES[kind].name,
+        name: SKATE_SHAPES[kind].name,
+        cost: SKATE_SHAPES[kind].cost,
+        group: "Crossstrecke",
+        blurb: SKATE_SHAPES[kind].blurb,
+        needs: ["Wiese, Parkplatz oder Straße"],
+      })),
+    ],
   },
   {
     id: "wake",
@@ -330,16 +358,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Eigene Runden für das Boot. Kicker, Slider und Rails stehen frei auf dem Wasser und an Land.",
     items: [
       { tool: "wake_route", label: "Bootsstrecke", name: "Bootsstrecke", cost: 0, group: "Strecke", blurb: "Punkte aufs Wasser setzen und ziehen, das Boot fährt genau diese Runde. Mit Namen, für alle in der Stadt.", needs: ["Offenes Wasser"] },
-      { tool: "wake_custom_rail", label: "Custom Rail", name: "Custom Rail", cost: 0, group: "Frei platzieren", blurb: "Eigenes Traum-Rail mit Ankerpunkten, Höhen und Profilwahl (Vierkant, Rund, Schmal, Handrail, Dicke Tube, Riffeltube, Box). Auf Wasser mit Schwimmkörpern, an Land ohne.", needs: ["Wasser oder freies Land"] },
-      ...WAKE_KINDS.map((kind): BuildItem => ({
-        tool: `wake_${kind}`,
-        label: WAKE_SHAPES[kind].name,
-        name: WAKE_SHAPES[kind].name,
-        cost: 0,
-        group: "Frei platzieren",
-        blurb: WAKE_SHAPES[kind].blurb + " Frei auf Wasser und Land. An Land für Snowboard, Ski, Skateboard und BMX, auf dem Wasser für Wakeboard und Kite.",
-        needs: ["Wasser oder freies Land"],
-      })),
+      ...SHARED_BOARD_OBSTACLES,
     ],
   },
   {

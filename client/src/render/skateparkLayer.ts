@@ -1,6 +1,6 @@
 /** Skate parks of the city: one mesh each, built anew only when its pieces or the ground change. */
 import * as THREE from "three";
-import { cellsWith, isPierStreet, SKATE_GROW, SKATE_SHAPES, streetPieces, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, Zone, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
+import { cellsWith, isPierStreet, onWater, SKATE_GROW, SKATE_SHAPES, streetPieces, ServiceKind, skateBounds, skateSite, skateSites, skateSlope, Zone, type CityState, type SkateExt, type SkatePiece } from "../../../shared/src/index.ts";
 import { CitySkateWorld } from "../walk/skateRide.ts";
 import { SkateCrowd } from "./skateCrowd.ts";
 import { streetGround } from "./roadTiles.ts";
@@ -78,7 +78,7 @@ export class SkateparkLayer {
         this.group.add(part.mesh);
       }
       part.mesh.visible = pieces.length > 0;
-      part.mesh.geometry = pieces.length ? streetGeometry(pieces, (x, z) => streetGround(city, x, z)) : new THREE.BufferGeometry();
+      part.mesh.geometry = pieces.length ? streetGeometry(pieces, (x, z) => streetGround(city, x, z), (x, z) => onWater(city, x, z)) : new THREE.BufferGeometry();
       if (pieces.length) part.mesh.geometry.computeBoundingSphere();
     });
     return changed;
