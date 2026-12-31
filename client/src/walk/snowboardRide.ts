@@ -1210,7 +1210,7 @@ export class SnowboardRide {
     const rig = this.avatarRig;
     if (rig) standOnKit(rig, this.boardMeshGroup);
     if (this.riderGroup) this.riderGroup.position.y = -0.036 * SNOW_RIDER_SCALE;
-    loopSound('lift', 0.5, 0.4);    loopSound('lift', 0.5, 0.4);
+    loopSound('lift', 0.5, 0.4);
     this.rider?.update(dt, { mode: 'ride', boardY: this.y, lean: -this.dragLean * 0.5, roll: 0, speed: 0.5, load: this.dragStumble > 0 ? 0.7 : 0, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: 'none', grinding: false });
     const holder = this.liftChairGroup;
     if (holder && rig) {

@@ -846,6 +846,9 @@ export function tramRestaurantParts(): Part[] {
   parts.push(box(R.doorX, R.wallTop - 0.95, R.z1 + 0.35, R.doorHalf * 2 + 0.8, 0.14, 1.0, STYLE.brick));
   // Wall towards the station: doorway from the platform
   parts.push(box(R.x0 + t / 2, mid, R.z0 + 1.6, t, h, 3.2, CREAM_WALL), box(R.x0 + t / 2, mid, R.z1 - 1.4, t, h, 2.8, CREAM_WALL), box(R.x0 + t / 2, R.wallTop - 0.45, cz + 0.2, t, 0.9, d - 6, CREAM_WALL));
+  // Light wooden ceiling inside, with beams
+  parts.push(box(cx, R.wallTop - 0.04, cz, w - 0.1, 0.08, d - 0.1, 0xe4d8c4));
+  for (const z of [R.z0 + 2, cz, R.z1 - 2]) parts.push(box(cx, R.wallTop - 0.16, z, w - 0.3, 0.18, 0.2, STYLE.wood));
   // Roof with overhang and snow, chimney
   parts.push(box(cx, R.wallTop + 0.2, cz, w + 1.2, 0.4, d + 1.2, STYLE.brick), box(cx, R.wallTop + 0.5, cz, w + 0.8, 0.22, d + 0.8, SNOW));
   parts.push(box(R.x1 - 1.6, R.wallTop + 1.3, R.z0 + 1.6, 0.8, 1.6, 0.8, STYLE.stone), box(R.x1 - 1.6, R.wallTop + 2.15, R.z0 + 1.6, 1.0, 0.14, 1.0, PLUM));
