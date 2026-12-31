@@ -360,7 +360,9 @@ export class CustomRailLayer {
     let best: CustomRail | null = null;
     let bestDist = reach;
     for (const rail of city.progress?.customRails ?? []) {
-      for (const pt of rail.points) {
+      const pts = sampleCustomRail(rail);
+      const samples = pts.length >= 2 ? pts : rail.points;
+      for (const pt of samples) {
         const base = railBaseY(city, pt.x, pt.z);
         spot.set(pt.x, base.y + pt.h, pt.z).project(camera);
         if (spot.z > 1) continue;

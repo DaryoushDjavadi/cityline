@@ -1,10 +1,11 @@
 /** Boat routes on the water: their obstacles, a start buoy with the name, and the lanes while one is laid out. */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { isRoad, isWater, isWakeStreet, pieceTurn, streetPieces, ROPE_LANE, routePath, WAKE_STREET_LIFT, waterAround, worldToCell, cellIndex, inBounds, type BoatRoute, type CityState, type SkatePiece, type WakeKind } from "../../../shared/src/index.ts";
+import { isRoad, isWater, isManualPad, isWakeStreet, pieceTurn, streetPieces, ROPE_LANE, routePath, WAKE_STREET_LIFT, waterAround, worldToCell, cellIndex, inBounds, type BoatRoute, type CityState, type SkatePiece, type WakeKind } from "../../../shared/src/index.ts";
 import { streetGround } from "./roadTiles.ts";
 import { routeObstacles, WakeCourse, type WakeObstacle } from "../walk/wakeCourse.ts";
 import { CustomRailLayer } from "./customRailLayer.ts";
+import { ManualPadLayer } from "./manualPadLayer.ts";
 import { WAKE_WATER_Y } from "../walk/wakeboardBoat.ts";
 import { STYLE } from "./modelStyle.ts";
 
@@ -39,7 +40,7 @@ export function routeMiddle(points: readonly number[]): [x: number, z: number, d
 
 /** Wakeboard obstacles placed free in the city, as the riders and the map see them. */
 export function freeWakeObstacles(city: CityState, pieces: readonly SkatePiece[] = streetPieces(city)): WakeObstacle[] {
-  return pieces.filter((p) => isWakeStreet(p.k)).map((p) => {
+  return pieces.filter((p) => isWakeStreet(p.k) && !isManualPad(p.k)).map((p) => {
     const c = worldToCell(city, p.x, p.z);
     const i = c && inBounds(city, c.x, c.y) ? cellIndex(city, c.x, c.y) : -1;
     const wet = i >= 0 && isWater(city, i) && !isRoad(city, i);
@@ -58,6 +59,7 @@ export function freeWakeObstacles(city: CityState, pieces: readonly SkatePiece[]
 export class RouteLayer {
   readonly group = new THREE.Group();
   readonly customRails = new CustomRailLayer();
+  readonly pads = new ManualPadLayer();
   /** The obstacles as they float there now. */
   park: WakeCourse | null = null;
   private seen: unknown = null;
@@ -130,6 +132,10 @@ export class RouteLayer {
 
   private setPark(routes: readonly { points: number[]; pieces: number[] }[]): void {
     this.parkRoutes = routes;
+    if (this.city) {
+      if (!this.pads.group.parent) this.group.add(this.pads.group);
+      this.pads.show(this.city, this.streetDraft);
+    }
     this.park?.dispose();
     const all = [...routes.flatMap((route) => routeObstacles(route.points, route.pieces)), ...(this.city ? freeWakeObstacles(this.city, this.streetDraft ?? undefined) : [])];
     const hasCustom = Boolean(this.city?.progress?.customRails?.length);

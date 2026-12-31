@@ -134,3 +134,43 @@ export class GrindMoves {
     return { name: this.name, fresh };
   }
 }
+
+/**
+ * While grinding, the left stick turns the board on the rail and keeps turning while it is held,
+ * so a slide can go all the way round (360). Let go, the board settles on the nearest quarter turn.
+ */
+export class GrindSpin {
+  angle = 0;
+  private turns = 0;
+
+  reset(): void {
+    this.angle = 0;
+    this.turns = 0;
+  }
+
+  step(dt: number, stick: number): number {
+    const push = Math.max(0, Math.min(1, (Math.abs(stick) - 0.25) / 0.55));
+    if (push > 0) this.angle += -Math.sign(stick) * push * 5.2 * dt;
+    else {
+      const rest = Math.round(this.angle / (Math.PI / 2)) * (Math.PI / 2);
+      this.angle += (rest - this.angle) * (1 - Math.exp(-dt * 8));
+    }
+    return this.angle;
+  }
+
+  /** True once for every full turn completed on the rail. */
+  take360(): boolean {
+    const n = Math.floor(Math.abs(this.angle) / (Math.PI * 2) + 0.06);
+    if (n > this.turns) {
+      this.turns = n;
+      return true;
+    }
+    if (n < this.turns) this.turns = n;
+    return false;
+  }
+}
+
+/** Left stick wins while grinding; the old right-stick / J L turn still works if the left stick is centred. */
+export function grindStick(left: number, right: number): number {
+  return Math.abs(left) > 0.25 ? left : right;
+}

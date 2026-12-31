@@ -5,7 +5,7 @@
 import { snowUnder } from "./winterSnow.ts";
 import * as THREE from "three";
 import type { OutsideVisibility } from "./replayModels.ts";
-import { cellIndex, inBounds, isRoad, isWater, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, ServiceKind, type CityState } from "../../../shared/src/index.ts";
+import { cellIndex, inBounds, isRoad, isWater, onSlab, cityBlocked, cityGroundY, skateSites, snowVisualLiftAt, worldToCell, padUnder, ServiceKind, type CityState } from "../../../shared/src/index.ts";
 import { loopSound, playSfx, playSound, updatePitbikeAudio } from "../audio/sfx.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { CIVIL_CARS, LAND_CARS, LAND_SIZE, LandCraft } from "../render/landCraft.ts";
@@ -117,7 +117,7 @@ export class CityLandWorld implements LandWorld {
   blocked(x: number, z: number, kind: LandKind): boolean {
     const cell = this.cell(x, z);
     if (cell < 0) return true;
-    if (isWater(this.city, cell) && !isRoad(this.city, cell)) return true;
+    if (isWater(this.city, cell) && !isRoad(this.city, cell) && !(kind === "bmx" && padUnder(this.city, x, z, 0.05))) return true;
     if (kind !== "bmx" && this.city.services[cell] === ServiceKind.Skatepark) {
       // Cars and snowmobiles stay out of the park
       if (skateSites(this.city).some((site) => onSlab(site, x, z))) return true;

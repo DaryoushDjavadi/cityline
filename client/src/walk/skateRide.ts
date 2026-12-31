@@ -9,7 +9,7 @@ import * as THREE from "three";
 import type { OutsideVisibility } from "./replayModels.ts";
 import { RideMarker } from "../render/rideMarker.ts";
 import { EyeCam } from "./eyeCam.ts";
-import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
+import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, padUnder, padDeckY, onWater, isManualPad, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
 import { loopSound, playSfx } from "../audio/sfx.ts";
 import { makeWinterAvatarConfig } from "../render/skiResortLayer.ts";
 import { SKATE_SCALE } from "../render/skateRider.ts";
@@ -90,6 +90,18 @@ export class CitySkateWorld implements SkateWorld {
     this.stamp = stamp;
     this.parkLines = parks.flatMap((s) => skateLines(s.pieces).map((l) => ({ ...l, ax: l.ax + s.x, ay: l.ay + s.y, az: l.az + s.z, bx: l.bx + s.x, by: l.by + s.y, bz: l.bz + s.z })));
     this.parkLines.push(...streetLines(city, (x, z) => streetGround(city, x, z)));
+    for (const piece of streetPieces(city)) {
+      if (!isManualPad(piece.k) || !onWater(city, piece.x, piece.z)) continue;
+      const deck = padDeckY(city, piece, (px, pz) => streetGround(city, px, pz));
+      for (const line of this.parkLines) {
+        const mx = (line.ax + line.bx) / 2;
+        const mz = (line.az + line.bz) / 2;
+        if (padUnder(city, mx, mz, 0.05) === piece) {
+          line.ay = deck;
+          line.by = deck;
+        }
+      }
+    }
     this.lines = [...this.parkLines, ...this.around];
   }
 
@@ -103,6 +115,8 @@ export class CitySkateWorld implements SkateWorld {
   height(x: number, z: number): number {
     const site = this.site(x, z, 1.2);
     if (site && onSlab(site, x, z)) return siteHeight(site, x, z);
+    const pad = padUnder(this.city, x, z);
+    if (pad && onWater(this.city, pad.x, pad.z)) return padDeckY(this.city, pad, (px, pz) => streetGround(this.city, px, pz));
     const ground = Math.max(streetY(this.city, x, z) + (this.lot(x, z) ? 0.1 : 0), this.street?.topAt(x, z) ?? -Infinity);
     if (!site || site.y - ground > 0.7) return ground;
     // A low edge gets a small wedge, so nobody is stuck in front of the slab
@@ -137,6 +151,7 @@ export class CitySkateWorld implements SkateWorld {
 
   blocked(x: number, z: number): boolean {
     const site = this.site(x, z);
+    if (padUnder(this.city, x, z, 0.05)) return false;
     return !(site && onSlab(site, x, z)) && cityBlocked(this.city, x, z, 0.3);
   }
 }

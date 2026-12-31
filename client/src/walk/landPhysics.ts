@@ -3,7 +3,7 @@
  * No drawing here, so all of it can be tested. Heading as everywhere: 0 = +Z, +PI/2 = +X.
  */
 import type { SkateLine } from "../../../shared/src/skatePieces.ts";
-import { GrindMoves } from "./boardStick.ts";
+import { GrindMoves, GrindSpin, grindStick } from "./boardStick.ts";
 import { sportLevel } from "./sportLevel.ts";
 
 export type LandKind = "car" | "bmx" | "sled";
@@ -100,6 +100,7 @@ export const wrapTurn = (a: number): number => Math.atan2(Math.sin(a), Math.cos(
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
 export class LandBody {
+  readonly grindSpin = new GrindSpin();
   x = 0;
   y = 0;
   z = 0;
@@ -400,8 +401,11 @@ export class LandBody {
   private slide(dt: number, input: LandInput, world: LandWorld): void {
     const g = this.grind!;
     const tilt = this.tiltFree ? input.tilt ?? 0 : 0;
-    const side = input.side ?? 0;
-    const change = this.moves.step(dt, pegName(tilt, side));
+    const spinStick = grindStick(input.steer, input.side ?? 0);
+    this.grindSpin.step(dt, spinStick);
+    const side = Math.abs(input.steer) > 0.25 ? Math.sin(this.grindSpin.angle) * Math.sign(Math.cos(this.grindSpin.angle) || 1) * -1 : input.side ?? 0;
+    if (this.grindSpin.take360()) this.events.push({ type: "grind", name: "360 Peg Slide", change: "new" });
+    const change = this.moves.step(dt, Math.abs(Math.sin(this.grindSpin.angle)) > 0.8 && Math.abs(tilt) < 0.4 ? (g.side * this.grindSpin.angle > 0 ? "Lipslide" : "Boardslide") : pegName(tilt, side));
     if (change) {
       g.name = change.name;
       this.events.push({ type: "grind", name: change.name, change: change.fresh ? "new" : "again" });
@@ -414,13 +418,14 @@ export class LandBody {
     this.speed = g.v;
     const soft = Math.min(1, dt * 9);
     g.hub += (pick - g.hub) * soft;
-    g.twist += ((pick === 0 && Math.abs(side) > 0.45 ? -Math.sign(side) * 0.4 : 0) - g.twist) * soft;
+    const twistWant = Math.abs(input.steer) > 0.25 ? this.grindSpin.angle : pick === 0 && Math.abs(side) > 0.45 ? -Math.sign(side) * 0.4 : 0;
+    g.twist += (twistWant - g.twist) * soft;
     this.yaw = wrapTurn(this.way + g.twist);
     this.pitch += (pick * 0.55 - Math.atan(fall) + (Math.abs(g.twist) > 0.1 ? Math.sign(g.twist) * 0.14 : 0) - this.pitch) * soft;
     for (const i of [0, 1, 2] as const) g.off[i] *= Math.exp(-dt * 13);
     // Harder on one peg and the longer it lasts
     const hard = ((pick ? 0.62 : 0.3) + g.time * (pick ? 0.34 : 0.2)) / sportLevel.ease ** 2;
-    this.wobble += (this.balance * 2.6 * hard + Math.sin(g.time * 2.3 + g.len) * 0.5 * hard + input.steer * 6.5 - this.wobble * 1.6) * dt;
+    this.wobble += (this.balance * 2.6 * hard + Math.sin(g.time * 2.3 + g.len) * 0.5 * hard + (Math.abs(input.steer) > 0.25 ? 0 : input.steer) * 6.5 - this.wobble * 1.6) * dt;
     this.balance += this.wobble * dt;
     this.roll += (this.balance * 0.4 - this.roll) * Math.min(1, dt * 10);
     this.hang(g);

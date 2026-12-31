@@ -21,7 +21,7 @@ import { readSeaReport } from "../render/surfForecast.ts";
 import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
 import { surfReport } from "../ui/surfReport.ts";
 import { BASE_URL } from "../base.ts";
-import { streetY } from "../render/roadTiles.ts";
+import { streetY, streetGround } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
 import { Soundtrack, type TunePlace } from "../audio/soundtrack.ts";
@@ -183,6 +183,8 @@ import {
   ROUTES_MAX,
   freeRouteId,
   nextCustomRailId,
+  nearestPadEnd,
+  padDeckY,
   CUSTOM_RAILS_MAX,
   type CustomRail,
   pathNear,
@@ -6388,6 +6390,12 @@ export class Game {
       this.anchor = null;
       return;
     }
+    if (event.button === 0 && !dragged && !this.walk.active && this.routeTap(event)) {
+      this.cancelStroke(false);
+      this.building = false;
+      this.anchor = null;
+      return;
+    }
     if (this.tool === "inspect") {
       if (this.tryZoomToBuilding()) {
         this.pickInspect();
@@ -7179,6 +7187,13 @@ export class Game {
     this.customRailBuilder.open(existing, id, {
       canvas: this.canvas,
       pick: (x, y) => this.pickWorldPoint(x, y),
+      snapAnchor: (x, z, h) => {
+        const end = nearestPadEnd(this.city, x, z);
+        if (!end) return { x, z, h };
+        const deck = padDeckY(this.city, end.piece, (px, pz) => streetGround(this.city, px, pz));
+        const base = railBaseY(this.city, end.x, end.z).y;
+        return { x: end.x, z: end.z, h: Math.max(0.2, Math.round((deck - base) * 100) / 100) };
+      },
       screen: (points) => {
         const rect = this.canvas.getBoundingClientRect();
         this.camera.camera.updateMatrixWorld();

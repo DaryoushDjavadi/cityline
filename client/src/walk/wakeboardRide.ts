@@ -5,7 +5,7 @@
  */
 import { sportGoals } from "./sportGoals.ts";
 import { knownDesign, wearBoard } from "./boardStyles.ts";
-import { BoardStick, BoardTurn, GrindMoves, grindName } from "./boardStick.ts";
+import { BoardStick, BoardTurn, GrindMoves, GrindSpin, grindName, grindStick } from "./boardStick.ts";
 import { PadStick } from "./padStick.ts";
 import { TrickChain, chainFactor } from "./trickChain.ts";
 import { WakeCourse, planWakeCourse, routeLoop, type WakeContact, type WakeObstacle } from "./wakeCourse.ts";
@@ -225,6 +225,7 @@ export class WakeboardRide {
   private right: PadStick | null = null;
   private readonly board = new BoardStick();
   private readonly turn = new BoardTurn();
+  private readonly grindSpin = new GrindSpin();
   private readonly moves = new GrindMoves();
   /** How far the board was turned across in this jump, and how long. */
   private shifty = 0;
@@ -1423,7 +1424,17 @@ export class WakeboardRide {
     this.carveYaw = this.wipedOut || this.onDeck ? this.carveYaw * Math.exp(-clampedDt * 11) : steer * 0.34 + this.angVel * 0.25;
     // The right stick turns the board under the feet, in the air and on a box
     const free = !this.wipedOut && this.riderIsLocal() && (this.airborne || this.sliding);
-    this.turn.step(clampedDt, free ? this.boardTurn() : 0);
+    if (this.sliding && this.riderIsLocal() && !this.wipedOut) {
+      this.grindSpin.step(clampedDt, grindStick(steer, this.boardTurn()));
+      this.turn.angle = this.grindSpin.angle;
+      if (this.grindSpin.take360()) {
+        this.slidePoints += 250;
+        this.showCallout("360 SLIDE +250");
+      }
+    } else {
+      if (!this.sliding) this.grindSpin.reset();
+      this.turn.step(clampedDt, free ? this.boardTurn() : 0);
+    }
     if (this.airborne && Math.abs(this.turn.angle) > 0.9) {
       if (this.shifty <= 0.25 && this.shifty + clampedDt > 0.25) this.showCallout("SHIFTY");
       this.shifty += clampedDt;

@@ -1,6 +1,6 @@
 /** Building in the skate park: pick a piece, drag it over the slab, turn, paint. Everything is a draft until it is saved once. */
 import { BASE_URL } from "../base.ts";
-import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, overPiece, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, cleanStreetPieces, DIRT_KINDS, STREET_KINDS, WAKE_STREET_KINDS, STREET_MAX, type SkateBounds, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, overPiece, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, snapPad, cleanStreetPieces, DIRT_KINDS, STREET_KINDS, WAKE_STREET_KINDS, STREET_MAX, type SkateBounds, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { pullSpots } from "../render/skateparkLayer.ts";
 
@@ -255,7 +255,7 @@ export class SkateBuilder {
   /** The end of a rail nearby pulls, everywhere else the half metre grid counts. */
   private land(piece: SkatePiece, reach?: number): SkatePiece {
     const others = this.pieces.filter((_, i) => i !== this.chosen);
-    return (this.snap ? snapPiece(piece, others, this.bounds, reach) : null) ?? this.fit(piece);
+    return (this.snap ? snapPiece(piece, others, this.bounds, reach) ?? (this.host?.street ? snapPad(piece, others) : null) : null) ?? this.fit(piece);
   }
 
   private joined(piece: SkatePiece): boolean {
