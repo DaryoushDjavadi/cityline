@@ -6,6 +6,7 @@ import { wearBoard } from "./boardStyles.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { RideMarker } from "../render/rideMarker.ts";
 import { EyeCam, eyeRoll } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
@@ -986,6 +987,17 @@ export class SnowboardRide {
     this.vx = Math.sin(this.yaw) * this.speed;
     this.vz = Math.cos(this.yaw) * this.speed;
     this.showCallout("NEUER VERSUCH");
+  }
+
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    this.replayList.length = 0;
+    this.replayList.push(this.root);
+    return this.replayList;
+  }
+  outsideView(v: OutsideVisibility): void {
+    v.set(this.avatarRig?.userData.head as THREE.Object3D | undefined, true);
+    v.set(this.riderGroup, true);
   }
 
   get models(): THREE.Object3D[] { return [this.root]; }

@@ -13,6 +13,7 @@ import { sportGoals } from "./sportGoals.ts";
 import { wearBike } from "./boardStyles.ts";
 import { uploadUsed } from "../render/instanceUpload.ts";
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { RideMarker } from "../render/rideMarker.ts";
 import { eyeFlip, eyeRoll } from "./eyeCam.ts";
@@ -351,6 +352,17 @@ export class PitbikeRide {
     this.recorder.reset();
     this.camPos.set(x - Math.sin(yaw) * 4.4, this.y + 2.2, z - Math.cos(yaw) * 4.4);
     this.camLook.set(x + Math.sin(yaw) * 3, this.y + 1, z + Math.cos(yaw) * 3);
+  }
+
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    this.replayList.length = 0;
+    if (this.bikeRig) this.replayList.push(this.bikeRig.root);
+    return this.replayList;
+  }
+  outsideView(v: OutsideVisibility): void {
+    v.set(this.bikeRig?.root, true);
+    v.set(this.cockpitRig?.root, false);
   }
 
   get models(): THREE.Object3D[] { return [this.bikeRig?.root, this.cockpitRig?.root].filter((root): root is THREE.Group => Boolean(root)); }

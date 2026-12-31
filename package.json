@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.303.19",
+  "version": "0.303.20",
   "private": true,
   "workspaces": [
     "client",
@@ -27,6 +27,7 @@
     "start": "npm run start -w cityline-server",
     "progress-tests": "tsx scripts/progress-tests.ts",
     "ride-tests": "tsx scripts/ride-tests.ts",
+    "slowmo-tests": "tsx scripts/slowmo-tests.mts",
     "trick-tests": "tsx scripts/trick-tests.ts",
     "shore-tests": "tsx scripts/shore-tests.ts",
     "land-ride-tests": "tsx scripts/land-ride-tests.ts",

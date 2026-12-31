@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.20",
+    at: "31. Dez 2026, 08:58 Uhr",
+    title: "Kamera in der Zeitlupe",
+    items: ["Zeitlupe mit freier Kamera in allen Sportarten.", "Kamera bleibt bis „Kamera zurücksetzen“ oder C.", "Wiederholung des letzten Tricks mit freier Kamera."],
+  },
+  {
     version: "0.303.19",
     at: "31. Dez 2026, 05:10 Uhr",
     title: "Automatischer Löschzug",

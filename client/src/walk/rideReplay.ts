@@ -1,63 +1,82 @@
-/** The last twenty seconds again in slow motion, seen from beside the track, to wind back and forth. The figure is drawn like a friend's. */
-import * as THREE from "three";
+/** The last trick, or the last few seconds, again: the own rider and equipment, seen by a free camera. */
+import type * as THREE from "three";
 import type { SnowboardPosePayload } from "../../../shared/src/index.ts";
+import { ReplayModels } from "./replayModels.ts";
+import { typing } from "./slowRide.ts";
 import "../ui/mateArrows.css";
 
 export type RidePose = Omit<SnowboardPosePayload, "playerId" | "name" | "active">;
-interface Sample extends RidePose { t: number }
-interface Shot { from: number; eye: THREE.Vector3; lens: number }
+interface Sample {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  trick: string;
+  action: boolean;
+}
 
-const KEEP = 20;
-const GAP = 1 / 45;
-/** Jumps shorter than this are not worth it. */
-const AIR = 0.75;
-const LEAD = 0.9;
-const TAIL = 0.8;
-const PACE = 0.32;
-/** 0 = slow in the jumps, brisk in between. */
-const PACES = [["Automatisch", 0], ["Ganz langsam", 0.16], ["Normal", 1]] as const;
-const OFFER = 6;
+const GAP = 1 / 15;
+const CAP = 12 * 15 + 2;
+const PACES = [["Automatisch", 0], ["0,3× Zeitlupe", 0.3], ["1× Normal", 1]] as const;
 
 export interface ReplayHost {
   figure: (pose: RidePose | null) => void;
   floor: (x: number, z: number) => number;
-  /** Hides the real rider while the replay runs. */
+  /** Hides the real rider while a fallback replay runs. */
   curtain: (closed: boolean) => void;
 }
 
-const turnTo = (a: number, b: number, k: number): number => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+const action = (p: RidePose): boolean =>
+  p.airborne || p.grinding || (!!p.trick && p.trick !== "PADDELT");
 
 export class RideReplay {
-  private samples: Sample[] = [];
+  private readonly ring: Sample[] = Array.from({ length: CAP }, () => ({ t: 0, x: 0, y: 0, z: 0, yaw: 0, trick: "", action: false }));
+  private head = 0;
+  private count = 0;
   private clock = 0;
-  private airFrom = -1;
-  private jumps: { from: number; to: number }[] = [];
-  private offerUntil = -1;
-  private readonly button = document.createElement("button");
-  private clip: Sample[] | null = null;
+  private scanned = 0;
+  private playing = false;
+  private first = 0;
+  private lastIndex = 0;
+  private from = 0;
+  private until = 0;
   private at = 0;
   private bar: HTMLElement | null = null;
-  private readonly look = new THREE.Vector3();
-  private shots: Shot[] = [];
-  private shot = -1;
   private running = true;
   private pace = 0;
   private slider: HTMLInputElement | null = null;
+  private cameraStarted = false;
+  private offerUntil = -1;
+  private actionFrom = -1;
+  private readonly button = document.createElement("button");
+  readonly models = new ReplayModels(CAP);
+  /** Position of the rider in the replay. */
+  x = 0;
+  y = 0;
+  z = 0;
+  yaw = 0;
+
+  entered: (() => void) | null = null;
+  left: (() => void) | null = null;
+  camera: ((camera: THREE.PerspectiveCamera, pose: RideReplay, reset: boolean) => void) | null = null;
+  resetCamera: (() => void) | null = null;
+  slow = false;
 
   constructor(private readonly host: ReplayHost) {
     this.button.type = "button";
     this.button.id = "replay-offer";
     this.button.hidden = true;
-    this.button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 4v4.500h4.500M10.500 9v6l4.500-3Z"/></svg><span>Zeitlupe</span><kbd>B</kbd>';
-    // The boards steer with touches anywhere on the screen
+    this.button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900"/><path d="M4 4v4.500h4.500M10.500 9v6l4.500-3Z"/></svg><span>Wiederholung</span><kbd>B</kbd>';
     this.button.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       event.stopPropagation();
       this.play();
     });
     window.addEventListener("keydown", (event) => {
-      if ((event.target as HTMLElement).closest?.("input, textarea")) return;
-      if (this.clip) {
+      if (typing(event.target)) return;
+      if (this.playing) {
+        if (event.code === "KeyC") return;
         event.preventDefault();
         event.stopImmediatePropagation();
         if (event.code === "ArrowLeft" || event.code === "KeyA") this.jumpBy(-0.5);
@@ -65,83 +84,159 @@ export class RideReplay {
         else if (event.repeat) return;
         else if (event.code === "Space") this.toggle();
         else if (["KeyB", "Escape", "Enter"].includes(event.code)) this.end();
-      } else if (event.code === "KeyB" && !event.repeat) this.play();
+      } else if (event.code === "KeyB" && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) this.play();
     }, true);
     document.body.append(this.button);
   }
 
-  get active(): boolean { return this.clip !== null; }
+  get active(): boolean { return this.playing; }
 
-  /** Per frame while riding; null = no ride. */
-  record(pose: RidePose | null, dt: number): void {
-    if (this.clip) return;
+  private atIndex(i: number): number { return (this.head + i) % CAP; }
+
+  get ready(): boolean {
+    return this.count >= 3 && this.ring[this.atIndex(this.count - 1)]!.t - this.ring[this.head]!.t >= 0.5;
+  }
+
+  /** The live ride gets its own model back before it moves again. */
+  beforeUpdate(): void {
+    this.models.restore();
+  }
+
+  /** Per frame while riding; null = no ride. dt is the time of the ride itself. */
+  record(pose: RidePose | null, dt: number, roots?: readonly THREE.Object3D[]): void {
+    if (this.playing) return;
     if (!pose) {
-      if (this.samples.length > 0) this.forget();
+      if (this.count > 0 || this.models.bound) this.forget();
       return;
     }
     this.clock += dt;
-    const { samples, clock } = this;
-    const last = samples[samples.length - 1];
-    if (last && Math.hypot(pose.x - last.x, pose.y - last.y, pose.z - last.z) > 25) {
-      // Put somewhere else: the way there is no jump
+    const doing = action(pose);
+    let last = this.count ? this.ring[this.atIndex(this.count - 1)]! : null;
+    const jumped = !!last && Math.hypot(pose.x - last.x, pose.y - last.y, pose.z - last.z) > Math.max(25, Math.abs(pose.speed) * dt * 4);
+    if (jumped) {
       this.forget();
-    } else if (last && clock - last.t < GAP) {
-      if (last.airborne === pose.airborne) return;
+      last = null;
     }
-    this.samples.push({ ...pose, t: this.clock });
-    while (this.samples[0]!.t < this.clock - KEEP) this.samples.shift();
-    if (pose.airborne) {
-      if (this.airFrom < 0) this.airFrom = this.clock;
+    this.scanned += dt;
+    if (last && this.clock - last.t < GAP - 1e-6) return;
+
+    if (roots) {
+      const check = this.scanned >= 1;
+      if (check) this.scanned = 0;
+      if (this.models.bind(roots, check) && this.count > 0) {
+        this.head = 0;
+        this.count = 0;
+        this.actionFrom = -1;
+        last = null;
+      }
+    }
+    let slot: number;
+    if (this.count < CAP) {
+      slot = this.atIndex(this.count);
+      this.count += 1;
     } else {
-      if (this.airFrom >= 0 && this.clock - this.airFrom >= AIR) this.jumps.push({ from: this.airFrom, to: this.clock });
-      this.airFrom = -1;
+      slot = this.head;
+      this.head = (this.head + 1) % CAP;
     }
-    while (this.jumps[0] && this.jumps[0].from < this.samples[0]!.t) this.jumps.shift();
-    const lately = this.jumps[this.jumps.length - 1];
-    if (lately && this.offerUntil < lately.to && this.clock >= lately.to + TAIL) this.offerUntil = this.clock + OFFER;
-    const offer = this.clock < this.offerUntil;
-    if (this.button.hidden === offer) this.button.hidden = !offer;
+    const s = this.ring[slot]!;
+    s.t = this.clock;
+    s.x = pose.x; s.y = pose.y; s.z = pose.z; s.yaw = pose.yaw;
+    s.trick = pose.trick;
+    s.action = doing;
+    this.models.record(slot);
+
+    if (doing) {
+      if (this.actionFrom < 0) this.actionFrom = this.clock;
+    } else if (this.actionFrom >= 0) {
+      if (this.clock - this.actionFrom >= 0.75) this.offerUntil = this.clock + 4;
+      this.actionFrom = -1;
+    }
   }
 
-  private forget(): void {
-    this.samples = [];
-    this.jumps = [];
-    this.airFrom = -1;
+  offer(show: boolean): void {
+    const hidden = !show || !this.ready || this.playing || this.clock >= this.offerUntil;
+    if (this.button.hidden !== hidden) this.button.hidden = hidden;
+  }
+
+  forget(): void {
+    this.head = 0;
+    this.count = 0;
+    this.actionFrom = -1;
     this.offerUntil = -1;
     this.button.hidden = true;
+    this.models.clear();
   }
 
-  /** All that is kept, from the beginning. */
   play(): void {
-    const { samples } = this;
-    if (this.clip || samples.length < 20 || this.clock - samples[0]!.t < 2) return;
-    this.clip = samples.slice();
-    this.shots = this.cut(this.clip);
-    this.shot = -1;
-    this.at = this.clip[0]!.t;
+    if (this.playing || !this.ready) return;
+    const lastIndex = this.count - 1;
+    const end = this.ring[this.atIndex(lastIndex)]!.t;
+    let from = Math.max(this.ring[this.head]!.t, end - 5);
+    let until = end;
+    let title = "Letzte Sekunden";
+
+    // The latest action, including short gaps between landing and the next trick
+    let lastAction = -1;
+    for (let i = lastIndex; i >= 0; i -= 1) {
+      const s = this.ring[this.atIndex(i)]!;
+      if (end - s.t > 6) break;
+      if (s.action) { lastAction = i; break; }
+    }
+    if (lastAction >= 0) {
+      const lastT = this.ring[this.atIndex(lastAction)]!.t;
+      let start = lastT;
+      let name = "";
+      for (let i = lastAction; i >= 0; i -= 1) {
+        const s = this.ring[this.atIndex(i)]!;
+        if (start - s.t > 0.4 || lastT - s.t > 5) break;
+        if (s.action) {
+          start = s.t;
+          if (!name && s.trick && s.trick !== "PADDELT") name = s.trick;
+        }
+      }
+      if (lastT - start >= 0.2 || name) {
+        from = Math.max(this.ring[this.head]!.t, start - 1);
+        until = Math.min(end, lastT + 1.2);
+        title = name || "Letzter Trick";
+      }
+    }
+
+    this.first = 0;
+    while (this.first < lastIndex - 1 && this.ring[this.atIndex(this.first + 1)]!.t <= from) this.first += 1;
+    this.lastIndex = lastIndex;
+    while (this.lastIndex > this.first + 1 && this.ring[this.atIndex(this.lastIndex - 1)]!.t >= until) this.lastIndex -= 1;
+    this.from = from;
+    this.until = until;
+    this.at = from;
+    this.playing = true;
     this.running = true;
+    this.cameraStarted = false;
+    if (this.slow) this.pace = 1;
     this.button.hidden = true;
-    this.offerUntil = this.clock;
-    this.host.curtain(true);
+    this.offerUntil = -1;
+    this.models.begin();
+    if (!this.models.bound) this.host.curtain(true);
+    this.entered?.();
     document.body.classList.add("replaying");
+
     const bar = document.createElement("div");
     bar.id = "replay-bar";
-    const from = this.clip[0]!.t;
-    const long = this.clip[this.clip.length - 1]!.t - from;
-    bar.innerHTML = `<div class="rp-top"><span>Zeitlupe</span><button type="button" data-rp="end">Weiterfahren</button></div>
-      <div class="rp-bottom">
-        <button type="button" data-rp="run" aria-label="Pause"></button>
-        <div class="rp-track">${this.jumps.filter((jump) => jump.from >= from).map((jump) => `<i style="left:${(((jump.from - from) / long) * 100).toFixed(1)}%;width:${(((jump.to - jump.from) / long) * 100).toFixed(1)}%"></i>`).join("")}<input type="range" min="0" max="${long.toFixed(2)}" step="0.01" value="0" aria-label="Zeit"></div>
-        <output></output>
-        <button type="button" data-rp="pace"></button>
-      </div>`;
-    // The rides listen for touches anywhere
+    const long = Math.max(0.01, until - from);
+    bar.innerHTML = '<div class="rp-top"><span>Wiederholung</span><button type="button" data-rp="camera">Kamera zurücksetzen</button><button type="button" data-rp="end">Weiterfahren</button></div>' +
+      '<div class="rp-bottom">' +
+      '<button type="button" data-rp="run" aria-label="Pause"></button>' +
+      '<div class="rp-track"><input type="range" min="0" max="' + long.toFixed(2) + '" step="0.01" value="0" aria-label="Zeit"></div>' +
+      '<output></output>' +
+      '<button type="button" data-rp="pace"></button>' +
+      '</div>';
+    bar.querySelector(".rp-top span")!.textContent = "Wiederholung · " + title;
     for (const kind of ["pointerdown", "pointermove", "touchstart", "touchmove", "mousedown", "wheel", "contextmenu"]) bar.addEventListener(kind, (event) => event.stopPropagation());
     bar.addEventListener("click", (event) => {
       event.stopPropagation();
       const act = (event.target as HTMLElement).closest<HTMLElement>("[data-rp]")?.dataset.rp;
       if (act === "end") this.end();
       else if (act === "run") this.toggle();
+      else if (act === "camera") this.resetCamera?.();
       else if (act === "pace") {
         this.pace = (this.pace + 1) % PACES.length;
         this.paint();
@@ -159,17 +254,14 @@ export class RideReplay {
   }
 
   private toggle(): void {
-    const { clip } = this;
-    if (!clip) return;
+    if (!this.playing) return;
     this.running = !this.running;
-    if (this.running && this.at >= clip[clip.length - 1]!.t - 0.05) this.at = clip[0]!.t;
+    if (this.running && this.at >= this.until - 0.05) this.at = this.from;
     this.paint();
   }
 
   private jumpBy(seconds: number): void {
-    const { clip } = this;
-    if (!clip) return;
-    this.at = Math.max(clip[0]!.t, Math.min(clip[clip.length - 1]!.t, this.at + seconds));
+    if (this.playing) this.at = Math.max(this.from, Math.min(this.until, this.at + seconds));
   }
 
   private paint(): void {
@@ -181,112 +273,64 @@ export class RideReplay {
     bar.querySelector('[data-rp="pace"]')!.textContent = PACES[this.pace]![0];
   }
 
-  /** Cuts it into shots of a few seconds, each from its own spot beside the track; a jump stays in one piece. */
-  private cut(clip: readonly Sample[]): Shot[] {
-    const shots: Shot[] = [];
-    let start = 0;
-    let way = 0;
-    for (let i = 1; i < clip.length; i += 1) {
-      const a = clip[i - 1]!;
-      const b = clip[i]!;
-      way += Math.hypot(b.x - a.x, b.z - a.z);
-      const lasted = b.t - clip[start]!.t;
-      const soon = this.jumps.some((jump) => b.t >= jump.from - LEAD && a.t < jump.from - LEAD);
-      const inside = b.airborne || this.jumps.some((jump) => b.t > jump.from - LEAD && b.t < jump.to + TAIL);
-      if (i < clip.length - 1 && !(soon && lasted > 0.8) && (inside || (lasted < 3.4 && way < 34))) continue;
-      const part = clip.slice(start, i + 1);
-      if (part.length > 1) shots.push(this.place(part));
-      start = i;
-      way = 0;
-    }
-    return shots;
-  }
-
-  /** A little ahead of the middle, on the side with the freer view. */
-  private place(clip: readonly Sample[]): Shot {
-    const a = clip[0]!;
-    const b = clip[clip.length - 1]!;
-    const middle = clip[clip.length >> 1]!;
-    const high = clip.reduce((most, sample) => (sample.y > most.y ? sample : most));
-    const top = clip.some((sample) => sample.airborne) ? high : middle;
-    const long = Math.hypot(b.x - a.x, b.z - a.z);
-    const yaw = long > 1 ? Math.atan2(b.x - a.x, b.z - a.z) : a.yaw;
-    const away = Math.min(15, 5 + long * 0.32);
-    let best = -Infinity;
-    const eye = new THREE.Vector3();
-    for (const side of [1, -1]) {
-      const x = top.x + Math.sin(yaw) * long * 0.16 + Math.cos(yaw) * side * away;
-      const z = top.z + Math.cos(yaw) * long * 0.16 - Math.sin(yaw) * side * away;
-      const y = Math.max(this.host.floor(x, z) + 2.5, Math.min(a.y, b.y) + 1.5);
-      let free = -Math.abs(y - top.y) * 0.05;
-      for (const spot of [a, top, b]) for (let k = 1; k < 9; k += 1) {
-        const t = k / 9;
-        if (this.host.floor(x + (spot.x - x) * t, z + (spot.z - z) * t) < y + (spot.y + 0.8 - y) * t) free += spot === top ? 1 : 0.5;
-      }
-      if (free > best) {
-        best = free;
-        eye.set(x, y, z);
-      }
-    }
-    return { from: a.t, eye, lens: away > 11 ? 38 : 44 };
-  }
-
   /** After the ride has set its own camera. */
   step(dt: number, camera: THREE.PerspectiveCamera): void {
-    const { clip } = this;
-    if (!clip) return;
-    const end = clip[clip.length - 1]!.t;
-    const from = clip[0]!.t;
+    if (!this.playing) return;
+    let lo = this.first + 1;
+    let hi = this.lastIndex;
+    const find = (): void => {
+      lo = this.first + 1;
+      hi = this.lastIndex;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.ring[this.atIndex(mid)]!.t < this.at) lo = mid + 1; else hi = mid;
+      }
+    };
     if (this.running) {
-      const jump = this.jumps.some((one) => this.at > one.from - 0.35 && this.at < one.to + 0.3);
-      this.at += dt * (PACES[this.pace]![1] || (jump ? PACE : 0.9));
-      if (this.at >= end) {
-        // Stays on the last picture, so one can wind back
-        this.at = end;
+      find();
+      const current = this.ring[this.atIndex(lo)]!;
+      this.at += dt * (PACES[this.pace]![1] || (current.action ? 0.4 : 0.9));
+      if (this.at >= this.until) {
+        this.at = this.until;
         this.running = false;
         this.paint();
       }
     }
-    let lo = 1;
-    let hi = clip.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (clip[mid]!.t < this.at) lo = mid + 1; else hi = mid;
-    }
-    const a = clip[lo - 1]!;
-    const b = clip[lo]!;
+    find();
+    const ia = this.atIndex(lo - 1);
+    const ib = this.atIndex(lo);
+    const a = this.ring[ia]!;
+    const b = this.ring[ib]!;
     const k = Math.min(1, Math.max(0, (this.at - a.t) / Math.max(1e-4, b.t - a.t)));
-    const pose: RidePose = {
-      ...(k < 0.5 ? a : b),
-      x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k,
-      yaw: turnTo(a.yaw, b.yaw, k), pitch: turnTo(a.pitch, b.pitch, k), roll: turnTo(a.roll, b.roll, k),
-    };
-    this.host.figure(pose);
-    let which = this.shots.length - 1;
-    while (which > 0 && this.shots[which]!.from > this.at) which -= 1;
-    const shot = this.shots[which]!;
-    this.look.lerp(new THREE.Vector3(pose.x, pose.y + 0.9, pose.z), which !== this.shot ? 1 : 1 - Math.exp(-dt * 7));
-    this.shot = which;
-    camera.position.copy(shot.eye);
-    camera.up.set(0, 1, 0);
-    camera.lookAt(this.look);
-    camera.fov = camera.aspect < 0.8 ? shot.lens + 16 : shot.lens;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-    if (this.slider && this.running) this.slider.value = (this.at - from).toFixed(2);
-    const text = `−${(end - this.at).toFixed(1).replace(".", ",")} s`;
+    this.x = a.x + (b.x - a.x) * k;
+    this.y = a.y + (b.y - a.y) * k;
+    this.z = a.z + (b.z - a.z) * k;
+    this.yaw = a.yaw + Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)) * k;
+    if (this.models.bound) this.models.show(ia, ib, k);
+    else {
+      const s = k < 0.5 ? a : b;
+      this.host.figure({ x: this.x, y: this.y, z: this.z, yaw: this.yaw, pitch: 0, roll: 0, speed: 0, trick: s.trick, grinding: false, airborne: s.action, lookSeed: 1 });
+    }
+    this.camera?.(camera, this, !this.cameraStarted);
+    this.cameraStarted = true;
+    if (this.slider && this.running) this.slider.value = (this.at - this.from).toFixed(2);
+    const text = "−" + (this.until - this.at).toFixed(1).replace(".", ",") + " s";
     const out = this.bar?.querySelector("output");
     if (out && out.textContent !== text) out.textContent = text;
   }
 
   end(): void {
-    if (!this.clip) return;
-    this.clip = null;
+    if (!this.playing) return;
+    this.playing = false;
     this.bar?.remove();
     this.bar = null;
     this.slider = null;
     document.body.classList.remove("replaying");
-    this.host.figure(null);
-    this.host.curtain(false);
+    this.models.restore();
+    if (!this.models.bound) {
+      this.host.figure(null);
+      this.host.curtain(false);
+    }
+    this.left?.();
   }
 }

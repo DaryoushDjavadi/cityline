@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.20", shot: "zeitlupe-kamera", title: "Kamera in der Zeitlupe", text: "In der Zeitlupe und in der Wiederholung drehst und zoomst du die Kamera frei. Danach bleibt sie, bis du sie zurücksetzt." },
   { version: "0.303.18", shot: "sommer-schnee", title: "Schnee nach Jahreszeit und Höhe", text: "Im Sommer werden die Täler grün, hoch oben bleiben Gletscher verschneit. Lift- und Pisten-Menü zeigen, wie viel Schnee vor Ort liegt." },
   { version: "0.303.18", shot: "schneekanone-radius", title: "Radius der Schneekanonen", text: "Tippe eine Schneekanone an, um zu sehen, welche Fläche sie beschneit." },
   { version: "0.303.17", shot: "piste-funpark", title: "Funpark auf deiner Piste", text: "Würfle im Pisten-Menü Rails, Kicker und Boxen entlang der Piste. Würfle neu oder entferne den Funpark wieder." },

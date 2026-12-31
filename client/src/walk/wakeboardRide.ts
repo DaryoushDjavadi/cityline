@@ -15,6 +15,7 @@ import { RideCam } from "./rideCam.ts";
 import { buildBoardModel } from "../render/boardModel.ts";
 import { restBoard } from "./snowTerrain.ts";
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { isKicker, WAKE_SHAPES, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
@@ -337,6 +338,17 @@ export class WakeboardRide {
   get active(): boolean {
     return this.host !== null;
   }
+
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    const out = this.replayList;
+    out.length = 0;
+    if (this.riderRig) out.push(this.riderRig.root);
+    if (this.boatRig) out.push(this.boatRig.root);
+    for (let i = 0; i < this.ropeSegments.length; i += 1) out.push(this.ropeSegments[i]!);
+    return out;
+  }
+  outsideView(v: OutsideVisibility): void { v.set(this.riderRig?.avatar, true); }
 
   get state(): WakeboardPublicState {
     const b = this.boatController?.state;

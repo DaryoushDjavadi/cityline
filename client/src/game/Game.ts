@@ -46,6 +46,8 @@ import { FestCard } from "../ui/festCard.ts";
 import { MiniMap } from "../ui/miniMap.ts";
 import { MateArrows, type ArrowMate } from "../ui/mateArrows.ts";
 import { RideReplay, type RidePose } from "../walk/rideReplay.ts";
+import { SlowRide } from "../walk/slowRide.ts";
+import { OutsideVisibility } from "../walk/replayModels.ts";
 import { GHOST_ID, REPLAY_ID } from "../render/peerFigures.ts";
 import { cleanDiveMessage } from "../../../shared/src/diveCoop.ts";
 import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts";
@@ -1174,6 +1176,11 @@ export class Game {
   });
   /** Models of the ride that hide during a replay, and what they were before. */
   private readonly curtained = new Map<THREE.Object3D, boolean>();
+  private readonly slowRide = new SlowRide();
+  private readonly outsideVisibility = new OutsideVisibility();
+  private slowWired = false;
+  private replayCameraReset = false;
+  private readonly wakePose: RidePose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, trick: "", grinding: false, airborne: false, lookSeed: 1, gear: "surf" };
   private readonly replay = new RideReplay({
     figure: (pose) => {
       if (!pose) return this.view.removePeerFigure(REPLAY_ID);
@@ -3257,14 +3264,17 @@ export class Game {
     this.giveStation(time);
     this.plane.update(dt, this.city);
     this.races.step(dt);
+    // Restore what the replay showed, so every ride moves on from its live state
+    this.replay.beforeUpdate();
+    this.outsideVisibility.restore();
     // Before the start of a race everything stands still
-    const ride = this.races.frozen || this.replay.active ? 0.0004 : dt;
+    const ride = this.races.frozen || this.replay.active ? 0.0004 : dt * this.slowRide.factor;
     if (this.wakeWatch.active) this.wakeWatch.step(dt);
     if (this.wakeboardRide.active) {
-      this.wakeboardRide.step(dt);
+      this.wakeboardRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
     if (this.surfRide.active) {
-      this.surfRide.step(dt);
+      this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
     if (this.waterRide.active) this.waterRide.step(ride);
     setWaveDebugSurfMode(this.surfRide.active || this.waterRide.active);
@@ -3315,6 +3325,17 @@ export class Game {
     this.view.wallTags.update(dt, this.camera.camera.position, () => this.view.solidMeshes());
     this.lookForFinds();
     this.stepReplay(dt);
+    const livePose = this.sportPose();
+    const liveRide = this.sportRide();
+    this.slowRide.blocked = !this.playing || this.photo.active || this.mateCam.active;
+    this.slowRide.setRiding(livePose !== null, liveRide, this.replay.ready);
+    this.replay.slow = this.slowRide.slow;
+    this.replay.offer(livePose !== null && !this.slowRide.blocked && !this.slowRide.custom);
+    if (livePose && !this.replay.active) {
+      this.slowRide.track(livePose.x, livePose.y, livePose.z);
+      this.slowRide.apply(this.camera.camera, livePose.x, livePose.y, livePose.z);
+    }
+    if (liveRide && !this.replay.active && !this.slowRide.custom) this.outsideVisibility.restore();
     const e = this.camera.camera.matrixWorld.elements;
     if (Math.abs(e[8]!) + Math.abs(e[10]!) > 0.01) this.hud.setCompass(Math.atan2(e[8]!, e[10]!));
     // Leute und Autos sollen merken, wer da unterwegs ist
@@ -3384,7 +3405,7 @@ export class Game {
     figures.ownId = this.playerId ?? "";
     figures.ownRide = this.landRide.craft ? { craft: this.landRide.craft, speed: this.landRide.body.speed } : null;
     if (figures.ownRide && this.mode === "multi") this.landRide.guests = figures.guestCount(figures.ownId) + figures.towed(figures.ownId);
-    this.view.update(simDt, this.camera.target);
+    this.view.update(simDt * this.slowRide.factor, this.camera.target);
     if (this.landGuest.active) this.landGuest.step(dt, figures.seat, figures.groundAt);
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
@@ -3417,6 +3438,10 @@ export class Game {
     // Behind the loading screen a few frames are enough to warm up the shaders; the rest of the time loads the game
     // Nothing of the town is to be seen behind the drawing table either
     const every = this.painter.isOpen ? 30 : splashCovers() ? 12 : voyageHolding() ? 3 : 1;
+    if (this.slowRide.custom && !this.replay.active && !this.slowRide.blocked) {
+      const heldPose = this.sportPose();
+      if (heldPose) this.slowRide.apply(this.camera.camera, heldPose.x, heldPose.y, heldPose.z);
+    }
     if (every === 1 || this.voyageTick++ % every === 0) this.view.render(this.camera.camera);
     voyageFrame();
     this.tickDemoBuddy(time);
@@ -6453,18 +6478,78 @@ export class Game {
     return null;
   }
 
+  private sportRide(): SurfRide | WakeboardRide | SkateRide | SnowboardRide | PitbikeRide | LandRide | WaterRide | null {
+    if (this.races.riding) return null;
+    if (this.surfRide.active) return this.surfRide;
+    if (this.wakeboardRide.active) return this.wakeboardRide;
+    if (this.skateRide.active) return this.skateRide;
+    if (this.snowboardRide.active) return this.snowboardRide;
+    if (this.pitbikeRide.active) return this.pitbikeRide;
+    if (this.waterRide.active) return this.waterRide;
+    if (this.landRide.active) return this.landRide;
+    return null;
+  }
+
+  private sportPose(): RidePose | null {
+    if (this.races.riding) return null;
+    if (this.surfRide.active) return this.surfRide.pose;
+    if (this.wakeboardRide.active) {
+      const st = this.wakeboardRide.state;
+      const p = this.wakePose;
+      p.x = st.riderX; p.y = st.riderY; p.z = st.riderZ;
+      p.speed = st.boatSpeedKmh / 3.6;
+      p.airborne = st.airborne;
+      p.trick = st.airborne || st.wipedOut ? (st.wipedOut ? "STURZ" : st.lastTrick || "Sprung") : "";
+      return p;
+    }
+    return this.ridePose();
+  }
+
+  private recordedSport: unknown = null;
+
+  private wireSlowRide(): void {
+    if (this.slowWired) return;
+    this.slowWired = true;
+    const slow = this.slowRide;
+    const replay = this.replay;
+    slow.replaying = () => replay.active;
+    slow.onReplay = () => replay.play();
+    slow.resetReplay = () => { this.replayCameraReset = true; };
+    slow.floor = (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y + Math.max(0, this.view.surfWaves.swellAt(x, z), this.view.surfWaves.liftAt(x, z)));
+    replay.entered = () => {
+      slow.rememberNormal(this.camera.camera);
+      this.replayCameraReset = true;
+    };
+    replay.resetCamera = () => { this.replayCameraReset = true; };
+    replay.camera = (camera, shown, _reset) => {
+      if (this.replayCameraReset) {
+        this.replayCameraReset = false;
+        slow.startReplay(camera, shown.x, shown.y, shown.z, shown.yaw, ["kite", "sail", "car"].includes(this.sportPose()?.gear ?? ""));
+      }
+      slow.apply(camera, shown.x, shown.y, shown.z);
+    };
+    replay.left = () => {
+      if (this.sportPose() && this.recordedSport === this.sportRide()) slow.hold(this.camera.camera);
+      else slow.resetCamera();
+    };
+  }
+
   private stepReplay(dt: number): void {
-    const pose = this.ridePose();
+    this.wireSlowRide();
+    const ride = this.sportRide();
+    const pose = this.sportPose();
+    if (ride !== this.recordedSport) {
+      if (this.replay.active) this.replay.end();
+      this.replay.forget();
+      this.recordedSport = ride;
+    }
     if (!pose && this.replay.active) this.replay.end();
-    this.replay.record(pose, dt);
+
+    // Record the rider as seen from outside, also when the player rides in first person
+    ride?.outsideView(this.outsideVisibility);
+    if (!this.replay.active) this.replay.record(pose, dt * this.slowRide.factor, ride?.replayModels);
     if (!this.replay.active) return;
     this.replay.step(dt, this.camera.camera);
-    if (!this.replay.active) return;
-    const ride = this.skateRide.active ? this.skateRide : this.snowboardRide.active ? this.snowboardRide : this.pitbikeRide.active ? this.pitbikeRide : this.landRide.active ? this.landRide : this.waterRide;
-    for (const model of ride.models) {
-      if (!this.curtained.has(model)) this.curtained.set(model, model.visible);
-      model.visible = false;
-    }
   }
 
   /** While riding or walking: where the friends are that cannot be seen. */

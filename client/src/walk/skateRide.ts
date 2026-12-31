@@ -6,6 +6,7 @@ import { streetGround, streetY } from "../render/roadTiles.ts";
 import { sportGoals } from "./sportGoals.ts";
 import { wearBoard } from "./boardStyles.ts";
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { RideMarker } from "../render/rideMarker.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { cellIndex, cityBlocked, inBounds, isRoad, onSlab, ServiceKind, siteHeight, skateLines, slabGap, skateSites, streetLines, streetPieces, streetTop, worldToCell, type CityState, type SkateLine, type SkatePiece, type SkateSite, type SnowboardPosePayload } from "../../../shared/src/index.ts";
@@ -430,6 +431,14 @@ export class SkateRide {
     playSfx("toggle");
     this.say("Marker gesetzt", "good");
   }
+
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    this.replayList.length = 0;
+    if (this.figure) this.replayList.push(this.figure.root);
+    return this.replayList;
+  }
+  outsideView(v: OutsideVisibility): void { v.set(this.figure?.figure, true); }
 
   get models(): THREE.Object3D[] { return this.figure ? [this.figure.root] : []; }
 

@@ -3,6 +3,7 @@
  * waterPhysics.ts moves the body, waterCraft.ts draws it; here are input, camera, spray and the display.
  */
 import * as THREE from "three";
+import type { OutsideVisibility } from "./replayModels.ts";
 import { cellIndex, inBounds, isWater, worldToCell, type CityState } from "../../../shared/src/index.ts";
 import { loopSound, playSfx, playSound, updateSurfAudio } from "../audio/sfx.ts";
 import { rockAt } from "../render/coastPlan.ts";
@@ -512,6 +513,14 @@ export class WaterRide {
     playSfx("toggle");
     this.say("Marker gesetzt", "good");
   }
+
+  private readonly replayList: THREE.Object3D[] = [];
+  get replayModels(): THREE.Object3D[] {
+    this.replayList.length = 0;
+    if (this.craft) this.replayList.push(this.craft.root);
+    return this.replayList;
+  }
+  outsideView(v: OutsideVisibility): void { v.set(this.craft?.rider, true); }
 
   get models(): THREE.Object3D[] { return this.craft ? [this.craft.root] : []; }
 
