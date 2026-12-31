@@ -1,4 +1,4 @@
-import { seasonOf } from "./season.ts";
+import { seasonOf, snowSeasonOf } from "./season.ts";
 import { cellsWith } from "./cells.ts";
 import { cellIndex, CELL_SIZE, COST, cellCoords, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { climateAt, type WeatherKind } from "./climate.ts";
@@ -164,10 +164,24 @@ export function snowCannonBoostMetersAt(city: CityState, worldX: number, worldZ:
  * 1) Natural snow: 0 m well below snowLineOf, rising smoothly to ~1.8-2.3 m on high alpine peaks.
  * 2) Artificial snow: active SnowCannons add up to +1.45-1.75 m across their spray cone, even in the valley!
  */
+/** How much natural snow below the snowline survives this season (summer melts it). */
+export function seasonSnowKeep(city: CityState): number {
+  const id = snowSeasonOf(city);
+  if (id === "summer") return 0;
+  if (id === "spring") return 0.45;
+  if (id === "autumn") return 0.7;
+  return 1;
+}
+
+/** Glacier starts this far above the snowline: snow stays there all year. */
+export const GLACIER_ABOVE_SNOWLINE = 14;
+
 export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: number, worldY?: number, sprays?: readonly SnowCannonSpray[]): number {
   const y = worldY ?? sampleLiveTerrainHeight(city, worldX, worldZ);
   const baseFactor = citySnowDepth(city) / 100;
   const line = snowLineOf(city.gen);
+  const keep = seasonSnowKeep(city);
+  const glacier = line + GLACIER_ABOVE_SNOWLINE;
 
   let naturalMeters = 0;
   if (y > line - 0.5 && baseFactor > 0.04) {
@@ -176,9 +190,24 @@ export function localSnowDepthMeters(city: CityState, worldX: number, worldZ: nu
     const curved = Math.pow(elevT, 0.82);
     naturalMeters = curved * (0.65 + 1.65 * baseFactor);
   }
+  // Below the snowline the season decides how much natural snow is left.
+  if (y < line) naturalMeters *= keep;
+  else if (keep === 0 && y < glacier) naturalMeters *= 0.45;
+  if (y >= glacier) {
+    const high = Math.min(1.6, 0.32 + ((y - glacier) / 18) * 1.25);
+    naturalMeters = Math.max(naturalMeters, high);
+  }
 
-  const cannonMeters = snowCannonBoostMetersAt(city, worldX, worldZ, sprays);
-  return Math.max(0, Math.min(2.5, naturalMeters + cannonMeters + piledSnowAt(city, worldX, worldZ)));
+  let piled = piledSnowAt(city, worldX, worldZ);
+  if (y < line) piled *= keep;
+  else if (keep === 0 && y < glacier) piled *= 0.55;
+
+  let cannonMeters = snowCannonBoostMetersAt(city, worldX, worldZ, sprays);
+  // In summer, below the snowline, even running cannons keep only a little.
+  if (keep === 0 && y < line) cannonMeters = Math.min(0.16, cannonMeters * 0.18);
+  if (cannonMeters > 0.02 && y < line && keep === 0) piled = Math.max(piled, Math.min(0.12, cannonMeters));
+
+  return Math.max(0, Math.min(2.5, naturalMeters + cannonMeters + piled));
 }
 
 /** Snow piled up for a run at this place, in metres. */

@@ -67,6 +67,13 @@ export function seasonAt(tick: number, plan?: SeasonPlan): SeasonNow {
 
 export const seasonOf = (city: { tick: number; progress?: { season?: SeasonPlan } }): SeasonNow => seasonAt(city.tick, city.progress?.season);
 
+/** Dev menu season on the screen; not saved. Keeps rendered snow and menu values the same. */
+let snowSeasonView: (() => SeasonId | null) | null = null;
+export function setSnowSeasonView(view: (() => SeasonId | null) | null): void {
+  snowSeasonView = view;
+}
+export const snowSeasonOf = (city: { tick: number; progress?: { season?: SeasonPlan } }): SeasonId => snowSeasonView?.() ?? seasonOf(city).id;
+
 /** Snow stays away from the tropics and the desert. */
 export const snowyBiome = (biome: BiomeId | undefined): boolean => biome !== "tropical" && biome !== "arid";
 

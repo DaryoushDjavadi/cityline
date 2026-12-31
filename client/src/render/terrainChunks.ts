@@ -21,6 +21,10 @@ import {
   localSnowDepthAt,
   sampleLiveTerrainHeight,
   snowLineOf,
+  SNOW_CANNON_RADIUS_WORLD,
+  cellToWorld,
+  cellCoords,
+  snowSeasonOf,
   snowVisualLiftAt,
   subVertexDelta,
   subVertexSnow,
@@ -289,7 +293,7 @@ export class TerrainChunkManager {
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
     this.snapshotDeltas(city);
     this.lastCannons = activeSnowCannonSignature(city);
-    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 5)) + ":" + this.lastCannons;
+    this.lastSnowSignature = String(Math.round(citySnowDepth(city) / 5)) + ":" + this.lastCannons + ":" + snowSeasonOf(city);
     this.snowQueue.clear();
     this.groundQueue.clear();
     const { chunksX, chunksY } = chunkGridSize(city);
@@ -383,7 +387,7 @@ export class TerrainChunkManager {
   syncDeltas(city: CityState): void {
     const rev = city.terrainDeltas?.rev ?? 0;
     const cannons = activeSnowCannonSignature(city);
-    const snowSig = String(Math.round(citySnowDepth(city) / 5)) + ":" + cannons;
+    const snowSig = String(Math.round(citySnowDepth(city) / 5)) + ":" + cannons + ":" + snowSeasonOf(city);
     if (rev === this.lastDeltaRev && snowSig === this.lastSnowSignature) return;
     if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
       this.rebuildAll(city);
@@ -411,11 +415,38 @@ export class TerrainChunkManager {
    * The snow cover changed: only ground up at the snow line looks different (everything when a snow cannon was switched).
    * Repainting the whole island at once froze the picture every few seconds while it snowed.
    */
-  private queueSnow(city: CityState, everything: boolean): void {
+  private queueSnow(city: CityState, cannonsChanged: boolean): void {
     const from = snowLineOf(city.gen) - 1.5;
+    const { chunksX, chunksY } = chunkGridSize(city);
+    const size = TERRAIN_CHUNK_TILES * CELL_SIZE;
+    const selected = new Set<number>();
+    const mark = (x: number, z: number, r: number): void => {
+      const cx0 = Math.max(0, Math.floor((x - r + (city.width * CELL_SIZE) / 2) / size));
+      const cx1 = Math.min(chunksX - 1, Math.floor((x + r + (city.width * CELL_SIZE) / 2) / size));
+      const cy0 = Math.max(0, Math.floor((z - r + (city.height * CELL_SIZE) / 2) / size));
+      const cy1 = Math.min(chunksY - 1, Math.floor((z + r + (city.height * CELL_SIZE) / 2) / size));
+      for (let cy = cy0; cy <= cy1; cy += 1) for (let cx = cx0; cx <= cx1; cx += 1) selected.add(cy * chunksX + cx);
+    };
+    // Piled snow and cannon snow can lie below the natural snow line.
+    const cols = city.width * TERRAIN_SUB_DIV + 1;
+    for (const key in city.terrainDeltas?.s ?? {}) {
+      if (!city.terrainDeltas!.s![key]) continue;
+      const i = Number(key);
+      const tx = (i % cols) / TERRAIN_SUB_DIV;
+      const ty = Math.floor(i / cols) / TERRAIN_SUB_DIV;
+      mark((tx - city.width / 2) * CELL_SIZE, (ty - city.height / 2) * CELL_SIZE, CELL_SIZE / TERRAIN_SUB_DIV);
+    }
+    for (const sig of cannonsChanged ? [this.lastCannons, activeSnowCannonSignature(city)] : [this.lastCannons]) {
+      for (const part of sig.split(",")) {
+        if (!part) continue;
+        const c = cellCoords(city, Number(part.split(":")[0]));
+        const w = cellToWorld(city, c.x, c.y);
+        mark(w.x, w.z, SNOW_CANNON_RADIUS_WORLD + 6);
+      }
+    }
     for (const [key, mesh] of this.chunks) {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      if (everything || mesh.geometry.boundingBox!.max.y >= from) this.snowQueue.add(key);
+      if (selected.has(key) || mesh.geometry.boundingBox!.max.y >= from) this.snowQueue.add(key);
     }
   }
 

@@ -14,6 +14,7 @@ import {
   cityBuildingRot,
   cityRotYaw,
   citySnowDepth,
+  snowSeasonOf,
   computeSkiRunRoute,
   liftRuns,
   type SkiRunRoute,
@@ -441,8 +442,8 @@ export class SkiResortLayer {
       this.cannonSignature = cannons;
       this.placeEmitters(city, activeCells);
     }
-    const poles = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 5);
-    const piste = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 20);
+    const poles = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 5) + "|" + snowSeasonOf(city);
+    const piste = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 20) + "|" + snowSeasonOf(city);
     const lit = piste + "|" + this.lifts.map((lift) => liftLight(city, lift.cell)).join("");
     if (lit !== this.lightSignature) {
       this.lightSignature = lit;

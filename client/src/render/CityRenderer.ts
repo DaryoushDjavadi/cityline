@@ -113,6 +113,7 @@ import {
   serviceInfo,
   serviceNearby,
   sampleLiveTerrainHeight,
+  SNOW_CANNON_RADIUS_WORLD,
   computeSkiRunRoute,
   liftLineSegments,
   liftRuns,
@@ -3115,6 +3116,82 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** 0.211: Live 3D 2-point chairlift preview (Talstation -> Gipfelstation + cable + pylons). */
+  private cannonRing: THREE.Group | null = null;
+
+  /** Area and ring on the ground showing the snowing radius of the selected snow cannon. */
+  setSnowCannonRadius(city: CityState | null, cell: number | null): void {
+    if (this.cannonRing) {
+      this.scene.remove(this.cannonRing);
+      this.cannonRing.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        if (m.material) (m.material as THREE.Material).dispose();
+      });
+      this.cannonRing = null;
+    }
+    if (!city || cell === null || cell < 0) return;
+    const { x, y } = cellCoords(city, cell);
+    const spot = cellToWorld(city, x, y);
+    const rot = cityBuildingRot(city, cell);
+    const yaw = rot !== null ? cityRotYaw(rot) : 0;
+    const aimX = spot.x + Math.sin(yaw) * 4.5;
+    const aimZ = spot.z + Math.cos(yaw) * 4.5;
+    const radius = SNOW_CANNON_RADIUS_WORLD;
+    const seg = 96;
+    const rings = 12;
+    const at = (r: number, i: number): number[] => {
+      const a = (i / seg) * Math.PI * 2;
+      const wx = aimX + Math.cos(a) * r;
+      const wz = aimZ + Math.sin(a) * r;
+      return [wx, sampleLiveTerrainHeight(city, wx, wz) + 0.8, wz];
+    };
+    const positions: number[] = [...at(0, 0)];
+    const indices: number[] = [];
+    for (let k = 1; k <= rings; k += 1) {
+      for (let i = 0; i < seg; i += 1) positions.push(...at((radius * k) / rings, i));
+    }
+    for (let i = 0; i < seg; i += 1) indices.push(0, 1 + i, 1 + ((i + 1) % seg));
+    for (let k = 1; k < rings; k += 1) {
+      const inner = 1 + (k - 1) * seg;
+      const outer = 1 + k * seg;
+      for (let i = 0; i < seg; i += 1) {
+        const j = (i + 1) % seg;
+        indices.push(inner + i, outer + i, outer + j, inner + i, outer + j, inner + j);
+      }
+    }
+    const group = new THREE.Group();
+    const material = (color: number, opacity: number): THREE.MeshBasicMaterial =>
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const fillGeo = new THREE.BufferGeometry();
+    fillGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    fillGeo.setIndex(indices);
+    const add = (geo: THREE.BufferGeometry, mat: THREE.MeshBasicMaterial, order: number): void => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+    };
+    add(fillGeo, material(0x1f8fd0, 0.34), 1000);
+    const band = (r0: number, r1: number): THREE.BufferGeometry => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      for (let i = 0; i < seg; i += 1) {
+        pos.push(...at(r0, i), ...at(r1, i));
+        const j = (i + 1) % seg;
+        idx.push(i * 2, i * 2 + 1, j * 2 + 1, i * 2, j * 2 + 1, j * 2);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      return geo;
+    };
+    add(band(radius - 4.2, radius + 1.2), material(0x382d36, 0.95), 1001);
+    add(band(radius - 3.0, radius), material(0xf5b83a, 1), 1002);
+    group.name = "snow-cannon-radius";
+    this.cannonRing = group;
+    this.scene.add(group);
+  }
+
   setSkiLiftPreview(
     city: CityState,
     valleyCell: number | null,
