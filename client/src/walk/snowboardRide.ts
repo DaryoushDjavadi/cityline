@@ -14,6 +14,8 @@ import {
   CELL_SIZE,
   ServiceKind,
   collectFunparkObstacles,
+  wakeStreetTop,
+  wakeStreetGrinds,
   nextGrind,
   LIFT_MODELS,
   computeSkiRunRoute,
@@ -192,6 +194,11 @@ const GRAVITY = 21.5;
 
 const TOW_GOALS: readonly [TowGoal, string][] = [["up", "Bergauf"], ["down", "Bergab"], ["top", "Zum Gipfel"]];
 
+function snowObstacles(city: CityState): FunparkObstacle[] {
+  const free = wakeStreetGrinds(city).map((g): FunparkObstacle => ({ cell: g.id, kind: ServiceKind.FunparkRail, x: g.x, y: g.y - GRIND_TOP, z: g.z, yaw: g.yaw, rise: g.rise, across: 0, len: g.len, scale: 1 }));
+  return [...collectFunparkObstacles(city), ...free];
+}
+
 export class SnowboardRide {
   active = false;
   private scene: THREE.Scene | null = null;
@@ -296,7 +303,7 @@ export class SnowboardRide {
   private camRoll = 0;
   private camShake = 0;
   private readonly snowAt = (x: number, z: number): number =>
-    this.city ? sampleLiveTerrainHeight(this.city, x, z) + snowVisualLiftAt(this.city, x, z, this.sprays) + snowJumpHeight(this.jumps, x, z) : 0;
+    this.city ? sampleLiveTerrainHeight(this.city, x, z) + snowVisualLiftAt(this.city, x, z, this.sprays) + snowJumpHeight(this.jumps, x, z) + (this.city ? wakeStreetTop(this.city, x, z) : 0) : 0;
   /** Snow or halfpipe, whichever is on top. */
   private readonly heightAt = (x: number, z: number): number => Math.max(this.snowAt(x, z), pipeHeight(this.pipes, x, z));
   private pipes: FunparkObstacle[] = [];
@@ -563,7 +570,7 @@ export class SnowboardRide {
     if (opts.run) this.route = liftRuns(city, this.route.liftCell)[opts.run] ?? this.route;
     this.lift = liftModelOf(city, this.route.liftCell);
     this.rope = new RopeLine(city, this.route);
-    this.obstacles = collectFunparkObstacles(city);
+    this.obstacles = snowObstacles(city);
     this.pipes = builtPipes(this.obstacles);
     this.boardsRevision = -1;
     this.readBoards();
@@ -1865,7 +1872,7 @@ export class SnowboardRide {
     this.cityScan -= safeDt;
     if (this.cityScan <= 0) {
       this.cityScan = 0.5;
-      this.obstacles = collectFunparkObstacles(this.city);
+      this.obstacles = snowObstacles(this.city);
       this.pipes = builtPipes(this.obstacles);
       this.jumps = [...this.shovelled, ...builtKickers(this.obstacles)];
       this.sprays = activeSnowCannonSprays(this.city);

@@ -8260,6 +8260,7 @@ uniform float uRoadDeckSplit;`)
   /** Free ramps while somebody builds; null shows the saved ones again. */
   showStreetDraft(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null): void {
     if (this.skateparks.holdStreet(city, pieces, hand)) this.renderer.shadowMap.needsUpdate = true;
+    this.boatRoutes.draftStreet(city, pieces);
   }
 
   /** The park as it would look after saving; null shows the saved one again. */

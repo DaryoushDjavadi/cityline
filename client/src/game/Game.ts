@@ -270,6 +270,7 @@ import {
   skateparkAnchorOf,
   streetPieces,
   streetPiecesOn,
+  isWakeStreet,
   streetProblem,
   streetTop,
   STREET_CELL,
@@ -4040,7 +4041,7 @@ export class Game {
   }
 
   /** Ramps and rails anywhere in the city. kind: put one down right away; at: take the one standing there into the hand. */
-  private buildStreet(kind: SkateKind | null, at?: { x: number; z: number }): void {
+  private buildStreet(kind: SkateKind | null, at?: { x: number; z: number }, wake = false): void {
     if (this.skateBuilder.active && this.skateBuildCell === STREET_BUILD) {
       if (kind) this.skateBuilder.start(kind);
       return;
@@ -4048,6 +4049,7 @@ export class Game {
     // Earth for the bike or ramps for the board: what the menu or the piece just tapped says
     const found = at ? streetPiecesOn(this.city, at.x, at.z).find((p) => overPiece(p, at.x, at.z))?.k : undefined;
     const dirt = SKATE_SHAPES[kind ?? found ?? "rail"].dirt === true;
+    wake = wake || isWakeStreet(found ?? "rail");
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -4071,6 +4073,7 @@ export class Game {
       tell: (draft) => this.tellSkateDraft(STREET_BUILD, draft),
       street: {
         dirt,
+        wake,
         bounds: { x0: -w, z0: -d, x1: w, z1: d },
         problem: (piece) => streetProblem(this.city, piece) ?? (pieceSpots(piece).some((s) => this.solids.at(s.x, s.z)) ? "Hier steht etwas im Weg." : null),
       },
@@ -5086,7 +5089,7 @@ export class Game {
     this.homeToMove = null;
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     if (tool.startsWith("reef_")) return this.editReef(Number(tool.slice(5)));
-    if (tool.startsWith("wake_")) return this.editRoute(undefined, tool === "wake_route" ? null : tool.slice(5) as WakeKind);
+    if (tool.startsWith("wake_")) return tool === "wake_route" ? this.editRoute(undefined, null) : this.buildStreet(("wake_" + tool.slice(5)) as SkateKind, undefined, true);
     if (tool === "train") {
       this.setTool("inspect");
       return this.trainCard.show(null);

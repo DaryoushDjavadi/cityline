@@ -1,6 +1,6 @@
 /** Building in the skate park: pick a piece, drag it over the slab, turn, paint. Everything is a draft until it is saved once. */
 import { BASE_URL } from "../base.ts";
-import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, overPiece, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, cleanStreetPieces, DIRT_KINDS, STREET_KINDS, STREET_MAX, type SkateBounds, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
+import { cleanSkatePieces, fitPiece, followPiece, mergeSkate, mergeSkateExt, NO_EXT, pieceReach, overPiece, SKATE_GROW, SKATE_KINDS, SKATE_PAINTS, SKATE_PLANS, SKATE_SHAPES, skateArea, skateBounds, skateChangeCost, skateDiff, skateMaxPieces, snapPiece, cleanStreetPieces, DIRT_KINDS, STREET_KINDS, WAKE_STREET_KINDS, STREET_MAX, type SkateBounds, type SkateDraft, type SkateExt, type SkateKind, type SkatePiece } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { pullSpots } from "../render/skateparkLayer.ts";
 
@@ -23,7 +23,7 @@ export interface SkateBuilderHost {
   /** ride = go skating right away. */
   close: (ride: boolean) => void;
   /** Building free in the city: how far it reaches and why a piece cannot stand somewhere. */
-  street?: { /** Heaps of earth for the bike instead of ramps. */ dirt: boolean; bounds: SkateBounds; problem: (piece: SkatePiece) => string | null };
+  street?: { /** Heaps of earth for the bike instead of ramps. */ dirt: boolean; /** Wakeboard obstacles instead of ramps. */ wake?: boolean; bounds: SkateBounds; problem: (piece: SkatePiece) => string | null };
 }
 
 const euro = (n: number): string => `${Math.round(n).toLocaleString("de-DE")} €`;
@@ -77,7 +77,7 @@ export class SkateBuilder {
     root.className = "sk-build";
     root.innerHTML = `
       <div class="sk-build-top">
-        <div class="sk-build-title"><b>${host.street ? (host.street.dirt ? "Crossstrecke bauen" : "Skaten in der Stadt") : "Skatepark bauen"}</b><span data-r="hint"></span></div>
+        <div class="sk-build-title"><b>${host.street ? (host.street.wake ? "Wakeboard-Hindernisse" : host.street.dirt ? "Crossstrecke bauen" : "Skaten in der Stadt") : "Skatepark bauen"}</b><span data-r="hint"></span></div>
         <button type="button" class="sk-btn" data-a="undo">Rückgängig</button>
         <button type="button" class="sk-btn sk-exit" data-a="cancel">Verwerfen</button>
       </div>
@@ -104,7 +104,7 @@ export class SkateBuilder {
       </div>`;
     document.body.append(root);
     this.root = root;
-    this.part("palette").innerHTML = (host.street ? (host.street.dirt ? DIRT_KINDS : STREET_KINDS) : SKATE_KINDS).map((k) => `<button type="button" class="sk-kind" data-k="${k}"><img src="${BASE_URL}karten/skate_${k}.webp" alt="" width="92" height="66" loading="lazy" /><b>${SKATE_SHAPES[k].name}</b><span>${euro(SKATE_SHAPES[k].cost)}</span></button>`).join("");
+    this.part("palette").innerHTML = (host.street ? (host.street.wake ? WAKE_STREET_KINDS : host.street.dirt ? DIRT_KINDS : STREET_KINDS) : SKATE_KINDS).map((k) => `<button type="button" class="sk-kind" data-k="${k}"><img src="${BASE_URL}karten/${k.startsWith("wake_") ? k : "skate_" + k}.webp" alt="" width="92" height="66" loading="lazy" /><b>${SKATE_SHAPES[k].name}</b><span>${euro(SKATE_SHAPES[k].cost)}</span></button>`).join("");
     this.part("swatches").innerHTML = SKATE_PAINTS.map((p, i) => `<button type="button" data-c="${i}" aria-label="${p.name}" style="--c:${hex(p.hex)}"></button>`).join("");
     this.part("plans").innerHTML = SKATE_PLANS.map((p) => `<button type="button" data-p="${p.id}"><b>${p.name}</b><span>${p.blurb}</span></button>`).join("");
     root.addEventListener("click", this.onClick);
@@ -368,6 +368,12 @@ export class SkateBuilder {
       this.drag = null;
       this.pull = null;
       this.tap = null;
+      return;
+    }
+    // Right click leaves the building, like Escape
+    if (e.button === 2) {
+      if (this.chosen >= 0) this.act("done");
+      else this.act("cancel");
       return;
     }
     if (e.button !== 0) return;
