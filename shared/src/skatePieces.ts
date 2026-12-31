@@ -3,7 +3,9 @@
  * No runtime imports: progressState.ts needs this without cycles.
  */
 
-export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | DirtKind | WakeStreetKind;
+export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | DirtKind | WakeStreetKind | PierKind;
+/** Pier at a wave beach: deck segments and Santa Monica end plaza (progress.street). */
+export type PierKind = "pier_seg" | "pier_end";
 /** Wakeboard obstacles standing free in the city, on water or on land (streetPieces.ts). */
 export type WakeStreetKind = "wake_kicker" | "wake_big" | "wake_slider" | "wake_rail" | "wake_rainbow" | "wake_table";
 /** Heaps of earth for the motocross bike, also fun on the BMX. They stand free in the city, never in a skate park. */
@@ -82,6 +84,8 @@ export interface SkateShape {
   dirt?: boolean;
   /** A wakeboard obstacle: free in the city, on water as well. */
   wake?: boolean;
+  /** Pier at a wave beach: free in the city, over beach and water. */
+  pier?: boolean;
 }
 
 const arc = (from: number, radius: number, degrees: number, steps = 12): Point[] => {
@@ -228,15 +232,19 @@ export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   wake_rail: wakeShape("wake_rail"),
   wake_rainbow: wakeShape("wake_rainbow"),
   wake_table: wakeShape("wake_table"),
+  pier_seg: { name: "Pier-Steg", blurb: "Holzsteg auf Pfosten am Wellenstrand.", cost: 280, w: 6.4, d: 12, pier: true, edges: [] },
+  pier_end: { name: "Pier-Kopf", blurb: "Pier-Ende mit Essensständen und Riesenrad.", cost: 1400, w: 14, d: 14, pier: true, edges: [] },
 };
 
 const ALL_KINDS = Object.keys(SKATE_SHAPES) as SkateKind[];
 /** What a skate park is built from. */
-export const SKATE_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => !SKATE_SHAPES[k].dirt && !SKATE_SHAPES[k].wake);
+export const SKATE_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => !SKATE_SHAPES[k].dirt && !SKATE_SHAPES[k].wake && !SKATE_SHAPES[k].pier);
 /** Motocross track in the city. */
 export const DIRT_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => SKATE_SHAPES[k].dirt);
 /** Wakeboard obstacles placed free in the city. */
 export const WAKE_STREET_KINDS: readonly SkateKind[] = ALL_KINDS.filter((k) => SKATE_SHAPES[k].wake);
+/** Pier segments and pier head at a wave beach. */
+export const PIER_KINDS: readonly PierKind[] = ["pier_seg", "pier_end"];
 
 /** Height of a piece over its own ground plan (u across, v along), -1 outside. */
 export function shapeHeight(kind: SkateKind, u: number, v: number): number {
@@ -517,6 +525,7 @@ export const SKATE_PLANS: { id: string; name: string; blurb: string; pieces: Ska
 /** The bowl needs a level slab, everything else stands on any street. */
 export const STREET_KINDS: readonly SkateKind[] = SKATE_KINDS.filter((k) => k !== "bowl");
 export const isWakeStreet = (kind: string): boolean => SKATE_SHAPES[kind as SkateKind]?.wake === true;
+export const isPierStreet = (kind: string): boolean => SKATE_SHAPES[kind as SkateKind]?.pier === true;
 export const STREET_MAX = 120;
 /** Stands for the whole city in place of the anchor cell of a park. */
 export const STREET_CELL = -2;
@@ -526,7 +535,7 @@ export function cleanStreetPieces(raw: unknown): SkatePiece[] {
   const out: SkatePiece[] = [];
   for (const entry of raw.slice(0, STREET_MAX)) {
     const p = entry as Partial<SkatePiece> | null;
-    if (!p || typeof p !== "object" || (!STREET_KINDS.includes(p.k as SkateKind) && !DIRT_KINDS.includes(p.k as SkateKind) && !WAKE_STREET_KINDS.includes(p.k as SkateKind))) continue;
+    if (!p || typeof p !== "object" || (!STREET_KINDS.includes(p.k as SkateKind) && !DIRT_KINDS.includes(p.k as SkateKind) && !WAKE_STREET_KINDS.includes(p.k as SkateKind) && !PIER_KINDS.includes(p.k as PierKind))) continue;
     if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || Math.abs(p.x!) > 2000 || Math.abs(p.z!) > 2000) continue;
     out.push({
       k: p.k as SkateKind,

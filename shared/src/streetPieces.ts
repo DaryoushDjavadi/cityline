@@ -7,7 +7,8 @@ import { sampleLiveTerrainHeight } from "./terraforming.ts";
 import { cellIndex, inBounds, worldToCell } from "./grid.ts";
 import { isRail } from "./monorail.ts";
 import { ServiceKind, type CityState } from "./types.ts";
-import { edgeMaterial, isWakeStreet, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
+import { edgeMaterial, isPierStreet, isWakeStreet, pieceTurn, SKATE_SHAPES, shapeHeight, type SkateLine, type SkatePiece } from "./skatePieces.ts";
+import { nearWaveBeach } from "./pier.ts";
 
 /** Corners, middles of the sides and the centre of a piece in the world. */
 export function pieceSpots(piece: SkatePiece): { x: number; z: number }[] {
@@ -20,11 +21,12 @@ export function pieceSpots(piece: SkatePiece): { x: number; z: number }[] {
 
 /** Why a piece cannot stand there, or null. */
 export function streetProblem(city: CityState, piece: SkatePiece): string | null {
+  if (isPierStreet(piece.k) && !nearWaveBeach(city, piece.x, piece.z)) return "Nur am Wellenstrand baubar.";
   for (const at of pieceSpots(piece)) {
     const c = worldToCell(city, at.x, at.z);
     if (!c || !inBounds(city, c.x, c.y)) return "Hier hört die Insel auf.";
     const i = cellIndex(city, c.x, c.y);
-    if (isWater(city, i) && !isRoad(city, i) && !isWakeStreet(piece.k)) return "Auf dem Wasser hält das nicht.";
+    if (isWater(city, i) && !isRoad(city, i) && !isWakeStreet(piece.k) && !isPierStreet(piece.k)) return "Auf dem Wasser hält das nicht.";
     if (isRail(city, i)) return "Hier fährt die Bahn.";
     const service = city.services[i]!;
     if (service === ServiceKind.Skatepark || service === ServiceKind.SkateparkPart) return "Im Skatepark baust du mit „Umbauen“.";
@@ -83,6 +85,7 @@ export const streetPiecesOn = (city: CityState, x: number, z: number): readonly 
 export function streetTop(city: CityState, x: number, z: number): number {
   let top = 0;
   for (const piece of streetPiecesOn(city, x, z)) {
+    if (isPierStreet(piece.k)) continue;
     const { sin, cos } = pieceTurn(piece);
     const dx = x - piece.x;
     const dz = z - piece.z;
@@ -95,6 +98,7 @@ export function streetTop(city: CityState, x: number, z: number): number {
 export function streetLines(city: CityState, ground: (x: number, z: number) => number): SkateLine[] {
   const out: SkateLine[] = [];
   for (const piece of streetPieces(city)) {
+    if (isPierStreet(piece.k)) continue;
     const { sin, cos } = pieceTurn(piece);
     for (const [u1, y1, v1, u2, y2, v2] of SKATE_SHAPES[piece.k].edges) {
       const a = { x: piece.x + u1 * cos + v1 * sin, z: piece.z - u1 * sin + v1 * cos };

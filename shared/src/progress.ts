@@ -17,6 +17,7 @@ import { stepOrders } from "./orders.ts";
 import { bigFest, FEST_INFO, festCenter, festCells, festProblem, openFest, stepFests, type FestKind } from "./fests.ts";
 import { stepZoo, zooMood } from "./zoo.ts";
 import { seaworldIncome, stepSea } from "./sea.ts";
+import { pierCount, pierIncome } from "./pier.ts";
 import { ServiceKind, Zone, type ApplyResult, type CityState } from "./types.ts";
 import { FIRST_EVENT_DELAY, ensureProgress, type ChallengeKind, type CityEffect, type CityProgress, type DailyChallenge, type EventId } from "./progressState.ts";
 import { collectRetailCells } from "./politics.ts";
@@ -160,6 +161,11 @@ export function incomeBoost(city: CityState): IncomeBoost {
   if (tickets > 0) {
     flat += tickets;
     lines.push({ label: "Eintritt Meereswelt", value: `+${tickets} €` });
+  }
+  const pierMoney = pierIncome(city);
+  if (pierMoney > 0) {
+    flat += pierMoney;
+    lines.push({ label: "Pier (Stände & Riesenrad)", value: `+${pierMoney} €` });
   }
   for (const effect of activeEffects(city)) {
     mult *= effect.mult;
@@ -390,7 +396,7 @@ export const EVENTS: CityEventDef[] = [
       { label: "Werbekampagne", cost: 1_500, hint: "Einen Tag +55 € / 2 s aus Tourismus." },
       { label: "Ruhig bleiben", cost: 0, hint: "Die Einheimischen freuen sich über die Ruhe." },
     ],
-    can: (m) => m.beachHomes > 0 || m.hubs > 0 || m.landmarks > 0,
+    can: (m, city) => m.beachHomes > 0 || m.hubs > 0 || m.landmarks > 0 || pierCount(city) > 0,
   },
   {
     id: "harborfest",
