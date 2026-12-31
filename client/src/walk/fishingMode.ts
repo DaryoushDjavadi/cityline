@@ -262,9 +262,11 @@ export class FishingMode {
     this.rig = buildAvatarRig(cfg);
     this.rig.position.set(params.origin.x, params.origin.y, params.origin.z);
     this.rig.rotation.y = params.origin.yaw;
-    // Angler pose: right arm raised holding the rod
-    this.rig.userData.armR.rotation.x = -0.85;
-    this.rig.userData.armL.rotation.x = -0.45;
+    // Angler pose: right arm raised holding the rod. The resident rig stores arms as rightArm/leftArm.
+    const armR = this.rig.userData.rightArm as THREE.Object3D | undefined;
+    const armL = this.rig.userData.leftArm as THREE.Object3D | undefined;
+    if (armR) armR.rotation.x = -0.85;
+    if (armL) armL.rotation.x = -0.45;
     this.rodPivot.position.set(0.32, 1.12, 0.28);
     this.rodPivot.rotation.set(0, 0, 0);
     this.rig.add(this.rodPivot);
