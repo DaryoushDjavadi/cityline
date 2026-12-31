@@ -205,6 +205,7 @@ import {
   downhillRot,
   pisteNear,
   runFacts,
+  pistePoint,
   runPath,
   runIsSmooth,
   RUN_LEASH,
@@ -1005,6 +1006,7 @@ export class Game {
       this.setBudget(snowCannonBudgetForMode(mode));
     },
     onShapeRun: (cell, run) => this.shapeRun(cell, run),
+    onPisteFunpark: (cell, run, action) => this.pisteFunpark(cell, run, action),
     onEditLift: (cell) => this.editLift(cell),
     onOpenLift: (cell) => this.showCell(cellCoords(this.city, cell)),
     onLiftStyle: (cell, style) => {
@@ -1507,7 +1509,7 @@ export class Game {
   private pushQueue: Promise<unknown> = Promise.resolve();
   private cloudStatus: CloudStatus = "busy";
   /** On foot: what stands right in front. */
-  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk" } | null = null;
+  private offer: { cell: number; act: "up" | "down" | "open" | "skate" | "home" | "wall" | "talk"; mid?: { x: number; z: number } } | null = null;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -3743,6 +3745,7 @@ export class Game {
       rideLift,
       run,
       startAt: at,
+      ...(rideLift && at ? { boardAt: at } : {}),
       liftSeats: () => (this.mode === "multi" ? this.view.peerFigures.liftSeats() : []),
       treat: this.skiTreat,
       towBy: (x, z, reach) => (this.mode === "multi" ? this.view.peerFigures.sled(x, z, reach) : null),
@@ -4296,6 +4299,54 @@ export class Game {
     this.cancelStroke(false);
   }
 
+  private readonly pisteFunparkPlaced = new Map<string, number[]>();
+
+  /** Random rails, kickers and boxes along one piste, spaced so they stay rideable. */
+  private pisteFunpark(liftCell: number, runIndex: number, action: "roll" | "remove"): void {
+    const key = liftCell + ":" + runIndex;
+    const previous = this.pisteFunparkPlaced.get(key) ?? [];
+    const standing = previous.filter((cell) => isFunparkService(this.city.services[cell] ?? 0));
+    if (standing.length > 0) this.applyLocal({ type: "bulldoze", cells: standing });
+    this.pisteFunparkPlaced.delete(key);
+    if (action === "remove") {
+      this.flash(standing.length > 0 ? "Funpark von der Piste entfernt." : "Hier liegt kein gewürfelter Funpark.");
+      this.reopenPiste(liftCell, runIndex);
+      return;
+    }
+    const route = liftRuns(this.city, liftCell)[runIndex];
+    if (!route) return;
+    const kinds = [ServiceKind.FunparkRail, ServiceKind.FunparkKicker, ServiceKind.FunparkBox];
+    const placed: number[] = [];
+    const length = route.path.length;
+    let along = 55 + Math.random() * 25;
+    let n = 0;
+    while (along < length - 45 && placed.length < 6) {
+      const side = (n % 2 === 0 ? -1 : 1) * (2 + Math.random() * 3);
+      const spot = pistePoint(route, along, side);
+      const cellAt = worldToCell(this.city, spot.x, spot.z);
+      along += 48 + Math.random() * 28;
+      n += 1;
+      if (!cellAt) continue;
+      const index = cellIndex(this.city, cellAt.x, cellAt.y);
+      const kind = kinds[Math.floor(Math.random() * kinds.length)]!;
+      if (!canPlace(this.city, index, "service", { kind })) continue;
+      const yaw = funparkYaw(this.city, index);
+      const res = this.applyLocal({ type: "service", index, kind, tune: { yaw: Math.round(yaw) } });
+      if (res.ok) placed.push(index);
+    }
+    if (placed.length > 0) this.pisteFunparkPlaced.set(key, placed);
+    this.flash(placed.length > 0 ? `${placed.length} Funpark-Teile auf der Piste.` : "Kein freier Platz auf der Piste für Funpark-Teile.");
+    this.reopenPiste(liftCell, runIndex);
+  }
+
+  private reopenPiste(liftCell: number, runIndex: number): void {
+    const route = liftRuns(this.city, liftCell)[runIndex];
+    if (!route) return;
+    const mid = pistePoint(route, route.path.length * 0.5);
+    const at = worldToCell(this.city, mid.x, mid.z);
+    if (at) this.showCell(at);
+  }
+
   /** Editor for the run of one lift: points on the slope, seen from the valley. */
   private editLift(cell: number): void {
     const entry = this.city.progress?.skiLifts?.[cell];
@@ -4814,6 +4865,7 @@ export class Game {
     let best = -1;
     let bestD = CELL_SIZE * 1.5;
     let top = false;
+    let midHere: { x: number; z: number } | undefined;
     if (here && !this.city.progress?.off) {
       for (let cy = here.y - 2; cy <= here.y + 2; cy += 1) {
         for (let cx = here.x - 2; cx <= here.x + 2; cx += 1) {
@@ -4828,6 +4880,7 @@ export class Game {
           bestD = d;
           best = summit >= 0 ? summit : mid >= 0 ? mid : index;
           top = summit >= 0;
+          midHere = mid >= 0 ? { x: at.x, z: at.z } : undefined;
         }
       }
     }
@@ -4842,7 +4895,7 @@ export class Game {
       return;
     }
     const kind = best >= 0 ? this.city.services[best] : ServiceKind.None;
-    this.offer = best < 0 ? null : { cell: best, act: top ? "down" : kind === ServiceKind.SkiLift ? "up" : "open" };
+    this.offer = best < 0 ? null : { cell: best, act: top ? "down" : kind === ServiceKind.SkiLift ? "up" : "open", ...(midHere ? { mid: midHere } : {}) };
     const wall = this.offer ? null : this.graffiti.offer({ x, z, y: this.walk.y - WALK_EYE, yaw: this.walk.yaw });
     if (wall) {
       this.offer = { cell: -1, act: "wall" };
@@ -4946,7 +4999,7 @@ export class Game {
     }
     if (offer.act === "home") return this.enterHome(this.homeAt(offer.cell));
     if (offer.act !== "open") {
-      this.startSnowboarding(offer.cell, offer.act === "up");
+      this.startSnowboarding(offer.cell, offer.act === "up", offer.mid);
       return;
     }
     this.showCell(cellCoords(this.city, offer.cell));

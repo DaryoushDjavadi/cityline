@@ -102,6 +102,8 @@ export interface SnowboardStartOpts {
   /** Start here on the mountain instead of at the top station. */
   startAt?: { x: number; z: number };
   rideLift?: boolean;
+  /** Board the lift at this mid station instead of the valley. */
+  boardAt?: { x: number; z: number };
   /** Which run of the lift, 0 = the first. */
   run?: number;
   /** Friends sitting on a lift right now. */
@@ -380,6 +382,8 @@ export class SnowboardRide {
   private liftFillEl: HTMLElement | null = null;
   private liftLeftEl: HTMLElement | null = null;
   private againEl: HTMLElement | null = null;
+  private midExitEl: HTMLElement | null = null;
+  private midBoardedAt = -1;
   private left: PadStick | null = null;
   private right: PadStick | null = null;
   /** Right stick: only the board. */
@@ -455,6 +459,7 @@ export class SnowboardRide {
     }
     if (k === "KeyL") {
       e.preventDefault();
+      if (!e.repeat && this.ridingLift && this.exitAtMidStation()) return;
       if (!e.repeat && this.canTakeLift) this.takeLift();
       else this.keys.add(k);
       return;
@@ -651,7 +656,13 @@ export class SnowboardRide {
       snow: (x, z) => !this.overWater(x, z) && snowUnder(this.city!, x, z, sampleLiveTerrainHeight(this.city!, x, z), this.sprays) >= 0.12,
       friend: (x, z, reach) => opts.towBy?.(x, z, reach) ?? null,
     });
-    if (opts.rideLift) this.takeLift();
+    if (opts.rideLift) {
+      if (opts.boardAt) {
+        this.x = opts.boardAt.x;
+        this.z = opts.boardAt.z;
+      }
+      this.takeLift();
+    }
     else this.resetToSummit();
     this.views.attach();
     window.addEventListener("keydown", this.onKeyDown);
@@ -792,7 +803,9 @@ export class SnowboardRide {
     this.track?.clear();
     this.track2?.clear();
     this.setOnLift(true);
-    this.boardLift();
+    const midAlong = this.midBoardAlong();
+    this.midBoardedAt = midAlong === undefined ? -1 : midAlong - 2;
+    this.boardLift(midAlong);
     this.applySeatedLiftPose(true);
     this.x = this.route.valley.x;
     this.z = this.route.valley.z;
@@ -804,7 +817,7 @@ export class SnowboardRide {
   }
 
   /** Beside a friend who is on the way up already, or on a chair of its own. */
-  private boardLift(): void {
+  private boardLift(fromAlong?: number): void {
     const length = this.rope!.length;
     const cell = this.route!.liftCell;
     const others = this.opts.liftSeats?.() ?? [];
@@ -812,7 +825,11 @@ export class SnowboardRide {
     this.liftSeat = join?.seat ?? 0;
     this.liftMates = join?.mates ?? [];
     this.liftSide = join ? LIFT_PLAYER_SEATS[this.lift.id]![join.seat]! : 0;
-    let along = join?.along ?? length * 0.04;
+    let along = fromAlong ?? join?.along ?? length * 0.04;
+    if (fromAlong !== undefined) {
+      this.liftSeat = 0;
+      this.liftMates = [];
+    }
     // The chair there is full: take the next one behind it
     if (!join) for (const other of others.filter((o) => o.cell === cell).sort((a, b) => b.along - a.along)) if (Math.abs(other.along - along) < 9) along = other.along - 9;
     this.liftProgress = Math.max(0.01, Math.min(0.95, along / length));
@@ -862,11 +879,79 @@ export class SnowboardRide {
     return Math.max(this.rope!.length / LIFT_LONGEST_SEC, this.lift.speed);
   }
 
+  /** Mid station close enough to board, as distance along the rope. */
+  private midBoardAlong(): number | undefined {
+    const r = this.route;
+    if (!r || !this.rope) return undefined;
+    if (Math.hypot(this.x - r.valley.x, this.z - r.valley.z) < 34) return undefined;
+    let best: number | undefined;
+    let bestD = 28;
+    for (const mid of this.rope.midStations()) {
+      const d = Math.hypot(this.x - mid.x, this.z - mid.z);
+      if (d < bestD) { bestD = d; best = mid.along + 2; }
+    }
+    return best;
+  }
+
+  /** Mid station the chair is passing right now. */
+  private midExit(): { along: number; x: number; y: number; z: number; yaw: number } | null {
+    if (!this.ridingLift || !this.rope) return null;
+    const along = this.liftProgress * this.rope.length;
+    for (const mid of this.rope.midStations()) {
+      // Just boarded here: don't offer to get off at the same station
+      if (mid.along === this.midBoardedAt) continue;
+      if (Math.abs(mid.along - along) < 14) return mid;
+    }
+    return null;
+  }
+
+  /** Step off at the mid station the chair is passing. */
+  exitAtMidStation(): boolean {
+    const mid = this.midExit();
+    if (!mid || !this.route) return false;
+    this.tow.release();
+    this.setOnLift(false);
+    playerSeat.cell = -1;
+    this.applySeatedLiftPose(false);
+    this.liftMates = [];
+    playerSeat.mates = [];
+    this.boardPivot.position.x = 0;
+    // Leave on the side nearest to the piste, on dry and level ground.
+    const sides = [6, -6].map((side) => {
+      const x = mid.x + Math.cos(mid.yaw) * side;
+      const z = mid.z - Math.sin(mid.yaw) * side;
+      const h = this.heightAt(x, z);
+      const cell = this.city ? worldToCell(this.city, x, z) : null;
+      let score = Math.abs(h - mid.y) * 2 + pisteNear(this.route!, x, z).dist * 0.05;
+      if (!cell || !this.city || this.overWater(x, z)) score += 1000;
+      else if (this.city.services[cellIndex(this.city, cell.x, cell.y)]) score += 20;
+      return { x, z, score };
+    });
+    const out = sides[1]!.score + 0.5 < sides[0]!.score ? sides[1]! : sides[0]!;
+    this.x = out.x;
+    this.z = out.z;
+    this.y = this.heightAt(this.x, this.z);
+    this.yaw = mid.yaw + Math.PI;
+    this.runAt = pisteNear(this.route, this.x, this.z).along;
+    this.root.position.set(this.x, this.y, this.z);
+    this.vy = 0;
+    this.groundVy = 0;
+    this.runDone = false;
+    this.speed = 2;
+    this.vx = Math.sin(this.yaw) * this.speed;
+    this.vz = Math.cos(this.yaw) * this.speed;
+    this.safe = { x: this.x, z: this.z };
+    this.showCallout("AUSSTIEG AN DER ZWISCHENSTATION");
+    this.updateHud();
+    return true;
+  }
+
   /** Standing near the valley station (or having finished the run). */
   private get canTakeLift(): boolean {
     const r = this.route;
     if (!r || !this.active || this.ridingLift || this.airborne || this.crashTimer > 0 || this.sinkTimer > 0) return false;
-    return this.runDone || (this.speed < 12 && Math.hypot(this.x - r.valley.x, this.z - r.valley.z) < 34);
+    if (this.runDone || (this.speed < 12 && Math.hypot(this.x - r.valley.x, this.z - r.valley.z) < 34)) return true;
+    return this.speed < 12 && this.midBoardAlong() !== undefined;
   }
 
   /** Session marker: R brings one back here instead of to the summit. */
@@ -2564,6 +2649,7 @@ export class SnowboardRide {
       '  <small>Ziehen dreht die Kamera, Mausrad oder zwei Finger holen heran</small>',
       '</div>',
       '<button type="button" class="sb-again" data-sb-again hidden>Mit dem Lift hoch <kbd>L</kbd></button>',
+      '<button type="button" class="sb-again" data-sb-mid hidden>An Zwischenstation aussteigen <kbd>L</kbd></button>',
       '<button type="button" class="sb-again" data-sb-towpill hidden><span></span> <kbd>H</kbd></button>',
       `<div class="sb-goals" data-sb-goals hidden><b>Wohin?</b>${TOW_GOALS.map(([goal, text], i) => `<button type="button" data-goal="${goal}" aria-pressed="false">${text} <kbd>${i + 1}</kbd></button>`).join("")}</div>`,
       '<div class="sb-nosnow" data-sb-nosnow hidden><i></i><span data-sb-nosnow-text></span><button type="button" data-sb-off>Absteigen <kbd>F</kbd></button></div>',
@@ -2589,6 +2675,8 @@ export class SnowboardRide {
     this.liftFillEl = el.querySelector("[data-sb-fill]");
     this.liftLeftEl = el.querySelector("[data-sb-left]");
     this.againEl = el.querySelector("[data-sb-again]");
+    this.midExitEl = el.querySelector("[data-sb-mid]");
+    this.midExitEl?.addEventListener("click", () => this.exitAtMidStation());
     this.againEl?.addEventListener("click", () => this.takeLift());
     this.towBtnEl = el.querySelector("[data-sb-tow]");
     this.towPillEl = el.querySelector("[data-sb-towpill]");
@@ -2751,6 +2839,7 @@ export class SnowboardRide {
       setRideButton(this.towBtnEl, this.tow.called ? "Kommt gleich" : "Schneemobil");
     }
     if (this.againEl) this.againEl.hidden = !this.canTakeLift || this.towText !== "" || this.towAsk;
+    if (this.midExitEl) this.midExitEl.hidden = this.midExit() === null;
     if (this.noSnowEl) {
       const low = !this.ridingLift && !this.airborne && !this.grinding && this.sinkTimer <= 0 && this.crashTimer <= 0 && this.snowDepthCm < 15;
       const off = this.canDismount;

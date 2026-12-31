@@ -448,6 +448,7 @@ export interface HudControls {
   onSnowCannonMode?: (mode: SnowCannonMode) => void;
   onLiftLight?: (cell: number) => void;
   onShapeRun?: (cell: number, run?: number) => void;
+  onPisteFunpark?: (cell: number, run: number, action: "roll" | "remove") => void;
   onEditLift?: (cell: number) => void;
   onLiftStyle?: (cell: number, style: { name?: string; color?: number; runIndex?: number; runName?: string }) => void;
   onOpenLift?: (cell: number) => void;
@@ -2306,6 +2307,13 @@ export function createHud(events: HudControls): Hud {
         logiHost.id = "insp-logistics";
         stats.after(logiHost);
       }
+      if (view.pisteInfo) {
+        if (logiHost.nextElementSibling !== stats) stats.before(logiHost);
+        logiHost.dataset.piste = "1";
+      } else if (logiHost.dataset.piste) {
+        stats.after(logiHost);
+        delete logiHost.dataset.piste;
+      }
       const logiSig = JSON.stringify({
         supplyLine: view.supplyLine ?? null,
         logistics: view.logistics ?? null,
@@ -2436,6 +2444,7 @@ export function createHud(events: HudControls): Hud {
           const mkRename = (label: string, val: string, onSave: (v: string) => void) => {
             const wrap = document.createElement("div");
             wrap.style.cssText = "display:flex;gap:6px;align-items:center;margin:4px 0;";
+            wrap.className = "piste-rename";
             const inp = document.createElement("input");
             inp.type = "text";
             inp.maxLength = label === "Liftname" ? 20 : 28;
@@ -2452,12 +2461,8 @@ export function createHud(events: HudControls): Hud {
             wrap.append(inp, ok);
             return wrap;
           };
-          box.append(
-            mkRename("Pistenname", pi.pisteName, (v) => events.onLiftStyle?.(pi.liftCell, { runIndex: pi.runIndex, runName: v })),
-            mkRename("Liftname", pi.liftName, (v) => events.onLiftStyle?.(pi.liftCell, { name: v })),
-          );
           const acts = document.createElement("div");
-          acts.className = "lift-runs";
+          acts.className = "lift-runs piste-actions";
           const addBtn = (text: string, fn: () => void) => {
             const b = document.createElement("button");
             b.type = "button";
@@ -2469,7 +2474,28 @@ export function createHud(events: HudControls): Hud {
           addBtn("Piste fahren", () => events.onStartSnowboarding?.(pi.liftCell, false, pi.runIndex));
           addBtn("Piste formen", () => events.onShapeRun?.(pi.liftCell, pi.runIndex));
           addBtn("Lift öffnen", () => events.onOpenLift?.(pi.liftCell));
-          box.append(acts);
+          const park = document.createElement("div");
+          park.className = "piste-funpark";
+          const parkTitle = document.createElement("b");
+          parkTitle.textContent = "Funpark auf dieser Piste";
+          const roll = document.createElement("button");
+          roll.type = "button";
+          roll.className = "piste-funpark-roll";
+          roll.textContent = "Funpark würfeln";
+          roll.title = "Rails, Kicker und Boxen zufällig verteilen. Erneut würfeln ersetzt sie.";
+          roll.addEventListener("click", () => events.onPisteFunpark?.(pi.liftCell, pi.runIndex, "roll"));
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "piste-funpark-remove";
+          remove.textContent = "Funpark entfernen";
+          remove.addEventListener("click", () => events.onPisteFunpark?.(pi.liftCell, pi.runIndex, "remove"));
+          park.append(parkTitle, roll, remove);
+          box.append(
+            park,
+            acts,
+            mkRename("Pistenname", pi.pisteName, (v) => events.onLiftStyle?.(pi.liftCell, { runIndex: pi.runIndex, runName: v })),
+            mkRename("Liftname", pi.liftName, (v) => events.onLiftStyle?.(pi.liftCell, { name: v })),
+          );
           logiNodes.push(box);
         }
         if (view.snowCannon) {

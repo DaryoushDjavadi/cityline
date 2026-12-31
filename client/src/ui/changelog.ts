@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.17",
+    at: "31. Dez 2026, 03:37 Uhr",
+    title: "Funpark auf der Piste & Einstieg an Zwischenstationen",
+    items: ["Pisten-Menü: Funpark würfeln, neu würfeln oder entfernen.", "Zwischenstation: während der Fahrt mit L aussteigen, zu Fuß oder mit dem Board einsteigen."],
+  },
+  {
     version: "0.303.16",
     at: "31. Dez 2026, 03:33 Uhr",
     title: "Liftstationen verschieben & Piste vor dem Bau formen",
