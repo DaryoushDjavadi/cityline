@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.23",
+    at: "31. Dez 2026, 16:48 Uhr",
+    title: "Grinds für alle Sportarten & Schwimmkörper",
+    items: [
+      "Kite, Wakeboard, Skate, BMX, Snowboard & Ski grinden sauber auf allen Obstacles.",
+      "Im Grind Tricks wechseln, Ollie raus/rein sowie Ollie + 180° mit Weitergrinden – auch am Handy.",
+      "Obstacles auf dem Wasser haben Schwimmkörper drunter, an Land stehen sie ohne auf dem Boden.",
+      "Drei neue Obstacles: A-Frame Rail, Rooftop-Box und Flach-Rail.",
+    ],
+  },
+  {
     version: "0.303.22",
     at: "31. Dez 2026, 16:30 Uhr",
     title: "Pier am Wellenstrand & Caveman-Sprung",
