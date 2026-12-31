@@ -526,7 +526,7 @@ export const SKATE_PLANS: { id: string; name: string; blurb: string; pieces: Ska
 export const STREET_KINDS: readonly SkateKind[] = SKATE_KINDS.filter((k) => k !== "bowl");
 export const isWakeStreet = (kind: string): boolean => SKATE_SHAPES[kind as SkateKind]?.wake === true;
 export const isPierStreet = (kind: string): boolean => SKATE_SHAPES[kind as SkateKind]?.pier === true;
-export const STREET_MAX = 120;
+export const STREET_MAX = 180;
 /** Stands for the whole city in place of the anchor cell of a park. */
 export const STREET_CELL = -2;
 

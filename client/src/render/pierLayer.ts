@@ -71,6 +71,29 @@ function makeMat(color: number, roughness = 0.72, metalness = 0.05): THREE.MeshS
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
 }
 
+function makePierSignMat(): THREE.MeshStandardMaterial {
+  if (typeof document === "undefined") return makeMat(STYLE.teal, 0.65);
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = "#2f9c9c";
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.strokeStyle = "#f5b83a";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 496, 80);
+    ctx.fillStyle = "#faf6ee";
+    ctx.font = "900 58px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("P I E R", 256, 51);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58, metalness: 0.05 });
+}
+
 function addBox(parent: THREE.Object3D, w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, cast = true): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
@@ -300,12 +323,12 @@ export class PierLayer {
         const pLen = PIER_SEG_LEN / plankCount;
         for (let i = 0; i < plankCount; i += 1) {
           const vz = -PIER_SEG_LEN / 2 + pLen * (i + 0.5);
-          if (isShore && vz < -PIER_SEG_LEN / 2 + 4.4) continue;
+          if (isShore && vz < -PIER_SEG_LEN / 2 + 7.4) continue;
           addBox(sg, PIER_SEG_WIDTH, 0.24, pLen - 0.06, 0, PIER_DECK_Y - 0.12, vz, i % 2 === 0 ? plankA : plankB);
         }
         for (const ux of [-2.7, 0, 2.7]) {
-          const len = isShore ? PIER_SEG_LEN - 4.2 : PIER_SEG_LEN;
-          const offV = isShore ? 2.1 : 0;
+          const len = isShore ? PIER_SEG_LEN - 7.2 : PIER_SEG_LEN;
+          const offV = isShore ? 3.6 : 0;
           addBox(sg, 0.34, 0.42, len, ux, PIER_DECK_Y - 0.42, offV, beamMat);
         }
 
@@ -313,7 +336,7 @@ export class PierLayer {
           const { sin, cos } = pieceTurn(seg);
           const shoreY = Math.max(0.25, sampleLiveTerrainHeight(city, seg.x - sin * (PIER_SEG_LEN / 2), seg.z - cos * (PIER_SEG_LEN / 2)));
           const rise = Math.max(0.1, PIER_DECK_Y - shoreY);
-          const run = 4.5;
+          const run = 7.5;
           const rampLen = Math.hypot(run, rise);
           const ramp = addBox(sg, PIER_SEG_WIDTH, 0.26, rampLen, 0, shoreY + rise * 0.5 - 0.1, -PIER_SEG_LEN / 2 + run * 0.5, plankA);
           ramp.rotation.x = -Math.atan2(rise, run);
@@ -330,7 +353,7 @@ export class PierLayer {
 
         for (const side of [-1, 1]) {
           const rx = side * (PIER_SEG_WIDTH / 2 - 0.18);
-          const railStart = isShore ? -PIER_SEG_LEN / 2 + 4.4 : -PIER_SEG_LEN / 2;
+          const railStart = isShore ? -PIER_SEG_LEN / 2 + 7.4 : -PIER_SEG_LEN / 2;
           const railLen = PIER_SEG_LEN / 2 - railStart;
           const railMid = (railStart + PIER_SEG_LEN / 2) * 0.5;
           addBox(sg, 0.14, 0.12, railLen, rx, PIER_DECK_Y + 0.95, railMid, creamMat, false);
@@ -344,7 +367,7 @@ export class PierLayer {
         buildLamp(sg, lampSide * (PIER_SEG_WIDTH / 2 - 0.42), PIER_DECK_Y, 0, plumMat, this.bulbMat);
         buildBench(sg, -lampSide * (PIER_SEG_WIDTH / 2 - 0.72), PIER_DECK_Y, -2.2, lampSide > 0 ? Math.PI / 2 : -Math.PI / 2, plankB, plumMat);
 
-        if (!isShore && sIdx % 2 === 0) {
+        if (!isShore && sIdx < grp.segs.length - 1 && sIdx % 2 === 0) {
           const side = sIdx % 4 === 0 ? 1 : -1;
           const rig = buildAvatarRig(defaultAvatarForSeed("pier-angler-" + gIdx + "-" + sIdx));
           rig.position.set(side * (PIER_SEG_WIDTH / 2 - 0.88), PIER_DECK_Y, 2.4);
@@ -399,7 +422,15 @@ export class PierLayer {
         const archZ = -half + 0.4;
         addBox(eg, 0.34, 4.2, 0.34, -3.1, PIER_DECK_Y + 2.1, archZ, whiteMat);
         addBox(eg, 0.34, 4.2, 0.34, 3.1, PIER_DECK_Y + 2.1, archZ, whiteMat);
-        addBox(eg, 6.8, 0.72, 0.38, 0, PIER_DECK_Y + 4.05, archZ, tealMat);
+        const signMat = makePierSignMat();
+        addBox(eg, 6.8, 0.78, 0.34, 0, PIER_DECK_Y + 4.05, archZ, tealMat);
+        const signFront = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 0.68), signMat);
+        signFront.position.set(0, PIER_DECK_Y + 4.05, archZ - 0.19);
+        signFront.rotation.y = Math.PI;
+        eg.add(signFront);
+        const signBack = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 0.68), signMat);
+        signBack.position.set(0, PIER_DECK_Y + 4.05, archZ + 0.19);
+        eg.add(signBack);
         addBox(eg, 6.4, 0.16, 0.42, 0, PIER_DECK_Y + 4.44, archZ, yellowMat, false);
         for (let b = -2.6; b <= 2.6; b += 0.85) {
           const bulb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), this.bulbMat);

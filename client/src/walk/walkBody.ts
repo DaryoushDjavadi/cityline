@@ -193,6 +193,9 @@ export class WalkBody {
   private readonly gait: Gait = { stride: 0, pace: 0 };
   /** Set by the walk while a gesture is shown. */
   gesture: { id: GestureId; time: number } | null = null;
+  /** Carrying a surfboard tucked under the right arm (for walking on the pier & Caveman jumps). */
+  carryBoard = false;
+  private boardMesh: THREE.Group | null = null;
   private back = 0.4;
   /** The camera turns around this point above the feet. */
   head = 1.8;
@@ -229,6 +232,30 @@ export class WalkBody {
       this.rig.rotation.set(0, 0, 0);
       this.rig.position.set(0, 0, 0);
       walkGait(this.rig, this.gait, way < 2 ? speed : 0, dt);
+    }
+    if (this.carryBoard) {
+      if (!this.boardMesh) {
+        const b = new THREE.Group();
+        const deck = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 1.95), new THREE.MeshStandardMaterial({ color: 0xfaf6ee, roughness: 0.45 }));
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 1.78), new THREE.MeshStandardMaterial({ color: 0x2f9c9c, roughness: 0.45 }));
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.36, 4), new THREE.MeshStandardMaterial({ color: 0xd9482c, roughness: 0.45 }));
+        nose.rotation.x = Math.PI / 2;
+        nose.scale.set(0.32, 1, 1);
+        nose.position.set(0, 0, 1.12);
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.24), new THREE.MeshStandardMaterial({ color: 0xf5b83a, roughness: 0.5 }));
+        fin.position.set(0.1, 0, -0.72);
+        b.add(deck, stripe, nose, fin);
+        b.position.set(0.29, 0.86, 0.08);
+        b.rotation.set(0.12, 0.06, -0.18);
+        this.rig.add(b);
+        this.boardMesh = b;
+      }
+      this.boardMesh.visible = true;
+      const joints = this.rig.userData as Record<string, THREE.Object3D | undefined>;
+      joints.rightArm?.rotation.set(-0.32, 0, 0.26);
+      joints.rightElbow?.rotation.set(-1.18, 0, -0.16);
+    } else if (this.boardMesh) {
+      this.boardMesh.visible = false;
     }
     this.root.position.set(x, y, z);
     this.root.rotation.y = this.facing + (move?.spin ?? 0);

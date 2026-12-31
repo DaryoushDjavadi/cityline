@@ -1536,6 +1536,10 @@ export class Game {
   private pierWheel!: PierWheelRide;
   private pierDraft: { startX: number; startZ: number; endX: number; endZ: number; forcedDir?: number; plan: PierPlan; dragging: boolean; pointerId: number } | null = null;
   private wasOnPier = false;
+  private pierBoardBar: HTMLElement | null = null;
+  private pierBoardHint: HTMLElement | null = null;
+  private pierBoardBtn: HTMLButtonElement | null = null;
+  private pierCavemanBtn: HTMLButtonElement | null = null;
   private offerWait = 0;
   /** From the ski bar, for the next runs. */
   private skiTreat: SkiTreat | null = null;
@@ -2553,6 +2557,10 @@ export class Game {
       skateRide: () => self.skateRide,
       startWater: (kind: WaterKind) => self.startWaterRide(kind),
       waterRide: () => self.waterRide,
+      startSurf: (x?: number, z?: number) => self.startSurfing(-1, x !== undefined && z !== undefined ? { x, z } : undefined),
+      surfRide: () => self.surfRide,
+      togglePierBoard: () => self.togglePierBoard(),
+      triggerPierCaveman: () => self.triggerPierCaveman(),
       skateTrick: (id: SkateTrickId | null) => self.skateRide.trick(id),
       snowboardState() {
         return self.snowboardRide.state;
@@ -3337,14 +3345,20 @@ export class Game {
       this.walk.update(ride);
       if (this.walk.active) {
         const onPierNow = pierDeckY(this.city, this.walk.x, this.walk.z) !== null;
+        this.updatePierBoardHud(onPierNow);
         if (this.wasOnPier && !onPierNow) {
           const wc = worldToCell(this.city, this.walk.x, this.walk.z);
           if (wc && isWater(this.city, cellIndex(this.city, wc.x, wc.y)) && nearWaveBeach(this.city, this.walk.x, this.walk.z)) {
             const sx = this.walk.x;
             const sz = this.walk.z;
+            const carrying = this.walk.carryingBoard;
+            const dx = -Math.sin(this.walk.yaw);
+            const dz = -Math.cos(this.walk.yaw);
             this.wasOnPier = false;
+            this.updatePierBoardHud(false);
             this.walk.exit();
-            this.startSurfing(-1, { x: sx, z: sz });
+            if (carrying) this.startSurfing(-1, { x: sx, z: sz }, { x: sx, y: 5.5, z: sz, dirX: dx, dirZ: dz });
+            else this.startSurfing(-1, { x: sx, z: sz });
             return;
           }
         }
@@ -3358,6 +3372,7 @@ export class Game {
     }
     if (!this.walk.active) {
       this.wasOnPier = false;
+      this.updatePierBoardHud(false);
       this.graffiti.leave();
     }
     for (const [id, far] of this.farOfficers) {
@@ -3737,7 +3752,7 @@ export class Game {
   }
 
   /** 0.210: Launch 3D Surfing Mode on the coastal breaking waves off the island. */
-  startSurfing(harborCell: number, near?: { x: number; z: number }): void {
+  startSurfing(harborCell: number, near?: { x: number; z: number }, caveman?: { x: number; y: number; z: number; dirX: number; dirZ: number }): void {
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
     if (this.orbitMode) this.setOrbitMode(false);
@@ -3764,6 +3779,7 @@ export class Game {
         harborCell,
         riderConfig,
         startAt: near,
+        caveman,
         seat: this.mode === "multi" ? this.playerSlot : 0,
         tow: (x, z) => this.view.peerFigures.jetski(x, z),
         onExit: (sx, sz) => {
@@ -5088,6 +5104,89 @@ export class Game {
   private readonly chaseTold = new Set<string>();
   private graffiti!: Graffiti;
 
+  private updatePierBoardHud(onPier: boolean): void {
+    if (!onPier || !this.walk.active) {
+      if (this.pierBoardBar) this.pierBoardBar.hidden = true;
+      return;
+    }
+    if (!this.pierBoardBar) {
+      const wrap = document.createElement("div");
+      wrap.id = "pier-board-bar";
+      wrap.style.cssText = "position:fixed;left:50%;bottom:max(78px,calc(env(safe-area-inset-bottom) + 66px));transform:translateX(-50%);z-index:38;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;max-width:calc(100vw - 24px);";
+      const hint = document.createElement("div");
+      hint.style.cssText = "background:rgba(42,35,44,0.86);color:#faf6ee;font:600 12px/1.3 system-ui,sans-serif;padding:5px 11px;border-radius:999px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.24);";
+      hint.textContent = "Mit Brett am Pier: Über das Geländer springen (Leertaste / C) für einen Caveman in die Welle!";
+      hint.hidden = true;
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:8px;pointer-events:auto;";
+      const boardBtn = document.createElement("button");
+      boardBtn.type = "button";
+      boardBtn.dataset.pierAct = "board";
+      boardBtn.style.cssText = "border:0;border-radius:999px;padding:9px 14px;background:#2f9c9c;color:#faf6ee;font:700 13px/1 system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.28);white-space:nowrap;";
+      boardBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.togglePierBoard();
+      });
+      const caveBtn = document.createElement("button");
+      caveBtn.type = "button";
+      caveBtn.dataset.pierAct = "caveman";
+      caveBtn.textContent = "Caveman! (C)";
+      caveBtn.style.cssText = "border:0;border-radius:999px;padding:9px 15px;background:#d9482c;color:#faf6ee;font:800 13px/1 system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.3);white-space:nowrap;";
+      caveBtn.hidden = true;
+      caveBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.triggerPierCaveman();
+      });
+      row.append(boardBtn, caveBtn);
+      wrap.append(hint, row);
+      document.body.append(wrap);
+      this.pierBoardBar = wrap;
+      this.pierBoardHint = hint;
+      this.pierBoardBtn = boardBtn;
+      this.pierCavemanBtn = caveBtn;
+    }
+    const carrying = this.walk.carryingBoard;
+    this.pierBoardBar.hidden = false;
+    if (this.pierBoardBtn) this.pierBoardBtn.textContent = carrying ? "Brett ablegen (B)" : "Surfbrett unter den Arm (B)";
+    if (this.pierCavemanBtn) this.pierCavemanBtn.hidden = !carrying;
+    if (this.pierBoardHint) this.pierBoardHint.hidden = !carrying;
+  }
+
+  private togglePierBoard(): void {
+    if (!this.walk.active) return;
+    const next = !this.walk.carryingBoard;
+    this.walk.setCarryBoard(next);
+    playSfx("click");
+    if (next) this.flash("Surfbrett unter dem Arm! Spring übers Geländer (Leertaste oder C) für einen Caveman in die Welle.");
+    this.updatePierBoardHud(pierDeckY(this.city, this.walk.x, this.walk.z) !== null);
+  }
+
+  private triggerPierCaveman(): void {
+    if (!this.walk.active || !this.walk.carryingBoard) return;
+    const x = this.walk.x;
+    const z = this.walk.z;
+    const deckY = pierDeckY(this.city, x, z);
+    if (deckY === null) return;
+    // Jump direction: facing direction if it leads over water, otherwise perpendicular off the pier side
+    let dx = -Math.sin(this.walk.yaw);
+    let dz = -Math.cos(this.walk.yaw);
+    const aheadX = x + dx * 4.5;
+    const aheadZ = z + dz * 4.5;
+    if (pierDeckY(this.city, aheadX, aheadZ) !== null) {
+      // Looking along the pier: leap sideways off the right railing into the waves!
+      const rx = Math.cos(this.walk.yaw);
+      const rz = -Math.sin(this.walk.yaw);
+      dx = rx;
+      dz = rz;
+    }
+    const launchX = x + dx * 2.2;
+    const launchZ = z + dz * 2.2;
+    this.wasOnPier = false;
+    this.updatePierBoardHud(false);
+    this.walk.exit();
+    this.startSurfing(-1, { x: launchX, z: launchZ }, { x: launchX, y: deckY + 1.1, z: launchZ, dirX: dx, dirZ: dz });
+  }
+
   private takeOffer(): void {
     const offer = this.offer;
     if (!offer) return;
@@ -5710,6 +5809,18 @@ export class Game {
         event.preventDefault();
         this.rotateInspectedBuilding();
         return;
+      }
+      if (this.walk.active && pierDeckY(this.city, this.walk.x, this.walk.z) !== null) {
+        if (event.code === "KeyB") {
+          event.preventDefault();
+          this.togglePierBoard();
+          return;
+        }
+        if (event.code === "KeyC" && this.walk.carryingBoard) {
+          event.preventDefault();
+          this.triggerPierCaveman();
+          return;
+        }
       }
       // On foot the round buttons have keys: the mouse is busy looking around
       if (this.walkKey(event)) return;

@@ -250,6 +250,12 @@ export class WalkMode {
   }
 
   /** Which way the figure looks for the others (0 = +z). */
+  setCarryBoard(on: boolean): void {
+    if (this.body) this.body.carryBoard = on;
+  }
+  get carryingBoard(): boolean {
+    return this.body?.carryBoard ?? false;
+  }
   get facing(): number {
     if (this.seat) return this.seat.yaw;
     return this.body?.facing ?? this.yaw + Math.PI;

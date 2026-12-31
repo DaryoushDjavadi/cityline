@@ -73,6 +73,8 @@ export interface SurfRideHost {
   sims?: readonly SurfWaveSim[];
   /** Start paddling at this place on the water. */
   startAt?: { x: number; z: number };
+  /** Caveman jump off the pier: leap from deck height onto the surfboard right into the wave! */
+  caveman?: { x: number; y: number; z: number; dirX: number; dirZ: number };
   /** Place in the line-up when friends surf together, 0 = right at the peak. */
   seat?: number;
   harborCell: number;
@@ -648,7 +650,8 @@ function finishStep(st: SurfPhysicsState, sim: SurfWaveSim, cdt: number, isWater
   const local = sim.worldToLocal(nextX, nextZ);
   // Nobody is held back while paddling: the whole sea is free
   const maxAlong = st.mode === "surfing" ? Math.max(spot.zoneLength * 0.72, Math.abs(sim.worldToLocal(st.x, st.z).along)) : Infinity;
-  const maxDepth = st.mode === "surfing" ? Math.max(spot.zoneDepth * 0.78, Math.abs(sim.worldToLocal(st.x, st.z).depth)) : Infinity;
+  const pierDepthCap = spot.zoneDepth * Math.max(0.78, sim.runOut * 0.55 + 0.25);
+  const maxDepth = st.mode === "surfing" ? Math.max(pierDepthCap, Math.abs(sim.worldToLocal(st.x, st.z).depth)) : Infinity;
   const clampedAlong = clamp(local.along, -maxAlong, maxAlong);
   const clampedDepth = clamp(local.depth, -maxDepth, maxDepth);
   const clampedW = sim.localToWorld(clampedAlong, clampedDepth);

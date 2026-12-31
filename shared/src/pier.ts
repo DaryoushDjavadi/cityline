@@ -16,14 +16,14 @@ export const PIER_SEG_LEN = 12;
 export const PIER_SEG_WIDTH = 6.4;
 export const PIER_END_SIZE = 14;
 /** Height of the wooden deck above y = 0 (high enough for breaking waves underneath). */
-export const PIER_DECK_Y = 3.2;
+export const PIER_DECK_Y = 5.0;
 /** Pylon collision radius (metres). */
 export const PIER_PYLON_RADIUS = 0.48;
 /** Lateral offset of each pylon pair on a deck segment. */
 export const PIER_PYLON_SIDE = 2.7;
 /** Minimum and maximum number of deck segments before the end plaza. */
 export const PIER_MIN_SEGS = 2;
-export const PIER_MAX_SEGS = 10;
+export const PIER_MAX_SEGS = 18;
 /** Santa Monica Ferris wheel geometry on `pier_end` (local offsets & world dimensions). */
 export const PIER_WHEEL_RADIUS = 6.4;
 export const PIER_WHEEL_HUB_OVER_DECK = 9.2;
@@ -365,8 +365,8 @@ export function pierDeckY(city: CityState, x: number, z: number): number | null 
     const v = dx * sin + dz * cos;
     if (Math.abs(u) <= s.w / 2 + 0.15 && Math.abs(v) <= s.d / 2 + 0.15) {
       // Smooth entry ramp on the shore-side 4.5 m of the first segment
-      if (p.k === "pier_seg" && c.shoreSet.has(p) && v < -s.d / 2 + 4.5) {
-        const t = Math.max(0, Math.min(1, (v + s.d / 2) / 4.5));
+      if (p.k === "pier_seg" && c.shoreSet.has(p) && v < -s.d / 2 + 7.5) {
+        const t = Math.max(0, Math.min(1, (v + s.d / 2) / 7.5));
         const shoreY = Math.max(0.25, sampleLiveTerrainHeight(city, p.x - sin * (s.d / 2), p.z - cos * (s.d / 2)));
         return shoreY + (PIER_DECK_Y - shoreY) * t;
       }
