@@ -627,6 +627,18 @@ export function setRun(city: CityState, cell: number, points: RunPoints | null, 
  * if the old start is already close enough, keep it; otherwise prepend a point beside the new summit
  * (or shift the first point if at max point count). Returns null if the run cannot be cleanly kept.
  */
+/** A drawn piste still fits when it starts near the summit station and ends near the valley station. */
+export function runFitsStations(city: CityState, valleyCell: number, summitCell: number, points: RunPoints): boolean {
+  if (points.length < 6) return false;
+  const sc = cellCoords(city, summitCell);
+  const vc = cellCoords(city, valleyCell);
+  const summit = cellToWorld(city, sc.x, sc.y);
+  const valley = cellToWorld(city, vc.x, vc.y);
+  const start = Math.hypot(points[0]! - summit.x, points[1]! - summit.z);
+  const end = Math.hypot(points[points.length - 3]! - valley.x, points[points.length - 2]! - valley.z);
+  return start <= RUN_LEASH && end <= RUN_LEASH;
+}
+
 export function adaptRunForSummit(city: CityState, newSummitCell: number, points: RunPoints): RunPoints | null {
   const sc = cellCoords(city, newSummitCell);
   const summit = cellToWorld(city, sc.x, sc.y);

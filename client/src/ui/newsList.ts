@@ -18,6 +18,8 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.16", shot: "piste-entwurf", title: "Piste vor dem Liftbau formen", text: "Beim neuen Sessellift siehst du die automatische Piste sofort. Forme sie an ihren Punkten und baue dann Lift und Piste zusammen." },
+  { version: "0.303.16", shot: "lift-stationen", title: "Tal- und Gipfelstation verschieben", text: "Ziehe im Lift-Editor beide Stationen an neue Orte, auch auf einen anderen Berg. Mit T wählst du die Talstation, mit G die Gipfelstation." },
   { version: "0.303.13", shot: "lift-editor", title: "Sessellifte nachträglich bearbeiten", text: "Verschiebe Pfosten, baue Zwischenstationen und verlängere Lifte bis zum Gipfel. Mit dem Pisten-Menü benennst du Pisten und Lifte um." },
   { version: "0.303.8", shot: "kite-obstacles", title: "Kitesurfen: Zwei Sticks & Rails", text: "Steuere den Schirm jetzt per rechtem Stick inkl. Ollie und nutze alle Wakeboard-Kicker, Slider und Rails zum Springen und Grinden." },
   { version: "0.303.7", shot: "wellen-helfer", title: "Glattere Wellen & Helfer", text: "Große Wellen brechen sauberer ohne Tube-Flattern, mit weicherem Weißwasser und zuschaltbaren Gitter-, Bojen- und Spline-Overlays." },

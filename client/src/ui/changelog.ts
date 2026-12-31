@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.16",
+    at: "31. Dez 2026, 03:33 Uhr",
+    title: "Liftstationen verschieben & Piste vor dem Bau formen",
+    items: ["Lift-Editor: Tal- und Gipfelstation frei verschieben (T/G).", "Pisten bleiben, wenn sie noch passen, sonst entsteht eine neue Standardpiste.", "Neuer Lift: Piste vorher formen, dann „Bauen“. Rechtsklick oder Esc bricht ab."],
+  },
+  {
     version: "0.303.15",
     at: "31. Dez 2026, 02:17 Uhr",
     title: "Alte Verbindungen werden aufgeräumt",

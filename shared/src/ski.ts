@@ -874,11 +874,11 @@ function liftMetrics(city: CityState, valleyCell: number, summitCell: number, no
  * Prorated cost for editing an existing lift (extending to summit / adding mid stations).
  * Moving existing pylons without lengthening or adding mid stations is free (0 €).
  */
-export function liftEditCost(city: CityState, liftCell: number, summitCell: number, nodes?: readonly number[] | null): number {
+export function liftEditCost(city: CityState, liftCell: number, summitCell: number, nodes?: readonly number[] | null, valleyCell?: number): number {
   const oldSpan = city.progress?.skiLifts?.[liftCell];
   const oldSummit = oldSpan?.summitCell ?? liftCell;
   const before = oldSpan ? liftMetrics(city, liftCell, oldSummit, oldSpan.nodes) : { length: computeSkiRunRoute(city, liftCell, true).length, mids: 0 };
-  const after = liftMetrics(city, liftCell, summitCell, nodes);
+  const after = liftMetrics(city, valleyCell ?? liftCell, summitCell, nodes);
   const addedLen = Math.max(0, after.length - before.length);
   const addedMids = Math.max(0, after.mids - before.mids);
   if (addedLen < 1 && addedMids === 0) return 0;

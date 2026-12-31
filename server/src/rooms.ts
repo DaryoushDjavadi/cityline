@@ -1313,6 +1313,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
       }
       if (blocked.length > 0) return { command: { type: "road", cells: [] }, blocked };
     }
+    if (command.type === "liftEdit" && blocked.length > 0) return { command: { type: "road", cells: [] }, blocked };
     return {
       command: blocked.includes(command.index) ? { type: "road", cells: [] } : command,
       blocked,

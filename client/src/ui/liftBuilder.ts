@@ -14,6 +14,8 @@ export interface LiftNodeDraft {
 
 export interface LiftEditDraft {
   summitCell: number;
+  /** Valley station cell. Missing = the lift's current valley. */
+  valleyCell?: number;
   /** null = automatic towers; array = explicit interior nodes (valley -> ... -> summit). */
   nodes: LiftNodeDraft[] | null;
 }
@@ -29,7 +31,8 @@ export interface LiftEditCheck {
 export interface LiftBuilderHost {
   canvas: HTMLCanvasElement;
   liftName: string;
-  /** Valley station world coords (fixed anchor). */
+  /** Valley station cell and world coords of the lift as it stands. */
+  valleyCell: number;
   valley: { x: number; z: number };
   /** Resolve summit cell <-> world coords. */
   cellWorld: (cell: number) => { x: number; z: number };
@@ -55,7 +58,7 @@ const GRAB = 28;
 const START = { mouse: 5, touch: 12 };
 
 function cloneDraft(d: LiftEditDraft): LiftEditDraft {
-  return { summitCell: d.summitCell, nodes: d.nodes ? d.nodes.map((n) => ({ ...n })) : null };
+  return { summitCell: d.summitCell, ...(d.valleyCell !== undefined ? { valleyCell: d.valleyCell } : {}), nodes: d.nodes ? d.nodes.map((n) => ({ ...n })) : null };
 }
 
 export class LiftBuilder {
@@ -64,12 +67,12 @@ export class LiftBuilder {
   private draft: LiftEditDraft = { summitCell: -1, nodes: null };
   private seededNodes: LiftNodeDraft[] = [];
   private history: LiftEditDraft[] = [];
-  /** -1 = none, 0..n-1 = interior node index, "summit" = summit station */
-  private chosen: number | "summit" = -1;
+  /** -1 = none, 0..n-1 = interior node index, "summit" = summit station, "valley" = valley station */
+  private chosen: number | "summit" | "valley" = -1;
   private extendMode = false;
   private root: HTMLDivElement | null = null;
   private svg: SVGSVGElement | null = null;
-  private drag: { id: number; target: number | "summit"; sx: number; sy: number; moved: boolean; from: LiftEditDraft } | null = null;
+  private drag: { id: number; target: number | "summit" | "valley"; sx: number; sy: number; moved: boolean; from: LiftEditDraft } | null = null;
   private tap: { id: number; x: number; y: number } | null = null;
   private readonly fingers = new Set<number>();
 
@@ -171,14 +174,14 @@ export class LiftBuilder {
       const isSummit = i === pts.length - 1;
       const nodeIdx = i - 1;
       const isMid = !isValley && !isSummit && nodes[nodeIdx]?.type === 1;
-      const selected = (isSummit && this.chosen === "summit") || (!isValley && !isSummit && this.chosen === nodeIdx);
+      const selected = (isSummit && this.chosen === "summit") || (isValley && this.chosen === "valley") || (!isValley && !isSummit && this.chosen === nodeIdx);
       const r = isValley || isSummit ? 10 : isMid ? 9.5 : 8;
-      const fill = isValley ? "#6f7d8c" : isSummit ? "#e05a47" : isMid ? "#e3a73b" : "#3a8f85";
+      const fill = isValley ? "#4d6f9a" : isSummit ? "#e05a47" : isMid ? "#e3a73b" : "#3a8f85";
       const stroke = selected ? "#fff8d6" : "#22242a";
       const sw = selected ? 3.5 : 2;
       parts.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`);
-      if (isSummit || isMid) {
-        const label = isSummit ? "G" : "Z";
+      if (isSummit || isMid || isValley) {
+        const label = isSummit ? "G" : isValley ? "T" : "Z";
         parts.push(`<text x="${p.x.toFixed(1)}" y="${(p.y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fffaf0" font-family="system-ui,sans-serif">${label}</text>`);
       }
     }
@@ -213,7 +216,7 @@ export class LiftBuilder {
 
     this.part("hint").textContent = this.extendMode
       ? "Tippe einen höheren Berggipfel an, um den Lift zu verlängern (alter Gipfel wird Zwischenstation)."
-      : "Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Rechtsklick beendet";
+      : "Stationen und Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Rechtsklick beendet";
 
     const sum = this.part("sum");
     if (check.ok) {
@@ -234,10 +237,16 @@ export class LiftBuilder {
 
     const piece = this.part("piece");
     const nodes = this.activeNodes();
-    if (this.chosen === "summit") {
+    if (this.chosen === "valley") {
+      piece.hidden = false;
+      this.part("name").textContent = "Talstation";
+      this.part("note").textContent = "Ziehen, auch auf einen anderen Berg";
+      this.root.querySelector<HTMLButtonElement>('[data-a="toggle-kind"]')!.hidden = true;
+      this.root.querySelector<HTMLButtonElement>('[data-a="remove"]')!.hidden = true;
+    } else if (this.chosen === "summit") {
       piece.hidden = false;
       this.part("name").textContent = "Gipfelstation";
-      this.part("note").textContent = "Ziehen oder „Gipfel verlängern“ tippen";
+      this.part("note").textContent = "Ziehen, auch auf einen anderen Berg";
       this.root.querySelector<HTMLButtonElement>('[data-a="toggle-kind"]')!.hidden = true;
       this.root.querySelector<HTMLButtonElement>('[data-a="remove"]')!.hidden = true;
     } else if (typeof this.chosen === "number" && this.chosen >= 0 && this.chosen < nodes.length) {
@@ -376,16 +385,16 @@ export class LiftBuilder {
       }
     }
     const pts = this.host.screen(this.draft);
-    // Check if pointer grabbed summit or an interior node
-    let hit: number | "summit" | null = null;
+    // Check if pointer grabbed a station or an interior node
+    let hit: number | "summit" | "valley" | null = null;
     let best = GRAB;
-    for (let i = 1; i < pts.length; i += 1) {
+    for (let i = 0; i < pts.length; i += 1) {
       const p = pts[i];
       if (!p) continue;
       const d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
       if (d < best) {
         best = d;
-        hit = i === pts.length - 1 ? "summit" : i - 1;
+        hit = i === 0 ? "valley" : i === pts.length - 1 ? "summit" : i - 1;
       }
     }
     if (hit !== null && !this.extendMode) {
@@ -413,11 +422,20 @@ export class LiftBuilder {
       this.drag.moved = true;
       this.pushHistory(this.drag.from);
     }
-    if (this.drag.target === "summit") {
+    if (this.drag.target === "summit" || this.drag.target === "valley") {
       const cell = this.host.pickCell(e.clientX, e.clientY);
-      if (cell !== null && cell !== this.draft.summitCell) {
-        this.draft.summitCell = cell;
-        this.paint();
+      if (cell === null) return;
+      if (this.drag.target === "summit") {
+        if (cell !== this.draft.summitCell) {
+          this.draft.summitCell = cell;
+          this.paint();
+        }
+      } else {
+        const current = this.draft.valleyCell ?? this.host.valleyCell;
+        if (cell !== current) {
+          this.draft.valleyCell = cell;
+          this.paint();
+        }
       }
       return;
     }

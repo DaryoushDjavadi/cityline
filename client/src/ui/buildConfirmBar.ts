@@ -203,8 +203,14 @@ export function mountBuildConfirmBar(
 
   host.append(bar);
 
+  let draftObserver: ResizeObserver | null = null;
+  const stopDraftObserver = (): void => {
+    draftObserver?.disconnect();
+    draftObserver = null;
+  };
   const hide = () => {
     bar.hidden = true;
+    stopDraftObserver();
   };
 
   const update = (view: BuildConfirmView | null) => {
@@ -235,7 +241,23 @@ export function mountBuildConfirmBar(
     bar.dataset.state = view.ok ? "ok" : "bad";
     bar.classList.toggle("bcb--aside", !!view.parts);
     bar.hidden = false;
-    if (options.bottomOffset) {
+    const low = document.querySelector<HTMLElement>(".run-build[data-pending-lift] .sk-build-low");
+    const wasDraft = bar.classList.contains("bcb--piste-draft");
+    bar.classList.toggle("bcb--piste-draft", !!low);
+    stopDraftObserver();
+    if (low) {
+      const place = (): void => {
+        if (!low.isConnected) { stopDraftObserver(); return; }
+        bar.style.bottom = Math.max(12, Math.round(window.innerHeight - low.getBoundingClientRect().top + 10)) + "px";
+      };
+      place();
+      if (typeof ResizeObserver !== "undefined") {
+        draftObserver = new ResizeObserver(place);
+        draftObserver.observe(low);
+      }
+    } else if (wasDraft && !options.bottomOffset) {
+      bar.style.removeProperty("bottom");
+    } else if (options.bottomOffset) {
       bar.style.bottom = Math.max(12, Math.round(options.bottomOffset())) + "px";
     }
   };
