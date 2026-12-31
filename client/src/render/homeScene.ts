@@ -93,7 +93,7 @@ interface Standing {
 const LAMP = 0xffc98a;
 
 /** The horizon of the town stands a little higher, so it looks over the hedge. */
-const LOOK_LIFT = 0.06;
+const LOOK_LIFT = 0.0;
 
 export class HomeScene {
   readonly party = new HomeParty();

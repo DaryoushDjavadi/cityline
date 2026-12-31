@@ -3644,7 +3644,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   lookAround(at: THREE.Vector3, side: number, into: HTMLCanvasElement): void {
     const src = this.renderer.domElement;
     const small = Math.min(src.width, src.height);
-    const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(src.height / small)), src.width / src.height, 5.5, 6000);
+    const cam = new THREE.PerspectiveCamera(THREE.MathUtils.radToDeg(2 * Math.atan(src.height / small)), src.width / src.height, 5.2, 6000);
     cam.position.copy(at);
     cam.lookAt(at.x + Math.sin(side * Math.PI / 2), at.y, at.z + Math.cos(side * Math.PI / 2));
     cam.updateMatrixWorld();

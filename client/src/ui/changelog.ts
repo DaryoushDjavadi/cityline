@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.13",
+    at: "31. Dez 2026, 01:45 Uhr",
+    title: "Natürlicher Blick aus der Berghütte",
+    items: [
+      "Blick aus Hausfenstern jetzt auf Augenhöhe statt aus 7,5 m Höhe.",
+      "Zu Fuß an einer Zwischenstation kannst du deren Lift öffnen.",
+    ],
+  },
+  {
     version: "0.303.12",
     at: "31. Dez 2026, 01:02 Uhr",
     title: "Zwischenstationen, Lift-Einnahmen & Pisten-Menü",

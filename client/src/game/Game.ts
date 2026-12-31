@@ -4667,7 +4667,7 @@ export class Game {
           const d = Math.hypot(at.x - x, at.z - z);
           if (d >= bestD) continue;
           bestD = d;
-          best = summit >= 0 ? summit : index;
+          best = summit >= 0 ? summit : mid >= 0 ? mid : index;
           top = summit >= 0;
         }
       }
@@ -12926,19 +12926,22 @@ export class Game {
   }
 
   /** What stands outside the windows of a home: pictures of the town from its place, one in each frame, now and then new ones. */
-  private readonly outlook = { side: 0, next: 0, cell: -1, turn: 0, at: new THREE.Vector3(), picture: null as HTMLCanvasElement | null };
+  private readonly outlook = { side: 0, next: 0, cell: -1, floor: -1, turn: 0, at: new THREE.Vector3(), picture: null as HTMLCanvasElement | null };
   private lookOutside(): void {
     const o = this.outlook;
     const view = this.homeView!;
     const renderer = this.view.renderer;
     const now = performance.now();
-    if (o.cell !== view.home.cell) {
+    const floor = view.isUpstairs ? 1 : 0;
+    if (o.cell !== view.home.cell || o.floor !== floor) {
       const spot = cellCoords(this.city, view.home.cell);
       const { x, z } = cellToWorld(this.city, spot.x, spot.y);
       const street = this.atHome(view.home.cell);
       const turn = street ? Math.round(Math.atan2(street.x - x, street.z - z) / (Math.PI / 2)) * (Math.PI / 2) : 0;
-      Object.assign(o, { side: 0, next: 0, cell: view.home.cell, turn });
-      o.at.set(x, cityGroundY(this.city, x, z) + 7.5, z);
+      // Match actual interior window eye height (ground floor +1.7 m, upper floor +5.16 m) so the city outside has natural 1:1 proportions
+      const eyeH = floor > 0 && HOME_KINDS[view.home.kind]?.up ? 5.16 : 1.7;
+      Object.assign(o, { side: 0, next: 0, cell: view.home.cell, floor, turn });
+      o.at.set(x, cityGroundY(this.city, x, z) + eyeH, z);
     }
     if (now < o.next || view.editing || document.hidden) return;
     const low = this.view.gfxLevel().level === "low";
