@@ -101,9 +101,23 @@ export class SurfCrew {
     return Math.atan2(alongDirX * alongV + shoreDirX * depthV, alongDirZ * alongV + shoreDirZ * depthV);
   }
 
+  /** Progress where surfers catch waves (near the outer pier head when a pier stands here). */
+  private takeoffP(): number {
+    const span = this.sim.pierSpan;
+    if (!span) return TAKEOFF;
+    const halfD = this.sim.spot.zoneDepth * 0.5;
+    const pHead = clamp((span.minDepth / halfD + 1.05) * 0.5, TAKEOFF, this.sim.runOut - 0.35);
+    return clamp(pHead - 0.14, TAKEOFF, this.sim.runOut - 0.45);
+  }
+
   /** Where they sit and wait: just outside of the place the wave starts to break. */
   private home(s: NpcSurfer): { along: number; depth: number } {
     const { zoneLength: l, zoneDepth: d, peelDir } = this.sim.spot;
+    const span = this.sim.pierSpan;
+    if (span && !s.towed) {
+      const along = span.along - (20 + (s.slot % 3) * 4.5) * peelDir;
+      return { along, depth: this.takeoffDepth(along) - 6 - (s.slot % 3) * 2.2 };
+    }
     if (s.towed) return { along: -l * 0.3 * peelDir, depth: -d * 0.78 };
     const along = (-l * 0.34 + 2 + s.slot * 5) * peelDir;
     return { along, depth: this.takeoffDepth(along) - 6.5 - s.slot * 1.4 };
@@ -111,7 +125,7 @@ export class SurfCrew {
 
   /** How far in the crest of a wave is when it can be caught here. */
   private takeoffDepth(along: number): number {
-    return this.sim.spot.zoneDepth * (TAKEOFF - 0.525) + crestBend(this.sim.spot, along);
+    return this.sim.spot.zoneDepth * (this.takeoffP() - 0.525) + crestBend(this.sim.spot, along);
   }
 
   step(dt: number, player: { x: number; z: number } | null): void {
@@ -131,7 +145,8 @@ export class SurfCrew {
    * With the player in the line-up they take turns: one wave for the player alone, the next one for the others.
    */
   private share(guest: { along: number; depth: number } | null): void {
-    const wave = this.freeWave(-0.16, 0.02);
+    const tp = this.takeoffP();
+    const wave = this.sim.pierSpan ? this.freeWave(tp - 0.28, tp + 0.04) : this.freeWave(-0.16, 0.02);
     if (!wave || this.given.has(wave)) return;
     const { along } = this.home(this.surfers[0]!);
     const near = guest !== null && Math.abs(guest.along - along) < 40 && Math.abs(guest.depth - this.takeoffDepth(along)) < 30;
@@ -140,15 +155,15 @@ export class SurfCrew {
       this.given.set(wave, true);
       return;
     }
-    const ready = this.surfers.filter((s) => s.state === "wait" && s.timer > 1.5).sort((a, b) => b.timer - a.timer);
+    const ready = this.surfers.filter((s) => s.state === "wait" && s.timer > (this.sim.pierSpan ? 0.6 : 1.5)).sort((a, b) => b.timer - a.timer);
     // Nobody ready yet: look again as long as the wave can still be caught
     if (ready.length === 0) return;
     this.given.set(wave, false);
     this.taken.add(wave);
-    const pair = ready.slice(0, this.roll() < 0.6 ? 2 : 1).sort((a, b) => a.slot - b.slot);
+    const pair = ready.slice(0, this.roll() < (this.sim.pierSpan ? 0.85 : 0.6) ? 2 : 1).sort((a, b) => a.slot - b.slot);
     pair.forEach((s, i) => {
       s.wave = wave;
-      s.gap = i * 11;
+      s.gap = i * (this.sim.pierSpan ? 6.5 : 11);
       s.state = "paddle";
       s.timer = 0;
     });
@@ -195,11 +210,13 @@ export class SurfCrew {
     } else if (s.state === "paddle") {
       const w = s.wave!;
       const crest = sim.crestDepth(w, s.along);
+      const tp = this.takeoffP();
       // Arrive together with the wave, the last strokes are the hardest
-      const goal = sim.peelAt(w, TAKEOFF) + (4.5 + s.gap) * dir;
+      const goal = sim.peelAt(w, tp) + ((sim.pierSpan ? 3.5 : 4.5) + s.gap) * dir;
       const inside = this.takeoffDepth(goal) + 1;
-      const time = w.progress < TAKEOFF ? sim.secondsTo(w, TAKEOFF) : 0;
-      swim(goal, Math.max(inside, s.depth + 1), clamp(Math.hypot(goal - s.along, inside - s.depth) / Math.max(0.6, time), 0.5, 3.4));
+      const time = w.progress < tp ? sim.secondsTo(w, tp) : 0;
+      const maxSpd = sim.pierSpan ? 5.6 : 3.4;
+      swim(goal, Math.max(inside, s.depth + 1), clamp(Math.hypot(goal - s.along, inside - s.depth) / Math.max(0.6, time), 0.5, maxSpd));
       if (crest > s.depth - 1.6 * wideOf(w)) {
         s.depth = Math.max(s.depth, crest + 1.4 * wideOf(w));
         this.takeOff(s);
@@ -210,7 +227,7 @@ export class SurfCrew {
       const wall = sectionAt(spot.style, w.ride);
       // In the tube they stay low and close, on the wall they draw long turns
       const calm = wall.kind === "barrel" ? 0.35 : 1;
-      const ahead = (wall.kind === "barrel" ? 2.6 : 4.6) + 2.6 * calm * Math.sin(swing) + s.gap;
+      const ahead = (wall.kind === "barrel" ? 2.4 : sim.pierSpan ? 3.6 : 4.6) + (sim.pierSpan ? 2.0 : 2.6) * calm * Math.sin(swing) + s.gap;
       const long = crestScale(w.peakHeight);
       let low = 1.8 + 1.25 * calm * Math.sin(swing + 1.25);
       const start = clamp(s.timer / 1.2, 0, 1);
@@ -253,6 +270,15 @@ export class SurfCrew {
       const home = this.home(s);
       if (s.towed) {
         if (swim(edge + 6 * dir, Math.min(s.depth, spot.zoneDepth * 0.2), 2.2) < 1) paddle = 0;
+      } else if (sim.pierSpan) {
+        // Quick paddle-back along the side of the pier so the pier lineup stays active
+        const side = sim.pierSpan.along + 38 * dir;
+        if (s.depth > home.depth + 4 && (s.along - side) * dir < -3) swim(side, s.depth - 6, 10);
+        else if (s.depth > home.depth + 2) swim(side, home.depth, 10);
+        else if (swim(home.along, home.depth, 10) < 3) {
+          s.state = "wait";
+          s.timer = 0;
+        }
       } else if (s.depth > out + 4 && s.along * dir < edge * dir - 2) swim(edge + 4 * dir, s.depth - 4, 7.5);
       else if (s.depth > out + 1) swim(edge + 4 * dir, out, 7.5);
       else if (swim(home.along, out, 7.5) < 3) {
@@ -294,7 +320,7 @@ export class SurfCrew {
     if (s.air && ground) {
       s.air = false;
       s.splash = 18;
-      if (this.roll() < 0.3) this.fall(s);
+      if (!sim.pierSpan && this.roll() < 0.3) this.fall(s);
     }
     const va = (s.along - was.along) / Math.max(1e-4, dt);
     const vd = (s.depth - was.depth) / Math.max(1e-4, dt);

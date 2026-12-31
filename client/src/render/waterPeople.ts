@@ -121,13 +121,16 @@ export class WaterPeopleLayer {
     const land = `${city.gen?.seed ?? 0}:${city.width}x${city.height}`;
     const route = city.progress?.routes?.[0];
     const way = `${land}|${route?.points.join() ?? ""}`;
-    const key = `${way}|${size}|${breaks.map((sim) => Math.round(sim.spot.originX) + (sim.monster ? "m" : "")).join()}`;
-    if (key === this.key && breaks.every((sim) => size === 0 || this.crews.some((crew) => crew.sim === sim))) return;
+    const key = `${way}|${size}|${breaks.map((sim) => Math.round(sim.spot.originX) + (sim.monster ? "m" : "") + (sim.pierSpan ? "p" : "")).join()}`;
+    if (key === this.key && breaks.every((sim) => (size === 0 && !sim.pierSpan) || this.crews.some((crew) => crew.sim === sim))) return;
     this.key = key;
     for (const actor of this.actors) this.release(actor);
     // The giants run too fast for paddling alone: the jetski pulls there
     const towed = breaks.find((sim) => sim.monster) ?? breaks[0];
-    this.crews = size === 0 ? [] : breaks.map((sim, i) => new SurfCrew(sim, i === 0 ? size : Math.min(2, size), sim === towed && size >= 2));
+    this.crews = breaks.flatMap((sim, i) => {
+      const n = sim.pierSpan ? Math.max(4, size) : i === 0 ? size : Math.min(2, size);
+      return n > 0 ? [new SurfCrew(sim, n, sim === towed && size >= 2)] : [];
+    });
     if (size >= 2) {
       // They like the round the players laid
       if (way !== this.loopKey) this.loop = route ? routeLoop(route) : findOpenWaterLoop(city, -1);
