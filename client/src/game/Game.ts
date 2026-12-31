@@ -2797,6 +2797,9 @@ export class Game {
       snowboardState() {
         return self.snowboardRide.state;
       },
+      liftDebug(cell: number) {
+        return { restaurant: summitRestaurantOf(self.city, cell) ?? null, ride: self.snowboardRide.debugGeometry() };
+      },
       snowboardInput(steer: number | null, throttle: number | null = null) {
         self.snowboardRide.setScriptInput(steer, throttle);
       },

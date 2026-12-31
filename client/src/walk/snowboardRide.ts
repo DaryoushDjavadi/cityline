@@ -1052,6 +1052,28 @@ export class SnowboardRide {
 
   get models(): THREE.Object3D[] { return [this.root]; }
 
+  /** Read-only measurements for browser tests. */
+  debugGeometry(): Record<string, unknown> {
+    this.root.updateWorldMatrix(true, true);
+    const pos = (o: THREE.Object3D | null | undefined): number[] | null => o ? o.getWorldPosition(new THREE.Vector3()).toArray() : null;
+    const bar = this.liftChairGroup?.getObjectByName("drag-bar");
+    const rig = this.avatarRig;
+    const deck = this.boardMeshGroup;
+    const skis = deck?.userData.skis as THREE.Object3D[] | undefined;
+    const decks = skis ? skis.map((s) => s.children[0]!) : deck?.children[0] ? [deck.children[0]] : [];
+    return {
+      root: pos(this.root),
+      ground: this.heightAt(this.x, this.z),
+      bar: pos(bar),
+      barVisible: !!bar && !!this.liftChairGroup?.visible,
+      grips: bar ? [-0.34, 0.34].map((x) => bar.localToWorld(new THREE.Vector3(x, 0, 0)).toArray()) : null,
+      hands: rig ? [pos(rig.userData.leftHand), pos(rig.userData.rightHand)] : null,
+      decks: decks.map((d) => pos(d)),
+      camera: this.camera ? this.camera.position.toArray() : null,
+      cameraDistance: this.camera ? this.camera.position.distanceTo(this.root.position) : null,
+    };
+  }
+
   resetToSummit(): void {
     if (!this.route || !this.city) return;
     this.tow.release();
