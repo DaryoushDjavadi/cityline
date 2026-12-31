@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.14",
+    at: "31. Dez 2026, 02:07 Uhr",
+    title: "Kein eigener Doppelgänger nach Wiedereinstieg",
+    items: [
+      "Nach dem Wiedereinstieg erscheint keine eigene Figur an der alten Position mehr.",
+      "Figuren getrennter Mitspieler werden automatisch entfernt.",
+    ],
+  },
+  {
     version: "0.303.13",
     at: "31. Dez 2026, 01:45 Uhr",
     title: "Natürlicher Blick aus der Berghütte",
