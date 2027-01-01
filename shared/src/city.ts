@@ -1074,10 +1074,20 @@ export function cityBuildingRot(city: CityState, index: number): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3 ? value : null;
 }
 
+/** Turn of a car park so that its entrance (east side of the model) opens onto a street. The turn the player chose counts while it leads to one. */
+export function parkingRot(city: CityState, index: number, wish = cityBuildingRot(city, index)): number {
+  const { x, y } = cellCoords(city, index);
+  const sides = [[1, 0], [0, -1], [-1, 0], [0, 1]] as const;
+  const open = sides.map(([dx, dy]) => inBounds(city, x + dx, y + dy) && isRoad(city, cellIndex(city, x + dx, y + dy)) && !isDirt(city, cellIndex(city, x + dx, y + dy)));
+  if (wish !== null && open[wish]) return wish;
+  return open.includes(true) ? open.indexOf(true) : wish ?? 0;
+}
+
 /** 0.198: Default auto-facing (0–3) for a city building before explicit rotation. */
 export function defaultCityBuildingRot(city: CityState, index: number): number {
   const service = city.services[index];
   if (service !== ServiceKind.None) {
+    if (service === ServiceKind.Parking) return parkingRot(city, index, null);
     if (service === ServiceKind.Tierpark && !isBigTierpark(city, index)) {
       const { x, y } = cellCoords(city, index);
       for (const [dx, dy, rot] of [[0, 1, 0], [0, -1, 2], [1, 0, 1], [-1, 0, 3]] as const) {

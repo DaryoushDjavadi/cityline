@@ -2,6 +2,7 @@ import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { DirtPathLayer } from "./dirtPathLayer.ts";
+import { ParkingGates } from "./parkingGates.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
 import { tornadoCarPose, type DamagedBuilding, type LightningStrike, type StormRepairWorker, type StormSnapshot } from "../../../shared/src/index.ts";
@@ -59,6 +60,7 @@ import {
   cellToWorld,
   cityBuildingRot,
   cityRotYaw,
+  parkingRot,
   inBounds,
   cellIndex,
   cityNoticeSpot,
@@ -1553,7 +1555,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
-    this.scene.add(this.avenues.group, this.dirtPaths.group);
+    this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
@@ -2584,7 +2586,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const lotSide = lot || service === ServiceKind.Seaworld ? tierparkRoadSide(city, index) : null;
         const dir = service === ServiceKind.Harbor ? waterDir(city, x, y) : null;
         const storedServiceRot = (!dir && !lot && !bigAir && service !== ServiceKind.Seaworld) ? cityBuildingRot(city, index) : null;
-        const facing = storedServiceRot !== null ? cityRotYaw(storedServiceRot) : dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
+        const facing = service === ServiceKind.Parking ? cityRotYaw(parkingRot(city, index)) : storedServiceRot !== null ? cityRotYaw(storedServiceRot) : dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
         // Old saves keep a one-cell park or airport: compact models that fit strictly inside 1×1.
         const key =
           service === ServiceKind.Tierpark && !lot ? "tierparkSmall"
@@ -4879,12 +4881,13 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** 0.137: Parkplatz lots of the shown city (bays survive re-syncs). */
   private syncParking(city: CityState): void {
-    const lots: { index: number; x: number; y: number; z: number }[] = [];
+    const lots: { index: number; x: number; y: number; z: number; yaw: number }[] = [];
     for (let index = 0; index < city.services.length; index += 1) {
       if (city.services[index] !== ServiceKind.Parking) continue;
       const world = this.point(index);
-      lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z });
+      lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z, yaw: cityRotYaw(parkingRot(city, index)) });
     }
+    this.parkingGates.sync(city, lots);
     this.parking.setLots(lots);
   }
 
@@ -6591,6 +6594,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   readonly seasonDecor = new SeasonDecor();
   private readonly avenues: AvenueLayer;
   private readonly dirtPaths = new DirtPathLayer();
+  private readonly parkingGates = new ParkingGates();
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */

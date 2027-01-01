@@ -229,6 +229,7 @@ import {
   LOOK_CELLS_MAX,
   OWN_BOARD,
   defaultCityBuildingRot,
+  parkingRot,
   computeSkiRunRoute,
   liftRuns,
   MORE_RUNS,
@@ -8811,6 +8812,7 @@ export class Game {
   private freeRot(idx: number): number {
     if (!isCityToolRotatable(this.tool)) return 0;
     const service = SERVICES[this.tool];
+    if (service === ServiceKind.Parking) return parkingRot(this.city, idx, null);
     return service && isSkiService(service) ? downhillRot(this.city, idx) : defaultCityBuildingRot(this.city, idx);
   }
 
