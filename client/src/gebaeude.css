@@ -113,7 +113,9 @@
 @media (max-width: 520px) {
   #lobby .city-card-body { padding: 10px 11px 12px; }
   #lobby .city-foot { margin: 4px -11px -12px; padding: 10px 11px 12px; gap: 10px; }
-  #lobby .city-card-body strong { font-size: 15px; margin-right: -8px; overflow-wrap: anywhere; }
+  #lobby .city-card-body strong { font-size: 15px; margin-right: -8px; }
+  /* 0.303.49: lange Stadtnamen mit … kürzen statt mitten im Wort umbrechen */
+  #lobby .city-card-body strong { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; hyphens: none; overflow-wrap: normal; }
 }
 #lobby #lobby-profile-panel { margin-top: 12px; }
 #lobby .profile-chip-copy small { font-size: 14px; }
@@ -198,3 +200,7 @@
   #park-view .stf-res { display: none; }
   #park-view .stf-panel small, #park-view [class*="stf-"] small { overflow: visible; text-overflow: clip; white-space: normal; }
 }
+
+/* 0.303.49: lange Stadtnamen auf der Lobby-Karte mit … statt Umbruch mitten im Wort */
+#lobby .city-card-body strong { display: block; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; hyphens: none; overflow-wrap: normal; }
+#lobby .city-card-body { min-width: 0; }

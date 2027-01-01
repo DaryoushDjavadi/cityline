@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.49",
+    at: "01. Jan 2027, 08:30 Uhr",
+    title: "Lobby & Hinweise",
+    items: [
+      "Lobby: Lange Stadtnamen enden mit … statt mitten im Wort umzubrechen.",
+      "Baumenü: „Pier am Wellenstrand“ bricht sauber um.",
+      "Lobby: Die Städteliste wird nicht neu gebaut, solange gedrückt wird.",
+      "Am PC steht der Straßen-Hinweis nicht mehr doppelt.",
+    ],
+  },
+  {
     version: "0.303.48",
     at: "01. Jan 2027, 08:07 Uhr",
     title: "Sturm, Gipfelrestaurant & Schlepplift",

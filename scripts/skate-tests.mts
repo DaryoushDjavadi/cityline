@@ -74,7 +74,7 @@ for (const [name, wanted, steer, from] of [["Rock to Fakie", (s: SkateBody) => s
   let seen = 0;
   const log = ride(b, 12, (_, s) => {
     if (s.mode === "grind") seen += 1 / 60;
-    return { push: seen < 0.8 && wanted(s) ? 1 : 0.4, crouch: true, steer: s.mode === "air" && s.vy < 1.5 && !seen ? steer : s.mode === "grind" ? s.balance * -3 : 0 };
+    return { push: seen < 0.8 && wanted(s) ? 1 : 0.4, crouch: true, steer: s.mode === "air" && s.vy < 1.5 && !seen ? steer : s.mode === "grind" ? Math.max(-0.25, Math.min(0.25, s.balance * -3)) : 0 };
   });
   assert.ok(log.names.some((n) => n === name || (steer && /rind|slide/.test(n))), `${name}: ${log.names}`);
   assert.deepEqual(log.bails, [], name);

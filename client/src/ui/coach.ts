@@ -60,6 +60,11 @@ export class Coach {
     if (!now) return;
     const text = coachLine(now, matchMedia("(pointer: coarse)").matches);
     if (this.line.textContent !== text) this.line.textContent = text;
+    // 0.303.49: Am PC steht der Auftragstext schon in der Karte darüber – nicht doppelt im gelben Hinweis.
+    const questText = this.quest.querySelector<HTMLElement>("#quest-text");
+    const dup = !alone && this.root.parentElement === this.quest && text === now.text && !!questText && questText.textContent === text && questText.getClientRects().length > 0;
+    this.line.hidden = dup;
+    if (dup && coachButton(now) === null) this.root.hidden = true;
     const label = coachButton(now);
     this.button.hidden = label === null;
     if (label !== null && this.button.textContent !== label) this.button.textContent = label;
