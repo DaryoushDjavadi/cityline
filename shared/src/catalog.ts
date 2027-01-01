@@ -317,6 +317,22 @@ export const SERVICES: Record<number, ServiceInfo> = {
     radius: 10,
     blurb: "Fachgeschäft für Köder, Blinker & Angelzubehör. Kaufe bessere Köder für Taler und knacke neue Fischrekorde.",
   },
+  [ServiceKind.HuntingStand]: {
+    kind: ServiceKind.HuntingStand,
+    name: "Hochsitz",
+    cost: COST.huntingStand,
+    upkeep: 0,
+    radius: 0,
+    blurb: "Besteigbarer Hochsitz im Wald (E): bessere Sicht & −55 % Witterung beim Jagen.",
+  },
+  [ServiceKind.Butcher]: {
+    kind: ServiceKind.Butcher,
+    name: "Metzgerei",
+    cost: COST.butcher,
+    upkeep: 10,
+    radius: 10,
+    blurb: "Verarbeitet Wildfleisch aus der Jagd direkt zu Stadt-Nahrung (+3 Nahrung/Zyklus + Jagd-Lieferung).",
+  },
   [ServiceKind.Dike]: {
     kind: ServiceKind.Dike,
     name: "Deich",

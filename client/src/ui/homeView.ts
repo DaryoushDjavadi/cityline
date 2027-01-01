@@ -166,7 +166,7 @@ export class HomeView {
   private el<T extends HTMLElement = HTMLElement>(selector: string): T { return this.hud.querySelector<T>(selector)!; }
   get editing(): boolean { return this.scene?.editing ?? false; }
 
-  enter(home: Home, mine: boolean, may: boolean, cups: readonly Cup[]): void {
+  enter(home: Home, mine: boolean, may: boolean, cups: readonly Cup[], huntRecords?: Partial<Record<string, { count: number; maxKg: number; maxCm: number }>>): void {
     if (this.active) this.close();
     this.active = true;
     this.mine = mine;
@@ -187,7 +187,7 @@ export class HomeView {
     this.flying.clear();
     this.applyRoom([]);
     this.paintMusic(false);
-    this.scene.decorate(cups, this.home.boards);
+    this.scene.decorate(cups, this.home.boards, huntRecords);
     this.peers = new PeerFigures((name) => this.host.sign(name), () => null);
     this.scene.people.add(this.peers.group);
     this.folks = new HomeFolks((name) => this.host.sign(name));

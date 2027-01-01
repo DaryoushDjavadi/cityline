@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.41",
+    at: "01. Jan 2027, 02:05 Uhr",
+    title: "Jagen: Hochsitz, Jagdhund, Metzgerei & Trophäen",
+    items: [
+      "Neuer Hochsitz (Freizeit): zu Fuß besteigbar (E) für bessere Sicht & −55 % Witterung.",
+      "Jagdhund (H): spürt das nächste Wild im Wald auf und zeigt die Richtung an.",
+      "Neue Metzgerei (Wirtschaft): liefert Stadt-Nahrung und verarbeitet erlegtes Wildfleisch direkt zu Nahrung.",
+      "Trophäen hängen jetzt in Wohnung & Berghütte an der Wand; neue Rekordliste im Jagdmenü.",
+    ],
+  },
+  {
     version: "0.303.40",
     at: "01. Jan 2027, 01:50 Uhr",
     title: "Jagen: Speichern & Koop-Abgleich",

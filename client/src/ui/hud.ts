@@ -134,6 +134,8 @@ export type ToolId =
   | "ski_lodge"
   | "ski_rental"
   | "tackle_shop"
+  | "hunting_stand"
+  | "butcher"
   | "dike"
   | "lightning_rod"
   | "snow_cannon"

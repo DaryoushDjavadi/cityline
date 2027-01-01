@@ -9,7 +9,9 @@
 
 import {
   CELL_SIZE,
+  ServiceKind,
   cellIndex,
+  cellToWorld,
   cityGroundY,
   cityTreeAt,
   isWater,
@@ -70,6 +72,8 @@ export interface HunterSenseInput {
   shotNoiseRadius?: number;
   /** Camouflage multiplier on hearing/smell radii (1 = normal, 0.65 = forest, 0.45 = pro). */
   camoFactor?: number;
+  /** True when the hunter is elevated on a HuntingStand (Hochsitz): −55 % scent & hearing. */
+  onStand?: boolean;
 }
 
 export interface PredatorAttackEvent {
@@ -171,7 +175,8 @@ export function senseHunter(
     else if (hunter.speed > 7.2) noiseMult = 1.75;
     else noiseMult = 1.0;
   }
-  const camo = Math.max(0.25, Math.min(1, hunter.camoFactor ?? 1));
+  const standMult = hunter.onStand ? 0.45 : 1;
+  const camo = Math.max(0.2, Math.min(1, (hunter.camoFactor ?? 1) * standMult));
   const shotNoise = hunter.shotNoiseRadius ?? 58;
   const effectiveHear = spec.hearRadius * noiseMult * camo;
   const heard = dist <= effectiveHear || (!!hunter.shotFired && dist <= shotNoise);
@@ -283,8 +288,50 @@ export function scanForestAnchors(city: CityState): ForestAnchor[] {
   return anchors;
 }
 
+
+export interface HuntingDogState {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  phase: number;
+  mode: "follow" | "track" | "point";
+  targetKind: HuntingAnimalKind | null;
+  targetDistM: number;
+  targetDirDeg: number;
+}
+
+/** Find a HuntingStand (Hochsitz) within maxDistM of (x, z), returning its cell center & ground height. */
+export function findNearbyHuntingStand(
+  city: CityState,
+  x: number,
+  z: number,
+  maxDistM = 6.2,
+): { cell: number; x: number; z: number; deckY: number } | null {
+  const c = worldToCell(city, x, z);
+  if (!c) return null;
+  let best: { cell: number; x: number; z: number; deckY: number; d: number } | null = null;
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const nx = c.x + dx;
+      const ny = c.y + dy;
+      if (nx < 0 || ny < 0 || nx >= city.width || ny >= city.height) continue;
+      const idx = cellIndex(city, nx, ny);
+      if (city.services[idx] !== ServiceKind.HuntingStand) continue;
+      const w = cellToWorld(city, nx, ny);
+      const d = Math.hypot(w.x - x, w.z - z);
+      if (d <= maxDistM && (!best || d < best.d)) {
+        best = { cell: idx, x: w.x, z: w.z, deckY: cityGroundY(city, w.x, w.z) + 4.85, d };
+      }
+    }
+  }
+  return best ? { cell: best.cell, x: best.x, z: best.z, deckY: best.deckY } : null;
+}
+
 export class HuntingSim {
   readonly animals: HuntingAnimal[] = [];
+  readonly dog: HuntingDogState = { active: false, x: 0, y: 0, z: 0, yaw: 0, phase: 0, mode: "follow", targetKind: null, targetDistM: 0, targetDirDeg: 0 };
   private nextId = 1;
   private nextPackId = 1;
   private anchors: ForestAnchor[] = [];
@@ -738,6 +785,99 @@ export class HuntingSim {
         a.tz = z + (a.z - z) * (7 / d);
       }
     }
+  }
+
+
+  setDogActive(on: boolean, hunterX = 0, hunterZ = 0, city?: CityState): void {
+    this.dog.active = on;
+    if (on) {
+      this.dog.x = hunterX + 1.8;
+      this.dog.z = hunterZ + 1.2;
+      this.dog.y = city ? cityGroundY(city, this.dog.x, this.dog.z) : this.dog.y;
+      this.dog.mode = "follow";
+      this.dog.targetKind = null;
+      this.dog.targetDistM = 0;
+    }
+  }
+
+  /** Step the hunting dog: tracks & points toward the nearest active game within 85 m. */
+  updateDog(dt: number, city: CityState, hunterX: number, hunterZ: number, hunterYaw: number): void {
+    if (!this.dog.active) return;
+    const clampedDt = Math.min(0.1, Math.max(0, dt));
+    if (clampedDt <= 0) return;
+
+    let nearest: HuntingAnimal | null = null;
+    let nearestD = 85;
+    for (const a of this.animals) {
+      if (a.state === "fallen") continue;
+      const d = Math.hypot(a.x - hunterX, a.z - hunterZ);
+      if (d < nearestD) {
+        nearestD = d;
+        nearest = a;
+      }
+    }
+
+    let tx = hunterX + Math.sin(hunterYaw + 0.7) * 2.4;
+    let tz = hunterZ + Math.cos(hunterYaw + 0.7) * 2.4;
+    let speed = 5.4;
+
+    if (nearest) {
+      this.dog.targetKind = nearest.kind;
+      this.dog.targetDistM = Math.round(nearestD);
+      const angToTarget = Math.atan2(nearest.x - hunterX, nearest.z - hunterZ);
+      this.dog.targetDirDeg = ((angToTarget - hunterYaw) * 180) / Math.PI;
+      const dogToTarget = Math.hypot(nearest.x - this.dog.x, nearest.z - this.dog.z);
+      const dogToHunter = Math.hypot(this.dog.x - hunterX, this.dog.z - hunterZ);
+      if (dogToTarget <= 9.5) {
+        this.dog.mode = "point";
+        this.dog.yaw = Math.atan2(nearest.x - this.dog.x, nearest.z - this.dog.z);
+        speed = 0;
+      } else if (dogToHunter > 22) {
+        // Wait partway along the line between hunter and game
+        this.dog.mode = "point";
+        this.dog.yaw = Math.atan2(nearest.x - this.dog.x, nearest.z - this.dog.z);
+        speed = 0;
+      } else {
+        this.dog.mode = "track";
+        tx = nearest.x;
+        tz = nearest.z;
+        speed = 6.2;
+      }
+    } else {
+      this.dog.targetKind = null;
+      this.dog.targetDistM = 0;
+      this.dog.mode = "follow";
+      const dHunter = Math.hypot(tx - this.dog.x, tz - this.dog.z);
+      if (dHunter < 1.6) speed = 0;
+      else if (dHunter > 32) {
+        this.dog.x = tx;
+        this.dog.z = tz;
+        speed = 0;
+      }
+    }
+
+    if (speed > 0.1) {
+      const dx = tx - this.dog.x;
+      const dz = tz - this.dog.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.25) {
+        const targetYaw = Math.atan2(dx, dz);
+        const diff = Math.atan2(Math.sin(targetYaw - this.dog.yaw), Math.cos(targetYaw - this.dog.yaw));
+        this.dog.yaw += diff * Math.min(1, clampedDt * 10);
+        const step = Math.min(dist, speed * clampedDt);
+        const nx = this.dog.x + (dx / dist) * step;
+        const nz = this.dog.z + (dz / dist) * step;
+        const cell = worldToCell(city, nx, nz);
+        if (cell && !isWater(city, cellIndex(city, cell.x, cell.y))) {
+          this.dog.x = nx;
+          this.dog.z = nz;
+        }
+      }
+      this.dog.phase += clampedDt * 11;
+    } else {
+      this.dog.phase += clampedDt * 3.5;
+    }
+    this.dog.y = cityGroundY(city, this.dog.x, this.dog.z);
   }
 
   /** Helper for tests & screenshots: spawn a specific animal at an exact world point. */

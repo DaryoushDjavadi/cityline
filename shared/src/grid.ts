@@ -68,6 +68,8 @@ export const COST = {
   decoPitch: 700,
   decoPingpong: 500,
   tackleShop: 480,
+  huntingStand: 320,
+  butcher: 680,
   dike: 1_200,
   lightningRod: 900,
 } as const;

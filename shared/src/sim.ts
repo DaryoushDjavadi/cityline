@@ -576,6 +576,9 @@ function foodProductionFromStaff(city: CityState, staff: Uint16Array): number {
     total += harborYield(city, index, workers);
   }
   total += greenhouseFoodProduction(city);
+  for (let i = 0; i < city.services.length; i += 1) {
+    if (city.services[i] === ServiceKind.Butcher) total += 3;
+  }
   return total;
 }
 

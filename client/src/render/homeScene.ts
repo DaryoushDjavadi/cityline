@@ -593,7 +593,7 @@ export class HomeScene {
   }
 
   /** Cups for the records of the city and the boards on the wall. */
-  decorate(cups: readonly Cup[], boards: readonly number[]): void {
+  decorate(cups: readonly Cup[], boards: readonly number[], huntRecords?: Partial<Record<string, { count: number; maxKg: number; maxCm: number }>>): void {
     for (const child of [...this.decor.children]) {
       this.decor.remove(child);
       child.traverse((node) => {
@@ -652,6 +652,62 @@ export class HomeScene {
       this.decor.add(face);
       y.geo(new THREE.ExtrudeGeometry(shape, { depth: 0.035, bevelEnabled: false, curveSegments: 10 }), 0xcfa06a, [11.84, 2.1, z], [0, -H, 0]);
       for (const h of [1.72, 2.48]) y.box([11.84, h, z], [0.1, 0.03, 0.08], HUE.plumDark);
+    });
+    // Hunting trophies on the wall above the cup shelf (visible in apartment & mountain hut)
+    const TROPHY_LABELS: Record<string, string> = {
+      white_stag: "Weißer Hirsch",
+      deer: "Hirsch",
+      bear: "Bär",
+      boar: "Wildschwein",
+      wolf: "Wolf",
+      fox: "Fuchs",
+      pheasant: "Fasan",
+      duck: "Wildente",
+      hare: "Feldhase",
+    };
+    const entries = Object.entries(huntRecords ?? {})
+      .filter(([, r]) => r && r.count > 0)
+      .sort(([ak, ar], [bk, br]) => (ak === "white_stag" ? -1 : bk === "white_stag" ? 1 : (br?.maxKg ?? 0) - (ar?.maxKg ?? 0)))
+      .slice(0, 5);
+    entries.forEach(([kind, rec], i) => {
+      if (!rec) return;
+      const z = shelf.z0 + 0.32 + i * 0.68;
+      const isGold = kind === "white_stag";
+      const plaqueCol = isGold ? 0xf2b632 : 0x5c3e26;
+      const headCol = isGold ? 0xfaf6ee : kind === "bear" ? 0x4f3524 : kind === "boar" ? 0x4c423b : kind === "fox" ? 0xc8632d : 0x8b623b;
+      // Wooden shield plaque mounted on x = -8.84 wall
+      y.box([-8.82, 2.08, z], [0.08, 0.44, 0.34], plaqueCol);
+      // Stylized low-poly trophy head
+      y.box([-8.66, 2.1, z], [0.24, 0.2, 0.16], headCol);
+      if (kind === "deer" || kind === "white_stag") {
+        const antCol = isGold ? 0xf5c842 : 0xe8dcc2;
+        for (const s of [-1, 1]) {
+          y.box([-8.68, 2.34, z + s * 0.14], [0.04, 0.28, 0.04], antCol);
+          y.box([-8.64, 2.42, z + s * 0.22], [0.04, 0.14, 0.14], antCol);
+        }
+      } else if (kind === "boar") {
+        for (const s of [-1, 1]) y.box([-8.52, 2.05, z + s * 0.09], [0.1, 0.04, 0.04], 0xfaf6ee);
+      }
+      const tag = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.56, 0.15),
+        new THREE.MeshStandardMaterial({
+          roughness: 0.85,
+          map: canvas(448, 120, (g) => {
+            g.fillStyle = isGold ? "#f5b83a" : "#f6ebd9";
+            g.fillRect(0, 0, 448, 120);
+            g.fillStyle = "#3f343d";
+            g.textAlign = "center";
+            g.textBaseline = "middle";
+            g.font = "700 38px sans-serif";
+            g.fillText(TROPHY_LABELS[kind] ?? kind, 224, 38, 420);
+            g.font = "600 32px sans-serif";
+            g.fillText(rec.maxKg.toFixed(1) + " kg · " + rec.maxCm + " cm", 224, 86, 420);
+          }),
+        }),
+      );
+      tag.position.set(-8.81, 1.76, z);
+      tag.rotation.y = H;
+      this.decor.add(tag);
     });
     this.mesh(y, this.decor);
     this.shadows();

@@ -523,6 +523,8 @@ export interface HuntingCatch {
   coins: number;
   /** Extra Taler awarded on the same shot from Sportziele / rank-up, shown transparently on the catch card. */
   bonusCoins?: number;
+  /** City food units delivered to Metzgerei if built. */
+  meatFood?: number;
   points: number;
   isNewSpecies: boolean;
   isNewRecord: boolean;

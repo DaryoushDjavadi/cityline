@@ -663,7 +663,7 @@ export function placeBlockReason(
   if (isBeach(city, index) && skiKind(extra?.kind)) return "Skigebiet und Funpark gehören auf den Berg, nicht an den Strand.";
   if (isRoad(city, index)) return "Feld ist belegt.";
   if (city.services[index] !== ServiceKind.None) return "Feld ist belegt.";
-  if (isDeco(extra?.kind) || isOwnHome(extra?.kind) || extra?.kind === ServiceKind.TackleShop || extra?.kind === ServiceKind.Dike || extra?.kind === ServiceKind.LightningRod) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
+  if (isDeco(extra?.kind) || isOwnHome(extra?.kind) || extra?.kind === ServiceKind.TackleShop || extra?.kind === ServiceKind.Dike || extra?.kind === ServiceKind.LightningRod || extra?.kind === ServiceKind.HuntingStand) return city.levels[index] > 0 || city.zones[index] !== Zone.None ? "Feld ist belegt." : "Hier geht das nicht.";
   const landmark = extra?.kind !== undefined ? landmarkBlock(city, extra.kind) : null;
   if (landmark) return landmark;
   const park = extra?.kind !== undefined ? tierparkBlock(city, extra.kind) : null;
@@ -823,7 +823,7 @@ export function canPlace(
   if (city.levels[index]! > 0) return false;
   if (extra?.kind !== undefined && landmarkBlock(city, extra.kind)) return false;
   if (extra?.kind !== undefined && tierparkBlock(city, extra.kind)) return false;
-  if (isDeco(extra?.kind) || isOwnHome(extra?.kind) || extra?.kind === ServiceKind.TackleShop || extra?.kind === ServiceKind.Dike || extra?.kind === ServiceKind.LightningRod) return city.levels[index] === 0 && city.zones[index] === Zone.None;
+  if (isDeco(extra?.kind) || isOwnHome(extra?.kind) || extra?.kind === ServiceKind.TackleShop || extra?.kind === ServiceKind.Dike || extra?.kind === ServiceKind.LightningRod || extra?.kind === ServiceKind.HuntingStand) return city.levels[index] === 0 && city.zones[index] === Zone.None;
   // Clean power needs no street
   if (extra?.kind === ServiceKind.WindTurbine || extra?.kind === ServiceKind.SolarPark || extra?.kind === ServiceKind.Battery) {
     return city.levels[index] === 0 && city.zones[index] === Zone.None && plantProblem(city, index, extra.kind) === null;
@@ -1697,6 +1697,10 @@ function carryOut(city: CityState, command: Command): ApplyResult {
       const next = applyHuntingCatch(city.progress?.hunting, command.kind, command.kg, command.cm, command.points, command.stock, city.tick);
       if (!next) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
       ensureProgress(city).hunting = next;
+      if (city.services.includes(ServiceKind.Butcher)) {
+        const meatFood = Math.max(1, Math.min(8, Math.round(command.kg / 22)));
+        city.food = Math.min(120, city.food + meatFood);
+      }
       return { ok: true, spent: 0, applied: [], rejected: [] };
     }
     return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
