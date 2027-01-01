@@ -1,0 +1,66 @@
+/* Handy hochkant: oben zwei schmale Zeilen statt vier, das Baumenü flach, die Insel bleibt zu sehen */
+@media (max-width: 760px) and (min-height: 521px) {
+  #topbar { gap: 7px 5px; flex-wrap: wrap; }
+
+  /* Zeile 1: Geld, Einwohner und Taler auf einem gemeinsamen Streifen */
+  #topbar .marken { order: 0; flex: 1 0 calc(100% - 98px); min-width: 0; max-width: calc(100% - 98px); box-sizing: border-box; flex-wrap: nowrap; gap: 0; height: 44px; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); overflow: hidden; pointer-events: auto; }
+  #topbar .marken .marke { flex: 1 1 auto; justify-content: center; min-width: 44px; height: 44px; margin: 0; padding: 0 5px; gap: 5px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  #topbar .marken .marke + .marke { border-left: 1.5px solid var(--ls-karte-2); }
+  #topbar .marken .marke b { font-size: 16px; white-space: nowrap; }
+  #topbar .marken .muenze { width: 26px; height: 26px; margin: 0; border-width: 2px; border-radius: 50%; }
+  #topbar .marken .muenze svg { width: 15px; height: 15px; }
+  #topbar .marken #mark-coins svg { width: 20px; height: 20px; flex: none; }
+  #topbar .top-right { display: contents; }
+  #topbar :is(#dial, #top-menu) { order: 0; flex: none; }
+  #topbar #bell { order: 1; flex: none; }
+  #dial, #top-menu, #topbar #bell { width: 44px; height: 44px; margin: 0; }
+
+  /* Zeile 2: Strom, Warnung und der Auftrag */
+  #topbar #mark-power { order: 1; height: 44px; margin: 0; padding: 0 9px 0 5px; gap: 3px; border-radius: 14px; box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
+  #topbar #power-need { display: none; }
+  #topbar #flaggen { order: 1; }
+  #topbar #quest, #topbar #quest[data-collapsed="on"] { order: 2; position: static; flex-wrap: nowrap; }
+  #topbar #quest:not([data-collapsed="on"]) { flex: 1 1 0; min-width: 0; }
+  #topbar #quest .quest-main { min-width: 0; min-height: 44px; height: 44px; padding: 0 4px 0 5px; gap: 6px; border-radius: 14px 0 0 14px; box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
+  #topbar #quest[data-collapsed="on"] .quest-main { width: 44px; padding: 0; justify-content: center; border-radius: 14px; }
+  #topbar #quest .quest-icon, #topbar #quest .quest-ring { width: 32px; height: 32px; }
+  #topbar #quest .quest-icon > svg:first-child { width: 17px; height: 17px; }
+  #topbar #quest .quest-copy { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 6px; }
+  #topbar #quest[data-collapsed="on"] .quest-copy { display: none; }
+  #topbar #quest-title { grid-area: 1 / 1 / 2 / 3; overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+  #topbar #quest-kicker, #topbar .quest-bar { display: none; }
+  #topbar .quest-progress { grid-area: 2 / 1; margin: 0; }
+  #topbar .quest-line { grid-area: 2 / 2; justify-content: flex-start; min-width: 0; overflow: hidden; }
+  #topbar #quest .quest-collapse { width: 44px; height: 44px; border-radius: 0 14px 14px 0; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
+
+  /* Der nächste Schritt liegt als schmales Band darunter */
+  #topbar #coach { position: absolute; left: 0; right: 0; top: calc(100% + 7px); order: 3; width: auto; margin: 0; padding: 4px 4px 4px 13px; gap: 8px; border-radius: 14px; box-shadow: 0 3px 0 #c98f1f; }
+  #topbar #coach p { font-size: 15px; line-height: 1.2; }
+  #topbar #coach button { padding: 0 12px; font-size: 15px; box-shadow: none; }
+  #city-stats, .top-actions { top: 60px; max-height: calc(100dvh - 148px); }
+
+  /* Baumenü: anderthalb Reihen kleiner Karten, der Rest per Wischen */
+  .build-grids { max-height: min(24dvh, 178px); padding-top: 7px; padding-bottom: 7px; }
+  #build-grids .build-grid { grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 6px; }
+  #build-grids .build-item { height: 112px; min-height: 0; padding: 2px 3px 5px; }
+  #build-grids .build-item-bild { width: 52px; height: 52px; margin: 0; }
+  #build-grids .build-item-label { font-size: 14px; line-height: 1.02; }
+  #build-grids .build-item-cost { flex-flow: row wrap; justify-content: center; gap: 0 5px; }
+  /* Solange ein Haus auf seinen Platz wartet, macht alles andere Platz */
+  body:has(#city-confirm:not([hidden])) #rail { display: none; }
+
+  .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) { width: calc(100vw - 16px); padding: 8px; gap: 6px; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-info { display: flex; gap: 7px; align-items: baseline; padding: 0 4px; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-size { align-self: center; padding: 3px 6px; }
+  .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-name { flex: none; max-width: 50%; font-size: 16px; }
+  .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-line { flex: 1; min-width: 0; line-height: 1.15; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-actions { flex-wrap: nowrap; }
+  .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-btn { min-height: 44px; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-ok { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-always { flex: none; order: -1; min-height: 44px; margin: 0; padding: 0 4px; }
+}
+@media (max-width: 375px) and (min-height: 521px) {
+  #topbar .marken .marke { padding: 0 3px; gap: 3px; }
+  #topbar .marken .marke b, #topbar .marken #mark-coins { font-size: 15px; }
+  #topbar .marken .muenze { width: 22px; height: 22px; }
+}

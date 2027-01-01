@@ -28,6 +28,11 @@ body:has(#power-panel:not([hidden])) #pass-chip { display: none !important; }
 #pass-chip svg { width: 27px; height: 27px; fill: var(--ls-gelb); stroke: var(--ls-tinte); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 #pass-chip b { font-variant-numeric: tabular-nums; }
 #pass-chip:focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
+@media (min-width: 1101px) and (min-height: 521px) {
+  #pass-chip { flex-direction: column; justify-content: center; gap: 4px; width: 100%; min-width: 0; padding: 0; border-radius: 16px; }
+  #pass-chip svg { display: none; }
+  #pass-chip span { font-size: 14px; font-weight: 500; }
+}
 @media (max-width: 1100px), (max-height: 520px) {
   #pass-chip { position: absolute; left: auto; top: auto; right: max(8px, env(safe-area-inset-right)); bottom: calc(100% + 76px); display: grid; place-content: center; justify-items: center; gap: 1px; width: 52px; height: 52px; padding: 0; border-radius: 50%; font-size: 14px; transform: none; }
   #pass-chip span { display: none; }

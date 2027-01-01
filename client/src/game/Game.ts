@@ -6732,7 +6732,7 @@ export class Game {
         return count;
       }
     }
-    return "Doppelklick beendet";
+    return matchMedia("(pointer: coarse)").matches ? "Ziehen baut" : "Doppelklick beendet";
   }
 
   private refreshHint(): void {
@@ -9169,6 +9169,21 @@ export class Game {
     });
   }
 
+  private plotInSight = -1;
+
+  /** Upright phone: the bar may not cover the plot the player just chose. */
+  private keepPlotInSight(cell: number): void {
+    if (cell === this.plotInSight) return;
+    this.plotInSight = cell;
+    const height = window.innerHeight;
+    if (window.innerWidth >= height || window.innerWidth > 760 || !this.cityConfirmBar) return;
+    const { x, y } = cellCoords(this.city, cell);
+    const world = cellToWorld(this.city, x, y);
+    const top = document.querySelector("#topbar")?.getBoundingClientRect().bottom ?? 0;
+    const bar = this.cityConfirmBar.element.getBoundingClientRect().top;
+    this.camera.keepInSight(new THREE.Vector3(world.x, sampleLiveTerrainHeight(this.city, world.x, world.z), world.z), 1 - (2 * (bar - 70)) / height, 1 - (2 * (top + 90)) / height);
+  }
+
   private cellsApart(a: number, b: number): number {
     const p = cellCoords(this.city, a);
     const q = cellCoords(this.city, b);
@@ -9572,6 +9587,7 @@ export class Game {
       canRotate: this.cityPlacement.rotatable,
       ...(park && sKind !== ServiceKind.FunparkPipe ? { parts: [{ id: "snap", name: this.funparkSnap ? "Einrasten: an" : "Einrasten: aus", active: this.funparkSnap }] } : {}),
     });
+    this.keepPlotInSight(idx);
   }
 
   /** Paint one building: the card takes the place of the inspector, the camera comes close. */

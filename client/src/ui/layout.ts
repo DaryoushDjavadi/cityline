@@ -13,6 +13,8 @@
  * Compact viewports keep #quest in the topbar flow; only safe-edge CSS vars update.
  */
 
+import "./hochkant.css";
+
 /** Narrow or short viewports get the collapsible HUD. Wide desktops stay unchanged. */
 export const COMPACT_HUD = "(max-width: 1100px), (max-height: 520px)";
 
@@ -60,7 +62,10 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
   const gap = HUD_GAP;
   const top = topbar.getBoundingClientRect();
   const dockBox = dock.getBoundingClientRect();
-  const safeTop = Math.round(top.bottom) + gap;
+  // Upright phones hang the yellow hint under the bar without making the bar taller
+  const hint = document.querySelector("#coach");
+  const topEnd = Math.round(Math.max(top.bottom, shown(hint) ? hint.getBoundingClientRect().bottom : 0));
+  const safeTop = topEnd + gap;
   const safeLeft = Math.round(top.left);
   const safeRight = 14;
   const safeBottom = shown(dock) && dockBox.height > 0 ? Math.max(gap, Math.round(window.innerHeight - dockBox.top) + gap) : 24;
@@ -72,7 +77,7 @@ export function syncHudLayout(handles: HudLayoutHandles): void {
   root.setProperty("--safe-bottom", `${safeBottom}px`);
   root.setProperty("--bottom-ui", `${safeBottom}px`);
   // Legacy aliases used across style.css
-  root.setProperty("--hud-bottom", `${Math.round(top.bottom)}px`);
+  root.setProperty("--hud-bottom", `${topEnd}px`);
   root.setProperty("--topbar-left", `${Math.round(top.left)}px`);
 
   const questVisible = shown(quest);

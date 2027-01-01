@@ -2073,7 +2073,7 @@ export function createHud(events: HudControls): Hud {
       buildCursor.hidden = false;
       buildCursor.dataset.kind = view.kind ?? "build";
       buildCursorTool.textContent = view.label;
-      buildCursorHint.textContent = view.hint ?? "Doppelklick beendet";
+      buildCursorHint.textContent = view.hint ?? (matchMedia("(pointer: coarse)").matches ? "Ziehen baut" : "Doppelklick beendet");
       buildCursor.style.setProperty("--bx", `${Math.round(view.x)}px`);
       buildCursor.style.setProperty("--by", `${Math.round(view.y)}px`);
     },
