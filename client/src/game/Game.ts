@@ -3974,6 +3974,8 @@ export class Game {
       frameMs: this.view.lastFrameMs,
       updateMs: this.view.lastUpdateMs,
       syncMs: this.view.lastSyncMs,
+      paintedCells: this.view.lastPaintedCells,
+      dirtyChunks: this.view.lastDirtyChunks,
       drawCalls: this.view.drawCalls,
       triangles: this.view.triangles,
       geometries: this.view.renderer.info.memory.geometries,

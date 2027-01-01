@@ -74,6 +74,11 @@ export class GreeneryMemory {
     return this.crowds[cell] === crowded ? this.cells[cell] ?? null : null;
   }
 
+  /** Replay a remembered meadow without the crowding check (static chunk skip). */
+  remembered(cell: number): readonly GreenItem[] | null {
+    return this.cells[cell] ?? null;
+  }
+
   start(cell: number, crowded: number): void {
     this.crowd = crowded;
     this.recording = true;

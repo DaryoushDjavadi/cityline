@@ -128,6 +128,10 @@ import {
   localSnowDepthAt,
   genKey,
   snowLineOf,
+  chunkGridSize,
+  copyStaticLayers,
+  dirtyViewChunks,
+  cellInDirtyChunks,
   type CityState,
   type SeaAnimalKind,
   type Climate,
@@ -495,6 +499,25 @@ interface Flight {
 
 const BIKE_COLORS = [0xd8432f, 0x2f8f86, 0xf0b83a, 0x7a4a7c, 0x4f86a8, 0xf3e6cc];
 
+type StaticCellOp =
+  | { t: "put"; mesh: THREE.InstancedMesh; x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; color: number }
+  | { t: "euler"; mesh: THREE.InstancedMesh; x: number; y: number; z: number; sx: number; sy: number; sz: number; rx: number; ry: number; rz: number; color: number }
+  | {
+      t: "road";
+      choice: { kind: RoadTileKind; quarterTurns: number };
+      x: number;
+      bottomY: number;
+      z: number;
+      deform: { corners: readonly [number, number, number, number]; flippedDiagonal: boolean } | null;
+    }
+  | { t: "model"; key: string; x: number; z: number; color: number; cell: number; y: number; rotY: number };
+
+type StaticCellExtra = {
+  farm: FarmSpot[];
+  yard: BackyardSpot[];
+  wheel: number[];
+};
+
 export class CityRenderer {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -535,6 +558,21 @@ export class CityRenderer {
   private readonly fixedResolution = /[?&](e2e|preview)\b/.test(location.search);
   /** Perf probes (rolling, exposed via window.__cityline). */
   lastSyncMs = 0;
+  /** Cells whose static models were rebuilt this sync (rest replayed from cache). */
+  lastPaintedCells = 0;
+  lastDirtyChunks = 0;
+  private staticLayers: Uint8Array[] | null = null;
+  private staticCellOps: StaticCellOp[][] = [];
+  private staticCellExtra: StaticCellExtra[] = [];
+  private paintCell = -1;
+  private innerStaticPut = false;
+  private replayingStatic = false;
+  private skipStatic = new Uint8Array(0);
+  private staticPaintMode = "";
+  private staticExtraSig = "";
+  private farmMark = 0;
+  private yardMark = 0;
+  private wheelMark = 0;
   lastUpdateMs = 0;
   drawCalls = 0;
   triangles = 0;
@@ -2052,7 +2090,89 @@ gl_Position = projectionMatrix * mvPosition;`,
       : { tufts: 1600, bushes: 1400, flowers: 1200, ferns: 1200 };
     this.greenery.refresh(city, `${this.islandStamp}:${this.quality.level}:${this.builtTerrainRev}:${Math.round(citySnowDepth(city) / 20)}:${activeSnowCannonSignature(city)}:${JSON.stringify(pisteSegments)}`);
 
+    const overlayOn = !!(overlays.zones || overlays.power || overlays.water || overlays.mood || overlays.services || overlays.logistics);
+    const paintMode = `${this.quality.level}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.builtTerrainRev}:${this.clearing.size}`;
+    const extraSig = `${city.progress?.construction?.totalCompleted ?? 0}:${Object.keys(city.progress?.looks ?? {}).length}:${Object.keys(city.progress?.buildingRot ?? {}).length}:${(city.progress?.street ?? []).length}`;
+    const { chunksX, chunksY } = chunkGridSize(city);
+    const totalChunks = chunksX * chunksY;
+    let dirty: number[] | "all" =
+      overlayOn || paintMode !== this.staticPaintMode || extraSig !== this.staticExtraSig || this.staticCellOps.length !== count
+        ? "all"
+        : dirtyViewChunks(city, this.staticLayers, 2);
+    this.staticPaintMode = paintMode;
+    this.staticExtraSig = extraSig;
+    this.skipStatic = new Uint8Array(count);
+    this.lastPaintedCells = 0;
+    if (dirty !== "all" && dirty.length > 0 && dirty.length <= Math.max(4, totalChunks * 0.25) && this.staticCellOps.length === count) {
+      this.lastDirtyChunks = dirty.length;
+      const set = new Set(dirty);
+      for (let i = 0; i < count; i += 1) {
+        if (!cellInDirtyChunks(i, city.width, set, chunksX)) this.skipStatic[i] = 1;
+      }
+    } else {
+      this.lastDirtyChunks = totalChunks;
+      this.staticCellOps = Array.from({ length: count }, () => []);
+      this.staticCellExtra = Array.from({ length: count }, () => ({ farm: [], yard: [], wheel: [] }));
+    }
+    this.staticLayers = copyStaticLayers(city);
+
     for (let index = 0; index < count; index += 1) {
+      if (this.replayStaticCell(index, (mesh) => {
+        if (mesh === this.tufts) return tufts++;
+        if (mesh === this.wildBushes) return wildBushCount++;
+        if (mesh === this.wildFlowers) return wildFlowerCount++;
+        if (mesh === this.wildFerns) return wildFernCount++;
+        if (mesh === this.rusticBridges) return rusticBridgeCount++;
+        if (mesh === this.waterLilies) return waterLilyCount++;
+        if (mesh === this.streetMarks) return streetMarkCount++;
+        if (mesh === this.streetPlanters) return streetPlanterCount++;
+        if (mesh === this.streetSigns) return streetSignCount++;
+        if (mesh === this.streetPostboxes) return streetPostboxCount++;
+        if (mesh === this.streetHydrants) return streetHydrantCount++;
+        if (mesh === this.streetBins) return streetBinCount++;
+        if (mesh === this.streetShelters) return streetShelterCount++;
+        if (mesh === this.beachGrass) return beachGrassCount++;
+        if (mesh === this.beachStones) return beachStoneCount++;
+        if (mesh === this.beachPilings) return beachPilingCount++;
+        if (mesh === this.beachParasols) return beachParasolCount++;
+        if (mesh === this.shoreReeds) return shoreReedCount++;
+        if (mesh === this.shorePiers) return shorePierCount++;
+        if (mesh === this.curbs) return curbs++;
+        if (mesh === this.asphalt) return roads++;
+        if (mesh === this.cornerCurbs) return bends;
+        if (mesh === this.corners) return bends++;
+        if (mesh === this.markings) return marks++;
+        if (mesh === this.poles) return poles++;
+        if (mesh === this.cables) return cables++;
+        if (mesh === this.pipeMesh) return pipes++;
+        if (mesh === this.lakes) return lakes++;
+        if (mesh === this.roadEndCaps) return roadEndCaps++;
+        if (mesh === this.buildings) return homes++;
+        if (mesh === this.roofs) return roofs++;
+        if (mesh === this.services) return plants++;
+        if (mesh === this.roofDetails) return roofDetailCount++;
+        if (mesh === this.roofMasts) return roofMastCount++;
+        if (mesh === this.homeLots) return yardCounts.lots++;
+        if (mesh === this.yardHedges) return yardCounts.hedges++;
+        if (mesh === this.yardFences) return yardCounts.fences++;
+        if (mesh === this.yardFlowers) return yardCounts.flowers++;
+        if (mesh === this.backyardPatios) return yardCounts.patios++;
+        if (mesh === this.backyardTables) return yardCounts.tables++;
+        if (mesh === this.backyardBeds) return yardCounts.beds++;
+        if (mesh === this.backyardTrees) return yardCounts.trees++;
+        if (mesh === this.backyardSheds) return yardCounts.sheds++;
+        if (mesh === this.backyardGrills) return yardCounts.grills++;
+        if (mesh === this.upgradePools) return yardCounts.pools++;
+        if (mesh === this.upgradeSolars) return yardCounts.solars++;
+        if (mesh === this.upgradePavilions) return yardCounts.pavilions++;
+        if (mesh === this.upgradeGarages) return yardCounts.garages++;
+        if (mesh === this.upgradeGreenhouses) return yardCounts.greenhouses++;
+        if (mesh === this.upgradeSitesP1) return yardCounts.sitesP1++;
+        if (mesh === this.upgradeSitesP2) return yardCounts.sitesP2++;
+        if (mesh === this.upgradeSitesP3) return yardCounts.sitesP3++;
+        return this.takeMappedSlot(mesh);
+      })) continue;
+      this.beginStaticCell(index);
       const { x, y } = cellCoords(city, index);
       const world = cellToWorld(city, x, y);
       if (isWater(city, index) && !isBridge(city, index)) {
@@ -2491,7 +2611,10 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (service === ServiceKind.SkiLift || service === ServiceKind.Skatepark || isFunparkService(service)) { /* see SkiResortLayer, FunparkLayer and SkateparkLayer */ }
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, isWater(city, index) ? BOAT_SEA_Y : this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
-        if (this.clearing.has(index)) continue;
+        if (this.clearing.has(index)) {
+          this.endStaticCell(index);
+          continue;
+        }
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
         const kept = this.greenery.recall(index, crowded);
         if (kept) {
@@ -2870,6 +2993,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       }
       }
+      this.endStaticCell(index);
     }
 
     this.finish(this.curbs, curbs);
@@ -6993,20 +7117,35 @@ gl_Position = projectionMatrix * mvPosition;`,
     z: number,
     deform: { corners: readonly [number, number, number, number]; flippedDiagonal: boolean } | null,
   ): void {
-    const mesh = this.roadTiles.get(choice.kind);
-    if (!mesh) return;
-    const slot = this.roadTileSlots.get(choice.kind) ?? 0;
-    if (slot >= mesh.instanceMatrix.count) return;
-    this.put(mesh, slot, x, bottomY, z, 1, 1, 1, choice.quarterTurns * (Math.PI / 2), 0xffffff);
-    const attr = this.roadTileRamps.get(choice.kind);
-    if (attr) {
-      const array = attr.array as Float32Array;
-      if (deform) array.set(deform.corners, slot * 4);
-      else array.fill(0, slot * 4, slot * 4 + 4);
+    if (this.paintCell >= 0 && !this.replayingStatic) {
+      this.staticCellOps[this.paintCell]!.push({
+        t: "road",
+        choice: { kind: choice.kind, quarterTurns: choice.quarterTurns },
+        x,
+        bottomY,
+        z,
+        deform: deform ? { corners: [deform.corners[0], deform.corners[1], deform.corners[2], deform.corners[3]], flippedDiagonal: deform.flippedDiagonal } : null,
+      });
     }
-    const diag = this.roadTileDiags.get(choice.kind);
-    if (diag) (diag.array as Float32Array)[slot] = deform?.flippedDiagonal ? 1 : 0;
-    this.roadTileSlots.set(choice.kind, slot + 1);
+    this.innerStaticPut = true;
+    try {
+      const mesh = this.roadTiles.get(choice.kind);
+      if (!mesh) return;
+      const slot = this.roadTileSlots.get(choice.kind) ?? 0;
+      if (slot >= mesh.instanceMatrix.count) return;
+      this.put(mesh, slot, x, bottomY, z, 1, 1, 1, choice.quarterTurns * (Math.PI / 2), 0xffffff);
+      const attr = this.roadTileRamps.get(choice.kind);
+      if (attr) {
+        const array = attr.array as Float32Array;
+        if (deform) array.set(deform.corners, slot * 4);
+        else array.fill(0, slot * 4, slot * 4 + 4);
+      }
+      const diag = this.roadTileDiags.get(choice.kind);
+      if (diag) (diag.array as Float32Array)[slot] = deform?.flippedDiagonal ? 1 : 0;
+      this.roadTileSlots.set(choice.kind, slot + 1);
+    } finally {
+      this.innerStaticPut = false;
+    }
   }
 
   /**
@@ -7340,6 +7479,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     rotY: number,
     color: number,
   ): void {
+    if (this.paintCell >= 0 && !this.replayingStatic && !this.innerStaticPut) {
+      this.staticCellOps[this.paintCell]!.push({ t: "put", mesh, x, y, z, sx, sy, sz, rotY, color });
+    }
     // Tens of thousands of these per build click: write the turned box straight into the buffer
     const m = mesh.instanceMatrix.array;
     const o = slot * 16;
@@ -7375,6 +7517,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     rz: number,
     color: number,
   ): void {
+    if (this.paintCell >= 0 && !this.replayingStatic && !this.innerStaticPut) {
+      this.staticCellOps[this.paintCell]!.push({ t: "euler", mesh, x, y, z, sx, sy, sz, rx, ry, rz, color });
+    }
     this.dummy.position.set(x, y, z);
     this.dummy.rotation.set(rx, ry, rz);
     this.dummy.scale.set(sx, sy, sz);
@@ -7653,16 +7798,24 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private placeModel(key: string, x: number, z: number, color: number, cell = -1, y = 0, rotY = 0): void {
-    const slot = this.modelSlot.get(key) ?? 0;
-    const instances = madeWhenSeen(key) ? this.lookedMesh(key, slot) : this.models.get(key);
-    if (!instances) return;
-    if (slot >= 700) return;
-    const base = key === "tierparkSmall" ? 0.335 : 1;
-    const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
-    this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
-    if (OUTLINE_KEYS.has(key.split("|")[0]!)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
-    if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
-    this.modelSlot.set(key, slot + 1);
+    if (this.paintCell >= 0 && !this.replayingStatic) {
+      this.staticCellOps[this.paintCell]!.push({ t: "model", key, x, z, color, cell, y, rotY });
+    }
+    this.innerStaticPut = true;
+    try {
+      const slot = this.modelSlot.get(key) ?? 0;
+      const instances = madeWhenSeen(key) ? this.lookedMesh(key, slot) : this.models.get(key);
+      if (!instances) return;
+      if (slot >= 700) return;
+      const base = key === "tierparkSmall" ? 0.335 : 1;
+      const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
+      this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
+      if (OUTLINE_KEYS.has(key.split("|")[0]!)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
+      if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
+      this.modelSlot.set(key, slot + 1);
+    } finally {
+      this.innerStaticPut = false;
+    }
   }
 
   /** Everything standing on the lots, for walking and riding between it. Park, zoo and skate park have rules of their own. */
@@ -8405,6 +8558,90 @@ uniform float uRoadDeckSplit;`)
     this.seaMaterial.uniforms.uLand.value = this.landMap;
     this.seaMaterial.uniforms.uMapHalf.value = (city.width * CELL_SIZE) / 2;
     this.seaMaterial.uniforms.uMapExtent.value = city.width * CELL_SIZE;
+  }
+
+  private beginStaticCell(index: number): void {
+    this.paintCell = index;
+    this.staticCellOps[index] = [];
+    this.farmMark = this.farmSpots.length;
+    this.yardMark = this.backyardSpots.length;
+    this.wheelMark = this.wheelCells.length;
+  }
+
+  private endStaticCell(index: number): void {
+    if (this.paintCell !== index) return;
+    this.staticCellExtra[index] = {
+      farm: this.farmSpots.slice(this.farmMark),
+      yard: this.backyardSpots.slice(this.yardMark),
+      wheel: this.wheelCells.slice(this.wheelMark),
+    };
+    this.paintCell = -1;
+    this.lastPaintedCells += 1;
+  }
+
+  private takeMappedSlot(mesh: THREE.InstancedMesh): number {
+    for (const [key, inst] of this.treeMeshes) {
+      if (inst === mesh) {
+        const slot = this.treeSlots.get(key) ?? 0;
+        this.treeSlots.set(key, slot + 1);
+        return slot;
+      }
+    }
+    for (const [key, inst] of this.rockMeshes) {
+      if (inst === mesh) {
+        const slot = this.rockSlots.get(key) ?? 0;
+        this.rockSlots.set(key, slot + 1);
+        return slot;
+      }
+    }
+    for (const [key, inst] of this.models) {
+      if (inst === mesh) {
+        const slot = this.modelSlot.get(key) ?? 0;
+        this.modelSlot.set(key, slot + 1);
+        return slot;
+      }
+    }
+    return mesh.count;
+  }
+
+  private replayStaticCell(index: number, nextSlot: (mesh: THREE.InstancedMesh) => number): boolean {
+    if (!this.skipStatic[index] || !this.staticCellOps[index]) return false;
+    this.replayingStatic = true;
+    const ops = this.staticCellOps[index]!;
+    if (ops.length > 0) {
+      for (const op of ops) {
+        if (op.t === "put") {
+          const slot = nextSlot(op.mesh);
+          growInstances(op.mesh, slot);
+          this.put(op.mesh, slot, op.x, op.y, op.z, op.sx, op.sy, op.sz, op.rotY, op.color);
+        } else if (op.t === "euler") {
+          const slot = nextSlot(op.mesh);
+          growInstances(op.mesh, slot);
+          this.putEuler(op.mesh, slot, op.x, op.y, op.z, op.sx, op.sy, op.sz, op.rx, op.ry, op.rz, op.color);
+        } else if (op.t === "road") {
+          this.putRoadTile(op.choice, op.x, op.bottomY, op.z, op.deform);
+        } else {
+          this.placeModel(op.key, op.x, op.z, op.color, op.cell, op.y, op.rotY);
+        }
+      }
+    } else {
+      const kept = this.greenery.remembered(index);
+      if (kept) {
+        for (const item of kept) {
+          const slot = nextSlot(item.mesh);
+          growInstances(item.mesh, slot);
+          item.copyTo(slot);
+        }
+      }
+    }
+    const extra = this.staticCellExtra[index];
+    if (extra) {
+      this.farmSpots.push(...extra.farm);
+      this.backyardSpots.push(...extra.yard);
+      this.wheelCells.push(...extra.wheel);
+    }
+    this.replayingStatic = false;
+    return true;
   }
 
   /** Upload only the live and changed instances; empty-to-empty meshes upload nothing. */

@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-    "version": "0.303.60",
+    "version": "0.303.61",
   "private": true,
   "workspaces": [
     "client",
@@ -121,7 +121,8 @@
     "hud-hyphen-tests": "tsx scripts/hud-hyphen-tests.ts",
     "lift-hud-tests": "tsx scripts/lift-hud-tests.ts",
     "preload-pass-tests": "tsx scripts/preload-pass-tests.ts",
-    "issue-rest-tests": "tsx scripts/issue-rest-tests.ts"
+    "issue-rest-tests": "tsx scripts/issue-rest-tests.ts",
+    "view-chunk-tests": "tsx scripts/view-chunk-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

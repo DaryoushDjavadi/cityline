@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.61",
+    at: "01. Jan 2027, 14:00 Uhr",
+    title: "Stadtansicht in Chunks",
+    items: [
+      "Bauklick setzt nur betroffene 16×16-Abschnitte neu, nicht die ganze Insel.",
+      "Unveränderte Felder kommen aus dem Cache; Overlays und erster Aufbau bleiben vollständig.",
+    ],
+  },
+  {
     version: "0.303.60",
     at: "01. Jan 2027, 13:40 Uhr",
     title: "Stahl, 3P, Jagd-Dock",
