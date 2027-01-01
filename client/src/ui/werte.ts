@@ -45,6 +45,8 @@ export function cityFlags(meta: SimMeta, hungry: boolean): Flag[] {
 
 export interface Werte {
   setClock: (clock: string, weather: string) => void;
+  /** Name under the clock (PC) and how much of the season is over, null = it never ends. */
+  setSeason: (id: string, name: string, part: number | null, left: string) => void;
   /** Direction of view: 0 = looking north. Turns the ring around the clock. */
   setCompass: (view: number) => void;
   setSupply: (key: "power" | "water", used: number, capacity: number) => void;
@@ -61,6 +63,7 @@ export function mountWerte(): Werte {
   const actions = need("#top-actions");
   const menu = need<HTMLButtonElement>("#top-menu");
   const dial = need<HTMLButtonElement>("#dial");
+  const season = need("#dial-season");
   const hour = need<SVGElement>("#dial-hour");
   const minute = need<SVGElement>("#dial-min");
   const flagHost = need("#flaggen");
@@ -136,6 +139,17 @@ export function mountWerte(): Werte {
 
   let flagKey = "";
   return {
+    setSeason(id, name, part, left) {
+      const sign = `${id}|${part === null ? "" : Math.round(part * 100)}`;
+      if (season.dataset.sign !== sign) {
+        season.dataset.sign = sign;
+        season.dataset.season = id;
+        season.querySelector("b")!.textContent = name;
+        season.querySelector("i")!.hidden = part === null;
+        season.querySelector("u")!.style.width = `${Math.round((part ?? 1) * 100)}%`;
+      }
+      if (season.title !== left) season.title = left;
+    },
     setClock(clock, weather) {
       const [h = 0, m = 0] = clock.split(":").map(Number);
       hour.setAttribute("transform", `rotate(${(h % 12) * 30 + m / 2} 40 40)`);

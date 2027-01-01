@@ -8711,8 +8711,8 @@ uniform float uRoadDeckSplit;`)
   readonly runEdit = new RunEditLayer();
 
   /** Free ramps while somebody builds; null shows the saved ones again. */
-  showStreetDraft(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null): void {
-    if (this.skateparks.holdStreet(city, pieces, hand)) this.renderer.shadowMap.needsUpdate = true;
+  showStreetDraft(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null, blocked = false): void {
+    if (this.skateparks.holdStreet(city, pieces, hand, blocked)) this.renderer.shadowMap.needsUpdate = true;
     this.boatRoutes.draftStreet(city, pieces);
   }
 

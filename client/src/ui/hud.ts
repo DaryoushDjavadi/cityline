@@ -1475,6 +1475,7 @@ export function createHud(events: HudControls): Hud {
       weatherLabel.textContent = climate.weatherLabel;
       seasonLabel.textContent = `${info.name}, ${climate.tempC}°`;
       seasonLabel.title = `${info.note}${season.left === null ? "" : ` Noch ${Math.max(1, Math.round(season.left / 120))} Minuten.`}`;
+      werte.setSeason(season.id, info.name, season.left === null ? null : season.part, seasonLabel.title);
       vibeLabel.textContent = climate.vibeLabel;
       vibeLabel.dataset.rush = climate.rushHour ? "on" : "off";
       funds.textContent = `${compactMoney(meta.stats.funds)} €`;

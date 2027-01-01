@@ -10,7 +10,7 @@ export interface SkateBuilderHost {
   /** Slab under a screen position in metres from the middle, null beside it. */
   pick: (clientX: number, clientY: number) => { x: number; z: number } | null;
   /** pulls: the arrows for growing are there. */
-  show: (pieces: SkatePiece[] | null, ext: SkateExt, chosen: SkatePiece | null, pulls: boolean) => void;
+  show: (pieces: SkatePiece[] | null, ext: SkateExt, chosen: SkatePiece | null, pulls: boolean, blocked: boolean) => void;
   save: (pieces: SkatePiece[], ext: SkateExt, base: { pieces: SkatePiece[]; ext: SkateExt }) => boolean;
   /** Why the park cannot take this shape, or null. */
   problem: (ext: SkateExt) => string | null;
@@ -23,7 +23,7 @@ export interface SkateBuilderHost {
   /** ride = go skating right away. */
   close: (ride: boolean) => void;
   /** Building free in the city: how far it reaches and why a piece cannot stand somewhere. */
-  street?: { /** Heaps of earth for the bike instead of ramps. */ dirt: boolean; /** Wakeboard obstacles instead of ramps. */ wake?: boolean; bounds: SkateBounds; problem: (piece: SkatePiece) => string | null };
+  street?: { /** Heaps of earth for the bike instead of ramps. */ dirt: boolean; /** Wakeboard obstacles instead of ramps. */ wake?: boolean; bounds: SkateBounds; problem: (piece: SkatePiece) => string | null; /** Brings a new piece into the picture. */ look?: (piece: SkatePiece) => void; /** No house between the eye and this spot. */ seen?: (x: number, z: number) => boolean };
 }
 
 const euro = (n: number): string => `${Math.round(n).toLocaleString("de-DE")} €`;
@@ -133,7 +133,7 @@ export class SkateBuilder {
     this.pull = null;
     this.tap = null;
     this.fingers.clear();
-    host.show(null, NO_EXT, null, false);
+    host.show(null, NO_EXT, null, false, false);
     host.tell(null);
     this.host = null;
     if (tell) host.close(ride);
@@ -221,25 +221,39 @@ export class SkateBuilder {
     const look = this.root!.querySelector(".sk-build-low")!.getBoundingClientRect().top;
     const at = this.host!.pick(window.innerWidth / 2, look * 0.55) ?? { x: 0, z: 0 };
     const piece = this.freeSpot({ k: kind, x: Math.round(at.x), z: Math.round(at.z), r: 0, c: this.paint });
-    if (this.host!.street?.problem(piece)) {
-      this.notice = "Hier ist kein Platz. Schieb die Ansicht zu einer freien Stelle.";
-      return this.paintAll();
-    }
     this.remember();
     this.pieces.push(piece);
     this.chosen = this.pieces.length - 1;
+    // No room around here: the piece shows all the same, in red, and can be dragged to a better spot
+    this.refused = this.host!.street?.problem(piece) ?? "";
     this.paintAll();
+    this.host!.street?.look?.(piece);
+  }
+
+  /** The piece in the hand stands where it cannot stay. */
+  private get blocked(): boolean {
+    const piece = this.pieces[this.chosen];
+    return Boolean(piece && this.host?.street?.problem(piece));
+  }
+
+  /** A piece that found no place goes away when it is let go. */
+  private dropBlocked(): void {
+    if (!this.blocked) return;
+    this.pieces.splice(this.chosen, 1);
+    this.notice = "Dort war kein Platz. Such eine freie Stelle aus.";
   }
 
   /** The spot nearest to the middle where the piece touches no other; the middle when everything is full. */
   private freeSpot(piece: SkatePiece): SkatePiece {
     let best: SkatePiece | null = null;
     let near = Infinity;
+    // Rather a little further away than behind a house
+    const hidden = (p: SkatePiece): number => (this.host!.street?.seen?.(p.x, p.z) === false ? 30 : 0);
     for (let x = -38; x <= 38; x += 2) {
       for (let z = -38; z <= 38; z += 2) {
         if (Math.hypot(x, z) >= near) continue;
         const p = this.fit({ ...piece, x: piece.x + x, z: piece.z + z });
-        const d = Math.hypot(x, z);
+        const d = Math.hypot(x, z) + hidden(p);
         if (d >= near || this.touches(p) || this.host!.street?.problem(p)) continue;
         near = d;
         best = p;
@@ -275,9 +289,14 @@ export class SkateBuilder {
     if (!old) return;
     // Turning a joined rail swings it round the joint
     const now = next.r !== undefined ? this.land({ ...old, ...next }, this.joined(old) ? 2.5 : 0.8) : next.x !== undefined || next.z !== undefined ? this.fit({ ...old, ...next }) : { ...old, ...next };
-    if (next.c === undefined && (this.refused = this.host!.street?.problem(now) ?? "")) return this.paintAll();
+    const problem = next.c === undefined ? this.host!.street?.problem(now) ?? "" : this.refused;
+    if (next.c === undefined && problem && !this.blocked) {
+      this.refused = problem;
+      return this.paintAll();
+    }
     this.remember();
     this.pieces[this.chosen] = now;
+    this.refused = problem;
     this.paintAll();
   }
 
@@ -327,6 +346,7 @@ export class SkateBuilder {
       this.chosen = -1;
       this.paintAll();
     } else if (what === "done") {
+      this.dropBlocked();
       this.chosen = -1;
       this.paintAll();
     } else if (what === "undo") {
@@ -449,11 +469,11 @@ export class SkateBuilder {
     if (next.x === old.x && next.z === old.z) return;
     // Over a house the piece waits at the last free spot
     const refused = this.host.street?.problem(next) ?? "";
-    if (refused) {
+    if (refused && !this.blocked) {
       this.refused = refused;
       return this.paintJoined(this.wasJoined);
     }
-    this.refused = "";
+    this.refused = refused;
     if (!d.saved) {
       this.remember();
       d.saved = true;
@@ -481,11 +501,14 @@ export class SkateBuilder {
       const spot = this.host.pick(e.clientX, e.clientY);
       const hit = spot ? this.at(spot.x, spot.z) : -1;
       if (hit !== this.chosen) {
-        this.chosen = hit;
         this.refused = this.notice = "";
-        if (hit >= 0) {
+        const bad = this.blocked;
+        const lost = this.chosen;
+        this.dropBlocked();
+        this.chosen = bad && hit > lost ? hit - 1 : hit;
+        if (this.chosen >= 0) {
           this.plans = false;
-          this.paint = this.pieces[hit]!.c;
+          this.paint = this.pieces[this.chosen]!.c;
         }
         this.paintAll();
       }
@@ -525,7 +548,7 @@ export class SkateBuilder {
   private draw(tell = true): void {
     const { pieces, ext } = this.shown;
     const piece = this.pieces[this.chosen] ?? null;
-    this.host!.show(pieces, ext, piece, !piece && !this.plans);
+    this.host!.show(pieces, ext, piece, !piece && !this.plans, this.blocked);
     if (tell) this.host!.tell({ ...skateDiff(this.before, this.pieces), ext: this.ext.join() === this.beforeExt.join() ? null : this.ext });
   }
 
@@ -556,7 +579,7 @@ export class SkateBuilder {
     const full = this.pieces.length >= this.most;
     this.part("sum").textContent = missing > 0 ? `Es fehlen ${euro(missing)}` : cost > 0 ? `Kostet ${euro(cost)}` : cost < 0 ? `Gibt ${euro(-cost)} zurück` : full ? "Mehr Teile passen nicht" : this.host.street ? `${this.pieces.length} von ${STREET_MAX} Teilen stehen in der Stadt` : `${this.pieces.length} Teile auf ${skateArea(this.ext)} Feldern`;
     this.part("sum").classList.toggle("bad", missing > 0);
-    for (const a of ["save", "ride"]) this.root.querySelector<HTMLButtonElement>(`[data-a="${a}"]`)!.disabled = missing > 0;
+    for (const a of ["save", "ride"]) this.root.querySelector<HTMLButtonElement>(`[data-a="${a}"]`)!.disabled = missing > 0 || this.blocked;
     for (const b of this.root.querySelectorAll<HTMLButtonElement>("[data-k]")) b.disabled = full;
   }
 }

@@ -11,6 +11,10 @@ export class SkateparkLayer {
   private readonly parks = new Map<number, { mesh: THREE.Mesh; sign: string }>();
   readonly material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.04 });
   private readonly mark = new THREE.Group();
+  /** Seen through houses as well, otherwise a new piece behind one looks like nothing happened. */
+  private readonly paint = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true });
+  private readonly through = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false, depthFunc: THREE.GreaterDepth });
+  private ghost: THREE.Mesh | null = null;
   private readonly crowd = new SkateCrowd();
   private readonly pulls = new THREE.Group();
   private held: { cell: number; pieces: readonly SkatePiece[]; ext: SkateExt } | null = null;
@@ -23,7 +27,7 @@ export class SkateparkLayer {
 
   constructor() {
     this.mark.visible = false;
-    const paint = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const paint = this.paint;
     for (let i = 0; i < 4; i += 1) this.mark.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), paint));
     this.mark.add(new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 3).rotateX(Math.PI / 2).scale(1, 0.12, 1), paint));
     // Broad arrows beside the slab: pull one and the park grows that way
@@ -53,7 +57,8 @@ export class SkateparkLayer {
   }
 
   /** While somebody builds in the street. */
-  holdStreet(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null): boolean {
+  holdStreet(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null, blocked = false): boolean {
+    this.paint.color.setHex(blocked ? 0xff6b5b : 0xffffff);
     this.heldStreet = pieces ? { rest: pieces.filter((p) => p !== hand), hand } : null;
     if (hand) this.placeMark(hand, hand.x, streetGround(city, hand.x, hand.z) + 0.08, hand.z);
     else this.mark.visible = false;
@@ -80,6 +85,16 @@ export class SkateparkLayer {
       part.mesh.visible = pieces.length > 0;
       part.mesh.geometry = pieces.length ? streetGeometry(pieces, (x, z) => streetGround(city, x, z), (x, z) => onWater(city, x, z)) : new THREE.BufferGeometry();
       if (pieces.length) part.mesh.geometry.computeBoundingSphere();
+      if (i === 1) {
+        if (!this.ghost) {
+          this.ghost = new THREE.Mesh(part.mesh.geometry, this.through);
+          this.ghost.renderOrder = 13;
+          this.mark.renderOrder = 14;
+          this.group.add(this.ghost);
+        }
+        this.ghost.geometry = part.mesh.geometry;
+        this.ghost.visible = pieces.length > 0;
+      }
     });
     return changed;
   }

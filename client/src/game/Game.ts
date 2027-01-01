@@ -276,6 +276,7 @@ import {
   citySnowDepth,
   isSkiEntryService,
   liftOfSummit,
+  besideMidStation,
   liftOfMidStation,
   skiLiftIncome,
   skiLiftRanking,
@@ -667,6 +668,8 @@ const AUTO_SAVE_MS = (() => {
 /** Stands for "free in the city" where otherwise the cell of a skate park is kept. */
 const STREET_BUILD = STREET_CELL;
 const STREET_VIEW = 58;
+/** Closer in the camera looks flat along the street and houses hide the new piece. */
+const NEW_PIECE_VIEW = 96;
 
 const HINTS: Partial<Record<ToolId, string>> = {
   inspect: "Lupe: Straßen, Häuser und fahrende Autos anklicken.",
@@ -4593,7 +4596,7 @@ export class Game {
       canvas: this.canvas,
       funds: () => this.city.funds,
       pick: (x, y) => this.pickWorldPoint(x, y),
-      show: (pieces, _ext, chosen) => this.view.showStreetDraft(this.city, pieces, chosen),
+      show: (pieces, _ext, chosen, _pulls, blocked) => this.view.showStreetDraft(this.city, pieces, chosen, blocked),
       problem: () => null,
       frame: () => undefined,
       others: () => [...this.skateDrafts.values()].filter((d) => d.cell === STREET_BUILD),
@@ -4603,6 +4606,21 @@ export class Game {
         wake,
         bounds: { x0: -w, z0: -d, x1: w, z1: d },
         problem: (piece) => streetProblem(this.city, piece) ?? (pieceSpots(piece).some((s) => this.solids.at(s.x, s.z)) ? "Hier steht etwas im Weg." : null),
+        // From steep above, the way `look` shows it
+        seen: (x, z) => {
+          const y = streetY(this.city, x, z);
+          const [sin, cos] = [Math.sin(this.camera.azimuth), Math.cos(this.camera.azimuth)];
+          for (const side of [-3, 0, 3]) {
+            for (let t = 2; t < 24; t += 2) {
+              if (this.solids.roofAt(x + sin * t + cos * side, z + cos * t - sin * side) > y + t * 1.1) return false;
+            }
+          }
+          return true;
+        },
+        look: (piece) => {
+          const target = this.camera.target;
+          if (Math.hypot(piece.x - target.x, piece.z - target.z) > 9 || window.innerWidth < 760) this.sightStreetPiece(piece.x, piece.z, NEW_PIECE_VIEW);
+        },
       },
       save: (pieces, _ext, base) => this.applyLocal({ type: "street", ...skateDiff(base.pieces, pieces) }).ok,
       close: (ride) => {
@@ -4613,12 +4631,16 @@ export class Game {
     if (kind) this.skateBuilder.start(kind);
     else if (at) {
       this.skateBuilder.choose(at.x, at.z);
-      // On a phone the panel would cover the piece just tapped
-      const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
-      const y = streetY(this.city, at.x, at.z);
-      const around = [-6, 6].flatMap((x) => [-6, 6].map((z) => new THREE.Vector3(at.x + x, y, at.z + z)));
-      this.camera.frame(around, { left: -0.95, right: 0.95, bottom: 1.02 - (low.top / window.innerHeight) * 2, top: window.innerWidth > 900 ? 0.8 : 0.6 }, 34, 0.5);
+      this.sightStreetPiece(at.x, at.z);
     }
+  }
+
+  /** On a phone the panel would cover the piece in the hand. */
+  private sightStreetPiece(px: number, pz: number, from = 34): void {
+    const low = document.querySelector<HTMLElement>(".sk-build-low")!.getBoundingClientRect();
+    const y = streetY(this.city, px, pz);
+    const around = [-6, 6].flatMap((x) => [-6, 6].map((z) => new THREE.Vector3(px + x, y, pz + z)));
+    this.camera.frame(around, { left: -0.95, right: 0.95, bottom: 1.02 - (low.top / window.innerHeight) * 2, top: window.innerWidth > 900 ? 0.8 : 0.6 }, from, 0.5);
   }
 
   /** Off to the free ramp nearest to the middle of the picture, with some run-up. */
@@ -9325,11 +9347,12 @@ export class Game {
   }
 
   private canPlaceSkiStation(idx: number): boolean {
-    return isSkiLiftStationFree(this.city, idx) && !this.denied.has(idx);
+    return isSkiLiftStationFree(this.city, idx) && !besideMidStation(this.city, idx) && !this.denied.has(idx);
   }
 
   /** Why the lift between these two stations cannot be built right now, or null. */
   private skiLiftProblem(valley: number, summit: number): string | null {
+    if (besideMidStation(this.city, valley) || besideMidStation(this.city, summit)) return "Hier steht schon eine Zwischenstation. Lass ein Feld Abstand.";
     if (!this.canPlaceSkiStation(valley) || !this.canPlaceSkiStation(summit)) return "Beide Stationen brauchen ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).";
     const span = validateSkiLiftSpan(this.city, valley, summit);
     if (!span.ok) return span.reason ?? "Hier geht kein Lift.";
