@@ -3662,8 +3662,8 @@ export class Game {
       el.id = "storm-pill";
       el.setAttribute("role", "status");
       el.style.cssText =
-        "position:fixed;left:12px;bottom:86px;z-index:26;pointer-events:none;padding:6px 12px;border-radius:999px;" +
-        "background:rgba(18,28,42,0.86);color:#eef6ff;font:600 12px/1.3 system-ui,-apple-system,sans-serif;" +
+        "position:fixed;left:12px;bottom:calc(var(--bottom-ui, 86px) + 76px);z-index:26;pointer-events:none;padding:6px 12px;border-radius:999px;" +
+        "background:rgba(18,28,42,0.86);color:#eef6ff;font:600 14px/1.3 var(--cl-text);" +
         "border:1px solid rgba(145,195,240,0.38);box-shadow:0 4px 14px rgba(0,0,0,0.28);backdrop-filter:blur(6px);" +
         "max-width:calc(100vw - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
       document.body.appendChild(el);
