@@ -490,6 +490,8 @@ export class SkateBody {
       // Straight across nobody slides
       if (straight && !this.vert && !input.hold) continue;
       const dir = (straight && slides ? side : along) < 0 ? -1 : 1;
+      // End of a short coping: catching here pops off on the next tick and the board hangs in the air.
+      if ((at < 0.08 && dir < 0) || (at > 0.92 && dir > 0)) continue;
       const line3 = Math.atan2(dx * dir, dz * dir);
       const off = Math.sin(this.yaw + this.spin.angle + this.turn.angle - line3);
       const rest = Math.abs(off) > 0.62 ? Math.sign(off) * (Math.PI / 2) : 0;
@@ -589,7 +591,9 @@ export class SkateBody {
   private slide(h: number, input: SkateInput): void {
     const g = this.grind!;
     if (g.stall) return this.stand(h, input);
-    const stick = grindStick(input.steer, input.turn ?? 0);
+    // Left stick first balances; grind rotation (left stick) only when it is not correcting a tip.
+    const balancing = Math.abs(this.balance) > 0.04 && Math.abs(input.steer) > 0.04 && Math.sign(input.steer) !== Math.sign(this.balance);
+    const stick = balancing ? (input.turn ?? 0) : grindStick(input.steer, input.turn ?? 0);
     if (Math.abs(stick) > 0.25) g.rest = 0;
     this.grindSpin.step(h, stick);
     this.turn.angle = this.grindSpin.angle;
@@ -617,7 +621,7 @@ export class SkateBody {
       return;
     }
     if (g.v < 0.7) return this.leaveGrind(0.8);
-    if (this.lose(h, Math.abs(input.steer) > 0.25 ? 0 : input.steer)) this.bail("Vom Rail gekippt");
+    if (this.lose(h, input.steer)) this.bail("Vom Rail gekippt");
   }
 
   /** Bent rails and rows of edges are many short lines. */
@@ -655,6 +659,7 @@ export class SkateBody {
     this.spin.reset();
     this.grind = null;
     this.cool = 0.3;
+    this.offRail = this.time + 0.55;
     this.events.push({ type: "steady" });
   }
 

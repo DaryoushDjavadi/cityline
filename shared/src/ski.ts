@@ -865,6 +865,9 @@ export function validateSkiLiftRoute(
     if (peak > to.y + 0.6) {
       return { ok: false, reason: "Dazwischen liegt ein höherer Punkt. Die obere Station muss ganz oben stehen.", gain, span: totalSpan, valleyY, summitY };
     }
+    if (skiLiftCrossesWater(city, from, to)) {
+      return { ok: false, reason: "Die Seilbahn darf nicht über Wasser führen.", gain, span: totalSpan, valleyY, summitY };
+    }
   }
 
   const minSummit = skiLiftMinSummitY(city);

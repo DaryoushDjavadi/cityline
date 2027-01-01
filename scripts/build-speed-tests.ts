@@ -1,6 +1,6 @@
 /** 0.212.1: building must not rescan the island for every ground point, and the chairlift takes its stations in any order. */
 import { applyCommand, createCity } from "../shared/src/city.ts";
-import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
+import { cellCoords, cellToWorld, worldToCell } from "../shared/src/grid.ts";
 import { isSkiLiftStationFree, localSnowDepthAt, activeSnowCannonSprays, orderSkiLiftStations, suggestSkiLiftPartner, validateSkiLiftSpan } from "../shared/src/ski.ts";
 import { rawHill, vertexHeight, withStillTerrain } from "../shared/src/terrain.ts";
 import { sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
@@ -64,7 +64,11 @@ if (partner !== null) {
   ok(up !== null && heightOf(up) > heightOf(partner), "starting in the valley suggests a summit");
   const c1 = cellCoords(city, a.valley);
   const c2 = cellCoords(city, a.summit);
-  const mid = Math.round((c1.y + c2.y) / 2) * city.width + Math.round((c1.x + c2.x) / 2);
+  const w1 = cellToWorld(city, c1.x, c1.y);
+  const w2 = cellToWorld(city, c2.x, c2.y);
+  // Water on the cable itself (cell-index midpoint can miss a diagonal span).
+  const hit = worldToCell(city, (w1.x + w2.x) / 2, (w1.z + w2.z) / 2);
+  const mid = hit ? hit.y * city.width + hit.x : Math.round((c1.y + c2.y) / 2) * city.width + Math.round((c1.x + c2.x) / 2);
   const before = city.terrain[mid];
   city.terrain[mid] = 1;
   ok(/Wasser/.test(validateSkiLiftSpan(city, a.valley, a.summit).reason ?? ""), "no lift across water");

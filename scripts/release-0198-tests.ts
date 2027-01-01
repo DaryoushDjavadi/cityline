@@ -224,8 +224,21 @@ function flatTestCity() {
   assert.equal(BUILD_MENU.length, 11, "11 clear city build categories (the sports share one tab)");
   const allTools = BUILD_MENU.flatMap((c) => c.items.map((i) => i.tool));
   const unique = new Set(allTools);
-  assert.equal(allTools.length, unique.size, "No duplicate tools in BUILD_MENU");
-  assert.equal(allTools.length, 105, "All city build tools preserved, with free skate pieces, own homes, 7 dirt pieces and 5 reefs");
+  for (const category of BUILD_MENU) {
+    const tools = category.items.map((item) => item.tool);
+    assert.equal(new Set(tools).size, tools.length, `no duplicate tools inside ${category.id}`);
+  }
+  const skateShare = new Set(
+    (BUILD_MENU.find((category) => category.id === "skate")?.items ?? [])
+      .map((item) => item.tool)
+      .filter((tool) => tool !== "skatepark"),
+  );
+  const extra = allTools.filter((tool, i) => allTools.indexOf(tool) !== i);
+  assert.ok(
+    extra.every((tool) => skateShare.has(tool)),
+    `unexpected duplicate tools: ${[...new Set(extra.filter((tool) => !skateShare.has(tool)))].join(", ")}`,
+  );
+  assert.equal(unique.size, 119, "city tools plus board pieces that belong on several sport tabs");
   for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
   }
