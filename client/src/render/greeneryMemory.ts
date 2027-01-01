@@ -3,9 +3,13 @@ import type { CityState } from "../../../shared/src/index.ts";
 
 /** One tree, rock or tuft as it was written into its instanced mesh. */
 export class GreenItem {
-  constructor(readonly mesh: THREE.InstancedMesh, readonly key: string, private readonly matrix: Float32Array, private readonly tint: Float32Array) {}
+  lastSlot: number;
+  constructor(readonly mesh: THREE.InstancedMesh, readonly key: string, private readonly matrix: Float32Array, private readonly tint: Float32Array, slot = -1) {
+    this.lastSlot = slot;
+  }
 
   copyTo(slot: number): void {
+    this.lastSlot = slot;
     this.mesh.instanceMatrix.array.set(this.matrix, slot * 16);
     this.mesh.instanceColor!.array.set(this.tint, slot * 3);
   }
@@ -101,6 +105,7 @@ export class GreeneryMemory {
       this.keys.get(mesh) ?? "",
       (mesh.instanceMatrix.array as Float32Array).slice(slot * 16, slot * 16 + 16),
       (mesh.instanceColor!.array as Float32Array).slice(slot * 3, slot * 3 + 3),
+      slot,
     ));
   }
 }

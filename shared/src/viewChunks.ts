@@ -57,3 +57,20 @@ export function cellInDirtyChunks(index: number, width: number, dirty: ReadonlyS
   const y = (index / width) | 0;
   return dirty.has(viewChunkId(x, y, chunksX));
 }
+
+/** Every cell in the given 16×16 chunks, so a build click can skip the rest of the island. */
+export function viewChunkCells(width: number, height: number, chunkIds: readonly number[], chunksX: number): number[] {
+  const out: number[] = [];
+  for (const id of chunkIds) {
+    const cx = id % chunksX;
+    const cy = (id / chunksX) | 0;
+    const x0 = cx * VIEW_CHUNK_TILES;
+    const y0 = cy * VIEW_CHUNK_TILES;
+    const x1 = Math.min(width, x0 + VIEW_CHUNK_TILES);
+    const y1 = Math.min(height, y0 + VIEW_CHUNK_TILES);
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) out.push(y * width + x);
+    }
+  }
+  return out;
+}

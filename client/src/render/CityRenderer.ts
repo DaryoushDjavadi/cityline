@@ -132,6 +132,7 @@ import {
   copyStaticLayers,
   dirtyViewChunks,
   cellInDirtyChunks,
+  viewChunkCells,
   type CityState,
   type SeaAnimalKind,
   type Climate,
@@ -500,17 +501,18 @@ interface Flight {
 const BIKE_COLORS = [0xd8432f, 0x2f8f86, 0xf0b83a, 0x7a4a7c, 0x4f86a8, 0xf3e6cc];
 
 type StaticCellOp =
-  | { t: "put"; mesh: THREE.InstancedMesh; x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; color: number }
-  | { t: "euler"; mesh: THREE.InstancedMesh; x: number; y: number; z: number; sx: number; sy: number; sz: number; rx: number; ry: number; rz: number; color: number }
+  | { t: "put"; mesh: THREE.InstancedMesh; slot?: number; x: number; y: number; z: number; sx: number; sy: number; sz: number; rotY: number; color: number }
+  | { t: "euler"; mesh: THREE.InstancedMesh; slot?: number; x: number; y: number; z: number; sx: number; sy: number; sz: number; rx: number; ry: number; rz: number; color: number }
   | {
       t: "road";
+      slot?: number;
       choice: { kind: RoadTileKind; quarterTurns: number };
       x: number;
       bottomY: number;
       z: number;
       deform: { corners: readonly [number, number, number, number]; flippedDiagonal: boolean } | null;
     }
-  | { t: "model"; key: string; x: number; z: number; color: number; cell: number; y: number; rotY: number };
+  | { t: "model"; slot?: number; key: string; x: number; z: number; color: number; cell: number; y: number; rotY: number };
 
 type StaticCellExtra = {
   farm: FarmSpot[];
@@ -570,6 +572,13 @@ export class CityRenderer {
   private skipStatic = new Uint8Array(0);
   private staticPaintMode = "";
   private staticExtraSig = "";
+  /** In-place chunk paint: keep other instances on the GPU, only rewrite dirty cells. */
+  private staticPartial = false;
+  private staticHaveSlots = false;
+  private oldStaticOps: StaticCellOp[] | undefined;
+  private oldOpUsed = new Uint8Array(0);
+  private staticTouched = new Set<THREE.InstancedMesh>();
+  private lastPutSlot = 0;
   private farmMark = 0;
   private yardMark = 0;
   private wheelMark = 0;
@@ -2076,13 +2085,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     let streetBinCount = 0;
     let streetShelterCount = 0;
     const yardCounts = { lots: 0, hedges: 0, fences: 0, flowers: 0, patios: 0, tables: 0, beds: 0, trees: 0, sheds: 0, grills: 0, pools: 0, solars: 0, pavilions: 0, garages: 0, greenhouses: 0, sitesP1: 0, sitesP2: 0, sitesP3: 0 };
-    this.backyardSpots = [];
-    this.farmSpots = [];
-    this.outlinePlacements.length = 0;
-    for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
-    for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
-    for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
-    for (const key of this.roadTileSlots.keys()) this.roadTileSlots.set(key, 0);
     const count = city.width * city.height;
 
     const greenCaps = this.quality.level === "low" ? { tufts: 420, bushes: 240, flowers: 180, ferns: 160 }
@@ -2103,21 +2105,57 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.staticExtraSig = extraSig;
     this.skipStatic = new Uint8Array(count);
     this.lastPaintedCells = 0;
+    this.staticPartial = false;
+    this.staticTouched.clear();
     if (dirty !== "all" && dirty.length > 0 && dirty.length <= Math.max(4, totalChunks * 0.25) && this.staticCellOps.length === count) {
       this.lastDirtyChunks = dirty.length;
-      const set = new Set(dirty);
-      for (let i = 0; i < count; i += 1) {
-        if (!cellInDirtyChunks(i, city.width, set, chunksX)) this.skipStatic[i] = 1;
+      this.staticPartial = this.staticHaveSlots;
+      if (this.staticPartial) {
+        this.farmSpots = [];
+        this.backyardSpots = [];
+        this.wheelCells = [];
+        const dirtySet = new Set(dirty);
+        for (let i = 0; i < count; i += 1) {
+          if (cellInDirtyChunks(i, city.width, dirtySet, chunksX)) continue;
+          const extra = this.staticCellExtra[i];
+          if (!extra) continue;
+          this.farmSpots.push(...extra.farm);
+          this.backyardSpots.push(...extra.yard);
+          this.wheelCells.push(...extra.wheel);
+        }
+      } else {
+        const set = new Set(dirty);
+        for (let i = 0; i < count; i += 1) {
+          if (!cellInDirtyChunks(i, city.width, set, chunksX)) this.skipStatic[i] = 1;
+        }
+        this.backyardSpots = [];
+        this.farmSpots = [];
+        this.outlinePlacements.length = 0;
+        for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
+        for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
+        for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
+        for (const key of this.roadTileSlots.keys()) this.roadTileSlots.set(key, 0);
       }
     } else {
       this.lastDirtyChunks = totalChunks;
+      this.staticHaveSlots = false;
       this.staticCellOps = Array.from({ length: count }, () => []);
       this.staticCellExtra = Array.from({ length: count }, () => ({ farm: [], yard: [], wheel: [] }));
+      this.backyardSpots = [];
+      this.farmSpots = [];
+      this.outlinePlacements.length = 0;
+      for (const key of this.modelSlot.keys()) this.modelSlot.set(key, 0);
+      for (const key of this.treeSlots.keys()) this.treeSlots.set(key, 0);
+      for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
+      for (const key of this.roadTileSlots.keys()) this.roadTileSlots.set(key, 0);
     }
     this.staticLayers = copyStaticLayers(city);
 
-    for (let index = 0; index < count; index += 1) {
-      if (this.replayStaticCell(index, (mesh) => {
+    const paintCells = this.staticPartial && dirty !== "all" ? viewChunkCells(city.width, city.height, dirty, chunksX) : null;
+    const paintCount = paintCells ? paintCells.length : count;
+    for (let n = 0; n < paintCount; n += 1) {
+      const index = paintCells ? paintCells[n]! : n;
+      if (!this.staticPartial && this.replayStaticCell(index, (mesh) => {
         if (mesh === this.tufts) return tufts++;
         if (mesh === this.wildBushes) return wildBushCount++;
         if (mesh === this.wildFlowers) return wildFlowerCount++;
@@ -2995,6 +3033,18 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       this.endStaticCell(index);
     }
+
+    if (this.staticPartial) {
+      this.flushStaticTouched();
+      this.backyardLife.setSpots(this.backyardSpots);
+      this.farmWorkers.setSpots(this.farmSpots);
+      this.paintPlanes();
+      this.paintBoats();
+      this.paintCranes();
+      this.staticPartial = false;
+      return;
+    }
+    this.staticHaveSlots = true;
 
     this.finish(this.curbs, curbs);
     this.finish(this.cornerCurbs, bends);
@@ -7132,17 +7182,20 @@ gl_Position = projectionMatrix * mvPosition;`,
       const mesh = this.roadTiles.get(choice.kind);
       if (!mesh) return;
       const slot = this.roadTileSlots.get(choice.kind) ?? 0;
-      if (slot >= mesh.instanceMatrix.count) return;
+      if (!this.staticPartial && slot >= mesh.instanceMatrix.count) return;
       this.put(mesh, slot, x, bottomY, z, 1, 1, 1, choice.quarterTurns * (Math.PI / 2), 0xffffff);
+      const live = this.lastPutSlot;
+      const roadOp = this.paintCell >= 0 && !this.replayingStatic ? this.staticCellOps[this.paintCell]!.at(-1) : undefined;
+      if (roadOp && roadOp.t === "road") roadOp.slot = live;
       const attr = this.roadTileRamps.get(choice.kind);
       if (attr) {
         const array = attr.array as Float32Array;
-        if (deform) array.set(deform.corners, slot * 4);
-        else array.fill(0, slot * 4, slot * 4 + 4);
+        if (deform) array.set(deform.corners, live * 4);
+        else array.fill(0, live * 4, live * 4 + 4);
       }
       const diag = this.roadTileDiags.get(choice.kind);
-      if (diag) (diag.array as Float32Array)[slot] = deform?.flippedDiagonal ? 1 : 0;
-      this.roadTileSlots.set(choice.kind, slot + 1);
+      if (diag) (diag.array as Float32Array)[live] = deform?.flippedDiagonal ? 1 : 0;
+      if (!this.staticPartial) this.roadTileSlots.set(choice.kind, slot + 1);
     } finally {
       this.innerStaticPut = false;
     }
@@ -7479,8 +7532,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     rotY: number,
     color: number,
   ): void {
+    slot = this.remapStaticSlot(mesh, slot);
+    this.lastPutSlot = slot;
     if (this.paintCell >= 0 && !this.replayingStatic && !this.innerStaticPut) {
-      this.staticCellOps[this.paintCell]!.push({ t: "put", mesh, x, y, z, sx, sy, sz, rotY, color });
+      this.staticCellOps[this.paintCell]!.push({ t: "put", mesh, slot, x, y, z, sx, sy, sz, rotY, color });
     }
     // Tens of thousands of these per build click: write the turned box straight into the buffer
     const m = mesh.instanceMatrix.array;
@@ -7517,8 +7572,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     rz: number,
     color: number,
   ): void {
+    slot = this.remapStaticSlot(mesh, slot);
+    this.lastPutSlot = slot;
     if (this.paintCell >= 0 && !this.replayingStatic && !this.innerStaticPut) {
-      this.staticCellOps[this.paintCell]!.push({ t: "euler", mesh, x, y, z, sx, sy, sz, rx, ry, rz, color });
+      this.staticCellOps[this.paintCell]!.push({ t: "euler", mesh, slot, x, y, z, sx, sy, sz, rx, ry, rz, color });
     }
     this.dummy.position.set(x, y, z);
     this.dummy.rotation.set(rx, ry, rz);
@@ -7804,15 +7861,18 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.innerStaticPut = true;
     try {
       const slot = this.modelSlot.get(key) ?? 0;
-      const instances = madeWhenSeen(key) ? this.lookedMesh(key, slot) : this.models.get(key);
+      const instances = madeWhenSeen(key) ? this.lookedMesh(key, this.staticPartial ? 0 : slot) : this.models.get(key);
       if (!instances) return;
-      if (slot >= 700) return;
+      if (!this.staticPartial && slot >= 700) return;
       const base = key === "tierparkSmall" ? 0.335 : 1;
       const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
       this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
+      const live = this.lastPutSlot;
+      const modelOp = this.paintCell >= 0 && !this.replayingStatic ? this.staticCellOps[this.paintCell]!.at(-1) : undefined;
+      if (modelOp && modelOp.t === "model") modelOp.slot = live;
       if (OUTLINE_KEYS.has(key.split("|")[0]!)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
-      if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot, x, y, z, rotY, color, cell, base });
-      this.modelSlot.set(key, slot + 1);
+      if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot: live, x, y, z, rotY, color, cell, base });
+      if (!this.staticPartial) this.modelSlot.set(key, slot + 1);
     } finally {
       this.innerStaticPut = false;
     }
@@ -8443,14 +8503,7 @@ uniform float uRoadDeckSplit;`)
 
   private staticSignature(city: CityState, overlays: Overlays): string {
     if (!this.holdTerrainObjects) this.builtTerrainRev = city.terrainDeltas?.rev ?? 0;
-    let hash = 2166136261;
-    const layers = [city.roads, city.zones, city.levels, city.utility, city.services, city.lines, city.pipes, city.skills, city.terrain];
-    for (const layer of layers) {
-      for (let index = 0; index < layer.length; index += 1) {
-        hash ^= layer[index];
-        hash = Math.imul(hash, 16777619);
-      }
-    }
+    // Revision already moves on every apply; hashing 9×16 384 cells was several ms per click.
     let posts = 0;
     for (let index = 0; index < city.posts.length; index += 1) posts = (Math.imul(posts, 31) + city.posts[index]) | 0;
     const fests = (city.progress?.fests ?? []).flatMap((fest) => festCells(city, fest));
@@ -8470,7 +8523,7 @@ uniform float uRoadDeckSplit;`)
     }
     const looks = city.progress?.looks;
     if (looks) rotSig += JSON.stringify(looks);
-    return `${hash >>> 0}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}:${ramps.join()}`;
+    return `${city.revision}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}:${ramps.join()}`;
   }
 
   private birthScale(index: number): number {
@@ -8561,6 +8614,17 @@ uniform float uRoadDeckSplit;`)
   }
 
   private beginStaticCell(index: number): void {
+    this.oldStaticOps = this.staticPartial ? this.staticCellOps[index] : undefined;
+    this.oldOpUsed = this.oldStaticOps ? new Uint8Array(this.oldStaticOps.length) : new Uint8Array(0);
+    if (this.staticPartial) {
+      const plants = this.greenery.remembered(index);
+      if (plants) {
+        for (const item of plants) {
+          if (item.lastSlot < 0) continue;
+          this.hideInstance(item.mesh, item.lastSlot);
+        }
+      }
+    }
     this.paintCell = index;
     this.staticCellOps[index] = [];
     this.farmMark = this.farmSpots.length;
@@ -8570,6 +8634,8 @@ uniform float uRoadDeckSplit;`)
 
   private endStaticCell(index: number): void {
     if (this.paintCell !== index) return;
+    this.hideUnusedOldOps();
+    this.oldStaticOps = undefined;
     this.staticCellExtra[index] = {
       farm: this.farmSpots.slice(this.farmMark),
       yard: this.backyardSpots.slice(this.yardMark),
@@ -8577,6 +8643,61 @@ uniform float uRoadDeckSplit;`)
     };
     this.paintCell = -1;
     this.lastPaintedCells += 1;
+  }
+
+  private remapStaticSlot(mesh: THREE.InstancedMesh, fallback: number): number {
+    if (!this.staticPartial || this.replayingStatic) return fallback;
+    if (this.oldStaticOps) {
+      for (let i = 0; i < this.oldStaticOps.length; i += 1) {
+        if (this.oldOpUsed[i]) continue;
+        const op = this.oldStaticOps[i]!;
+        const found = this.meshOfStaticOp(op);
+        if (found !== mesh || op.slot === undefined) continue;
+        this.oldOpUsed[i] = 1;
+        this.staticTouched.add(mesh);
+        return op.slot;
+      }
+    }
+    const slot = mesh.count;
+    growInstances(mesh, slot);
+    mesh.count = slot + 1;
+    this.staticTouched.add(mesh);
+    return slot;
+  }
+
+  private meshOfStaticOp(op: StaticCellOp): THREE.InstancedMesh | undefined {
+    if (op.t === "put" || op.t === "euler") return op.mesh;
+    if (op.t === "road") return this.roadTiles.get(op.choice.kind);
+    return this.models.get(op.key);
+  }
+
+  private hideInstance(mesh: THREE.InstancedMesh, slot: number): void {
+    const m = mesh.instanceMatrix.array as Float32Array;
+    const o = slot * 16;
+    if (o + 15 >= m.length) return;
+    m[o] = 0;
+    m[o + 5] = 0;
+    m[o + 10] = 0;
+    this.staticTouched.add(mesh);
+  }
+
+  private hideUnusedOldOps(): void {
+    if (!this.oldStaticOps) return;
+    for (let i = 0; i < this.oldStaticOps.length; i += 1) {
+      if (this.oldOpUsed[i]) continue;
+      const op = this.oldStaticOps[i]!;
+      const mesh = this.meshOfStaticOp(op);
+      if (!mesh || op.slot === undefined) continue;
+      this.hideInstance(mesh, op.slot);
+    }
+  }
+
+  private flushStaticTouched(): void {
+    for (const mesh of this.staticTouched) {
+      uploadUsed(mesh.instanceMatrix, mesh.count);
+      if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
+    }
+    this.staticTouched.clear();
   }
 
   private takeMappedSlot(mesh: THREE.InstancedMesh): number {

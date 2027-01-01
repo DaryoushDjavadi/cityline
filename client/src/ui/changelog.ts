@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.62",
+    at: "01. Jan 2027, 14:25 Uhr",
+    title: "Bauklick bleibt lokal",
+    items: [
+      "Nur die angefassten 16×16-Abschnitte werden neu gesetzt; der Rest bleibt auf der Grafikkarte.",
+      "Kein Insel-Hash mehr vor jedem Klick. Ein Haus oder eine Straße bleibt unter 8 ms.",
+    ],
+  },
+  {
     version: "0.303.61",
     at: "01. Jan 2027, 14:00 Uhr",
     title: "Stadtansicht in Chunks",
