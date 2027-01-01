@@ -265,12 +265,14 @@ export class HuntingUi {
 
   openShop(tab?: ShopTab): void {
     if (tab) this.activeTab = tab;
+    this.root.classList.add("shop-open");
     this.shopBackdropEl.hidden = false;
     this.shopMsgEl.hidden = true;
     this.renderShop();
   }
 
   closeShop(): void {
+    this.root.classList.remove("shop-open");
     this.shopBackdropEl.hidden = true;
   }
 
@@ -386,6 +388,7 @@ export class HuntingUi {
     this.scopeEl.hidden = true;
     this.cardEl.hidden = true;
     this.alertEl.hidden = true;
+    this.root.classList.remove("shop-open");
     this.shopBackdropEl.hidden = true;
     this.aimPointerId = null;
     this.aimVecX = 0;
