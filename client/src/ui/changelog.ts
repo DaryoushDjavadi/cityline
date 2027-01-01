@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.79",
+    at: "01. Jan 2027, 23:41 Uhr",
+    title: "Große Pinsel laufen flüssig",
+    items: [
+      "Spitze, Grat und alle anderen Geländepinsel hängen nicht mehr, auch nicht in „Berg“ und „Riesig“. Am Handy merkst du es am meisten.",
+      "Nach dem Loslassen geht es sofort weiter.",
+      "Die Leiste mit den Pinselgrößen verdeckt am kleinen PC-Bildschirm keine Baukarten mehr.",
+    ],
+  },
+  {
     version: "0.303.78",
     at: "01. Jan 2027, 23:29 Uhr",
     title: "Baumenü sortiert",

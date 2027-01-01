@@ -94,6 +94,27 @@ export function ensureTerrainDeltas(city: CityState): TerrainDeltaMap {
   return city.terrainDeltas;
 }
 
+let editedIn: object | null = null;
+let editedRev = -1;
+/**
+ * Was the ground of this city reshaped anywhere? Asked for every single height, so the answer is kept: looking into the
+ * list of edits makes the browser walk through all of them, and a mountain has thousands.
+ */
+export function hasTerrainEdits(city: CityState): boolean {
+  const d = city.terrainDeltas;
+  if (!d) return false;
+  if (d.s) return true;
+  if (!d.h) return false;
+  if (d.h === editedIn && d.rev === editedRev) return true;
+  // Only a yes is kept: an empty list costs nothing to look at
+  for (const _ in d.h) {
+    editedIn = d.h;
+    editedRev = d.rev;
+    return true;
+  }
+  return false;
+}
+
 export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDeltaMap | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const h: Record<string, number> = {};

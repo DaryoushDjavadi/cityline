@@ -5395,7 +5395,7 @@ export class Game {
       const el = document.querySelector<HTMLElement>(sel);
       if (!el || el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0 && r.top > window.innerHeight * 0.5 && r.top < minTop) {
+      if (r.width > 0 && r.height > 0 && r.top > window.innerHeight * 0.25 && r.top < minTop) {
         minTop = r.top;
       }
     }
@@ -5424,6 +5424,20 @@ export class Game {
     return pt ? { x: pt.x, z: pt.z } : null;
   }
 
+  /** The brush under the moving finger: only its ring and its stroke, no look at single fields. */
+  private brushTo(clientX: number, clientY: number, mode: TerrainBrushMode): void {
+    const pt = this.pickWorldPoint(clientX, clientY);
+    if (!pt) {
+      this.view.setTerrainBrush(null);
+      return;
+    }
+    this.view.setTerrainBrush(this.city, pt.x, pt.z, this.terraformRadius(), mode);
+    if (performance.now() - this.tfLastAt < 45) return;
+    this.applyTerraformAt(pt.x, pt.z, mode);
+    // Zeit ab Ende messen, damit auf langsamen Geräten zwischendurch gezeichnet wird.
+    this.tfLastAt = performance.now();
+  }
+
   private applyTerraformAt(
     wx: number,
     wz: number,
@@ -5446,6 +5460,25 @@ export class Game {
       },
       true,
     );
+  }
+
+  private heldState: (() => void) | null = null;
+  private heldTimer = 0;
+  private heldSince = 0;
+  private holdState(show: () => void): void {
+    if (!this.heldState || this.tfDragging) this.heldSince = performance.now();
+    this.heldState = show;
+    window.clearTimeout(this.heldTimer);
+    // Others may keep building: never wait longer than a moment after the own stroke
+    const rest = Math.max(0, Math.min(350, this.heldSince + 1200 - performance.now()));
+    this.heldTimer = window.setTimeout(() => {
+      if (this.tfDragging) {
+        this.holdState(show);
+        return;
+      }
+      this.heldState = null;
+      show();
+    }, rest);
   }
 
   private commitWalkStart(x: number, z: number, yaw: number): boolean {
@@ -7397,6 +7430,11 @@ export class Game {
     }
     this.camera.move(event.clientX, event.clientY);
     this.emitCursor(event);
+    const tfMoving = this.tfDragging && !this.panMode && !this.orbitMode ? this.terraformModeOf(this.tool) : null;
+    if (tfMoving) {
+      this.brushTo(event.clientX, event.clientY, tfMoving);
+      return;
+    }
     const cell = this.pick(event);
     this.hoverCell = cell;
     if (this.tool.startsWith("fence_") && event.pointerType === "mouse") this.hoverFence(event);
@@ -7412,14 +7450,6 @@ export class Game {
       const pt = this.pickWorldPoint(event.clientX, event.clientY);
       if (pt) {
         this.view.setTerrainBrush(this.city, pt.x, pt.z, this.terraformRadius(), tfHoverMode);
-        if (this.tfDragging) {
-          const now = performance.now();
-          if (now - this.tfLastAt >= 45) {
-            this.applyTerraformAt(pt.x, pt.z, tfHoverMode);
-            // Zeit ab Ende messen, damit auf langsamen Geräten zwischendurch gezeichnet wird.
-            this.tfLastAt = performance.now();
-          }
-        }
       } else {
         this.view.setTerrainBrush(null);
       }
@@ -9016,7 +9046,7 @@ export class Game {
 
   /** The chosen object can be turned with R before it is set down. Lifts and piers get their direction from their two ends. */
   private get turnsInHand(): boolean {
-    return isCityToolRotatable(this.tool) && this.tool !== "ski_lift" && this.tool !== "pier" && !this.tool.startsWith("fence_");
+    return isCityToolRotatable(this.tool) && this.tool !== "ski_lift" && this.tool !== "pier" && !this.tool.startsWith("fence_") && !this.terraformModeOf(this.tool);
   }
 
   private freeRot(idx: number): number {
@@ -10156,14 +10186,19 @@ export class Game {
         socket.emit("resync");
         return;
       }
-      writeCity(this.city, cells, payload.meta);
-      this.receiveStormDamage();
-      this.restoreHuntingProgress();
-      this.cityReady = true;
-      applyRoomClock(payload.clock);
-      if (payload.level) this.applyLevelSync(payload.level);
-      this.publish(payload.meta);
-      this.followSkatepark();
+      const show = (): void => {
+        writeCity(this.city, cells, payload.meta);
+        this.receiveStormDamage();
+        this.restoreHuntingProgress();
+        this.cityReady = true;
+        applyRoomClock(payload.clock);
+        if (payload.level) this.applyLevelSync(payload.level);
+        this.publish(payload.meta);
+        this.followSkatepark();
+      };
+      // Every stroke of a terrain brush comes back as a whole city: the newest one is enough, once the finger is up
+      if (this.tfDragging || this.heldState) this.holdState(() => this.socket === socket && this.mode === "multi" && show());
+      else show();
     });
     socket.on("speed", (payload: SpeedClock) => applyRoomClock(payload, true));
     socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
