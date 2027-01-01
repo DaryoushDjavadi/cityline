@@ -6,6 +6,8 @@
  */
 
 import * as THREE from "three";
+import { DOG_JOINTS, huntingDogParts } from "./huntingParts.ts";
+import { compose, type Part } from "./models.ts";
 import { MAX_LOCAL_ANIMALS, type HuntingAnimal, type HuntingDogState } from "../walk/huntingSim.ts";
 import { HUNTING_SPECIES, type HuntingAnimalKind } from "../walk/huntingStore.ts";
 
@@ -203,6 +205,8 @@ export class HuntingLayer {
   readonly group = new THREE.Group();
   private readonly dogGroup = new THREE.Group();
   private readonly dogTail: THREE.Mesh;
+  private readonly dogHead: THREE.Mesh;
+  private readonly dogLegs: THREE.Mesh[];
   private readonly meshes = new Map<HuntingAnimalKind, THREE.InstancedMesh>();
   private readonly material: THREE.MeshStandardMaterial;
   private readonly dummy = new THREE.Object3D();
@@ -225,28 +229,19 @@ export class HuntingLayer {
       this.group.add(mesh);
       this.meshes.set(spec.kind, mesh);
     }
-    const dogMat = new THREE.MeshStandardMaterial({ color: 0x9b683b, roughness: 0.78 });
-    const dogDark = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.82 });
-    const dogCollar = new THREE.MeshStandardMaterial({ color: 0xd9482c, roughness: 0.55 });
-    const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      m.castShadow = true;
-      this.dogGroup.add(m);
-      return m;
+    const dog = huntingDogParts();
+    const piece = (parts: Part[], at: readonly [number, number, number]): THREE.Mesh => {
+      const mesh = new THREE.Mesh(compose(parts), this.material);
+      mesh.position.set(...at);
+      mesh.castShadow = true;
+      this.dogGroup.add(mesh);
+      return mesh;
     };
-    addBox(0.36, 0.34, 0.78, 0, 0.44, 0, dogMat);
-    addBox(0.28, 0.28, 0.34, 0, 0.62, 0.42, dogMat);
-    addBox(0.18, 0.14, 0.22, 0, 0.56, 0.62, dogDark);
-    addBox(0.08, 0.2, 0.12, -0.16, 0.58, 0.38, dogDark);
-    addBox(0.08, 0.2, 0.12, 0.16, 0.58, 0.38, dogDark);
-    addBox(0.3, 0.1, 0.14, 0, 0.52, 0.26, dogCollar);
-    addBox(0.11, 0.32, 0.11, -0.12, 0.16, 0.26, dogDark);
-    addBox(0.11, 0.32, 0.11, 0.12, 0.16, 0.26, dogDark);
-    addBox(0.11, 0.32, 0.11, -0.12, 0.16, -0.26, dogDark);
-    addBox(0.11, 0.32, 0.11, 0.12, 0.16, -0.26, dogDark);
-    this.dogTail = addBox(0.08, 0.08, 0.32, 0, 0.58, -0.48, dogDark);
-    this.dogTail.rotation.x = 0.45;
+    piece(dog.body, [0, 0, 0]);
+    this.dogHead = piece(dog.head, DOG_JOINTS.head);
+    this.dogTail = piece(dog.tail, DOG_JOINTS.tail);
+    this.dogLegs = DOG_JOINTS.legs.map((at) => piece(dog.leg, at));
+    this.dogGroup.scale.setScalar(1.15);
     this.dogGroup.visible = false;
     this.group.add(this.dogGroup);
   }
@@ -316,5 +311,9 @@ export class HuntingLayer {
     this.dogGroup.position.set(dog.x, dog.y + bob, dog.z);
     this.dogGroup.rotation.y = dog.yaw;
     this.dogTail.rotation.y = Math.sin(dog.phase * (dog.mode === "point" ? 2.6 : 1.7)) * 0.48;
+    // Trot: diagonal legs together; when pointing one forepaw is lifted and the nose stretched towards the game
+    const point = dog.mode === "point";
+    this.dogLegs.forEach((leg, i) => { leg.rotation.x = point ? (i === 0 ? -0.9 : 0) : Math.sin(dog.phase + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.5; });
+    this.dogHead.rotation.x = point ? 0.12 : Math.sin(dog.phase * 2) * 0.06;
   }
 }

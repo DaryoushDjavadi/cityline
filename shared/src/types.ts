@@ -11,7 +11,7 @@ import type { Couple } from "./couples.ts";
 import type { BoatRoute } from "./boatRoutes.ts";
 import type { CustomRail } from "./customRails.ts";
 import { staleNets, type PowerCommand } from "./powerState.ts";
-import { TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
+import { TERRAIN_DELTA_DEEPEST, TERRAIN_DELTA_MAX, TERRAIN_DELTA_STEP } from "./terraforming.ts";
 import { RELIEF_MAX } from "./relief.ts";
 import { cloneProgress, type CityProgress } from "./progressState.ts";
 import type { FunparkTune } from "./funparkTune.ts";
@@ -167,17 +167,18 @@ export interface MapGen {
   lakes: number;
   forest: number;
   rivers: number;
-  /** 2 = island of the generator with valleys (relief.ts). Missing = made before 0.218, keeps its old ground. */
-  v?: 2;
-  /** Only with v 2, all 0..100 (height up to 200): share of mountains, height of the summits, hills in the lowland, how far down snow lies. */
+  /** 3 = larger islands (relief3.ts), 2 = first generator with valleys (relief.ts). Missing = made before 0.218, keeps its old ground. */
+  v?: 2 | 3;
+  /** Only with v 2 and 3, all 0..100 (height up to 200): share of mountains, height of the summits, hills in the lowland, how far down snow lies. */
   mountains?: number;
   relief?: number;
   hills?: number;
   snow?: number;
 }
 
-export type TerrainMaterialId = 0 | 1 | 2 | 3 | 4;
-export type TerrainBrushMode = "raise" | "lower" | "flatten" | "waterpit" | "paint";
+/** 5 = ground that looks as it grew there (mountain brushes), not like a heap of earth. */
+export type TerrainMaterialId = 0 | 1 | 2 | 3 | 4 | 5;
+export type TerrainBrushMode = "raise" | "lower" | "flatten" | "waterpit" | "paint" | "peak" | "ridge" | "terrace" | "smooth";
 export interface TerrainDeltaMap {
   h: Record<string, number>;
   m?: Record<string, TerrainMaterialId>;
@@ -551,13 +552,13 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
     const h: Record<string, number> = {};
     if (raw.h && typeof raw.h === "object") {
       for (const [k, v] of Object.entries(raw.h)) {
-        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(-200, Math.min(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP, Math.round(v)));
+        if (typeof v === "number" && Number.isFinite(v) && v !== 0) h[k] = Math.max(TERRAIN_DELTA_DEEPEST / TERRAIN_DELTA_STEP, Math.min(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP, Math.round(v)));
       }
     }
     let m: Record<string, TerrainMaterialId> | undefined;
     if (raw.m && typeof raw.m === "object") {
       for (const [k, v] of Object.entries(raw.m)) {
-        if (v === 1 || v === 2 || v === 3 || v === 4) {
+        if (v === 1 || v === 2 || v === 3 || v === 4 || v === 5) {
           if (!m) m = {};
           m[k] = v;
         }
@@ -585,9 +586,9 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
         rivers: Number((meta.gen as MapGen).rivers) || 0,
       };
       const raw = meta.gen as MapGen;
-      if (raw.v === 2) {
+      if (raw.v === 2 || raw.v === 3) {
         const part = (value: unknown, most = 100) => Math.max(0, Math.min(most, Number(value) || 0));
-        Object.assign(state.gen, { v: 2, mountains: part(raw.mountains), relief: part(raw.relief, RELIEF_MAX), hills: part(raw.hills), snow: part(raw.snow) });
+        Object.assign(state.gen, { v: raw.v, mountains: part(raw.mountains), relief: part(raw.relief, RELIEF_MAX), hills: part(raw.hills), snow: part(raw.snow) });
       }
       return;
     }

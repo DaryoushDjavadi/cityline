@@ -226,22 +226,85 @@ function landDistance(city: CityState): Float32Array {
   return d;
 }
 
-/**
- * Find good breaks all around the island: far outside in open water, land behind it, room between them.
- */
-// Keyed by terrain, not city.revision: the simulation bumps revision several times a second,
-// which made every pier drag step rescan the whole island.
-const surfSpotCache = new WeakMap<CityState, { terrain: number; deltas: unknown; limit: number; spots: SurfBreakSpot[] }>();
+/** Bit in city.sculpt: this land was filled up by players (SCULPT_RECLAIMED in terrain.ts, no import: cycle). */
+const FILLED = 0b100000;
 
+/** Changes whenever land becomes water or water becomes land. */
+export function coastKey(city: CityState): number {
+  const known = coastKeys.get(city);
+  if (known && known.revision === city.revision && known.terrain === city.terrain) return known.key;
+  let key = 17;
+  for (let i = 0; i < city.terrain.length; i += 1) if (city.terrain[i] !== 1) key = (Math.imul(key, 31) + i) | 0;
+  coastKeys.set(city, { revision: city.revision, terrain: city.terrain, key });
+  return key;
+}
+const coastKeys = new WeakMap<CityState, { revision: number; terrain: Uint8Array; key: number }>();
+const surfSpotCache = new WeakMap<CityState, { coast: number; limit: number; spots: SurfBreakSpot[] }>();
+
+/**
+ * The breaks of the island. They are looked for along the coast nature made, so none of them jumps to another beach when
+ * somebody fills up a cell. Where new land comes closer, the break moves straight out to sea until it has its distance again.
+ */
 export function findSurfSpots(city: CityState, limit = MAX_SURF_SPOTS): SurfBreakSpot[] {
-  const terrainRev = city.terrainDeltas?.rev ?? 0;
+  const coast = coastKey(city);
   const hit = surfSpotCache.get(city);
-  if (hit && hit.terrain === terrainRev && hit.deltas === city.terrain && hit.limit === limit) return hit.spots;
-  const spots = computeSurfSpots(city, limit);
-  surfSpotCache.set(city, { terrain: terrainRev, deltas: city.terrain, limit, spots });
+  if (hit && hit.coast === coast && hit.limit === limit) return hit.spots;
+  let natural: Uint8Array | null = null;
+  for (let i = 0; i < city.terrain.length; i += 1) {
+    if (city.terrain[i] === 1 || ((city.sculpt[i] ?? 0) & FILLED) === 0) continue;
+    natural ??= city.terrain.slice();
+    natural[i] = 1;
+  }
+  let spots = computeSurfSpots(natural ? { ...city, terrain: natural } : city, limit);
+  if (natural) {
+    const before = landDistance({ ...city, terrain: natural });
+    const now = landDistance(city);
+    spots = spots.map((spot) => backOff(city, spot, before, now));
+  }
+  surfSpotCache.set(city, { coast, limit, spots });
   return spots;
 }
 
+/** Metres to the next land. Outside the map: from the nearest cell of the edge. */
+function metresToLand(city: CityState, land: Float32Array, wx: number, wz: number): number {
+  const x = wx / CELL_SIZE + city.width / 2;
+  const y = wz / CELL_SIZE + city.height / 2;
+  const cx = Math.max(0, Math.min(city.width - 1, Math.floor(x)));
+  const cy = Math.max(0, Math.min(city.height - 1, Math.floor(y)));
+  return (land[cy * city.width + cx]! + Math.hypot(Math.max(0, -x, x - city.width), Math.max(0, -y, y - city.height))) * CELL_SIZE;
+}
+
+/** Smallest distance of a whole break to the land, when it lies `out` metres further off the beach. */
+function roomAround(city: CityState, land: Float32Array, spot: SurfBreakSpot, out: number): number {
+  let min = Infinity;
+  for (let a = -4; a <= 4; a += 1) {
+    for (const d of [-0.5, 0, 0.5]) {
+      const at = surfLocalToWorld(spot, (a / 8) * spot.zoneLength, d * spot.zoneDepth - out);
+      min = Math.min(min, metresToLand(city, land, at.x, at.z));
+    }
+  }
+  return min;
+}
+
+/** Filled-up land came closer: the break goes out to sea, as far as the map allows. */
+function backOff(city: CityState, spot: SurfBreakSpot, before: Float32Array, now: Float32Array): SurfBreakSpot {
+  const want = Math.min(SURF_SHORE_DISTANCE, roomAround(city, before, spot, 0));
+  let best = 0;
+  let most = roomAround(city, now, spot, 0);
+  for (let out = CELL_SIZE; most < want && out <= 300; out += CELL_SIZE) {
+    const mid = surfLocalToWorld(spot, 0, -out);
+    if (Math.abs(mid.x) > (city.width * CELL_SIZE) / 2 || Math.abs(mid.z) > (city.height * CELL_SIZE) / 2) break;
+    const room = roomAround(city, now, spot, out);
+    if (room <= most) continue;
+    most = room;
+    best = out;
+  }
+  if (best === 0) return spot;
+  const mid = surfLocalToWorld(spot, 0, -best);
+  return makeSpot(mid.x, mid.z, spot.shoreDirX, spot.shoreDirZ, spot.zoneLength, spot.zoneDepth, spot.peelDir, spot.style);
+}
+
+/** Good breaks all around the island: far outside in open water, land behind them, room between them. */
 function computeSurfSpots(city: CityState, limit: number): SurfBreakSpot[] {
   const w = city.width;
   const h = city.height;
@@ -261,14 +324,7 @@ function computeSurfSpots(city: CityState, limit: number): SurfBreakSpot[] {
   };
 
   const land = landDistance(city);
-  /** Metres to the next land. Outside the map: from the nearest cell of the edge. */
-  const shoreDistance = (wx: number, wz: number): number => {
-    const x = wx / CELL_SIZE + w / 2;
-    const y = wz / CELL_SIZE + h / 2;
-    const cx = Math.max(0, Math.min(w - 1, Math.floor(x)));
-    const cy = Math.max(0, Math.min(h - 1, Math.floor(y)));
-    return (land[cy * w + cx]! + Math.hypot(Math.max(0, -x, x - w), Math.max(0, -y, y - h))) * CELL_SIZE;
-  };
+  const shoreDistance = (wx: number, wz: number): number => metresToLand(city, land, wx, wz);
 
   for (const [keep, deep] of [SURF_SHORE_DISTANCE, 60, 24].flatMap((k) => ZONE_DEPTHS.map((d) => [k, d] as const))) {
     // The long rides first, then shorter breaks where a bay has no room for them. Close to the land only if there is nothing else

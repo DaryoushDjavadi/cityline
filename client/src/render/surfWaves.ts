@@ -19,6 +19,7 @@ import { CELL_SIZE,
   plainWave,
   type WaveTune,
   type SurfSpotStyle,
+  coastKey,
   findSurfSpots,
   pierPieces,
   pierWaveCeiling,
@@ -49,6 +50,10 @@ const GAIT = 17;
 const BREAKS = { from: 0.14, over: 0.8 };
 /** The swell line is longer than the part that breaks: its ends fade out in the open sea. */
 const REACH = 1.7;
+/** Places along a wave where the way to the land is measured. */
+const LAND_STEPS = 96;
+/** Over these last metres a wave runs out on the beach. */
+const RUN_UP = 24;
 export const SEG_ALONG = 88;
 export const SEG_CROSS = 34;
 const DROPS = 420;
@@ -392,6 +397,8 @@ export class SurfWaveSim {
   pierSpan: { along: number; minDepth: number; maxDepth: number } | null = null;
   /** Deck underside above this spot, or null. Waves are kept below it. */
   ceilingAt: ((x: number, z: number) => number | null) | null = null;
+  /** Depth of the first land in the way of the wave, for evenly spaced places along it. */
+  private readonly landDepth = new Float32Array(LAND_STEPS + 1).fill(1e4);
   readonly spot: SurfBreakSpot;
   /** The one beach with the giants. */
   monster = false;
@@ -444,6 +451,31 @@ export class SurfWaveSim {
     this.spawnWave(0.18, 5.1);
     this.spawnWave(-0.42);
     this.nextIn = 1.5;
+  }
+
+  /** Look where the land begins now: no wave runs on over it. */
+  readCoast(city: CityState): void {
+    const { zoneLength, zoneDepth } = this.spot;
+    const half = zoneLength * 0.5 * REACH;
+    for (let i = 0; i <= LAND_STEPS; i += 1) {
+      const along = ((i / LAND_STEPS) * 2 - 1) * half;
+      this.landDepth[i] = 1e4;
+      for (let depth = -zoneDepth * 1.5; depth < zoneDepth * 1.9 + 60; depth += 3) {
+        const at = this.localToWorld(along, depth);
+        const x = Math.floor(at.x / CELL_SIZE + city.width / 2);
+        const y = Math.floor(at.z / CELL_SIZE + city.height / 2);
+        if (x < 0 || y < 0 || x >= city.width || y >= city.height || city.terrain[y * city.width + x] === 1) continue;
+        this.landDepth[i] = depth;
+        break;
+      }
+    }
+  }
+
+  /** Depth where the water ends at this place along the wave. */
+  landAt(along: number): number {
+    const t = clamp01(along / (this.spot.zoneLength * REACH) + 0.5) * LAND_STEPS;
+    const i = Math.min(LAND_STEPS - 1, Math.floor(t));
+    return lerp(this.landDepth[i]!, this.landDepth[i + 1]!, t - i);
   }
 
   private timeRide(): void {
@@ -720,6 +752,8 @@ export class SurfWaveSim {
     const spot = this.spot;
     const half = spot.zoneLength * 0.5;
     // Long tapering shoulders instead of cut-off ends
+    const room = this.landAt(along) - this.crestDepth(w, along);
+    if (room < -2) return false;
     const ends = 1 - smoothstep((Math.abs(along) - half * 0.66) / (half * (REACH - 0.66)));
     const ahead = (along - w.peelAlong) * spot.peelDir;
     // Smooth C1 blend across the breaking point (eliminates the seam/jump at ahead = 0)
@@ -731,7 +765,7 @@ export class SurfWaveSim {
     const lump = w.mood.lump * this.tune.rough;
     const lean = w.mood.lean / this.tune.steep;
     const uneven = lump * (0.065 * Math.sin(along * 0.052 + phase) + 0.04 * Math.sin(along * 0.115 + phase * 1.7));
-    const height = w.peakHeight * w.envelope * ends * sec.height * (1 + uneven);
+    const height = w.peakHeight * w.envelope * ends * sec.height * (1 + uneven) * smoothstep((room + 2) / RUN_UP);
     if (height <= 0.015) return false;
     const inside = 1 - smootherstep((Math.abs(along) - half * 0.8) / (half * 0.3));
     // Out of the reef nothing breaks: ahead of the peel we bend to open swell, behind it we blend directly to SWELL (never sweeping through ahead=0!)
@@ -1554,9 +1588,12 @@ export class SurfSpotView {
       const alive = sim.shapeColumn(wave, along, col);
       const crest = sim.crestDepth(wave, along);
       const alongEdge = smootherstep((1 - Math.abs(u)) / 0.38);
+      const land = sim.landAt(along);
       // Fresh whitewater is dense, older foam behind the bore softly tears open
       const old = smootherstep(((wave.peelAlong - along) * spot.peelDir - 38) / 85);
       const dense = (1 - 0.45 * old) * (0.92 + 0.08 * Math.sin(along * 0.24 + sim.time * 0.6));
+      // Running up the beach every wave turns white
+      const wash = 0.9 * (1 - smoothstep((land - crest - 8) / 16));
       const ground = (ia / step + this.round) % 3 === 0;
       for (let ic = 0; ic <= SEG_CROSS; ic += step) {
         const v = ia * (SEG_CROSS + 1) + ic;
@@ -1573,8 +1610,8 @@ export class SurfSpotView {
           const ceiling = sim.ceilingAt(P[p3]!, P[p3 + 2]!);
           if (ceiling !== null && P[p3 + 1]! > ceiling) P[p3 + 1] = ceiling;
         }
-        const edge = alongEdge * smootherstep(Math.min(s, 1 - s) / 0.14);
-        const boreFoam = Math.min(1, col.broken * 1.45) * dense * smoothstep((s - 0.08) / 0.1) * (1 - smoothstep((s - 0.68 + 0.2 * old) / 0.26));
+        const edge = alongEdge * smootherstep(Math.min(s, 1 - s) / 0.14) * (1 - smoothstep((depth - land) / 5));
+        const boreFoam = Math.min(1, Math.max(col.broken * 1.45, wash)) * dense * smoothstep((s - 0.08) / 0.1) * (1 - smoothstep((s - 0.68 + 0.2 * old) / 0.26));
         // Crisp whitewater splash where the falling lip touches down on the flat trough + lip tip spray
         const landStrength = smoothstep((col.thrown - 0.42) / 0.36) * (1 - col.broken * 0.45);
         const troughSplash = landStrength * 0.96 * Math.exp(-Math.pow((s - 0.16) / 0.075, 2));
@@ -1617,8 +1654,19 @@ export class SurfSpotView {
       const open = tubeLength(Math.min(1.1, sec.hollow * w.hollow));
       const put = (ahead: number, z: number): { x: number; z: number } => {
         const along = w.peelAlong + ahead * long * spot.peelDir;
-        return sim.localToWorld(along, sim.crestDepth(w, along) - z * wide);
+        return sim.localToWorld(along, Math.min(sim.landAt(along) - 1, sim.crestDepth(w, along) - z * wide));
       };
+      // Where it hits the shore it splashes up
+      for (let i = some(3 * long); i > 0; i -= 1) {
+        const along = r(spot.zoneLength * 0.6);
+        const land = sim.landAt(along);
+        const room = land - sim.crestDepth(w, along);
+        if (room < 2 || room > 9 || Math.abs(along - w.peelAlong) > spot.zoneLength * 0.6) continue;
+        const at = sim.localToWorld(along, land - 1);
+        drops.emit(at.x, SURF_WATER_Y + 0.3, at.z, r(1), 2 + Math.random() * H * 0.9, r(1), 0.6 + Math.random() * 0.4);
+      }
+      // No lip and no mist where the breaking point has already reached the land
+      if (sim.landAt(w.peelAlong) - sim.crestDepth(w, w.peelAlong) < RUN_UP * 0.5) continue;
       // Wind lifts a veil off the crest, back out to sea
       for (let i = some(1.6 * long); i > 0; i -= 1) {
         const at = put(Math.random() * 9 - 2, -0.3);
@@ -1672,7 +1720,7 @@ export class SurfSpotView {
       let f = F[i]! * fade;
       for (const w of live) {
         const ahead = (g.along - w.peelAlong) * spot.peelDir;
-        if (ahead > -5) continue;
+        if (ahead > -5 || g.depth > this.sim.landAt(g.along) - 1) continue;
         const rel = this.sim.crestDepth(w, g.along) - g.depth;
         const wide = faceWidth(w.peakHeight * w.envelope);
         if (rel > -5.5 * wide && rel < 5) f = Math.max(f, 0.86 * w.envelope * smoothstep((-ahead - 5) / 3));
@@ -1729,6 +1777,10 @@ export class SurfWavesLayer {
   /** Around the whole break with the swell on its way in. */
   private readonly wide = new THREE.Sphere(new THREE.Vector3(), 170);
   private mapSeedKey = "";
+  private coast = 0;
+  private city: CityState | null = null;
+  /** True while somebody surfs here. */
+  hold = false;
   private tune: WaveTune = plainWave();
   private seed = 0;
   private frame = 0;
@@ -1740,17 +1792,36 @@ export class SurfWavesLayer {
 
   /** Sync surf breaks when the map changes. */
   sync(city: CityState): void {
-    const key = `${city.gen?.seed ?? 0}:${city.width}x${city.height}`;
+    const coast = coastKey(city);
+    const spots = coast === this.coast && city === this.city ? null : findSurfSpots(city);
+    if (spots) {
+      // Nobody gets the wave pulled away under the board: it moves after the ride
+      const same = `${city.gen?.seed ?? 0}:${city.width}x${city.height}`;
+      const places = `${same}|${spots.map((spot) => `${Math.round(spot.originX)},${Math.round(spot.originZ)},${spot.zoneLength}`).join(";")}`;
+      const wait = this.hold && this.mapSeedKey.startsWith(`${same}|`) && places !== this.mapSeedKey;
+      if (wait) for (const sim of this.sims) sim.readCoast(city);
+      else {
+        this.coast = coast;
+        this.city = city;
+        if (places === this.mapSeedKey) for (const sim of this.sims) sim.readCoast(city);
+        else this.build(city, spots, places);
+      }
+    }
     this.calmHarbors(city);
-    if (key === this.mapSeedKey && this.sim) return;
+  }
+
+  private build(city: CityState, spots: readonly SurfBreakSpot[], key: string): void {
     this.mapSeedKey = key;
     this.uniforms.uSeaHalf.value = (city.height * CELL_SIZE) / 2;
     for (const v of this.views) {
       this.group.remove(v.group);
       v.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     }
-    this.sims = findSurfSpots(city).map((spot) => new SurfWaveSim(spot));
-    for (const sim of this.sims) sim.setTune(this.tune);
+    this.sims = spots.map((spot) => new SurfWaveSim(spot));
+    for (const sim of this.sims) {
+      sim.setTune(this.tune);
+      sim.readCoast(city);
+    }
     if (this.reef) {
       this.group.remove(this.reef);
       this.reef.geometry.dispose();

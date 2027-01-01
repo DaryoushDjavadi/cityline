@@ -18,8 +18,8 @@ export interface MapGenOptions {
   lakes?: number;
   forest?: number;
   rivers?: number;
-  /** 2 = generator with valleys (relief.ts). Levels and old towns stay on the first one. */
-  v?: 2;
+  /** 3 = new islands (relief3.ts), 2 = finished show towns (relief.ts). Levels and old towns stay on the first one. */
+  v?: 2 | 3;
   mountains?: number;
   relief?: number;
   hills?: number;
@@ -34,16 +34,22 @@ export interface BiomePreset {
   lakes: number;
   forest: number;
   rivers: number;
-  /** Sliders of generator 2. */
-  land: { water: number; lakes: number; forest: number; rivers: number; mountains: number; relief: number; hills: number; snow: number };
+  /** Sliders of generator 2. Fixed: the show towns stand on these islands. */
+  land: Sliders;
+  /** Sliders of generator 3: where the "new island" screen starts. */
+  isle: Sliders;
+}
+
+interface Sliders {
+  water: number; lakes: number; forest: number; rivers: number; mountains: number; relief: number; hills: number; snow: number;
 }
 
 export const BIOMES: BiomePreset[] = [
-  { id: "temperate", label: "Gemäßigt", blurb: "Bewaldete Mittelgebirge, breite Flusstäler, Wiesen und sonnige Buchten.", water: 40, lakes: 46, forest: 54, rivers: 60, land: { water: 34, lakes: 42, forest: 54, rivers: 58, mountains: 58, relief: 62, hills: 52, snow: 34 } },
-  { id: "arid", label: "Trocken", blurb: "Rote Tafelberge mit steilen Kanten, weite Ebenen dazwischen und grüne Oasen am Fluss.", water: 52, lakes: 18, forest: 16, rivers: 28, land: { water: 38, lakes: 22, forest: 18, rivers: 30, mountains: 62, relief: 40, hills: 30, snow: 0 } },
-  { id: "alpine", label: "Alpin", blurb: "Hohe Gipfel wie in der Schweiz: oben Fels und Schnee, darunter Nadelwald, in den grünen Tälern Platz für Orte an See und Fluss.", water: 38, lakes: 52, forest: 70, rivers: 76, land: { water: 26, lakes: 46, forest: 66, rivers: 66, mountains: 80, relief: 96, hills: 34, snow: 45 } },
-  { id: "tropical", label: "Tropisch", blurb: "Ein Vulkan mit Krater, zerfurchte Dschungelhänge, Lagunen und heller Korallensand.", water: 38, lakes: 76, forest: 86, rivers: 52, land: { water: 38, lakes: 62, forest: 84, rivers: 48, mountains: 72, relief: 74, hills: 46, snow: 0 } },
-  { id: "archipelago", label: "Archipel", blurb: "Eine große Insel und viele kleine drumherum, jede mit eigenem Hügel, dazwischen seichtes Meer.", water: 70, lakes: 24, forest: 44, rivers: 20, land: { water: 44, lakes: 18, forest: 46, rivers: 0, mountains: 62, relief: 58, hills: 40, snow: 0 } },
+  { id: "temperate", label: "Gemäßigt", blurb: "Bewaldete Mittelgebirge, breite Flusstäler, Wiesen und sonnige Buchten.", water: 40, lakes: 46, forest: 54, rivers: 60, land: { water: 34, lakes: 42, forest: 54, rivers: 58, mountains: 58, relief: 62, hills: 52, snow: 34 }, isle: { water: 34, lakes: 42, forest: 54, rivers: 55, mountains: 58, relief: 62, hills: 52, snow: 34 } },
+  { id: "arid", label: "Trocken", blurb: "Rote Tafelberge mit steilen Kanten, weite Ebenen dazwischen und grüne Oasen am Fluss.", water: 52, lakes: 18, forest: 16, rivers: 28, land: { water: 38, lakes: 22, forest: 18, rivers: 30, mountains: 62, relief: 40, hills: 30, snow: 0 }, isle: { water: 36, lakes: 24, forest: 18, rivers: 30, mountains: 62, relief: 42, hills: 40, snow: 0 } },
+  { id: "alpine", label: "Alpin", blurb: "Hohe Gipfel wie in der Schweiz: oben Fels und Schnee, darunter Nadelwald, in den grünen Tälern Platz für Orte an See und Fluss.", water: 38, lakes: 52, forest: 70, rivers: 76, land: { water: 26, lakes: 46, forest: 66, rivers: 66, mountains: 80, relief: 96, hills: 34, snow: 45 }, isle: { water: 28, lakes: 46, forest: 66, rivers: 60, mountains: 80, relief: 100, hills: 34, snow: 45 } },
+  { id: "tropical", label: "Tropisch", blurb: "Ein Vulkan mit Krater, zerfurchte Dschungelhänge, Lagunen und heller Korallensand.", water: 38, lakes: 76, forest: 86, rivers: 52, land: { water: 38, lakes: 62, forest: 84, rivers: 48, mountains: 72, relief: 74, hills: 46, snow: 0 }, isle: { water: 38, lakes: 56, forest: 84, rivers: 48, mountains: 70, relief: 76, hills: 46, snow: 0 } },
+  { id: "archipelago", label: "Archipel", blurb: "Eine große Insel und viele kleine drumherum, jede mit eigenem Hügel, dazwischen seichtes Meer.", water: 70, lakes: 24, forest: 44, rivers: 20, land: { water: 44, lakes: 18, forest: 46, rivers: 0, mountains: 62, relief: 58, hills: 40, snow: 0 }, isle: { water: 40, lakes: 35, forest: 46, rivers: 50, mountains: 62, relief: 58, hills: 45, snow: 0 } },
 ];
 
 export function biomePreset(id: BiomeId): BiomePreset {
@@ -53,12 +59,12 @@ export function biomePreset(id: BiomeId): BiomePreset {
 export function resolveMapGen(opts: MapGenOptions = {}): MapGen {
   const biome = opts.biome && BIOMES.some((entry) => entry.id === opts.biome) ? opts.biome : "temperate";
   const preset = biomePreset(biome);
-  if (opts.v === 2) {
-    const land = preset.land;
+  if (opts.v === 2 || opts.v === 3) {
+    const land = opts.v === 3 ? preset.isle : preset.land;
     return {
       seed: normalizeSeed(opts.seed),
       biome,
-      v: 2,
+      v: opts.v,
       water: clamp(opts.water ?? land.water, 0, 100),
       lakes: clamp(opts.lakes ?? land.lakes, 0, 100),
       forest: clamp(opts.forest ?? land.forest, 0, 100),

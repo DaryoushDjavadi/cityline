@@ -5,8 +5,8 @@ export interface ReefPick { x: number; z: number; kind: number }
 
 export const REEF_COST = 2000;
 export const REEF_KINDS = 5;
-/** The breaks lie at least 150 m apart; after digging at the coast one may lie a few metres off. */
-const SAME = 60;
+/** The breaks lie at least 150 m apart; where land was filled up one may lie some way further out. */
+const SAME = 74;
 
 export function cleanReefs(raw: unknown): ReefPick[] {
   if (!Array.isArray(raw)) return [];

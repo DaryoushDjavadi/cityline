@@ -5,6 +5,7 @@
  * Front is +z; back wall has matching windows & details.
  */
 import { box, signText, type Part } from "./models.ts";
+import { ball, shingleRoof } from "./houseBits.ts";
 import { STYLE } from "./modelStyle.ts";
 
 const WOOD = 0xa96f43;
@@ -68,29 +69,44 @@ function porchRod(x: number, z: number, bobberColor: number, lean: number): Part
   ];
 }
 
-/** Sculpted oversized fish trophy landmark above the shop sign. */
+/** Oversized trout jumping above the shop sign: the landmark seen from far away. */
 function roofFishSign(y: number, z: number): Part[] {
-  return [
-    // Support posts
-    box(-1.3, y - 0.55, z, 0.12, 0.85, 0.12, BEAM),
-    box(1.3, y - 0.55, z, 0.12, 0.85, 0.12, BEAM),
-    // Fish body (faceted coastal teal + golden belly)
-    box(0, y, z, 2.5, 0.92, 0.34, teal),
-    box(0, y - 0.22, z + 0.03, 2.1, 0.34, 0.36, yellow),
-    box(1.35, y, z, 0.65, 0.62, 0.28, teal),
-    // Tail fin
-    box(-1.55, y + 0.26, z, 0.68, 0.44, 0.14, brick, { rz: 0.45 }),
-    box(-1.55, y - 0.26, z, 0.68, 0.44, 0.14, brick, { rz: -0.45 }),
-    // Dorsal fin
-    box(0.1, y + 0.58, z, 0.95, 0.32, 0.12, brick, { rz: -0.15 }),
-    // Eye
-    box(1.22, y + 0.14, z + 0.18, 0.18, 0.18, 0.06, white),
-    box(1.25, y + 0.14, z + 0.22, 0.09, 0.09, 0.05, plum),
+  const parts: Part[] = [
+    box(-0.8, y - 0.62, z, 0.12, 0.7, 0.12, BEAM), box(0.8, y - 0.62, z, 0.12, 0.7, 0.12, BEAM),
+    ball(0.15, y, z, 1.42, 0.56, 0.34, teal), ball(0.2, y - 0.16, z, 1.26, 0.42, 0.36, yellow), ball(1.12, y + 0.04, z, 0.56, 0.42, 0.32, teal),
+    cyl(-1.3, y + 0.03, z, 0.34, 0.6, teal, { rz: Math.PI / 2 }, 0.14),
+    box(-1.82, y + 0.32, z, 0.86, 0.34, 0.12, brick, { rz: -0.75 }), box(-1.82, y - 0.26, z, 0.86, 0.34, 0.12, brick, { rz: 0.75 }),
+    box(0.1, y + 0.62, z, 0.9, 0.34, 0.1, brick, { rz: -0.18 }), box(-0.5, y + 0.5, z, 0.5, 0.24, 0.1, brick, { rz: -0.5 }),
+    box(1.62, y - 0.1, z, 0.16, 0.08, 0.3, plum),
   ];
+  for (const s of [-1, 1]) {
+    parts.push(ball(1.18, y + 0.16, z + s * 0.27, 0.13, 0.13, 0.08, white), ball(1.21, y + 0.16, z + s * 0.33, 0.07, 0.07, 0.05, plum), box(0.5, y - 0.12, z + s * 0.38, 0.46, 0.2, 0.06, brick, { rz: 0.5 }));
+    for (const [x, up] of [[0.6, 0.24], [0.2, 0.32], [-0.2, 0.26], [-0.6, 0.18]] as const) parts.push(ball(x, y + up, z + s * 0.26, 0.07, 0.07, 0.05, brick));
+  }
+  return parts;
+}
+
+/** Beside the shop: little boat on trestles, drying net with floats, lobster pots. */
+function yard(): Part[] {
+  const parts: Part[] = [];
+  // Net between two poles along the left wall
+  for (const z of [-3.4, 0.6]) parts.push(cyl(-4.45, 1.3, z, 0.07, 2.4, BEAM));
+  for (let i = 0; i < 5; i += 1) parts.push(box(-4.45, 2.3 - i * 0.36 - 0.1, -1.4, 0.04, 0.04, 4.0, 0xd8c7a0));
+  for (let i = 0; i < 9; i += 1) parts.push(box(-4.45, 1.5, -3.2 + i * 0.45, 0.04, 1.6, 0.04, 0xd8c7a0));
+  for (let i = 0; i < 6; i += 1) parts.push(ball(-4.45, 2.34, -3.1 + i * 0.68, 0.11, 0.11, 0.11, i % 2 ? white : brick));
+  // Upturned dinghy along the right wall
+  parts.push(box(4.34, 0.42, -2.2, 0.5, 0.36, 0.16, BEAM), box(4.34, 0.42, -0.2, 0.5, 0.36, 0.16, BEAM), box(4.34, 0.72, -1.2, 0.5, 0.24, 2.9, teal), box(4.34, 0.9, -1.2, 0.3, 0.16, 2.7, white), box(4.34, 1.02, -1.2, 0.08, 0.14, 2.9, brick));
+  // Lobster pots behind the house
+  for (const [x, y] of [[-3.1, 0.56], [-3.1, 1.08], [3.0, 0.56]] as const) {
+    parts.push(box(x, y, -4.0, 0.9, 0.46, 0.56, 0xd8c7a0));
+    for (const dx of [-0.42, 0, 0.42]) parts.push(box(x + dx, y, -4.0, 0.09, 0.52, 0.64, BEAM));
+  }
+  return parts;
 }
 
 export function tackleShopParts(): Part[] {
   const parts: Part[] = [
+    ...yard(),
     // Stone foundation + warm wooden front porch deck
     box(0, -0.48, 0, 9.2, 1.36, 8.8, stone),
     box(0, 0.24, 2.65, 9.0, 0.14, 3.3, WOOD),
@@ -111,25 +127,17 @@ export function tackleShopParts(): Part[] {
     box(-3.82, 1.85, -3.62, 0.2, 3.25, 0.2, white),
     box(3.82, 1.85, -3.62, 0.2, 3.25, 0.2, white),
 
-    // Gabled roof with overhanging eaves, tile ridges and stone chimney
-    { shape: "gable", x: 0, y: 4.42, z: -1.0, sx: 8.3, sy: 1.95, sz: 5.9, color: tile },
-    // Ridge beam
-    box(0, 5.42, -1.0, 8.45, 0.16, 0.28, brick),
-    // Roof tile accent rows
-    box(0, 4.78, 0.52, 8.34, 0.08, 0.22, brick, { rx: 0.56 }),
-    box(0, 4.18, 1.48, 8.34, 0.08, 0.22, brick, { rx: 0.56 }),
-    box(0, 4.78, -2.52, 8.34, 0.08, 0.22, brick, { rx: -0.56 }),
-    box(0, 4.18, -3.48, 8.34, 0.08, 0.22, brick, { rx: -0.56 }),
+    ...shingleRoof({ z: -1.0, width: 8.5, half: 2.6, top: 3.46, angle: 0.62, rows: 5, colors: [tile, 0xd9572a, 0xee7a3c], eave: 0.55, fill: cream, fillWidth: 7.4, ridge: brick }),
     // Chimney
     box(-2.4, 5.35, -2.5, 0.84, 1.85, 0.84, stone),
     box(-2.4, 6.32, -2.5, 1.0, 0.16, 1.0, brick),
 
     // Front signboard wall + "ANGELLADEN" text + fish trophy landmark
-    box(0, 3.92, 1.72, 7.6, 0.96, 0.22, cream),
-    box(0, 4.44, 1.72, 7.82, 0.14, 0.34, teal),
-    box(0, 3.42, 1.72, 7.82, 0.12, 0.32, white),
-    ...signText("ANGELLADEN", 0, 3.92, 1.86, 0.082, brick),
-    ...roofFishSign(5.32, 1.72),
+    box(0, 3.92, 1.95, 7.6, 0.96, 0.22, cream),
+    box(0, 4.44, 1.95, 7.82, 0.14, 0.34, teal),
+    box(0, 3.42, 1.95, 7.82, 0.12, 0.32, white),
+    ...signText("ANGELLADEN", 0, 4.2, 2.0, 0.112, brick),
+    ...roofFishSign(5.5, 1.9),
 
     // Large shopfront window (left) with colorful lures displayed inside
     box(-1.55, 1.85, 1.63, 3.3, 1.95, 0.12, white),

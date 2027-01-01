@@ -20,7 +20,6 @@ import { PlaceSigns } from "../render/placeSigns.ts";
 import { readSeaReport } from "../render/surfForecast.ts";
 import { SURF_WATER_Y, type SurfWaveSim } from "../render/surfWaves.ts";
 import { surfReport } from "../ui/surfReport.ts";
-import { BASE_URL } from "../base.ts";
 import { streetY, streetGround } from "../render/roadTiles.ts";
 import { applyCellDiff } from "../../../shared/src/cellDelta.ts";
 import * as THREE from "three";
@@ -395,7 +394,6 @@ import {
   type OpenProfile,
   wasCoopJoined,
   listAllCityIds,
-  createShowTown,
   boostAmount,
   isPlant,
   PLANTS,
@@ -411,7 +409,6 @@ import {
   windShare,
   SHOW_TOWNS,
   readyTown,
-  showTown,
   showTownCode,
   ensureMoneytownSlot,
   listCitySlots,
@@ -932,12 +929,6 @@ const REASONS: Record<string, string> = {
 
 
 /** Example city built by the worker; null when that failed. */
-interface TownMessage {
-  t: "town";
-  id: string;
-  town: CityState | null;
-}
-
 interface TickMessage {
   t: "tick";
   generation: number;
@@ -958,7 +949,7 @@ interface UndoEntry {
   back?: Command;
 }
 
-type TerrainBrushSize = "small" | "medium" | "large" | "mountain";
+type TerrainBrushSize = "small" | "medium" | "large" | "mountain" | "giant";
 
 export class Game {
   private readonly city: CityState = createCity();
@@ -999,8 +990,6 @@ export class Game {
     onLeave: () => this.leave(),
     onNewSolo: () => { void this.startNewCoop(); },
     onNewCoop: () => { void this.startNewCoop(); },
-    onShowTown: (id) => { void this.startShowTown(id); },
-    onResetTown: (id) => { void this.resetShowTown(id); },
     onContinue: () => {
       const id = this.activeCityId ?? this.currentProfileCities()[0]?.id;
       if (id) void this.openCoopCity(id);
@@ -1855,7 +1844,7 @@ export class Game {
     this.camera.roofAt = (x, z) => this.cameraFloor(x, z);
     this.view = new CityRenderer(canvas);
     this.worker = new Worker(new URL("../sim/sim.worker.ts", import.meta.url), { type: "module" });
-    this.worker.onmessage = (event: MessageEvent<TickMessage | TownMessage>) => {
+    this.worker.onmessage = (event: MessageEvent<TickMessage>) => {
       if (event.data.t === "tick") this.onTick(event.data);
     };
     // 0.137: Zeitleiste. Koop: the server owns the room speed; solo: the worker steps faster/slower.
@@ -3790,6 +3779,7 @@ export class Game {
     this.view.trains.now = Date.now() / 1000;
     if (this.trainRide.active) this.trainRide.step(dt);
     this.view.surfForecast.on = this.view.surfForecast.wanted && !(this.wakeboardRide.active || this.snowboardRide.active || this.skateRide.active || this.pitbikeRide.active || this.surfRide.active || this.waterRide.active || this.landOn);
+    this.view.surfWaves.hold = this.surfRide.active;
     this.view.surfForecast.watch = this.surfRide.active && this.surfRide.state.mode === "paddling" ? this.view.surfWaves.nearest(this.surfRide.state.x, this.surfRide.state.z) : null;
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
@@ -5303,6 +5293,10 @@ export class Game {
     if (tool === "tf_flatten") return "flatten";
     if (tool === "tf_waterpit") return "waterpit";
     if (tool === "tf_paint") return "paint";
+    if (tool === "tf_peak") return "peak";
+    if (tool === "tf_ridge") return "ridge";
+    if (tool === "tf_terrace") return "terrace";
+    if (tool === "tf_smooth") return "smooth";
     return null;
   }
 
@@ -5310,6 +5304,7 @@ export class Game {
     if (this.tfBrushSize === "small") return 1.15;
     if (this.tfBrushSize === "large") return 3.5;
     if (this.tfBrushSize === "mountain") return 11;
+    if (this.tfBrushSize === "giant") return 17;
     return 2.2;
   }
 
@@ -5324,6 +5319,7 @@ export class Game {
         <button type="button" class="tf-chip" data-tf-size="medium" aria-pressed="true">Mittel</button>
         <button type="button" class="tf-chip" data-tf-size="large" aria-pressed="false">Groß</button>
         <button type="button" class="tf-chip" data-tf-size="mountain" aria-pressed="false">Berg</button>
+        <button type="button" class="tf-chip" data-tf-size="giant" aria-pressed="false">Riesig</button>
       </div>
       <div class="tf-group tf-mat-group" role="group" aria-label="Bodenschicht" hidden>
         <span class="tf-lbl">Boden</span>
@@ -5412,7 +5408,7 @@ export class Game {
         radius,
         mode,
         strength,
-        ...(mode === "flatten" && this.tfFlattenY !== undefined ? { targetY: this.tfFlattenY } : {}),
+        ...((mode === "flatten" || mode === "ridge") && this.tfFlattenY !== undefined ? { targetY: this.tfFlattenY } : {}),
         ...(mode === "paint" ? { material } : {}),
       },
       true,
@@ -7246,7 +7242,7 @@ export class Game {
       const pt = this.pickWorldPoint(event.clientX, event.clientY);
       if (pt) {
         this.tfDragging = true;
-        this.tfFlattenY = tfMode === "flatten" ? sampleLiveTerrainHeight(this.city, pt.x, pt.z) : undefined;
+        this.tfFlattenY = tfMode === "flatten" || tfMode === "ridge" ? sampleLiveTerrainHeight(this.city, pt.x, pt.z) : undefined;
         // Bäume/Häuser erst am Ende des Pinselstrichs neu setzen, nur die geänderten Terrain-Chunks sofort.
         this.view.holdTerrainObjects = true;
         this.applyTerraformAt(pt.x, pt.z, tfMode);
@@ -11544,61 +11540,6 @@ export class Game {
     if (this.hud.relaxedMode()) fresh.relaxed = true;
     ensureProgress(fresh).season = this.hud.startSeason();
     await this.launchCity(fresh, typed || id, id, "Neue Insel");
-  }
-
-  /** Ready-made town: one for everybody. Whoever opens it first builds it. */
-  private async startShowTown(townId: string): Promise<void> {
-    const town = showTown(townId);
-    if (!town) return;
-    const id = showTownCode(town);
-    if (!this.beginLobbyLoad(id, 60_000)) return;
-    const gen = this.lobbyLoadGen;
-    // The list in the lobby may be old: somebody can have reset the town meanwhile
-    const rooms = await fetch(apiUrl("/api/rooms"), { cache: "no-store" }).then((response) => response.json() as Promise<RoomListEntry[]>).catch(() => null);
-    if (gen !== this.lobbyLoadGen) return;
-    if (rooms?.some((room) => room.code === id && (room.population > 0 || room.players > 0))) {
-      this.join(id, this.hud.playerName());
-      return;
-    }
-    const fresh = (await this.loadShowTown(town.id)) ?? (await this.buildShowTown(town.id));
-    if (gen !== this.lobbyLoadGen) return;
-    await this.launchCity(fresh, town.name, id, "Fertige Stadt");
-  }
-
-  /** The town as a file made with the release: much quicker than building it on a phone. */
-  private async loadShowTown(id: string): Promise<CityState | null> {
-    try {
-      const response = await fetch(`${BASE_URL}staedte/${id}.json`, { cache: "no-cache" });
-      return response.ok ? saveToCity(await response.json()) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  /** Throw away what was changed in a ready-made town; the next visit builds it anew. */
-  private async resetShowTown(townId: string): Promise<void> {
-    const town = showTown(townId);
-    if (town) await this.deleteSavedCity(showTownCode(town), `${town.name} auf den Anfang zurücksetzen? Alles, was dort gebaut wurde, ist dann weg, auch bei allen anderen.`, `${town.name} steht wieder am Anfang.`);
-  }
-
-  /** In the worker, so the loading screen keeps moving; here only if that does not work. */
-  private buildShowTown(id: string): Promise<CityState> {
-    return new Promise((resolve) => {
-      const done = (town: CityState | null): void => {
-        window.clearTimeout(late);
-        this.worker.removeEventListener("message", heard);
-        this.worker.removeEventListener("error", failed);
-        resolve(town ?? createShowTown(id));
-      };
-      const heard = (event: MessageEvent<TickMessage | TownMessage>): void => {
-        if (event.data.t === "town" && event.data.id === id) done(event.data.town);
-      };
-      const failed = (): void => done(null);
-      const late = window.setTimeout(failed, 30_000);
-      this.worker.addEventListener("message", heard);
-      this.worker.addEventListener("error", failed);
-      this.worker.postMessage({ t: "town", id });
-    });
   }
 
   private async launchCity(fresh: CityState, name: string, id: string, fact: string): Promise<void> {

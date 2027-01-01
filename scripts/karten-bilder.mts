@@ -15,7 +15,7 @@ const OUT = path.resolve("client/public/karten");
 const MODEL: Record<string, string> = {
   own_bungalow: "ownBungalow", own_strand: "ownBeach", own_berg: "ownChalet", own_stadt: "ownTown", own_villa: "ownVilla",
   water: "waterworks", windmill: "windTurbine", solarpark: "solarPark", waveplant: "wavePlant", hydroplant: "hydroPlant", coalplant: "coalPlant", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
-  snow_cannon: "snowCannon", hunting_stand: "huntingStand", lightning_rod: "lightningRod", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
+  snow_cannon: "snowCannon", hunting_stand: "huntingStand", tackle_shop: "tackleShop", lightning_rod: "lightningRod", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
 };
 const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2", "lift_3", "lift_4"];
 /** Baumenü im Erlebnispark: Dateiname pk_… (Doppelpunkt wird Unterstrich). */
@@ -105,6 +105,10 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     tf_flatten: (g) => { land(g); box(g, 0, 2.9, 1, 7.4, 1.7, 0.5, YELLOW); box(g, 0, 3.6, -1.6, 3.2, 2, 3.6, YELLOW); box(g, 0, 5.2, -2, 2.4, 1.6, 2.2, PLUM); },
     tf_waterpit: (g) => { box(g, 0, 0.6, 0, 9.4, 1.2, 9.4, EARTH); box(g, 0, 1.5, 0, 5.4, 0.8, 5.4, SEA); for (const [x, z, w, d] of [[-3.6, 0, 2.2, 9.4], [3.6, 0, 2.2, 9.4], [0, -3.6, 5, 2.2], [0, 3.6, 5, 2.2]]) box(g, x, 1.8, z, w, 1.4, d, GRASS); },
     tf_paint: (g) => { const c = [GRASS, SAND, EARTH, ROCK]; for (let i = 0; i < 4; i += 1) box(g, i % 2 ? 2.4 : -2.4, 1, i > 1 ? 2.4 : -2.4, 4.6, 2, 4.6, c[i]); },
+    tf_peak: (g) => { land(g); round(g, 0, 4.6, 0, 1.15, 4.1, 5.2, ROCK, 7); round(g, 0, 8.2, 0, 0, 1.15, 2.1, WHITE, 7); },
+    tf_ridge: (g) => { land(g); for (const [z, h] of [[-3.2, 5.6], [0, 4.4], [3.2, 5]]) { round(g, 0, 2 + h / 2, z, 0, 3, h, ROCK, 5); round(g, 0, 2 + h * 0.86, z, 0, 0.9, h * 0.3, WHITE, 5); } },
+    tf_terrace: (g) => { land(g); for (const [i, w] of [8.4, 6, 3.6].entries()) { box(g, 0, 2.9 + i * 1.9, (w - 8.4) / 2, 9.2, 1.9, w, EARTH); box(g, 0, 3.8 + i * 1.9, (w - 8.4) / 2, 9.4, 0.4, w + 0.2, GRASS); } },
+    tf_smooth: (g) => { land(g); const hill = new T.Mesh(new T.SphereGeometry(4.3, 24, 12), mat(GRASS)); hill.scale.y = 0.62; hill.position.y = 1.9; g.add(hill); },
     bulldoze: (g) => { box(g, 0, 0.2, 0, 9, 0.4, 9, CREAM); for (const x of [-1.8, 1.8]) box(g, x, 1.2, -0.8, 1.2, 1.7, 5.4, PLUM); box(g, 0, 2.7, -1, 3.2, 1.7, 4.6, YELLOW); box(g, 0, 4.4, -1.6, 2.6, 1.9, 2.4, YELLOW); box(g, 0, 4.5, -0.35, 2.1, 1.3, 0.1, 0x9ad1e6); box(g, 0, 1.6, 3, 6, 2.4, 0.5, RED); for (const x of [-1.8, 1.8]) box(g, x, 1.5, 1.8, 0.4, 0.4, 2.4, PLUM); },
   };
 
