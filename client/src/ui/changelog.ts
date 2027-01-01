@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.79",
-    at: "01. Jan 2027, 23:39 Uhr",
+    at: "01. Jan 2027, 23:41 Uhr",
     title: "Große Pinsel laufen flüssig",
     items: [
       "Spitze, Grat und alle anderen Geländepinsel hängen nicht mehr, auch nicht in „Berg“ und „Riesig“. Am Handy merkst du es am meisten.",
