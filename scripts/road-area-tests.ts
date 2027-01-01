@@ -15,4 +15,12 @@ assert.equal(seen.size, 1, "the middle of a square has one colour");
 const corners = [0, 3, 0, 3] as const;
 assert.equal(cellTriangleHeight(corners, 0.5, 0.5), 0);
 assert.equal(cellTriangleHeight(corners, 0.5, 0), 1.5);
+void (async () => {
+// A turned piece that is taken away leaves nothing behind, not even a flat print
+const { CityRenderer } = await import("../client/src/render/CityRenderer.ts");
+const mesh = new THREE.InstancedMesh(tile, new THREE.MeshBasicMaterial(), 1);
+mesh.setMatrixAt(0, new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(5, 1, 5));
+(CityRenderer.prototype as unknown as { hideInstance(m: THREE.InstancedMesh, slot: number): void }).hideInstance.call({ staticTouched: new Set() }, mesh, 0);
+assert.deepEqual([...mesh.instanceMatrix.array.slice(0, 12)], new Array(12).fill(0));
 console.log("road-area-tests ok");
+})();
