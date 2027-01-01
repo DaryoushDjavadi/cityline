@@ -5711,6 +5711,7 @@ export class Game {
     if (res.distanceM >= 45) sportGoals.hit("long_shot");
     const period = timePeriodOf(cityHourOf(this.city, devTune().hour));
     if (period === "night" && (res.animal.kind === "boar" || res.animal.kind === "wolf")) sportGoals.hit("night_catch");
+    sportGoals.hit("species_kinds", Object.values(this.huntingStore.getRecords()).filter((r) => r && r.count > 0).length);
     sportGoals.points(this.huntingStore.getTotalPoints());
     const finishedJobs = this.huntingStore.advanceForesterJobs({
       kind: res.animal.kind,

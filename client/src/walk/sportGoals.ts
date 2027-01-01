@@ -145,6 +145,7 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
     once("p1", "1.000 Jagd-Punkte sammeln", "points", 1000),
     sum("night", "Nachts ein Wildschwein oder einen Wolf treffen", "night_catch"),
     sum("ten", "10 Tiere erlegen", "catch", 10),
+    once("species9", "Alle 9 Wildarten einmal erlegen", "species_kinds", 9),
   ],
   drive: [
     sum("drift", "Mit dem Auto driften", "drift"),

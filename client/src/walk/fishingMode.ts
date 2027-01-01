@@ -178,15 +178,68 @@ export class FishingMode {
     // Leaping 3D fish on catch
     this.fishBodyMat = new THREE.MeshLambertMaterial({ color: 0x2f9c9c });
     this.fishFinMat = new THREE.MeshLambertMaterial({ color: 0xd9482c });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.42, 1.15), this.fishBodyMat);
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.45, 5), this.fishBodyMat);
-    head.rotation.x = Math.PI / 2;
-    head.position.z = 0.75;
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.36), this.fishFinMat);
-    tail.position.z = -0.7;
-    const dorsal = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.45), this.fishFinMat);
-    dorsal.position.set(0, 0.28, 0);
-    this.fishGroup.add(body, head, tail, dorsal);
+    // 0.303.47: low-poly fish instead of boxes – faceted body, forked tail, dorsal and side fins.
+    this.fishBodyMat.flatShading = true;
+    this.fishFinMat.flatShading = true;
+    this.fishFinMat.side = THREE.DoubleSide;
+    const bodyGeo = new THREE.SphereGeometry(0.5, 8, 5);
+    {
+      const pos = bodyGeo.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i += 1) {
+        const z = pos.getZ(i) * 1.5; // nose at +0.75, tail root near -0.62
+        const t = z / 0.75;
+        const taper = t < 0 ? 1 + t * 0.72 : 1 - t * t * 0.55;
+        pos.setXYZ(i, pos.getX(i) * 0.34 * taper, pos.getY(i) * 0.5 * taper, z);
+      }
+      bodyGeo.computeVertexNormals();
+    }
+    const body = new THREE.Mesh(bodyGeo, this.fishBodyMat);
+    const finShape = (pts: [number, number][], thickness: number): THREE.BufferGeometry => {
+      const shape = new THREE.Shape();
+      shape.moveTo(pts[0]![0], pts[0]![1]);
+      for (const [a, b] of pts.slice(1)) shape.lineTo(a, b);
+      shape.closePath();
+      const g = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+      g.translate(0, 0, -thickness / 2);
+      return g;
+    };
+    // Tail: shape in the z/y plane, thin across x. Forked.
+    const tailGeo = finShape([[-0.55, 0], [-0.98, 0.34], [-0.84, 0.04], [-0.84, -0.04], [-0.98, -0.34]], 0.05);
+    tailGeo.rotateY(-Math.PI / 2);
+    const tail = new THREE.Mesh(tailGeo, this.fishFinMat);
+    // Dorsal fin
+    const dorsalGeo = finShape([[0.22, 0.16], [-0.02, 0.46], [-0.3, 0.14]], 0.045);
+    dorsalGeo.rotateY(-Math.PI / 2);
+    const dorsal = new THREE.Mesh(dorsalGeo, this.fishFinMat);
+    // Side fins
+    const sideGeo = finShape([[0.2, 0], [-0.08, -0.05], [-0.02, -0.2]], 0.03);
+    const sideL = new THREE.Mesh(sideGeo, this.fishFinMat);
+    sideL.position.set(0.1, -0.06, 0.1);
+    sideL.rotation.y = -0.55;
+    const sideR = new THREE.Mesh(sideGeo, this.fishFinMat);
+    sideR.position.set(-0.1, -0.06, 0.1);
+    sideR.rotation.y = Math.PI + 0.55;
+    // Belly in cream, a flat low-poly underside
+    const bellyGeo = new THREE.SphereGeometry(0.5, 8, 4, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38);
+    {
+      const pos = bellyGeo.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i += 1) {
+        const z = pos.getZ(i) * 1.5;
+        const t = z / 0.75;
+        const taper = t < 0 ? 1 + t * 0.72 : 1 - t * t * 0.55;
+        pos.setXYZ(i, pos.getX(i) * 0.345 * taper, pos.getY(i) * 0.505 * taper, z);
+      }
+      bellyGeo.computeVertexNormals();
+    }
+    const belly = new THREE.Mesh(bellyGeo, new THREE.MeshLambertMaterial({ color: 0xf6ebd9, flatShading: true }));
+    // Eyes: small dark dots with a light point is too fine; simple plum dots.
+    const eyeGeo = new THREE.SphereGeometry(0.035, 6, 4);
+    const eyeMat = new THREE.MeshLambertMaterial({ color: 0x3b2f38, flatShading: true });
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeL.position.set(0.1, 0.07, 0.5);
+    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeR.position.set(-0.1, 0.07, 0.5);
+    this.fishGroup.add(body, belly, tail, dorsal, sideL, sideR, eyeL, eyeR);
     this.fishGroup.visible = false;
     this.root.add(this.fishGroup);
 

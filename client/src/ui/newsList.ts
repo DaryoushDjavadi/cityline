@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.47", shot: "fangfisch-sturm", title: "Schönerer Fangfisch & dunklerer Sturm", text: "Der gefangene Fisch ist jetzt ein Low-Poly-Fisch mit Schwanzflosse. Beim Sturm ist der Himmel von oben dunkler und der Regen deutlicher, und der Sternzähler beim Jagen zeigt jetzt /9." },
   { version: "0.303.45", shot: "zufuss", title: "Taler-Anzeige am Handy frei sichtbar", text: "Zu Fuß am Handy sitzt die Taler-Anzeige jetzt unter den runden Knöpfen statt dahinter. Beim Jagen stört kein Lauf-Hinweis mehr, und im Jagdladen bleibt der Titel frei von Taler-Meldungen." },
   { version: "0.303.44", shot: "wellen-helfer", title: "Aufgeräumtes Surf-HUD am Handy", text: "Beim Surfen am Handy liegen Zeitlupe, gelbe Banner und Taler-Meldungen jetzt frei neben den Knöpfen. Das Griffpolster auf dem Surfbrett ist pflaumenfarben, und Hinweise nennen am Handy keine PC-Tasten mehr." },
   { version: "0.303.43", shot: "pier", title: "Pier kostet jetzt Geld", text: "Der Pier am Wellenstrand kostet jetzt den angezeigten Preis, beim Abriss bekommst du die Hälfte zurück. Werden Teile abgelehnt, siehst du einen Fehler statt der Erfolgsmeldung. Hochsitz, Metzgerei, Deich und Blitzableiter haben jetzt eigene Kartenbilder im Baumenü." },
