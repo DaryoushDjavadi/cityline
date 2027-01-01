@@ -2,6 +2,9 @@
 
 Stadtbau-Spiel im Browser mit Koop, Sport (Surfen, Wakeboard, Snowboard, Skate, Pitbike, BMX), Freizeitpark, Zuhause, Jagd und Angeln. Live: https://cityline.silicon-marjoram.workers.dev
 
+## Zuerst
+Geht es ums Testen, Spielen oder Beheben von Fehlern: `docs/TESTEN.md` lesen und den Besitzer fragen, ob **lokal auf dem Mac** oder **in der Cloud** getestet wird. Die Technik dahinter vollständig selbst erledigen.
+
 ## Umgang
 - Auf Deutsch antworten, kurz und ohne Fachwörter. Der Besitzer programmiert nicht selbst.
 - Bei großen neuen Ideen erst Vorschläge machen und fragen. Kleine Fehler einfach beheben.
@@ -37,4 +40,4 @@ Auf der echten Seite keine Cheats, kein Entwicklermenü und keine fremden Städt
 - Hinweise am Handy nennen keine Tasten, am PC schon.
 - Jugendfrei. Wellen-Tunnel heißt „Tube“, nie „Röhre“. Wakeboarden heißt nie „Surfen“.
 - Gespeicherte Städte sind unersetzlich: Speicherformat nur erweitern, alte Stände müssen weiter laden.
-- Arbeiten mehrere Helfer am Repo, immer nur einer gleichzeitig. Vor dem Start offene Pull Requests ansehen.
+- Arbeiten mehrere Bots am Repo, gelten die Regeln am Ende von `docs/TESTEN.md` (eigener Zweig, offene Pull Requests und „Baustelle“-Issues ansehen, direkt vor dem Zusammenführen abgleichen).
