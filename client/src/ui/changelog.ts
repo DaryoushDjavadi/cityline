@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.52",
+    at: "01. Jan 2027, 11:54 Uhr",
+    title: "Jagd & Angeln: größere Knöpfe",
+    items: [
+      "Jagd: Gewehr, Hund, Laden, Schleichen, Optik, Laden-Reiter und Kaufen sind mindestens 44 px mit 14-px-Schrift.",
+      "Jagdladen-Schließen ist 44 px, die Statusleiste hat im Hochformat Abstand zu den runden Knöpfen.",
+      "Angelladen: gleiche Größen, Beschreibungen lesbar, Kopf mit dem Angelladen-Symbol statt Emoji.",
+    ],
+  },
+  {
     version: "0.303.51",
     at: "01. Jan 2027, 11:50 Uhr",
     title: "Koop: gleicher Name",
