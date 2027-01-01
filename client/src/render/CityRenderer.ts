@@ -1,6 +1,7 @@
 import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
+import { DirtPathLayer } from "./dirtPathLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
 import { tornadoCarPose, type DamagedBuilding, type LightningStrike, type StormRepairWorker, type StormSnapshot } from "../../../shared/src/index.ts";
@@ -275,6 +276,9 @@ import {
   roadSurfaceAt,
   roadTileDeform,
   type RoadTileKind,
+  PLAZA_KINDS,
+  choosePlaza,
+  openQuarters,
 } from "./roadTiles.ts";
 
 const CORNER_ROT: Record<number, number> = {
@@ -1546,7 +1550,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
-    this.scene.add(this.avenues.group);
+    this.scene.add(this.avenues.group, this.dirtPaths.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
@@ -2009,6 +2013,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.greens.sync(city, built);
     this.houses = built;
     this.avenues.sync(city, built);
+    this.dirtPaths.sync(city, built);
     this.seasonDecor.sync(city, viewSeason(city.tick).id, built);
     this.syncFlights(city);
     this.syncNoticeBoard(city);
@@ -2301,32 +2306,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           cables = laid.cables;
         }
       } else if (isDirt(city, index)) {
-        const mask = city.roads[index] & 0b1111;
-        const gy = this.heightOf(index);
-        const dirt = 0xe4d8c4;
-        const thick = 0.09;
-        const wide = CELL_SIZE * 0.38;
-        this.put(this.asphalt, roads, world.x, gy + 0.05, world.z, wide, thick, wide, 0, dirt);
-        roads += 1;
-        for (const dir of DIRS) {
-          if ((mask & dir.bit) === 0) continue;
-          const alongX = dir.dx !== 0;
-          const ox = dir.dx * CELL_SIZE * 0.28;
-          const oz = dir.dy * CELL_SIZE * 0.28;
-          this.put(
-            this.asphalt,
-            roads,
-            world.x + ox,
-            gy + 0.05,
-            world.z + oz,
-            alongX ? CELL_SIZE * 0.32 : wide * 0.92,
-            thick,
-            alongX ? wide * 0.92 : CELL_SIZE * 0.32,
-            0,
-            dirt,
-          );
-          roads += 1;
-        }
+        // Drawn by the layer of the paths
       } else if (isRoad(city, index)) {
         const mask = city.roads[index] & 0b1111;
         const bend = CORNER_ROT[mask];
@@ -2336,6 +2316,9 @@ gl_Position = projectionMatrix * mvPosition;`,
           // Follows the terrain triangles through the four shared grid corners: no step at seams on slopes.
           const rCorners = roadCellCorners(city, x, y);
           const bits = (mask & 1 ? 1 : 0) + (mask & 2 ? 1 : 0) + (mask & 4 ? 1 : 0) + (mask & 8 ? 1 : 0);
+          // Streets side by side grow together to one square without kerbs and crossings in between
+          const open = bits >= 2 ? openQuarters(city, x, y) : 0;
+          const onSquare = (bit: number): boolean => (open & (bit | (bit === 1 ? 8 : bit >> 1))) !== 0;
           if (bits === 0 && (growInstances(this.roadEndCaps, roadEndCaps), roadEndCaps < this.roadEndCaps.instanceMatrix.count)) {
             // Isolated single road cell: clean rounded roundabout / cul-de-sac disc instead of a cut-off stub.
             const cy = roadSurfaceAt(rCorners, 0, 0) - 0.14;
@@ -2345,7 +2328,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               this.put(this.curbs, curbs, world.x, cy + 0.02, world.z, 0.001, 0.001, 0.001, 0, 0xd4cec2);
             }
           } else {
-            const choice = chooseRoadTile(mask);
+            const choice = (open ? choosePlaza(mask, open) : null) ?? chooseRoadTile(mask);
             const deform = roadTileDeform(rCorners, choice.quarterTurns, gy + ROAD_SURFACE);
             this.putRoadTile(choice, world.x, gy + ROAD_TILE_LIFT, world.z, deform);
 
@@ -2378,7 +2361,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               { bit: 8, dx: -3.48, dz: 0, alongZ: false },
             ];
             for (const arm of arms) {
-              if ((mask & arm.bit) === 0 || streetMarkCount + 4 >= 2400) continue;
+              if ((mask & arm.bit) === 0 || onSquare(arm.bit) || streetMarkCount + 4 >= 2400) continue;
               for (const offset of [-1.5, -0.5, 0.5, 1.5]) {
                 const lx = arm.alongZ ? offset : arm.dx;
                 const lz = arm.alongZ ? arm.dz : offset;
@@ -2398,7 +2381,7 @@ gl_Position = projectionMatrix * mvPosition;`,
                 streetMarkCount += 1;
               }
             }
-            if (bits === 4 && streetMarkCount + 4 < 2400) {
+            if (bits === 4 && open === 0 && streetMarkCount + 4 < 2400) {
               // Subtle ochre-yellow intersection box at 4-way crossroads.
               const boxHalf = 1.45;
               const bars: Array<[number, number, number, number]> = [
@@ -2414,7 +2397,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               }
             }
             // Corner street furniture strictly on outer sidewalk corners (±4.22) in lively districts.
-            if (lively) {
+            if (lively && open === 0) {
               const h = scatter(x, y);
               const corners: Array<[number, number, number]> = [
                 [-4.22, -4.22, Math.PI * 0.25],
@@ -2497,7 +2480,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               { bit: 8, dx: -1, dz: 0 },
             ];
             for (const arm of stopArms) {
-              if ((mask & arm.bit) === 0 || streetMarkCount >= 6000) continue;
+              if ((mask & arm.bit) === 0 || onSquare(arm.bit) || streetMarkCount >= 6000) continue;
               // Right-hand traffic: the approaching lane is the right half when looking outward along the arm.
               const outX = arm.dx;
               const outZ = arm.dz;
@@ -5346,7 +5329,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     const A = this.point(prevCell);
     const B = this.point(currCell);
     const C = this.point(nextCell);
-    const curb = CELL_SIZE * 0.41;
+    // On a Trampelpfad people walk on the trodden strip itself
+    const curb = this.shown && isDirt(this.shown, currCell) ? 0.55 : CELL_SIZE * 0.41;
     const d1x = B.x - A.x;
     const d1z = B.z - A.z;
     const l1 = Math.hypot(d1x, d1z) || 1;
@@ -5502,7 +5486,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const len = Math.hypot(dx, dz) || 1;
-    const curb = CELL_SIZE * 0.41;
+    const curb = this.shown && isDirt(this.shown, ped.to) ? 0.55 : CELL_SIZE * 0.41;
     const ox = (-dz / len) * curb * ped.side;
     const oz = (dx / len) * curb * ped.side;
     ped.x = from.x + dx * ped.t + ox;
@@ -6556,6 +6540,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   private readonly fallMid = new THREE.Vector3();
   readonly seasonDecor = new SeasonDecor();
   private readonly avenues: AvenueLayer;
+  private readonly dirtPaths = new DirtPathLayer();
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */
@@ -8412,7 +8397,7 @@ uniform float uRoadDeckSplit;`)
       glowCompile(shader, this.glow.uniforms, 0.42, 0.022);
     };
     material.customProgramCacheKey = () => "cityline-road-tile";
-    const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge"];
+    const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge", ...PLAZA_KINDS];
     for (const kind of kinds) {
       const geo = externalRoadTile(kind);
       if (!geo) continue;
@@ -8428,11 +8413,13 @@ uniform float uRoadDeckSplit;`)
         // Own program: a shared program would share the uniform and could switch ramps off on the other tiles.
         mat.customProgramCacheKey = () => "cityline-road-tile-bridge";
       }
-      const instances = new THREE.InstancedMesh(geo, mat, CAP);
-      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
-      const ramp = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4);
+      // Squares are rare: no city needs thousands of the same piece
+      const room = kind.startsWith("platz") ? 4096 : CAP;
+      const instances = new THREE.InstancedMesh(geo, mat, room);
+      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
+      const ramp = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
       geo.setAttribute("aRoadCorner", ramp);
-      const diag = new THREE.InstancedBufferAttribute(new Float32Array(CAP), 1);
+      const diag = new THREE.InstancedBufferAttribute(new Float32Array(room), 1);
       geo.setAttribute("aRoadDiag", diag);
       instances.count = 0;
       instances.frustumCulled = false;

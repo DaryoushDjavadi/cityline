@@ -130,9 +130,9 @@ for (const biome of biomes) {
   }
   ok(valleyCell >= 0, "found valid 2-point chairlift valley -> summit span on alpine massif");
 
-  // Reject downhill (swapped) and too-short spans
+  // Either end may be the higher one (wish of the owner), only the same field twice is no lift
   const downhill = validateSkiLiftSpan(city, summitCell, valleyCell);
-  ok(!downhill.ok && Boolean(downhill.reason), "rejects downhill chairlift span with German reason");
+  ok(downhill.ok && downhill.gain < 0, "a lift may also lead downhill");
   const same = validateSkiLiftSpan(city, valleyCell, valleyCell);
   ok(!same.ok, "rejects zero-length chairlift span");
 

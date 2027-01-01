@@ -95,7 +95,7 @@
       /* Ladebild: Karussell mit den besten Seiten des Spiels. Wischen macht der Browser selbst, auch während das Spiel lädt */
       #splash .splash-show{position:relative;width:100%}
       #splash .splash-show[hidden]{display:none}
-      #splash.has-show :is(.splash-admit,.splash-wheel,.splash-foot,.splash-tip){display:none}
+      #splash.has-show :is(.splash-admit,.splash-wheel,.splash-foot){display:none}
       #splash.has-show .splash-ticket{width:min(560px,calc(100vw - 24px));box-sizing:border-box;padding:20px 20px 16px}
       #splash .ss-row{display:flex;overflow:auto hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;border-radius:12px;background:#46394a;outline-offset:3px;touch-action:pan-x}
       #splash .ss-row::-webkit-scrollbar{display:none}
@@ -114,7 +114,8 @@
       #splash .ss-dots i.on{width:22px;opacity:1;background:var(--cl-gold)}
       #splash .ss-start{min-height:48px;padding:0 30px;border:0;border-radius:12px;background:#e2452b;color:#fff;font:700 18px/1 var(--cl-text);box-shadow:0 4px 0 #a8321d;cursor:pointer}
       #splash.is-failed .splash-show{display:none}
-      @media (max-height:560px){#splash.has-show .splash-ticket{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:1fr repeat(5,auto) 1fr;column-gap:18px;width:min(700px,calc(100vw - 24px));padding:14px 18px}#splash.has-show .splash-show{grid-area:1/1/8/2}#splash.has-show .cl-logo{grid-row:2}#splash.has-show .splash-version{grid-row:3}#splash.has-show :is(.splash-status,.ss-start){grid-row:4}#splash.has-show .splash-bar{grid-row:5}#splash.has-show .splash-pct{grid-row:6}#splash.has-show .splash-ticket>:not(.splash-show,.splash-rivet){grid-column:2;justify-self:center}#splash.has-show .cl-logo-plate{font-size:28px}#splash .ss-card div{min-height:0;padding:7px 12px 9px}#splash .ss-go{top:calc((100% - 78px)/2)}}
+      #splash.has-show .splash-tip{max-width:none;margin:0}
+      @media (max-height:560px){#splash.has-show .splash-ticket{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-rows:1fr repeat(6,auto) 1fr;column-gap:18px;width:min(700px,calc(100vw - 24px));padding:14px 18px}#splash.has-show .splash-show{grid-area:1/1/9/2}#splash.has-show .cl-logo{grid-row:2}#splash.has-show .splash-version{grid-row:3}#splash.has-show :is(.splash-status,.ss-start){grid-row:4}#splash.has-show .splash-bar{grid-row:5}#splash.has-show .splash-pct{grid-row:6}#splash.has-show .splash-tip{grid-row:7;font-size:14px}#splash.has-show .splash-ticket>:not(.splash-show,.splash-rivet){grid-column:2;justify-self:center}#splash.has-show .cl-logo-plate{font-size:28px}#splash .ss-card div{min-height:0;padding:7px 12px 9px}#splash .ss-go{top:calc((100% - 78px)/2)}}
       @media (max-height:560px){#splash .splash-wheel{width:64px;height:72px}#splash .splash-ticket{padding:14px 18px 12px;gap:7px}}
       @media (prefers-reduced-motion:reduce){#splash .splash-wheel *,#splash .splash-version b::after,#poster *{animation:none!important}#splash .splash-bar i{transition:none}#poster .p-night{opacity:0}#poster .p-win1,#poster .p-win2,#poster .p-stars{opacity:.7}#splash{transition:none}}
     </style>

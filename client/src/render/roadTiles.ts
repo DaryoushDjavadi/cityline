@@ -10,14 +10,16 @@ import { BASE_URL } from "../base.ts";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CELL_SIZE } from "../../../shared/src/grid.ts";
-import { isBridge, isRoad } from "../../../shared/src/city.ts";
+import { isBridge, isDirt, isRoad } from "../../../shared/src/city.ts";
 import type { CityState } from "../../../shared/src/types.ts";
 import { cityGroundY } from "../../../shared/src/walk.ts";
 import { vertexHeight } from "../../../shared/src/terrain.ts";
 
-export type RoadTileKind = "straight" | "bend" | "intersection" | "crossroad" | "end" | "bridge" | "pillar";
+type KitTile = "straight" | "bend" | "intersection" | "crossroad" | "end" | "bridge" | "pillar";
+/** `platz_<connections>_<open quarters>`: pieces for streets lying side by side, cut from the kit. */
+export type RoadTileKind = KitTile | `platz_${number}_${number}`;
 
-const ROAD_TILE_URLS: Record<RoadTileKind, string> = {
+const ROAD_TILE_URLS: Record<KitTile, string> = {
   straight: BASE_URL + "models/kenney/roads/road-straight.glb",
   bend: BASE_URL + "models/kenney/roads/road-bend.glb",
   intersection: BASE_URL + "models/kenney/roads/road-intersection.glb",
@@ -64,7 +66,7 @@ export function loadRoadTiles(): Promise<void> {
   if (loading) return loading;
   const loader = new GLTFLoader();
   loading = Promise.all(
-    (Object.entries(ROAD_TILE_URLS) as Array<[RoadTileKind, string]>).map(
+    (Object.entries(ROAD_TILE_URLS) as Array<[KitTile, string]>).map(
       ([kind, url]) =>
         new Promise<void>((resolve) => {
           loader.load(
@@ -85,7 +87,12 @@ export function loadRoadTiles(): Promise<void> {
           );
         }),
     ),
-  ).then(() => undefined);
+  ).then(() => {
+    for (const [kit, mask, open] of PLAZAS) {
+      const tile = cache.get(kit);
+      if (tile) cache.set(`platz_${mask}_${open}`, cutPlaza(tile, open));
+    }
+  });
   return loading;
 }
 
@@ -187,6 +194,102 @@ function bakeRoadTile(root: THREE.Object3D): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+/** Streets side by side: [piece of the kit, its connections, open quarters]. Quarters: 1 = NE, 2 = SE, 4 = SW, 8 = NW. Everything else is one of these, turned. */
+const PLAZAS: ReadonlyArray<readonly [KitTile, number, number]> = [
+  ["bend", 0b1100, 4],
+  ["intersection", 0b1110, 2], ["intersection", 0b1110, 4], ["intersection", 0b1110, 6],
+  ["crossroad", 15, 1], ["crossroad", 15, 3], ["crossroad", 15, 5], ["crossroad", 15, 7], ["crossroad", 15, 15],
+];
+export const PLAZA_KINDS: readonly RoadTileKind[] = PLAZAS.map(([, mask, open]) => `platz_${mask}_${open}` as const);
+
+/** Takes the pavement corners out of a piece and lays flat asphalt there; a piece open on all sides is paved. */
+export function cutPlaza(tile: THREE.BufferGeometry, open: number): THREE.BufferGeometry {
+  const half = CELL_SIZE / 2;
+  const asphalt = new THREE.Color(0x645d6e);
+  const line = new THREE.Color(0xf1ebdc);
+  type Corner = number[];
+  const out: Corner[] = [];
+  const at = (x: number, z: number, c: THREE.Color): Corner => [x, KENNEY_ROAD_SURFACE, z, 0, 1, 0, c.r, c.g, c.b];
+  /** Four triangles, so that it bends along either diagonal of the ground. */
+  const flat = (x0: number, z0: number, x1: number, z1: number, c: THREE.Color): void => {
+    const ring = [at(x0, z0, c), at(x0, z1, c), at(x1, z1, c), at(x1, z0, c)];
+    const mid = at((x0 + x1) / 2, (z0 + z1) / 2, c);
+    ring.forEach((a, i) => out.push(a, ring[(i + 1) % 4]!, mid));
+  };
+  const clip = (poly: Corner[], axis: 0 | 2, sign: number): Corner[] => {
+    const cut: Corner[] = [];
+    poly.forEach((a, i) => {
+      const b = poly[(i + 1) % poly.length]!;
+      const [da, db] = [a[axis]! * sign, b[axis]! * sign];
+      if (da >= 0) cut.push(a);
+      if (da * db < 0) cut.push(a.map((v, k) => v + (b[k]! - v) * (da / (da - db))));
+    });
+    return cut;
+  };
+  const get = (name: string): THREE.BufferAttribute => tile.getAttribute(name) as THREE.BufferAttribute;
+  const [pos, nor, col, index] = [get("position"), get("normal"), get("color"), tile.getIndex()!];
+  const quarters = [[1, 1, -1], [2, 1, 1], [4, -1, 1], [8, -1, -1]] as const;
+  if (open === 15) {
+    const tones = [0xe4d8c4, 0xdccdb6, 0xe9dfcd, 0xd6c6ad].map((hex) => new THREE.Color(hex));
+    const joint = new THREE.Color(0xb3a48f);
+    const size = CELL_SIZE / 4;
+    for (let i = 0; i < 16; i += 1) {
+      const [x, z] = [(i % 4) * size - half, Math.floor(i / 4) * size - half];
+      const g = 0.07;
+      flat(x, z, x + size, z + g, joint);
+      flat(x, z + g, x + g, z + size, joint);
+      flat(x + g, z + g, x + size, z + size, tones[(i * 7 + (i >> 2) * 3) % 4]!);
+    }
+  } else for (const [bit, sx, sz] of quarters) {
+    if (open & bit) {
+      flat(Math.min(0, sx * half), Math.min(0, sz * half), Math.max(0, sx * half), Math.max(0, sz * half), asphalt);
+      continue;
+    }
+    for (let i = 0; i < index.count; i += 3) {
+      const face = [0, 1, 2].map((k) => {
+        const v = index.getX(i + k);
+        const c = [col.getX(v), col.getY(v), col.getZ(v)];
+        // Lines of a single street make no sense beside an open square
+        const painted = Math.abs(c[0]! - line.r) + Math.abs(c[1]! - line.g) + Math.abs(c[2]! - line.b) < 0.02;
+        return [pos.getX(v), pos.getY(v), pos.getZ(v), nor.getX(v), nor.getY(v), nor.getZ(v), ...(painted ? [asphalt.r, asphalt.g, asphalt.b] : c)];
+      });
+      const part = clip(clip(face, 0, sx), 2, sz);
+      for (let k = 2; k < part.length; k += 1) out.push(part[0]!, part[k - 1]!, part[k]!);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  const pick = (from: number): THREE.Float32BufferAttribute => new THREE.Float32BufferAttribute(out.flatMap((v) => v.slice(from, from + 3)), 3);
+  geometry.setAttribute("position", pick(0));
+  geometry.setAttribute("normal", pick(3));
+  geometry.setAttribute("color", pick(6));
+  geometry.setIndex(out.map((_, i) => i));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Which quarters of a street cell lie in the middle of four streets (or four paths): 1 = NE, 2 = SE, 4 = SW, 8 = NW. */
+export function openQuarters(city: CityState, x: number, y: number): number {
+  const mine = roadAt(city, x, y);
+  if (mine < 0 || isBridge(city, mine)) return 0;
+  const path = isDirt(city, mine);
+  const same = (dx: number, dy: number): boolean => {
+    const i = roadAt(city, x + dx, y + dy);
+    return i >= 0 && !isBridge(city, i) && isDirt(city, i) === path;
+  };
+  const [n, e, s, w] = [same(0, -1), same(1, 0), same(0, 1), same(-1, 0)];
+  return (n && e && same(1, -1) ? 1 : 0) | (e && s && same(1, 1) ? 2 : 0) | (s && w && same(-1, 1) ? 4 : 0) | (w && n && same(-1, -1) ? 8 : 0);
+}
+
+/** The piece for a cell with open quarters. */
+export function choosePlaza(mask: number, open: number): RoadTileChoice | null {
+  for (const [, base, hole] of PLAZAS) {
+    // The quarters turn in the same order as the sides
+    for (let k = 0; k < 4; k += 1) if (rotateMask(base, k) === (mask & 15) && rotateMask(hole, k) === open) return { kind: `platz_${base}_${hole}`, quarterTurns: k };
+  }
+  return null;
 }
 
 /** Rotate a connection mask by quarter turns around +y (Three.js positive yaw: E → N → W → S). */

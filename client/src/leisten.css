@@ -513,6 +513,8 @@ body[data-menu="closed"] #rail { display: none; }
   color: var(--ls-tinte);
   box-shadow: 0 4px 0 rgba(56, 45, 54, 0.28);
 }
+/* Aufgeklapptes Menü am PC: die Knöpfe stehen frei daneben */
+@media (min-width: 761px) { body:has(#top-menu[aria-expanded="true"]) #zoom-rail { right: calc(max(16px, env(safe-area-inset-right)) + 248px); } }
 #zoom-rail button.active { background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
 #zoom-rail #toggle-pan { margin-top: 10px; }
 #timebar .tb-toggle, #timebar .tb-bar { border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgba(56, 45, 54, 0.28); }
@@ -1968,7 +1970,7 @@ body[data-mine="on"] .hud-btn[data-tool="bulldoze"] { display: none !important; 
 @media (max-width: 760px), (max-height: 520px) {
   /* Warnungen: nur das Zeichen. Strom meldet schon die Marke daneben */
   #topbar #flaggen { flex: none; flex-wrap: nowrap; gap: 4px; }
-  #topbar .flagge { display: grid; place-items: center; width: 40px; min-height: 44px; padding: 0; border-radius: 12px; clip-path: none; box-shadow: 0 3px 0 var(--ls-rot-tief); }
+  #topbar .flagge { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-radius: 12px; clip-path: none; box-shadow: 0 3px 0 var(--ls-rot-tief); }
   #topbar .flagge b { display: none; }
   #topbar .flagge svg { width: 24px; height: 24px; }
   #topbar .flagge[data-werte="power"] { display: none; }
@@ -2085,7 +2087,7 @@ body.lift-ride.drag-ride .snowboard-hud .sk-right { visibility: hidden; }
 }
 /* 0.303.45: Beim Jagen keinen Lauf-/Skate-Hinweis einblenden */
 body:has(.hunt-hud:not([hidden])) .walk-note { display: none !important; }
-body:has(.hunt-hud:not([hidden])) :is(#rail, .build-tabs, .build-grids, #toggle-rail) { display: none !important; }
+body:has(.hunt-hud:not([hidden])) :is(#rail, #dock, .build-tabs, .build-grids, #toggle-rail) { display: none !important; }
 /* Beim Einstellen macht die Karte kurz Platz: Man sieht die Leute ins Gebäude fliegen */
 #inspector { transition: opacity 0.18s ease, translate 0.26s ease; }
 body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-events: none; }

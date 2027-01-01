@@ -4731,7 +4731,7 @@ body[data-mine="on"] :is(#life, #orders, #dock, #rail, #toggle-rail, #zoom-rail,
   background: rgba(250, 243, 228, 0.94);
   border: 1px solid rgba(242, 179, 61, 0.45);
   color: var(--ls-tinte);
-  font: 600 12.5px/1.35 var(--cl-text);
+  font: 600 15px/1.35 var(--cl-text);
   text-align: center;
 }
 .vg-tip,

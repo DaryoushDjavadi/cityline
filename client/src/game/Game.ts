@@ -416,8 +416,6 @@ import {
   insideSummitRestaurant,
   isSkiLiftStationFree,
   orderSkiLiftStations,
-  suggestSkiLiftPartner,
-  skiLiftPeak,
   LIFT_MODELS,
   adoptLegacyLibrary,
   loadCitySlot,
@@ -709,7 +707,7 @@ const HINTS: Partial<Record<ToolId, string>> = {
   wheel: `Riesenrad (Wahrzeichen) neben eine Straße. ${COST.wheel.toLocaleString("de-DE")} €. Macht die Nachbarschaft glücklich.`,
   supermarket: `Supermarkt neben eine Straße. ${COST.supermarket.toLocaleString("de-DE")} €. Versorgt Haushalte; Lebensmittelpreis im Gebäudefenster einstellbar.`,
   gasstation: `Tankstelle neben eine Straße. ${COST.gasStation.toLocaleString("de-DE")} €. Versorgt Pendler; Spritpreis im Gebäudefenster einstellbar.`,
-  ski_lift: `2-Punkt-Sessellift (${COST.skiLift.toLocaleString("de-DE")} €): Tippe auf den Berg oder ins Tal. Beide Stationen kannst du danach noch verschieben.`,
+  ski_lift: `Liftanlage (${COST.skiLift.toLocaleString("de-DE")} €): Setz die erste Station, dann die zweite. Beide kannst du danach noch verschieben.`,
   ski_lodge: `Berghütte am Hang (${COST.skiLodge.toLocaleString("de-DE")} €). Steigert Wintertourismus & Einnahmen.`,
   ski_rental: `Equipment-Verleih an der Piste (${COST.skiRental.toLocaleString("de-DE")} €). Snowboard- & Ski-Verleih.`,
   snow_cannon: `Schneekanone (${COST.snowCannon.toLocaleString("de-DE")} €). Erzeugt aktiven Kunstschnee für die Piste (Auto / Ein / Aus).`,
@@ -828,7 +826,7 @@ const REASONS: Record<string, string> = {
   locked: "Diese Felder belegt gerade der andere Spieler.",
   empty: "Nichts zu bauen.",
   rejected: "Die Fläche nimmt das so nicht an.",
-  not_mountain: "Sessellift nur an einem echten Berg — Gelände ist zu flach oder zu niedrig.",
+  not_mountain: "Liftanlage nur an einem echten Berg — Gelände ist zu flach oder zu niedrig.",
   no_university: "Studium braucht eine Schule und eine Universität in der Stadt.",
   no_stock: "Dafür reicht die Nahrung nicht.",
   stock_full: "Der Nahrungsspeicher ist voll.",
@@ -4774,7 +4772,7 @@ export class Game {
     this.cityConfirmBar.update({
       ok: this.city.funds >= cost,
       size: "Piste",
-      name: "Sessellift mit Piste",
+      name: "Lift mit Piste",
       confirmLabel: `Bauen · ${cost.toLocaleString("de-DE")} €`,
       line: window.matchMedia("(pointer: coarse)").matches
         ? "Piste formen, dann bauen. ✕ bricht ab."
@@ -9115,7 +9113,7 @@ export class Game {
     playSfx("click");
   }
 
-  /** A tap with the chairlift tool: the first one lays out a whole lift, later ones move its stations. */
+  /** A tap with the lift tool: the first sets one station, the second the other, later ones move them. */
   private tapLift(idx: number): void {
     const pair = this.liftPair;
     playSfx("click");
@@ -9130,48 +9128,15 @@ export class Game {
       this.showLift(idx);
       return;
     }
-    const allowed = (cell: number) => !this.denied.has(cell);
     if (this.skiLiftFirstCell !== null && this.skiLiftFirstCell !== idx) {
       this.liftPair = orderSkiLiftStations(this.city, this.skiLiftFirstCell, idx);
       this.liftEnd = this.liftPair.summit === idx ? "summit" : "valley";
       this.skiLiftFirstCell = null;
-      this.moveLiftStation(idx, true);
-      return;
-    }
-    const partner = suggestSkiLiftPartner(this.city, idx, allowed);
-    if (partner === null) {
-      this.skiLiftFirstCell = idx;
       this.showLift(idx);
       return;
     }
-    const next = orderSkiLiftStations(this.city, idx, partner);
-    if (next.summit === idx) {
-      const top = skiLiftPeak(this.city, idx, allowed);
-      if (validateSkiLiftSpan(this.city, partner, top).ok) next.summit = top;
-    }
-    this.liftPair = next;
-    // The station we chose is the one the player will want to move
-    this.liftEnd = next.valley === partner ? "valley" : "summit";
-    this.showLift(partner);
-    // Both stations with their signs, beside or above the card
-    const width = this.canvas.clientWidth || window.innerWidth;
-    const height = this.canvas.clientHeight || window.innerHeight;
-    const card = this.cityConfirmBar?.element.getBoundingClientRect();
-    const aside = width > 760;
-    const right = aside && card ? card.left : width;
-    const bottom = !aside && card ? card.top : Math.min(height, card?.bottom ?? height);
-    const ends = [next.valley, next.summit].flatMap((cell) => {
-      const { x, y } = cellCoords(this.city, cell);
-      const world = cellToWorld(this.city, x, y);
-      const ground = sampleLiveTerrainHeight(this.city, world.x, world.z);
-      return [new THREE.Vector3(world.x, ground, world.z), new THREE.Vector3(world.x, ground + 24, world.z)];
-    });
-    this.camera.frame(ends, {
-      left: (2 * 66) / width - 1,
-      right: (2 * (right - 66)) / width - 1,
-      top: 1 - (2 * 84) / height,
-      bottom: 1 - (2 * (bottom - 24)) / height,
-    });
+    this.skiLiftFirstCell = idx;
+    this.showLift(idx);
   }
 
   private plotInSight = -1;
@@ -9201,12 +9166,15 @@ export class Game {
     this.showLift(this.liftPair[end]);
   }
 
-  /** `settle`: the summit station climbs to the very top of its hill (not while it is still being dragged). */
+  /** Exactly where the player put it. The higher station is always the upper one, whichever was set first. */
   private moveLiftStation(idx: number, settle: boolean): void {
     const pair = this.liftPair;
     if (!pair) return;
-    if (settle && this.liftEnd === "summit" && this.canPlaceSkiStation(idx)) idx = skiLiftPeak(this.city, idx, (at) => !this.denied.has(at) && at !== pair.valley);
     pair[this.liftEnd] = idx;
+    if (settle) {
+      this.liftPair = orderSkiLiftStations(this.city, pair.valley, pair.summit);
+      this.liftEnd = this.liftPair.summit === idx ? "summit" : "valley";
+    }
     this.showLift(idx);
   }
 
@@ -9318,7 +9286,7 @@ export class Game {
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
       this.cancelStroke(false);
-      this.flash("Lift zurückgesetzt. Tippe neu auf den Berg oder ins Tal.");
+      this.flash("Lift zurückgesetzt. Setz die erste Station neu.");
       return;
     }
     this.cityPlacement.cancel();
@@ -9396,7 +9364,7 @@ export class Game {
     }
     if (this.tool === "ski_lift") {
       const pair = this.liftPair;
-      const problem = pair ? this.skiLiftProblem(pair.valley, pair.summit) : "Tippe zuerst auf den Berg oder ins Tal.";
+      const problem = pair ? this.skiLiftProblem(pair.valley, pair.summit) : "Setz zuerst beide Stationen.";
       if (!pair || problem) {
         playSfx("reject");
         this.flash(problem!);
@@ -9526,12 +9494,12 @@ export class Game {
         this.cityConfirmBar.update({
           ok: false,
           size: "1/2",
-          name: "Sessellift: 1. Station",
-          confirmLabel: "Zweite Station fehlt",
+          name: "Liftanlage",
+          confirmLabel: free ? "Zweite Station fehlt" : "Hier geht es nicht",
           line: free
-            ? "Kein passender Berg in Reichweite. Tippe die zweite Station selbst an oder fang näher am Berg neu an."
+            ? "Erste Station steht. Tippe jetzt dorthin, wo die zweite stehen soll, weiter oben oder unten."
             : "Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus). Tippe woandershin.",
-          tone: free ? "warn" : "bad",
+          tone: free ? "good" : "bad",
           canRotate: false,
         });
         return;
@@ -9540,8 +9508,8 @@ export class Game {
       const span = validateSkiLiftSpan(this.city, pair.valley, pair.summit);
       this.cityConfirmBar.update({
         ok: problem === null,
-        size: `${Math.round(span.gain)} m`,
-        name: "Sessellift",
+        size: `${Math.round(Math.abs(span.gain))} m`,
+        name: "Liftanlage",
         confirmLabel: `Lift bauen · ${LIFT_MODELS[this.liftModel]!.cost.toLocaleString("de-DE")} €`,
         line: problem ?? `${Math.round(span.span)} m Fahrt. Stationen ziehen oder neu tippen.`,
         tone: problem === null ? "good" : "bad",
@@ -13108,7 +13076,7 @@ export class Game {
     if (isSkiEntryService(this.city.services[index] ?? 0)) {
       const sk = this.city.services[index]!;
       const snowCm = Math.round(this.localSnowCmAtCell(index));
-      const title = sk === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[index]?.name ?? "Sessellift" : sk === ServiceKind.SkiLodge ? "Berghütte mit Skibar" : "Equipment-Verleih";
+      const title = sk === ServiceKind.SkiLift ? this.city.progress?.skiLifts?.[index]?.name ?? "Liftanlage" : sk === ServiceKind.SkiLodge ? "Berghütte mit Skibar" : "Equipment-Verleih";
       this.hud.showInspect({
         kind: "field",
         kicker: "Skigebiet & Wintertourismus",
@@ -16698,7 +16666,7 @@ export class Game {
     if (!result.ok && !quiet) this.flash(REASONS[result.reason ?? "rejected"] ?? "Das geht so nicht.");
     else if (darkLamp) this.flash("Laterne steht, bleibt aber dunkel: Ihr fehlt Strom. Neben ein versorgtes Haus oder an eine Leitung stellen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Logistics) this.flash("Spedition gebaut! Tippe sie an und stelle Fahrer ein, damit LKWs losfahren.");
-    else if (result.ok && command.type === "service" && command.kind === ServiceKind.SkiLift) this.flash("Sessellift gebaut! Tippe ihn an: losfahren oder die Piste formen.");
+    else if (result.ok && command.type === "service" && command.kind === ServiceKind.SkiLift) this.flash("Lift gebaut! Tippe ihn an: losfahren oder die Piste formen.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Seaworld) this.flash("Meereswelt gebaut! Behalte Fische vom Tauchen, dann schwimmen sie hier.");
     else if (result.ok && command.type === "service" && command.kind === ServiceKind.Skatepark) {
       this.flash("Skatepark gebaut! Am gelben Pfeil ziehen macht ihn größer.");

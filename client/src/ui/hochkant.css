@@ -18,6 +18,8 @@
   /* Zu Fuß bleibt nur der Taler übrig: kein leerer Streifen hinter den runden Knöpfen, Meldungen unter der kleinen Karte */
   body[data-walk="on"]:not([data-park="on"]) #topbar .marken { background: none; box-shadow: none; }
   body[data-walk="on"]:not([data-park="on"]) #topbar .marken #mark-coins { padding: 0 11px 0 8px; border: 0; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
+  /* Beim Jagen steht dort der Wind */
+  body[data-walk="on"]:has(.hunt-hud:not([hidden])) #topbar .marken { display: none; }
   body[data-walk="on"] #life-toast { top: calc(max(12px, env(safe-area-inset-top)) + 214px); }
 
   /* Zeile 2: Strom, Warnung und der Auftrag */
