@@ -1634,7 +1634,7 @@ export class Game {
   private voyageKey = "";
   private joinRetries = 0;
   private lastRoomCodes: string[] = [];
-  private lastRooms: { code: string; players: number }[] = [];
+  private lastRooms: { code: string; players: number; population?: number }[] = [];
   private lobbyRoomMeta = new Map<string, { population: number; funds: number; tick?: number }>();
   /** Cities whose local copy must not be uploaded this session (left coop, or server said stale/forbidden). */
   private readonly serverSyncBlocked = new Set<string>();
@@ -11929,7 +11929,7 @@ export class Game {
       freed = true;
     }
     for (const room of this.lastRooms) {
-      if (room.code === keep || room.population <= 0 || !loadCitySlot(room.code, localStorage)) continue;
+      if (room.code === keep || !room.population || !loadCitySlot(room.code, localStorage)) continue;
       if (!wasCoopJoined(room.code, localStorage) || loadCityAuth(room.code, localStorage) !== null) continue;
       deleteCitySlot(room.code, localStorage, this.profileId ?? undefined);
       freed = true;
@@ -13228,7 +13228,7 @@ export class Game {
         if (readyTown(room.code) && room.population > 0 && room.code !== this.activeCityId && loadCitySlot(room.code, localStorage)) deleteCitySlot(room.code, localStorage, this.profileId ?? undefined);
       }
       void this.shareCities();
-      this.lastRooms = rooms.map((entry) => ({ code: entry.code, players: entry.players }));
+      this.lastRooms = rooms.map((entry) => ({ code: entry.code, players: entry.players, population: entry.population }));
       if (isDevServer) {
         const localHost = host.urls.length > 0 ? host.urls.join(", ") : `http://${location.host}`;
         this.hud.setHost(`Im gleichen Netzwerk öffnen andere Geräte ${localHost}. Aus einem anderen WLAN ist dieser Rechner nicht erreichbar.`);

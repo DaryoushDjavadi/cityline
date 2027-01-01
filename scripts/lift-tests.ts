@@ -24,6 +24,10 @@ city.funds = 1_000_000;
 // Drag lifts only run on snow (own test: drag-lift-snow-tests), so this one is set in winter
 for (let i = 0; i < 4000 && seasonSnowKeep(city) !== 1; i += 1) city.tick += 24;
 ok(seasonSnowKeep(city) === 1, "it is winter");
+city.snowDepth = 100;
+const cover = (city.terrainDeltas ??= { h: {}, rev: 0 });
+cover.s ??= {};
+for (let i = 0; i < (city.width * 2 + 1) * (city.height * 2 + 1); i += 1) cover.s[i] = Math.max(cover.s[i] ?? 0, 6);
 const heightOf = (cell: number) => {
   const c = cellCoords(city, cell);
   const w = cellToWorld(city, c.x, c.y);
