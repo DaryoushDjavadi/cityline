@@ -1450,7 +1450,7 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .snowboard-hud .sb-btn:not([data-sb-skip]):not([hidden]) { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; }
   .pb-hud .pb-btn { flex: none; display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; }
   .wakeboard-hud .wb-btn-exit { order: 3; margin-left: 0; box-shadow: 0 3px 0 var(--ls-rot-tief) !important; }
-  .surf-guide { left: 50%; right: auto; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 66px); transform: translateX(-50%); gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 4px 14px 4px 6px; border-radius: 24px; box-shadow: 0 3px 0 var(--ls-kante); }
+  .surf-guide { left: max(10px, env(safe-area-inset-left)); right: auto; bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 66px); transform: none; gap: 12px; width: max-content; max-width: calc(100vw - 148px); padding: 4px 14px 4px 6px; border-radius: 24px; box-shadow: 0 3px 0 var(--ls-kante); }
   .surf-guide-dial { width: 36px; height: 36px; }
   .surf-guide-dial::before { inset: 4px; }
   .surf-guide-dial b { font-size: 15px; }
@@ -1907,8 +1907,8 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 
 /* Strom-Aufschlüsselung beim Antippen von #mark-power */
 #power-panel {
-  position: fixed; z-index: 62; top: calc(var(--hud-bottom, 74px) + 8px); left: max(12px, env(safe-area-inset-left));
-  width: min(320px, calc(100vw - 24px)); max-height: min(72dvh, 460px); overflow: auto;
+  position: fixed; z-index: 80; top: calc(var(--hud-bottom, 74px) + 8px); left: max(12px, env(safe-area-inset-left));
+  width: min(320px, calc(100vw - 24px)); max-height: min(72dvh, calc(100dvh - var(--hud-bottom, 74px) - 88px)); overflow: auto;
   display: grid; gap: 10px; padding: 12px 14px 14px; border-radius: 14px;
   background: var(--ls-karte); color: var(--ls-tinte); font-family: var(--cl-text);
   box-shadow: 0 5px 0 var(--ls-pflaume-tief), 0 14px 32px rgba(40, 28, 36, 0.32);
@@ -1928,7 +1928,7 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 .pp-sec ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .pp-sec li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 9px; background: #fff; font-size: 14px; font-variant-numeric: tabular-nums; }
 .pp-sec li.pp-empty { color: var(--ls-tinte-2); background: var(--ls-karte-3); justify-content: center; }
-.pp-net { min-height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--ls-pflaume); color: #fff; font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-pflaume-tief); cursor: pointer; }
+.pp-net { position: sticky; bottom: 0; min-height: 44px; padding: 0 14px; border: 0; border-radius: 11px; background: var(--ls-pflaume); color: #fff; font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 var(--ls-pflaume-tief); cursor: pointer; }
 .pp-net[aria-pressed="true"] { background: var(--ls-petrol); box-shadow: 0 3px 0 #1f6d6d; }
 @media (max-width: 560px) {
   #power-panel { left: 8px; right: 8px; width: auto; }

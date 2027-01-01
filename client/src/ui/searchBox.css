@@ -69,3 +69,4 @@ body[data-search="on"] :is(#dock, #rail, #zoom-rail, #life-toast, #feed-ticker, 
   body[data-building="on"] #dock #open-search { display: none; }
 }
 body[data-walk="on"] #open-search { display: none !important; }
+body:has(#power-panel:not([hidden])) #open-search { display: none !important; }

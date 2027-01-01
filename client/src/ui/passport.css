@@ -24,6 +24,7 @@
 /* Der Pass direkt im Bild: am PC oben neben dem Strom, am Handy rund über der Lupe */
 #pass-chip { position: fixed; left: 50%; top: calc(20px + env(safe-area-inset-top)); z-index: 41; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 16px 0 12px; border: 0; border-radius: 26px; background: var(--ls-karte); box-shadow: 0 4px 0 var(--ls-kante); color: var(--ls-tinte); font: 700 17px/1 var(--cl-text); transform: translateX(-50%); cursor: pointer; pointer-events: auto; touch-action: manipulation; }
 #pass-chip[hidden], body:is([data-walk="on"], [data-building="on"], [data-photo], [data-home="on"], .has-map) #pass-chip { display: none; }
+body:has(#power-panel:not([hidden])) #pass-chip { display: none !important; }
 #pass-chip svg { width: 27px; height: 27px; fill: var(--ls-gelb); stroke: var(--ls-tinte); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 #pass-chip b { font-variant-numeric: tabular-nums; }
 #pass-chip:focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
