@@ -1,6 +1,7 @@
 import { WIND_GLSL, WIND_VIEW_GLSL, type WindField } from "./windField.ts";
 import * as THREE from "three";
 import { snowBalance } from "./look.ts";
+import { cellTriangleHeight } from "./roadTiles.ts";
 import {
   CELL_SIZE,
   TERRAIN_CHUNK_TILES,
@@ -12,6 +13,8 @@ import {
   computeVertexSands,
   hasRelief,
   inBounds,
+  isBridge,
+  isRoad,
   isWater,
   oceanMask,
   resolveSubVertexMaterial,
@@ -129,6 +132,8 @@ export class TerrainChunkManager {
 
   private lastDeltaRev = -1;
   private lastSnowSignature = "";
+  /** The streets the ground was last built for. */
+  private streets: ArrayLike<number> | null = null;
   private lastCannons = "";
   /** Chunks that still show the old snow cover. */
   private readonly snowQueue = new Set<number>();
@@ -315,6 +320,7 @@ export class TerrainChunkManager {
       }
     }
 
+    this.streets = city.roads.slice();
     for (let cy = 0; cy < chunksY; cy += 1) {
       for (let cx = 0; cx < chunksX; cx += 1) {
         this.rebuildSingleChunk(city, cx, cy);
@@ -355,6 +361,15 @@ export class TerrainChunkManager {
         for (let cy = cy0; cy <= cy1; cy += 1) for (let cx = cx0; cx <= cx1; cx += 1) dirty.add(cy * chunksX + cx);
       }
     }
+    // The ground under a street has its own shape, also where no corner moved
+    const streets = this.streets;
+    if (streets?.length === city.roads.length) {
+      for (let i = 0; i < streets.length; i += 1) {
+        if ((streets[i] === 0) === (city.roads[i] === 0)) continue;
+        dirty.add(Math.floor(Math.floor(i / city.width) / TERRAIN_CHUNK_TILES) * chunksX + Math.floor((i % city.width) / TERRAIN_CHUNK_TILES));
+      }
+    }
+    this.streets = city.roads.slice();
     // A road or house: the new ground follows over the next frames, one piece each. New land shows at once.
     if (sameLand) for (const idx of dirty) this.groundQueue.add(idx);
     else for (const idx of dirty) this.rebuildSingleChunk(city, idx % chunksX, Math.floor(idx / chunksX));
@@ -677,7 +692,11 @@ function buildChunkGeometry(
     const h10 = vHeight[vy0 * cols + vx1]!;
     const h01 = vHeight[vy1 * cols + vx0]!;
     const h11 = vHeight[vy1 * cols + vx1]!;
-    return (h00 + (h10 - h00) * fx) * (1 - fy) + (h01 + (h11 - h01) * fx) * fy;
+    const soft = (h00 + (h10 - h00) * fx) * (1 - fy) + (h01 + (h11 - h01) * fx) * fy;
+    if (fx === 0 || fy === 0 || vx0 >= city.width || vy0 >= city.height) return soft;
+    // Streets are two flat triangles: on a twisted slope the rounder ground would come up through the asphalt
+    const cell = vy0 * city.width + vx0;
+    return isRoad(city, cell) && !isBridge(city, cell) ? Math.min(soft, cellTriangleHeight([h00, h10, h11, h01], fx, fy)) : soft;
   };
 
   const liveHAt = (sx: number, sy: number): number => {
@@ -1037,8 +1056,8 @@ function buildChunkGeometry(
             const cold = at[p00 + 10]! + at[p10 + 10]! + at[p11 + 10]! + at[p01 + 10]!;
             const sharp = Math.min(1, edge / 2.4);
             const grain = 0.5 * (1 - Math.min(1, cold / 3.2) * 0.86);
-            // Cracks run both ways
-            if (terrainNoise(gsx, gsy, seed + 77, 1) < 0.5) {
+            // Cracks run both ways, but under a street the way the street folds
+            if (isRoad(city, ci) || terrainNoise(gsx, gsy, seed + 77, 1) < 0.5) {
               facet(sharp, grain, p00, p01, p11);
               facet(sharp, grain, p00, p11, p10);
             } else {

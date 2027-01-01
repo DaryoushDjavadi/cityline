@@ -204,7 +204,7 @@ const PLAZAS: ReadonlyArray<readonly [KitTile, number, number]> = [
 ];
 export const PLAZA_KINDS: readonly RoadTileKind[] = PLAZAS.map(([, mask, open]) => `platz_${mask}_${open}` as const);
 
-/** Takes the pavement corners out of a piece and lays flat asphalt there; a piece open on all sides is paved. */
+/** Takes the pavement corners out of a piece and lays flat asphalt there: streets side by side are one plain area. */
 export function cutPlaza(tile: THREE.BufferGeometry, open: number): THREE.BufferGeometry {
   const half = CELL_SIZE / 2;
   const asphalt = new THREE.Color(0x645d6e);
@@ -231,18 +231,7 @@ export function cutPlaza(tile: THREE.BufferGeometry, open: number): THREE.Buffer
   const get = (name: string): THREE.BufferAttribute => tile.getAttribute(name) as THREE.BufferAttribute;
   const [pos, nor, col, index] = [get("position"), get("normal"), get("color"), tile.getIndex()!];
   const quarters = [[1, 1, -1], [2, 1, 1], [4, -1, 1], [8, -1, -1]] as const;
-  if (open === 15) {
-    const tones = [0xe4d8c4, 0xdccdb6, 0xe9dfcd, 0xd6c6ad].map((hex) => new THREE.Color(hex));
-    const joint = new THREE.Color(0xb3a48f);
-    const size = CELL_SIZE / 4;
-    for (let i = 0; i < 16; i += 1) {
-      const [x, z] = [(i % 4) * size - half, Math.floor(i / 4) * size - half];
-      const g = 0.07;
-      flat(x, z, x + size, z + g, joint);
-      flat(x, z + g, x + g, z + size, joint);
-      flat(x + g, z + g, x + size, z + size, tones[(i * 7 + (i >> 2) * 3) % 4]!);
-    }
-  } else for (const [bit, sx, sz] of quarters) {
+  for (const [bit, sx, sz] of quarters) {
     if (open & bit) {
       flat(Math.min(0, sx * half), Math.min(0, sz * half), Math.max(0, sx * half), Math.max(0, sz * half), asphalt);
       continue;
@@ -526,6 +515,8 @@ const KERB_TO = 3.6;
 
 /** Extra height of the pavement at an offset from the middle of a road cell, 0 on the asphalt. */
 export function pavementAt(city: CityState, cx: number, cy: number, dx: number, dz: number): number {
+  const quarter = dx >= 0 ? (dz < 0 ? 1 : 2) : dz >= 0 ? 4 : 8;
+  if (openQuarters(city, cx, cy) & quarter) return 0;
   const u = Math.abs(dx);
   const v = Math.abs(dz);
   let off = Math.max(u, v);
