@@ -19,6 +19,14 @@ import {
   HUNTING_SPECIES,
   HUNTING_SPECIES_BY_KIND,
   InMemoryHuntingStore,
+  HUNTING_WEAPONS,
+  HUNTING_SCOPES,
+  HUNTING_LURES,
+  HUNTING_CAMOS,
+  HUNTING_WEAPON_BY_ID,
+  HUNTING_SCOPE_BY_ID,
+  HUNTING_LURE_BY_ID,
+  HUNTING_CAMO_BY_ID,
 } from "../client/src/walk/huntingStore.ts";
 import {
   HuntingSim,
@@ -196,6 +204,63 @@ function forestCity(): CityState {
   const r3 = store.recordCatch("deer", 180.2, 150, 290);
   assert("larger catch sets new record", !r3.isNewSpecies && r3.isNewRecord);
   assert("record count is 3", store.getRecord("deer")?.count === 3);
+}
+
+
+// 8. Phase 2a: Jagdladen (Taler-only in-memory gear) & weapon/scope/lure/camo physics
+{
+  assert("4 hunting weapons defined", HUNTING_WEAPONS.length === 4);
+  assert("3 hunting scopes (4x/8x/12x) defined", HUNTING_SCOPES.length === 3);
+  assert("lures defined", HUNTING_LURES.length >= 3);
+  assert("camos defined", HUNTING_CAMOS.length >= 3);
+  assert("8x tighter FOV than 4x", HUNTING_SCOPE_BY_ID.scope_4x.fov > HUNTING_SCOPE_BY_ID.scope_8x.fov);
+  assert("12x tighter FOV than 8x", HUNTING_SCOPE_BY_ID.scope_8x.fov > HUNTING_SCOPE_BY_ID.scope_12x.fov);
+
+  const store = new InMemoryHuntingStore();
+  store.resetForCity("city-shop-1");
+  assert("starter gear owned", store.ownsGear("rifle_basic") && store.ownsGear("scope_4x"));
+  assert("bow not owned initially", !store.ownsGear("bow"));
+  assert("cannot equip unowned bow", !store.setWeaponId("bow"));
+  store.unlockGear("bow");
+  assert("equip unlocked bow", store.setWeaponId("bow") && store.getWeaponId() === "bow");
+  store.resetForCity("city-shop-2");
+  assert("gear memory isolated per city", !store.ownsGear("bow") && store.getWeaponId() === "rifle_basic");
+
+  const city = createCity(GRID_SIZE, GRID_SIZE, { seed: 42 });
+  const sim = new HuntingSim(new InMemoryHuntingStore());
+  const farDeer = sim.spawnAt(city, "deer", 0, 150, 0);
+  const missBasic = evaluateHuntingShot(0, farDeer.y + 1.05, 0, 0, 0, 1, [farDeer], undefined, undefined, HUNTING_WEAPON_BY_ID.rifle_basic);
+  assert("basic rifle cannot hit at 150 m", !missBasic.hit);
+  const hitLong = evaluateHuntingShot(0, farDeer.y + 1.05, 0, 0, 0, 1, [farDeer], undefined, undefined, HUNTING_WEAPON_BY_ID.rifle_long);
+  assert("precision rifle hits at 150 m", hitLong.hit && hitLong.distanceM >= 145);
+
+  const duck = sim.spawnAt(city, "duck", 1.25, 25, 0);
+  const missRifleDuck = evaluateHuntingShot(0, duck.y + 0.32, 0, 0, 0, 1, [duck], undefined, undefined, HUNTING_WEAPON_BY_ID.rifle_basic);
+  const hitShotgunDuck = evaluateHuntingShot(0, duck.y + 0.32, 0, 0, 0, 1, [duck], undefined, undefined, HUNTING_WEAPON_BY_ID.shotgun);
+  assert("basic rifle misses off-center duck", !missRifleDuck.hit);
+  assert("shotgun hits off-center duck with bird bonus", hitShotgunDuck.hit && hitShotgunDuck.coins > HUNTING_SPECIES_BY_KIND.duck.coins);
+
+  const bowSim = new HuntingSim(new InMemoryHuntingStore());
+  const nearHare = bowSim.spawnAt(city, "hare", 0, 12, 0);
+  const bystanderDeer = bowSim.spawnAt(city, "deer", 30, 0, 0);
+  const bowShot = bowSim.fireShot(0, nearHare.y + 0.34, 0, 0, 0, 1, HUNTING_WEAPON_BY_ID.bow, true);
+  assert("bow hits hare", bowShot.hit);
+  assert("bow shot does not spook deer 30 m away", bystanderDeer.state !== "flee");
+  bowSim.fireShot(0, 2, 0, 0, 0, -1, HUNTING_WEAPON_BY_ID.rifle_basic, false);
+  assert("rifle shot spooks deer 30 m away", bystanderDeer.state === "flee");
+
+  const deerSpec = HUNTING_SPECIES_BY_KIND.deer;
+  const senseNormal = senseHunter(0, 18, deerSpec, { active: true, x: 0, y: 0, z: 0, speed: 4, sneaking: false, camoFactor: 1.0 }, 0, 1, 1.0);
+  const sensePro = senseHunter(0, 18, deerSpec, { active: true, x: 0, y: 0, z: 0, speed: 4, sneaking: false, camoFactor: HUNTING_CAMO_BY_ID.camo_pro.senseMult }, 0, 1, 1.0);
+  assert("deer detects uncamouflaged hunter at 18 m", senseNormal.detected);
+  assert("pro camo reduces hearing radius below 18 m", !sensePro.heard);
+
+  const lureSim = new HuntingSim(new InMemoryHuntingStore());
+  const d1 = lureSim.spawnAt(city, "deer", 0, 35, 0);
+  const lRes = lureSim.activateLure(0, 0, HUNTING_LURE_BY_ID.lure_deer);
+  assert("lure attracts deer closer", lRes.ok && lRes.attracted === 1 && d1.state === "walk" && d1.tz < 20);
+  const lRes2 = lureSim.activateLure(0, 0, HUNTING_LURE_BY_ID.lure_deer);
+  assert("lure enforces cooldown", !lRes2.ok && lRes2.cooldownLeft > 0);
 }
 
 console.log("hunting-tests passed (" + passed + " checks)");

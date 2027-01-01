@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.39", shot: "jagdladen", title: "Jagdladen: Bogen, Schrot & 12×-Optik", text: "Öffne beim Jagen den neuen Jagdladen (nur Taler): hol dir Präzisionsgewehr, Schrotflinte für Enten & Fasane, den flüsterleisen Jagdbogen, 8×/12×-Zielfernrohre, Lockmittel (L) und Tarnung." },
   { version: "0.303.38", shot: "jagen-wald", title: "Neue Sportart: Jagen", text: "Zieh in Zu Fuß das Gewehr, schleich gegen den Wind durch den Wald und geh auf Pirsch nach Hirsch, Wildschwein, Fuchs, Bär & Co." },
   { version: "0.303.36", shot: "neue-lifte", title: "Schlepplift & Pendelbahn", text: "Bau einen günstigen Schlepplift und halte beim Hochfahren das Gleichgewicht, oder fahr mit der großen Pendelbahn zum Gipfelrestaurant. An den Talstationen stehen jetzt Warteschlangen, und das Liftmenü zeigt dir die Wartezeit." },
   { version: "0.303.33", shot: "obstacles-unified", title: "Alle Obstacles auf Land & Wasser", text: "Skateboard und Wakeboard teilen sich jetzt alle Obstacles samt Manual-Pads (S–XL) — jedes Teil steht an Land und schwimmt mit Schwimmkörpern auf dem Wasser. Das Custom Rail findest du jetzt in jeder Sport-Kategorie und setzt auch den ersten Ankerpunkt selbst." },

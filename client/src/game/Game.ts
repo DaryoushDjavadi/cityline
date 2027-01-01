@@ -110,7 +110,19 @@ import { BalloonRide } from "../walk/balloonRide.ts";
 import { PierWheelRide } from "../walk/pierWheelRide.ts";
 import { FishingMode } from "../walk/fishingMode.ts";
 import { FishingUi } from "../ui/fishingUi.ts";
-import { InMemoryHuntingStore, HUNTING_SPECIES_BY_KIND, type HuntingAnimalKind, type HuntingCatch } from "../walk/huntingStore.ts";
+import {
+  InMemoryHuntingStore,
+  HUNTING_SPECIES_BY_KIND,
+  HUNTING_WEAPONS,
+  HUNTING_WEAPON_BY_ID,
+  HUNTING_SCOPE_BY_ID,
+  HUNTING_LURE_BY_ID,
+  HUNTING_CAMO_BY_ID,
+  HUNTING_GEAR_BY_ID,
+  type HuntingAnimalKind,
+  type HuntingCatch,
+  type HuntingGearId,
+} from "../walk/huntingStore.ts";
 import { HuntingSim, cityHourOf, timePeriodOf } from "../walk/huntingSim.ts";
 import { HuntingUi } from "../ui/huntingUi.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
@@ -1614,6 +1626,18 @@ export class Game {
     onFire: () => this.fireHuntingShot(),
     onToggleScope: () => this.toggleHuntScope(),
     onToggleSneak: () => this.toggleHuntSneak(),
+    onCycleWeapon: () => this.cycleHuntWeapon(),
+    onUseLure: () => this.useHuntLure(),
+    onBuyGear: (id) => this.buyHuntGear(id),
+    onEquipGear: (id) => this.equipHuntGear(id),
+    getShopSnapshot: () => ({
+      coins: wallet.coins,
+      owned: this.huntingStore.getOwnedGear(),
+      weaponId: this.huntingStore.getWeaponId(),
+      scopeId: this.huntingStore.getScopeId(),
+      lureId: this.huntingStore.getLureId(),
+      camoId: this.huntingStore.getCamoId(),
+    }),
     onAimDelta: (dx, dy) => this.walk.nudgeLook(dx, dy),
   });
   private pendingFishSpot: { origin: FishingOrigin; targetX: number; targetZ: number; depth: number } | null = null;
@@ -2036,7 +2060,8 @@ export class Game {
         this.view.setWalking(true);
         // In a talk the camera comes closer
         const wide = this.camera.camera.aspect < 0.8 ? 78 : 70;
-        const fov = this.huntActive && this.huntScoped ? 24 : this.talkNear > 0.01 ? wide * (1 - 0.34 * this.talkNear) : undefined;
+        const scopeFov = HUNTING_SCOPE_BY_ID[this.huntingStore.getScopeId()].fov;
+        const fov = this.huntActive && this.huntScoped ? scopeFov : this.talkNear > 0.01 ? wide * (1 - 0.34 * this.talkNear) : undefined;
         this.camera.setWalkPose(x, y, z, yaw, pitch, fov);
       },
       rescue: (x, z) => cityStart(this.city, x, z),
@@ -2066,6 +2091,8 @@ export class Game {
       onHuntFire: () => this.fireHuntingShot(),
       onHuntScope: () => this.toggleHuntScope(),
       onHuntSneak: () => this.toggleHuntSneak(),
+      onHuntLure: () => this.useHuntLure(),
+      onHuntWeaponSlot: (slot) => this.selectHuntWeaponSlot(slot),
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
       ended: () => {
@@ -3361,6 +3388,12 @@ export class Game {
         stock: self.huntingStore.getStock(),
         totalCaught: self.huntingStore.getTotalCaught(),
         totalPoints: self.huntingStore.getTotalPoints(),
+        weaponId: self.huntingStore.getWeaponId(),
+        scopeId: self.huntingStore.getScopeId(),
+        lureId: self.huntingStore.getLureId(),
+        camoId: self.huntingStore.getCamoId(),
+        ownedGear: self.huntingStore.getOwnedGear(),
+        lureCooldown: self.huntingSim.getLureCooldown(),
         forestAnchors: self.huntingSim.forestAnchorCount,
         animals: self.huntingSim.animals.map((a) => ({ id: a.id, kind: a.kind, x: a.x, y: a.y, z: a.z, state: a.state, yaw: a.yaw })),
       }),
@@ -3368,6 +3401,10 @@ export class Game {
       huntScope: (on?: boolean) => { if (!self.huntActive) self.setHunting(true); self.huntScoped = on === undefined ? !self.huntScoped : on; self.walk.setHuntingState({ active: self.huntActive, scoped: self.huntScoped, sneaking: self.huntSneaking }); },
       huntSneak: (on?: boolean) => { if (!self.huntActive) self.setHunting(true); self.huntSneaking = on === undefined ? !self.huntSneaking : on; self.walk.setHuntingState({ active: self.huntActive, scoped: self.huntScoped, sneaking: self.huntSneaking }); },
       huntFire: () => self.fireHuntingShot(),
+      huntBuyGear: (id: HuntingGearId) => self.buyHuntGear(id),
+      huntEquipGear: (id: HuntingGearId) => self.equipHuntGear(id),
+      huntUseLure: () => self.useHuntLure(),
+      huntOpenShop: (open = true) => (open ? self.huntingUi.openShop() : self.huntingUi.closeShop()),
       huntSpawn: (kind: HuntingAnimalKind, x: number, z: number, yaw = 0) => self.huntingSim.spawnAt(self.city, kind, x, z, yaw),
       huntTeleportForest: () => {
         const a = self.huntingSim.nearestForestAnchor(self.walk.active ? self.walk.x : self.camera.target.x, self.walk.active ? self.walk.z : self.camera.target.z);
@@ -5460,6 +5497,16 @@ export class Game {
     this.setHunting(!this.huntActive);
   }
 
+  private syncHuntWalkState(): void {
+    const scope = HUNTING_SCOPE_BY_ID[this.huntingStore.getScopeId()];
+    this.walk.setHuntingState({
+      active: this.huntActive,
+      scoped: this.huntScoped,
+      sneaking: this.huntSneaking,
+      scopeSens: scope.lookSens,
+    });
+  }
+
   private setHunting(on: boolean): void {
     this.huntActive = on;
     if (!on) {
@@ -5471,27 +5518,105 @@ export class Game {
       this.huntingUi.show();
       sportGoals.begin("hunt", () => undefined);
     }
-    this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
+    this.syncHuntWalkState();
   }
 
   private toggleHuntScope(): void {
     if (!this.walk.active || !this.huntActive) return;
     this.huntScoped = !this.huntScoped;
     playSfx("click");
-    this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
+    this.syncHuntWalkState();
   }
 
   private toggleHuntSneak(): void {
     if (!this.walk.active || !this.huntActive) return;
     this.huntSneaking = !this.huntSneaking;
     playSfx("click");
-    this.walk.setHuntingState({ active: this.huntActive, scoped: this.huntScoped, sneaking: this.huntSneaking });
+    this.syncHuntWalkState();
   }
 
-  private fireHuntingShot(): { hit: boolean; kind?: HuntingAnimalKind } {
+  private buyHuntGear(id: HuntingGearId): { ok: boolean; reason?: string } {
+    const def = HUNTING_GEAR_BY_ID[id];
+    if (!def) return { ok: false, reason: "Unbekannter Gegenstand." };
+    if (this.huntingStore.ownsGear(id)) {
+      this.equipHuntGear(id);
+      return { ok: true };
+    }
+    if (!wallet.spendLocal(def.price)) {
+      return { ok: false, reason: "Nicht genug Taler (" + def.price + " benötigt)." };
+    }
+    this.huntingStore.unlockGear(id);
+    this.equipHuntGear(id);
+    playSfx("cash");
+    return { ok: true };
+  }
+
+  private equipHuntGear(id: HuntingGearId): boolean {
+    const def = HUNTING_GEAR_BY_ID[id];
+    if (!def || !this.huntingStore.ownsGear(id)) return false;
+    let ok = false;
+    if (def.category === "weapon") ok = this.huntingStore.setWeaponId(def.id);
+    else if (def.category === "scope") ok = this.huntingStore.setScopeId(def.id);
+    else if (def.category === "lure") ok = this.huntingStore.setLureId(def.id);
+    else if (def.category === "camo") ok = this.huntingStore.setCamoId(def.id);
+    if (ok) {
+      playSfx("click");
+      this.syncHuntWalkState();
+    }
+    return ok;
+  }
+
+  private cycleHuntWeapon(): void {
+    const owned = HUNTING_WEAPONS.filter((w) => this.huntingStore.ownsGear(w.id));
+    if (owned.length <= 1) {
+      this.huntingUi.openShop("weapons");
+      return;
+    }
+    const cur = this.huntingStore.getWeaponId();
+    const idx = owned.findIndex((w) => w.id === cur);
+    const next = owned[(idx + 1) % owned.length]!;
+    this.equipHuntGear(next.id);
+    this.huntingUi.showAlert("Waffe: " + next.name, 1600);
+  }
+
+  private selectHuntWeaponSlot(slot: number): void {
+    const def = HUNTING_WEAPONS[slot];
+    if (!def) return;
+    if (!this.huntingStore.ownsGear(def.id)) {
+      this.huntingUi.showAlert(def.name + " erst im Jagdladen kaufen.", 2000);
+      return;
+    }
+    this.equipHuntGear(def.id);
+    this.huntingUi.showAlert("Waffe: " + def.name, 1500);
+  }
+
+  private useHuntLure(): void {
+    if (!this.walk.active || !this.huntActive) return;
+    const lure = HUNTING_LURE_BY_ID[this.huntingStore.getLureId()];
+    if (lure.id === "lure_none") {
+      this.huntingUi.showAlert("Kein Lockmittel ausgerüstet (Jagdladen).", 2200);
+      return;
+    }
+    const res = this.huntingSim.activateLure(this.walk.x, this.walk.z, lure);
+    if (!res.ok) {
+      if (res.cooldownLeft > 0) {
+        this.huntingUi.showAlert("Lockmittel bereit in " + res.cooldownLeft + " s.", 1800);
+      }
+      return;
+    }
+    playSfx("click");
+    const msg =
+      res.attracted > 0
+        ? lure.name + " aktiv! " + res.attracted + " " + (res.attracted === 1 ? "Tier kommt" : "Tiere kommen") + " näher."
+        : lure.name + " aktiv — warte ruhig im Wald.";
+    this.huntingUi.showAlert(msg, 2400);
+  }
+
+  private fireHuntingShot(): { hit: boolean; kind?: HuntingAnimalKind; coins?: number; bonusCoins?: number } {
     if (!this.walk.active || !this.huntActive) return { hit: false };
     if (this.huntShotCooldown > 0) return { hit: false };
-    this.huntShotCooldown = 0.42;
+    const weapon = HUNTING_WEAPON_BY_ID[this.huntingStore.getWeaponId()];
+    this.huntShotCooldown = weapon.cooldownSec;
     this.huntShotJustFired = true;
     this.huntingUi.pulseFlash();
     playSfx("whoosh");
@@ -5500,13 +5625,14 @@ export class Game {
     const origin = cam.position;
     const dir = new THREE.Vector3();
     cam.getWorldDirection(dir);
-    const res = this.huntingSim.fireShot(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z);
+    const res = this.huntingSim.fireShot(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, weapon, this.huntSneaking);
     if (!res.hit) return { hit: false };
 
     playSfx("land");
     const spec = HUNTING_SPECIES_BY_KIND[res.animal.kind];
     const { isNewSpecies, isNewRecord } = this.huntingStore.recordCatch(res.animal.kind, res.weightKg, res.sizeCm, res.points);
-    wallet.earn("ride", res.coins);
+    const earnedCatch = wallet.earn("ride", res.coins);
+    const coinsBeforeGoals = wallet.coins;
     sportGoals.hit("catch");
     if (this.huntSneaking) sportGoals.hit("sneak_catch");
     if (this.huntScoped) sportGoals.hit("scope_catch");
@@ -5514,6 +5640,7 @@ export class Game {
     const period = timePeriodOf(cityHourOf(this.city, devTune().hour));
     if (period === "night" && (res.animal.kind === "boar" || res.animal.kind === "wolf")) sportGoals.hit("night_catch");
     sportGoals.points(this.huntingStore.getTotalPoints());
+    const goalBonusCoins = Math.max(0, wallet.coins - coinsBeforeGoals);
 
     const catchEntry: HuntingCatch = {
       kind: res.animal.kind,
@@ -5521,7 +5648,8 @@ export class Game {
       weightKg: res.weightKg,
       sizeCm: res.sizeCm,
       distanceM: res.distanceM,
-      coins: res.coins,
+      coins: earnedCatch > 0 ? earnedCatch : res.coins,
+      bonusCoins: goalBonusCoins,
       points: res.points,
       isNewSpecies,
       isNewRecord,
@@ -5529,7 +5657,7 @@ export class Game {
     };
     const count = this.huntingStore.getRecord(res.animal.kind)?.count ?? 1;
     this.huntingUi.showCatchCard(catchEntry, count);
-    return { hit: true, kind: res.animal.kind };
+    return { hit: true, kind: res.animal.kind, coins: catchEntry.coins, bonusCoins: goalBonusCoins };
   }
 
   private stepHunting(dt: number): void {
@@ -5538,6 +5666,10 @@ export class Game {
     const focusX = inWalk ? this.walk.x : this.camera.target.x;
     const focusZ = inWalk ? this.walk.z : this.camera.target.z;
     const hunterSpeed = inWalk ? this.walk.currentSpeed : 0;
+    const weapon = HUNTING_WEAPON_BY_ID[this.huntingStore.getWeaponId()];
+    const scope = HUNTING_SCOPE_BY_ID[this.huntingStore.getScopeId()];
+    const camo = HUNTING_CAMO_BY_ID[this.huntingStore.getCamoId()];
+    const lure = HUNTING_LURE_BY_ID[this.huntingStore.getLureId()];
     const attack = this.huntingSim.update(
       dt,
       this.city,
@@ -5551,6 +5683,8 @@ export class Game {
         speed: hunterSpeed,
         sneaking: this.huntSneaking,
         shotFired: this.huntShotJustFired,
+        shotNoiseRadius: weapon.noiseRadius,
+        camoFactor: camo.senseMult,
       },
       devTune().hour,
     );
@@ -5568,21 +5702,25 @@ export class Game {
     this.view.hunting.paint(this.huntingSim.animals, this.camera.camera.position, inWalk ? 1.0 : 1.35);
 
     if (inWalk && this.huntActive) {
-      this.huntingUi.stepAimStick(dt, this.huntScoped);
+      this.huntingUi.stepAimStick(dt, this.huntScoped, scope.lookSens);
       const windAng = windDirAt(this.city.tick);
       const relWindDeg = ((windAng - this.walk.yaw) * 180) / Math.PI;
       const noiseLevel: "quiet" | "mid" | "loud" =
-        hunterSpeed <= 0.4 || this.huntSneaking ? "quiet" : hunterSpeed > 7.2 ? "loud" : "mid";
-      const period = timePeriodOf(cityHourOf(this.city, devTune().hour));
+        hunterSpeed <= 0.4 || this.huntSneaking || camo.senseMult < 0.5 ? "quiet" : hunterSpeed > 7.2 ? "loud" : "mid";
       const chaser = this.huntingSim.animals.find((a) => a.state === "chase");
       this.huntingUi.update({
         windDeg: relWindDeg,
-        windPower: windAt(this.city.tick),
+        windStrength: windAt(this.city.tick),
         noiseLevel,
         stockPct: this.huntingStore.getStock() * 100,
-        period,
         scoped: this.huntScoped,
         sneaking: this.huntSneaking,
+        weaponShortName: weapon.shortName,
+        scopeZoomLabel: scope.zoomLabel,
+        camoActive: camo.id !== "camo_none",
+        hasLure: lure.id !== "lure_none",
+        lureActive: this.huntingSim.isLureActive(),
+        lureCooldownSec: this.huntingSim.getLureCooldown(),
         chasingPredator: chaser ? HUNTING_SPECIES_BY_KIND[chaser.kind].name : null,
       });
     }
