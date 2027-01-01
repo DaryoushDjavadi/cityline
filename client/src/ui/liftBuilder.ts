@@ -216,7 +216,9 @@ export class LiftBuilder {
 
     this.part("hint").textContent = this.extendMode
       ? "Tippe einen höheren Berggipfel an, um den Lift zu verlängern (alter Gipfel wird Zwischenstation)."
-      : "Stationen und Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Rechtsklick beendet";
+      : window.matchMedia("(pointer: coarse)").matches
+        ? "Stationen und Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Speichern oder Verwerfen beendet"
+        : "Stationen und Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Rechtsklick beendet";
 
     const sum = this.part("sum");
     if (check.ok) {

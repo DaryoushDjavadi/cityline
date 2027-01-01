@@ -193,7 +193,8 @@ export function cloneRunSnow(raw: unknown): Record<string, number> | undefined {
   let any = false;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof value !== "number" || !Number.isFinite(value) || value === 0 || !/^\d+$/.test(key)) continue;
-    out[key] = Math.max(-60, Math.min(2400, Math.round(value)));
+    // -400 steps = RUN_MIN_UP (-20 m) / TERRAIN_DELTA_STEP (0.05 m)
+    out[key] = Math.max(-400, Math.min(2400, Math.round(value)));
     any = true;
   }
   return any ? out : undefined;

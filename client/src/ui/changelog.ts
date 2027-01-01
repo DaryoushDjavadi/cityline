@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.56",
+    at: "01. Jan 2027, 12:45 Uhr",
+    title: "Lift-Hinweise, Piste, Kite-Tasten",
+    items: [
+      "Handy: Lift- und Pisten-Hinweise ohne Rechtsklick/Esc.",
+      "Schneekanone: Radius verschwindet mit dem Inspektor.",
+      "Kitesurfen: I/J/L wechseln nicht mehr Auftragstafel oder Bauwerkzeug.",
+      "Pisten-Absenkung bis −20 m bleibt beim Speichern erhalten.",
+    ],
+  },
+  {
     version: "0.303.55",
     at: "01. Jan 2027, 12:30 Uhr",
     title: "Koop-Namen, Wake-HUD, Zeitlupe",

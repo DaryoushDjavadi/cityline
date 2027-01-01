@@ -385,7 +385,8 @@ export class RunBuilder {
     const i = this.chosen;
     const last = this.count - 1;
     this.part("piece").hidden = i < 0;
-    this.part("hint").textContent = this.host.pendingLift && i < 0 ? "Punkte ziehen und Schnee aufschütten. Bauen stellt Lift und Piste hin. Rechtsklick oder Esc bricht ab." : this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Piste bauen“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
+    const abort = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? "✕ bricht ab." : "Rechtsklick oder Esc bricht ab.";
+    this.part("hint").textContent = this.host.pendingLift && i < 0 ? `Punkte ziehen und Schnee aufschütten. Bauen stellt Lift und Piste hin. ${abort}` : this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Piste bauen“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
     if (i >= 0) {
       this.part("name").textContent = i === 0 ? "Start" : i === last ? "Ziel" : `Punkt ${i}`;
       this.part("note").textContent = i === 0 || i === last ? "Bleibt in der Nähe der Liftstation." : "Unter und neben dem Punkt wächst der Schnee mit.";
