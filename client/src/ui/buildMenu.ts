@@ -385,12 +385,12 @@ const money = new Intl.NumberFormat("de-DE");
 
 /** Soft hyphens so long names break cleanly on the narrow cards. */
 const BREAKS: Record<string, string> = {
-  Mehrfamilienhaus: "Mehr\u00adfamilien\u00adhaus", Versorgungsleitung: "Versorgungs\u00adleitung", Holzfällerhütte: "Holzfäller\u00adhütte",
+  Mehrfamilienhaus: "Mehr\u00adfamilien\u00adhaus", Versorgungsleitung: "Versorgungs\u00adleitung", Holzfällerhütte: "Holzfäller\u00adhütte", Einschienenbahn: "Einschienen\u00adbahn",
   Tourismuszentrum: "Tourismus\u00adzentrum", Schrebergarten: "Schreber\u00adgarten", Picknickwiese: "Picknick\u00adwiese", Fernsehturm: "Fernseh\u00adturm", Tischtennis: "Tisch\u00adtennis", Industrieanlage: "Industrie\u00adanlage", Straßenlaterne: "Straßen\u00adlaterne", Schneekanone: "Schnee\u00adkanone",
 };
 
 function cardName(name: string): string {
-  return BREAKS[name] ?? name;
+  return BREAKS[name.replace(/\u00ad/g, "")] ?? name;
 }
 
 const TAB_KEY = "cityline-build-tab";
@@ -666,7 +666,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
       const key = PALETTE_KEYS[itemIndex];
       button.setAttribute("aria-label", `${item.name}, ${item.own ? costText(item) : item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
       button.innerHTML = `<img class="build-item-bild" src="${BASE_URL}karten/${item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
-      button.querySelector(".build-item-label")!.textContent = cardName(item.name);
+      button.querySelector(".build-item-label")!.textContent = cardName(item.label ?? item.name);
       paintCost(button.querySelector(".build-item-cost")!, item);
       itemByTool.set(item.tool, { item, category, button });
       button.addEventListener("pointerenter", (event) => {

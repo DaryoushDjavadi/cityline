@@ -583,7 +583,7 @@ body[data-demand="closed"] #demand { display: none; }
   .build-grids { padding: 9px max(8px, env(safe-area-inset-right)) 9px max(8px, env(safe-area-inset-left)); border-radius: 0; box-shadow: none; max-height: min(44dvh, 300px); }
   .build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; }
   .build-item { max-width: none; min-height: 137px; height: auto; }
-  .build-item-name { hyphens: manual; overflow-wrap: break-word; }
+  .build-item-label { hyphens: auto; overflow-wrap: break-word; }
   .build-item-bild { width: 76px; height: 76px; }
   .build-item-key { display: none; }
   .build-item.active { transform: none; }
