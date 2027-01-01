@@ -20,6 +20,7 @@
     "sim-tests": "tsx scripts/sim-tests.ts",
     "logistics-tests": "tsx scripts/logistics-tests.ts",
     "look-shots": "tsx scripts/look-shots.ts",
+    "alle-tests": "node scripts/alle-tests.mjs",
     "staedte": "tsx scripts/fertige-staedte.ts",
     "build": "npm run staedte && npm run build -w cityline-client",
     "build:cloudflare": "npm run staedte && VITE_NET=ws npm run build -w cityline-client",
