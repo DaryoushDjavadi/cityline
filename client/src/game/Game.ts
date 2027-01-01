@@ -6962,14 +6962,6 @@ export class Game {
     }
     this.rightDownAt = event.button === 2 ? { x: event.clientX, y: event.clientY } : null;
     if (event.button === 2 && (this.tool === "line" || this.tool === "pipe") && !this.panMode && !this.orbitMode) {
-      const cell = this.pick(event);
-      if (!cell) return;
-      this.erasing = true;
-      this.building = true;
-      this.anchor = cell;
-      this.painted.clear();
-      this.denied.clear();
-      this.updateStroke(cell);
       this.canvas.setPointerCapture(event.pointerId);
       return;
     }
@@ -7065,6 +7057,27 @@ export class Game {
     }
     const tapSlop = event.pointerType === "touch" || event.pointerType === "pen" ? 20 : 12;
     if (this.tapDownAt && this.tapDownAt.id === event.pointerId && Math.hypot(event.clientX - this.tapDownAt.x, event.clientY - this.tapDownAt.y) >= tapSlop) this.tapMovedFar = true;
+    if (
+      this.rightDownAt &&
+      (event.buttons & 2) !== 0 &&
+      (this.tool === "line" || this.tool === "pipe") &&
+      !this.erasing &&
+      !this.building &&
+      !this.panMode &&
+      !this.orbitMode &&
+      Math.hypot(event.clientX - this.rightDownAt.x, event.clientY - this.rightDownAt.y) >= 10
+    ) {
+      const cell = this.pick(event);
+      if (cell) {
+        this.erasing = true;
+        this.building = true;
+        this.anchor = cell;
+        this.painted.clear();
+        this.denied.clear();
+        this.updateStroke(cell);
+      }
+      return;
+    }
     if (this.pierDraft?.dragging && this.pierDraft.pointerId === event.pointerId) {
       this.queuePierDrag(event.clientX, event.clientY);
       return;

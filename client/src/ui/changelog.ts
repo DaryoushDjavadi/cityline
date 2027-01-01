@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.57",
+    at: "01. Jan 2027, 12:50 Uhr",
+    title: "Baukarte, Sticks, Banner",
+    items: [
+      "Baukarte Einschienenbahn trennt am Handy mit Trennstrich.",
+      "Lenken rechts: Laufstick bleibt rechts, Sprung links.",
+      "Update-Banner verdeckt Menü, Orte und Ereignis-Chip nicht mehr.",
+      "Kurzer Rechtsklick beendet Leitung und Rohr, Ziehen radiert.",
+    ],
+  },
+  {
     version: "0.303.56",
     at: "01. Jan 2027, 12:45 Uhr",
     title: "Lift-Hinweise, Piste, Kite-Tasten",

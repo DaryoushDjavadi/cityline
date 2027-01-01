@@ -6413,6 +6413,11 @@ body[data-inspect="on"] .walk-offer { display: none; }
 @media (min-width: 761px) {
   #update-banner:not(.small) { left: auto; right: max(16px, env(safe-area-inset-right)); transform: none; max-width: min(540px, calc(100vw - 380px)); }
 }
+body:has(#top-menu[aria-expanded="true"]) #update-banner,
+body[data-menu="open"] #update-banner,
+body[data-inspect="on"] #update-banner,
+body:has(.tc-back:not([hidden])) #update-banner,
+body:has(#event-card:not([hidden]):not(.folded)) #update-banner { display: none !important; }
 @media (max-width: 760px) {
   body:is([data-walk="on"], .skate-mode, .land-mode, .water-mode, .on-duty) #update-banner:not(.small) { top: calc(max(12px, env(safe-area-inset-top)) + 116px); }
 }
