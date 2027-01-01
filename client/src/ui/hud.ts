@@ -1120,6 +1120,10 @@ export function createHud(events: HudControls): Hud {
   const lobbyError = required("#lobby-error");
   let roomsBusy = false;
   let lobbyTouchedAt = -1e9;
+  // 0.303.49: solange ein Finger oder die Maustaste unten ist, wird die Städteliste nicht neu gebaut (sonst geht der Klick verloren).
+  let lobbyPointerDown = false;
+  document.addEventListener("pointerdown", () => { lobbyPointerDown = true; }, { capture: true, passive: true });
+  for (const kind of ["pointerup", "pointercancel"]) window.addEventListener(kind, () => { lobbyPointerDown = false; lobbyTouchedAt = performance.now(); }, { capture: true, passive: true });
   for (const kind of ["pointerdown", "touchstart"]) document.addEventListener(kind, () => { lobbyTouchedAt = performance.now(); }, { capture: true, passive: true });
   let roomsStamp = "";
   let lobbyHomeTab: "cities" | "players" = "cities";
@@ -2181,7 +2185,7 @@ export function createHud(events: HudControls): Hud {
       if (roomsBusy) return;
       if (stamp === roomsStamp && cityGrid.childElementCount > 0) return;
       // Nicht unter dem Finger neu aufbauen, sonst geht das Tippen auf „Beitreten“ ins Leere. Die nächste Abfrage holt es nach.
-      if (cityGrid.childElementCount > 0 && performance.now() - lobbyTouchedAt < 700) return;
+      if (cityGrid.childElementCount > 0 && (lobbyPointerDown || performance.now() - lobbyTouchedAt < 700)) return;
       roomsStamp = stamp;
       const live = entries.filter((entry) => entry.players > 0);
       // Ready-made towns have their own cards further down
