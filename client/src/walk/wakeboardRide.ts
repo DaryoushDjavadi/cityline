@@ -1848,7 +1848,7 @@ export class WakeboardRide {
       this.crew.role === "driver"
         ? '  <div class="sk-stick" data-role="ride" aria-label="Boot lenken, Gas und Bremse"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>'
         : '  <div class="sk-stick" data-role="ride" aria-label="Lenken, in der Luft Spin und Salto"><i></i><span class="t">Vor</span><span class="b">Zurück</span></div>'
-          + '<div class="sk-right"><div class="sk-holds"><button type="button" class="sk-hold" data-act="ollie">Ollie</button><button type="button" class="sk-hold" data-act="grab">Grab</button></div>'
+          + '<div class="sk-right"><div class="sk-holds"><button type="button" class="sk-hold" data-act="grab">Grab</button></div>'
           + '<div class="sk-stick sk-tricks" data-role="board" aria-label="Das Brett: runter und hoch schnippen für Ollie, zur Seite querstellen"><i></i><span class="t">Ollie</span><span class="l">Quer</span><span class="r">Quer</span><span class="b">Knie</span></div></div>',
       '</div>',
     ].join("");
@@ -1871,10 +1871,6 @@ export class WakeboardRide {
     hud.querySelector('[data-act="far"]')?.addEventListener("click", () => this.zoomCamera(1.22));
     hud.querySelector('[data-act="camreset"]')?.addEventListener("click", () => this.resetCamera());
     this.rideCam.attach();
-    hud.querySelector('[data-act="ollie"]')?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.ollie(0.7, false);
-    });
     hud.querySelector('[data-act="grab"]')?.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       this.triggerTrick("grab");

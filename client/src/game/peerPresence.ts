@@ -1,4 +1,3 @@
-import { cleanName } from "../../../shared/src/protocol.ts";
 import type { PublicPlayer } from "../../../shared/src/types.ts";
 
 /** Individual signs of life are needed: everybody's own heartbeat rebroadcasts the whole player list. */
@@ -9,17 +8,15 @@ export interface LocalPresence {
   playerId: string;
   clientId: string;
   name: string;
+  /** Previous ids of this tab, e.g. before a reconnect. Never names. */
+  prevIds?: readonly string[];
 }
 
-function normalized(name: string | undefined): string {
-  return typeof name === "string" && name.trim() ? cleanName(name).toLocaleLowerCase("de-DE") : "";
-}
-
-/** Sessions are per tab, profiles and their names survive reopening the game. */
+/** Same person only by id (player / client / earlier id in this tab). Same name is a different seat. */
 export function isOwnPresence(player: { id: string; name?: string }, self: LocalPresence): boolean {
-  if (player.id && (player.id === self.playerId || player.id === self.clientId)) return true;
-  const own = normalized(self.name);
-  return own !== "" && normalized(player.name) === own;
+  if (!player.id) return false;
+  if (player.id === self.playerId || player.id === self.clientId) return true;
+  return (self.prevIds ?? []).includes(player.id);
 }
 
 function signature(player: PublicPlayer): string {

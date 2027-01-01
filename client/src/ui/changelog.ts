@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.55",
+    at: "01. Jan 2027, 12:30 Uhr",
+    title: "Koop-Namen, Wake-HUD, Zeitlupe",
+    items: [
+      "Koop: Mitspieler mit gleichem Namen bleiben sichtbar, Geister nur per ID.",
+      "Wakeboard: kein Extra-Ollie-Knopf am Handy, Ollie nur über den rechten Stick.",
+      "Zeitlupe sitzt nicht mehr unter dem Ereignis-Chip oder der Musik-Leiste.",
+      "Pier-Leiste am Handy über dem Sprung-Knopf, ohne Tastenkürzel.",
+    ],
+  },
+  {
     version: "0.303.54",
     at: "01. Jan 2027, 12:01 Uhr",
     title: "Wassersport: Spins zählen",
