@@ -36,6 +36,7 @@ export interface JoinPayload {
   name: string;
   level?: number;
   clientId?: string;
+  profileId?: string;
 }
 
 export type LevelOutcome = "playing" | "won" | "lost";
@@ -161,6 +162,13 @@ export function cleanClientId(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const id = value.trim().slice(0, 64);
   return /^[a-zA-Z0-9_-]{8,64}$/.test(id) ? id : null;
+}
+
+/** Local profile id (`p-…`), never a display name. */
+export function cleanProfileId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = value.trim().slice(0, 24);
+  return /^p-[a-zA-Z0-9]{4,22}$/.test(id) ? id : null;
 }
 
 export function cleanName(value: unknown): string {

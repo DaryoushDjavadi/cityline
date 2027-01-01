@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.51",
+    at: "01. Jan 2027, 11:50 Uhr",
+    title: "Koop: gleicher Name",
+    items: [
+      "Zwei Spieler mit gleichem Namen bleiben in der Stadt und in anderen Städten sitzen.",
+      "Nur dieselbe Client- oder Profil-ID ersetzt den alten Platz, nie der Anzeigename.",
+    ],
+  },
+  {
     version: "0.303.50",
     at: "01. Jan 2027, 11:44 Uhr",
     title: "Tests, Skater, Schau-Städte",
