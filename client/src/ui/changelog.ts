@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.72",
+    at: "01. Jan 2027, 22:45 Uhr",
+    title: "Größere Inseln, feinere Berge",
+    items: [
+      "Neue Inseln sind deutlich größer, mit schöneren Bergen, Tälern, Flüssen und Seen, auch auf dem Archipel.",
+      "Jeder Regler beim Erstellen einer Insel verändert jetzt sichtbar die Landschaft, auch „Hügel“.",
+      "Neue Pinsel unter „Gelände“: Spitze, Grat, Terrasse und Glätten, dazu die Größe „Riesig“.",
+      "Der kleine Pinsel macht steile Berge nicht mehr flach.",
+      "Surfwellen richten sich nach der Küste: Schüttest du Land auf, brechen sie weiter draußen und laufen nicht mehr über Land und Straßen.",
+      "Schöner gebaut: Hochsitz, Metzgerei, Jagdhund, Angelladen und alle Lifte mit ihren Stationen.",
+      "Die fertigen Städte stehen nicht mehr im Hauptmenü. Schon begonnene bleiben gespeichert.",
+      "Bestehende Städte und ihre Berge bleiben, wie sie sind.",
+    ],
+  },
+  {
     version: "0.303.71",
     at: "01. Jan 2027, 22:15 Uhr",
     title: "Zäune, Mauern und Tore",

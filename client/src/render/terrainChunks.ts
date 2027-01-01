@@ -105,6 +105,10 @@ const BRUSH_COLORS: Record<TerrainBrushMode, number> = {
   flatten: 0xf4e8c4,
   waterpit: 0x3ea8dc,
   paint: 0x52b866,
+  peak: 0xffffff,
+  ridge: 0xc9b6ff,
+  terrace: 0xf0a04b,
+  smooth: 0x9be0c8,
 };
 
 /**

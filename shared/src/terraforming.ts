@@ -14,16 +14,22 @@ export const TERRAIN_WATER_LEVEL = -0.14;
 /** Min/max height delta relative to base terrain. */
 export const TERRAIN_DELTA_MIN = -3.4;
 export const TERRAIN_DELTA_MAX = 160.0;
+/** Smoothing and terraces may also cut deep into a mountain that was there from the start. */
+export const TERRAIN_DELTA_DEEPEST = -230;
 /** Min/max absolute world terrain height. */
 export const TERRAIN_HEIGHT_MIN = -1.25;
 export const TERRAIN_HEIGHT_MAX = 240.0;
 /** Widest brush in tiles. Brushes wider than MOUNTAIN_BRUSH pile up a whole mountain with ridges. */
-export const TERRAIN_BRUSH_MAX = 14;
+export const TERRAIN_BRUSH_MAX = 18;
 const MOUNTAIN_BRUSH = 6;
 /** Angle-of-repose max height difference between adjacent sub-vertices (5 world units apart). */
 const MAX_SLOPE_STEP = 1.35;
 /** The same for mountains: steep flanks up to about 50 degrees. */
 const MOUNTAIN_SLOPE_STEP = 6;
+/** Height of one step of the terrace brush. */
+const TERRACE_STEP = 6;
+/** Brushes that shape mountains: steep flanks allowed in every size, the ground keeps its natural look. */
+const SHAPERS: ReadonlySet<TerrainBrushMode> = new Set<TerrainBrushMode>(["peak", "ridge", "terrace", "smooth"]);
 
 export interface TerrainBrushOp {
   /** Tile-space float X in [0..width] */
@@ -35,7 +41,7 @@ export interface TerrainBrushOp {
   mode: TerrainBrushMode;
   /** Optional strength multiplier (default 1.0) */
   strength?: number;
-  /** Target height for "flatten" mode */
+  /** Target height for "flatten" mode, height where the stroke began for "ridge" */
   targetY?: number;
   /** Painted material for "paint" mode (1=Gras, 2=Erde, 3=Sand, 4=Fels) */
   material?: TerrainMaterialId;
@@ -90,7 +96,7 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
   if (raw.h && typeof raw.h === "object") {
     for (const [k, v] of Object.entries(raw.h)) {
       if (typeof v === "number" && Number.isFinite(v) && v !== 0) {
-        h[k] = Math.max(-200, Math.min(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP, Math.round(v)));
+        h[k] = Math.max(TERRAIN_DELTA_DEEPEST / TERRAIN_DELTA_STEP, Math.min(TERRAIN_DELTA_MAX / TERRAIN_DELTA_STEP, Math.round(v)));
         hasAny = true;
       }
     }
@@ -98,7 +104,7 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
   let m: Record<string, TerrainMaterialId> | undefined;
   if (raw.m && typeof raw.m === "object") {
     for (const [k, v] of Object.entries(raw.m)) {
-      if (v === 1 || v === 2 || v === 3 || v === 4) {
+      if (v === 1 || v === 2 || v === 3 || v === 4 || v === 5) {
         if (!m) m = {};
         m[k] = v;
         hasAny = true;
@@ -259,6 +265,7 @@ export function resolveSubVertexMaterial(
   if (painted === 1 || painted === 2 || painted === 3 || painted === 4) {
     return { mat: painted, weight: 1 };
   }
+  if (painted === 5) return { mat: 0, weight: 0 };
   // Dug below original surface -> reveal layered soil: Gras -> Erde -> Sand -> Fels
   if (delta < -0.10) {
     const depth = -delta;
@@ -327,7 +334,9 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
   const radius = Math.max(0.45, Math.min(TERRAIN_BRUSH_MAX, op.radius));
   const strength = Math.max(0.1, Math.min(3.0, op.strength ?? 1.0));
   const mountain = radius > MOUNTAIN_BRUSH;
-  const steepest = mountain ? MOUNTAIN_SLOPE_STEP : MAX_SLOPE_STEP;
+  const shaper = SHAPERS.has(op.mode);
+  const steepest = mountain || shaper ? MOUNTAIN_SLOPE_STEP : MAX_SLOPE_STEP;
+  const deepest = shaper ? TERRAIN_DELTA_DEEPEST : TERRAIN_DELTA_MIN;
   const sCols = subGridCols(city);
   const sRows = subGridRows(city);
   const cx = op.tx * TERRAIN_SUB_DIV;
@@ -351,6 +360,22 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
     const csx = Math.max(0, Math.min(sCols - 1, Math.round(cx)));
     const csy = Math.max(0, Math.min(sRows - 1, Math.round(cz)));
     flattenTarget = groundSubVertexHeight(city, csx, csy);
+  }
+
+  // The ground before the stroke: smoothing reads it, and slopes that were already steep may stay steep
+  const pad = 4;
+  const wasX = Math.max(0, minSx - pad);
+  const wasY = Math.max(0, minSy - pad);
+  const wasWide = Math.min(sCols - 1, maxSx + pad) - wasX + 1;
+  const wasHigh = Math.min(sRows - 1, maxSy + pad) - wasY + 1;
+  const before = new Float32Array(op.mode === "paint" ? 0 : wasWide * wasHigh);
+  for (let i = 0; i < before.length; i += 1) before[i] = groundSubVertexHeight(city, wasX + (i % wasWide), wasY + Math.floor(i / wasWide));
+  const was = (sx: number, sy: number): number => before[(sy - wasY) * wasWide + sx - wasX]!;
+  const lift = (0.45 + Math.min(radius, 11) * 0.2) * strength;
+  let crest = 0;
+  if (op.mode === "ridge") {
+    const here = was(Math.max(1, Math.min(sCols - 2, Math.round(cx))), Math.max(1, Math.min(sRows - 2, Math.round(cz))));
+    crest = Math.max(here, op.targetY ?? here) + lift;
   }
 
   for (let sy = minSy; sy <= maxSy; sy += 1) {
@@ -404,14 +429,37 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
         const goal = flattenTarget ?? oldH;
         const blend = Math.min(1, 0.55 * strength * falloff * allow);
         nextH = oldH + (goal - oldH) * blend;
+      } else if (op.mode === "peak") {
+        // A sharp tip in the middle, flanks with ribs that stay in place from stroke to stroke
+        const rib = 1 - Math.abs(fbm(sx, sy, 4177, 0.11) * 2 - 1);
+        nextH = oldH + lift * Math.pow(1 - t, 1.6) * (t < 0.12 ? 1.2 : 0.6 + rib * 0.6) * allow;
+      } else if (op.mode === "ridge") {
+        // An edge that keeps the height where the stroke began, falling off to both sides
+        const fill = Math.min(lift * 2.5, crest - dist * 4 - oldH);
+        nextH = oldH + Math.max(lift * Math.pow(1 - t, 1.3), fill) * allow;
+      } else if (op.mode === "terrace") {
+        const band = Math.floor(oldH / TERRACE_STEP);
+        const part = oldH / TERRACE_STEP - band;
+        const edge = Math.max(0, Math.min(1, (part - 0.5) / 0.25));
+        const goal = Math.max(Math.min(oldH, 0.4), (band + edge * edge * (3 - 2 * edge)) * TERRACE_STEP);
+        nextH = oldH + (goal - oldH) * Math.min(1, 0.6 * strength * Math.sqrt(falloff) * allow);
+      } else if (op.mode === "smooth") {
+        let sum = 0;
+        for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) sum += was(sx + dx, sy + dy);
+        const goal = Math.max(Math.min(oldH, 0.4), sum / 9);
+        nextH = oldH + (goal - oldH) * Math.min(1, 1.2 * strength * Math.sqrt(falloff) * allow);
       }
 
       nextH = Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, nextH));
-      const newDelta = Math.max(TERRAIN_DELTA_MIN, Math.min(TERRAIN_DELTA_MAX, nextH - baseH));
+      const newDelta = Math.max(Math.min(deepest, oldDelta), Math.min(TERRAIN_DELTA_MAX, nextH - baseH));
       const newQ = Math.round(newDelta / TERRAIN_DELTA_STEP);
       if (newQ !== oldQ) {
         if (newQ === 0) delete deltas.h[key];
         else deltas.h[key] = newQ;
+        if (shaper) {
+          deltas.m ??= {};
+          deltas.m[key] ??= 5;
+        }
         movedVolume += Math.abs(newQ - oldQ) * TERRAIN_DELTA_STEP;
         changed = true;
         addTouchedChunks(city, sx, sy, touchedChunks);
@@ -449,9 +497,11 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
             if (protB >= 1) continue;
             const hB = groundSubVertexHeight(city, nx, ny);
             const diff = hA - hB;
-            if (Math.abs(diff) <= steepest) continue;
+            // Only what this stroke made steeper slides down: a small brush no longer wears away the mountain around it
+            const most = Math.max(steepest, Math.abs(was(sx, sy) - was(nx, ny)));
+            if (Math.abs(diff) <= most) continue;
 
-            const excess = (Math.abs(diff) - steepest) * 0.38;
+            const excess = (Math.abs(diff) - most) * 0.38;
             const sign = diff > 0 ? 1 : -1;
             const keyA = String(subVertexIndex(city, sx, sy));
             const keyB = String(subVertexIndex(city, nx, ny));
@@ -460,8 +510,8 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
 
             const nHA = Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, hA - sign * excess * (1 - protA)));
             const nHB = Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, hB + sign * excess * (1 - protB)));
-            const qA = Math.round(Math.max(TERRAIN_DELTA_MIN, Math.min(TERRAIN_DELTA_MAX, nHA - baseA)) / TERRAIN_DELTA_STEP);
-            const qB = Math.round(Math.max(TERRAIN_DELTA_MIN, Math.min(TERRAIN_DELTA_MAX, nHB - baseB)) / TERRAIN_DELTA_STEP);
+            const qA = Math.round(Math.max(Math.min(deepest, hA - baseA), Math.min(TERRAIN_DELTA_MAX, nHA - baseA)) / TERRAIN_DELTA_STEP);
+            const qB = Math.round(Math.max(Math.min(deepest, hB - baseB), Math.min(TERRAIN_DELTA_MAX, nHB - baseB)) / TERRAIN_DELTA_STEP);
 
             if (qA !== (deltas.h[keyA] ?? 0)) {
               if (qA === 0) delete deltas.h[keyA];

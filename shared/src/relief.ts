@@ -3,15 +3,17 @@
  * the valley floors. So there is always flat ground for towns, even between high Alps.
  *
  * Heights are not stored in a city but computed from `city.gen`. Islands made before 0.218 have no `v` and keep the old
- * generator in terrain.ts forever: their ground must never move.
+ * generator in terrain.ts forever: their ground must never move. The same goes for `v` 2 (this file) since new islands
+ * come from relief3.ts (`v` 3): nothing in makePlan may change any more.
  */
+import { makePlan3 } from "./relief3.ts";
 import { fbm, mulberry } from "./noise.ts";
 import type { MapGen } from "./types.ts";
 
-interface Valley { pts: Array<[number, number]>; floor: number }
-interface Isle { x: number; y: number; r: number; top: number }
-interface Peak { x: number; y: number; r: number; top: number; ribs: number; turn: number }
-interface Cone { x: number; y: number; r: number; top: number; crater: number }
+export interface Valley { pts: Array<[number, number]>; floor: number }
+export interface Isle { x: number; y: number; r: number; top: number }
+export interface Peak { x: number; y: number; r: number; top: number; ribs: number; turn: number }
+export interface Cone { x: number; y: number; r: number; top: number; crater: number }
 
 export interface ReliefPlan {
   width: number;
@@ -26,30 +28,30 @@ export interface ReliefPlan {
   top: number;
 }
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smooth = (t: number): number => {
+export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const smooth = (t: number): number => {
   const c = clamp01(t);
   return c * c * (3 - 2 * c);
 };
-const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+export const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 
-/** True for islands of the new generator. */
+/** True for islands with valleys (relief.ts and relief3.ts). */
 export function hasRelief(gen: MapGen | undefined): boolean {
-  return gen?.v === 2;
+  return gen?.v === 2 || gen?.v === 3;
 }
 
 /** Everything the ground depends on, as one text: caches compare it. */
 export function genKey(gen: MapGen | undefined): string {
   if (!gen) return "-";
   const old = `${gen.seed >>> 0}:${gen.biome}`;
-  return gen.v === 2 ? `${old}:2:${gen.water}:${gen.lakes}:${gen.rivers}:${gen.mountains ?? 0}:${gen.relief ?? 0}:${gen.hills ?? 0}` : old;
+  return hasRelief(gen) ? `${old}:${gen.v}:${gen.water}:${gen.lakes}:${gen.rivers}:${gen.mountains ?? 0}:${gen.relief ?? 0}:${gen.hills ?? 0}` : old;
 }
 
 /** End of the "Höhe" slider. Up to 100 an island looks as it always did; beyond that mountains grow taller and wider. */
 export const RELIEF_MAX = 200;
 
 /** 0 up to relief 100, then rising to 1 at the end of the slider. */
-const beyond = (relief: number): number => clamp01(relief / 100 - 1);
+export const beyond = (relief: number): number => clamp01(relief / 100 - 1);
 
 /** Height of the summit the "Berghöhe" slider stands for. */
 export function summitHeight(relief: number): number {
@@ -74,7 +76,7 @@ export function reliefPlan(gen: MapGen, width: number, height: number): ReliefPl
   const key = `${genKey(gen)}:${width}x${height}`;
   let entry = plans.find((p) => p.key === key);
   if (!entry) {
-    entry = { key, plan: makePlan(gen, width, height) };
+    entry = { key, plan: gen.v === 3 ? makePlan3(gen, width, height) : makePlan(gen, width, height) };
     plans.unshift(entry);
     plans.length = Math.min(plans.length, 6);
   }
@@ -85,7 +87,7 @@ export function reliefPlan(gen: MapGen, width: number, height: number): ReliefPl
   return entry.plan;
 }
 
-function makeValleys(size: number, cx: number, cy: number, floor: number, r: () => number): Valley[] {
+export function makeValleys(size: number, cx: number, cy: number, floor: number, r: () => number): Valley[] {
   const axis = r() * Math.PI * 2;
   const ux = Math.cos(axis);
   const uy = Math.sin(axis);
@@ -117,7 +119,7 @@ function makeValleys(size: number, cx: number, cy: number, floor: number, r: () 
 }
 
 /** Cells outside the flat valley floor (0 = on the floor), nearest valley first. */
-function besideValley(valleys: Valley[], x: number, y: number): number {
+export function besideValley(valleys: Valley[], x: number, y: number): number {
   let best = 1e9;
   for (const valley of valleys) {
     const { pts } = valley;
@@ -330,7 +332,7 @@ export function rockiness(x: number, y: number, seed: number): number {
   return smooth((fbm(x, y, seed + 733, 0.07) - 0.5) / 0.14);
 }
 
-function crags(h: number, x: number, y: number, seed: number, strength: number, size: number): number {
+export function crags(h: number, x: number, y: number, seed: number, strength: number, size: number): number {
   if (h < 5) return h;
   const rocky = rockiness(x, y, seed) * strength * smooth((h - 5) / 8);
   if (rocky <= 0) return h;
@@ -446,6 +448,8 @@ export function townSpot(gen: MapGen, width: number, height: number): { x: numbe
   for (let y = reach + 2; y < height - reach - 2; y += 2) {
     for (let x = reach + 2; x < width - reach - 2; x += 2) {
       if (plan.coast[y * width + x]! < 5) continue;
+      // The spot itself is dry and flat too (older islands keep the spot they always had)
+      if (gen.v === 3 && (plan.wet[y * width + x] !== 0 || plan.field[y * width + x]! >= 4)) continue;
       let good = 0;
       for (let dy = -reach; dy <= reach; dy += 2) {
         for (let dx = -reach; dx <= reach; dx += 2) {

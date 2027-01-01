@@ -1,4 +1,4 @@
-import { buildMeta, createCity, createShowTown, packCells, stepSimulation, writeCity, type SimMeta } from "../../../shared/src/index.ts";
+import { buildMeta, createCity, packCells, stepSimulation, writeCity, type SimMeta } from "../../../shared/src/index.ts";
 
 const city = createCity();
 let generation = 1;
@@ -20,18 +20,7 @@ let credit = 0;
 
 let stormRepairAck = 0;
 
-scope.onmessage = (event: MessageEvent<ResetMessage | { t: "speed"; speed: number } | { t: "town"; id: string } | { t: "stormRepair"; seq: number; cost: number }>) => {
-  if (event.data?.t === "town") {
-    // Building a whole example city takes seconds on a phone; here it does not stop the picture.
-    let town = null;
-    try {
-      town = createShowTown(event.data.id);
-    } catch (error) {
-      console.error("Fertige Stadt konnte nicht gebaut werden", error);
-    }
-    scope.postMessage({ t: "town", id: event.data.id, town });
-    return;
-  }
+scope.onmessage = (event: MessageEvent<ResetMessage | { t: "speed"; speed: number } | { t: "stormRepair"; seq: number; cost: number }>) => {
   if (event.data?.t === "speed") {
     speed = Math.max(0, Math.min(2, Number(event.data.speed) || 0));
     if (speed === 0) credit = 0;

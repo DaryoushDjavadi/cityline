@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, SUMMIT_RESTAURANT, RESTAURANT_LANDING, RESTAURANT_RAMP_HALF, summitRestaurantOf, type SummitRestaurant, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
+import { framedWindow, lantern, shingleRoof, skiRack } from "./houseBits.ts";
 import { STYLE } from "./modelStyle.ts";
 
 /** Rope to the left and right of the line. */
@@ -19,11 +20,12 @@ const STEEL = 0x8b818a;
 const ROPE = 0x3c313b;
 const SNOW = 0xf6f4f2;
 const ORANGE = 0xf08a2c;
+const GLASS_BLUE = 0x8ec8ea;
+const DARK_WOOD = 0x6d4128;
 
 const cyl = (x: number, y: number, z: number, r: number, h: number, color: number, rot?: Partial<Pick<Part, "rx" | "ry" | "rz">>, top = r): Part => ({
   shape: "cyl", x, y, z, sx: top, sy: h, sz: r, color, ...rot,
 });
-const gable = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number): Part => ({ shape: "gable", x, y, z, sx, sy, sz, color });
 const post = (x: number, z: number, y0: number, y1: number, w: number, color: number): Part => box(x, (y0 + y1) / 2, z, w, y1 - y0, w, color);
 
 /** Which colour of each model takes the paint of the player. */
@@ -39,45 +41,78 @@ function painted(parts: Part[], model: number, paint: number | null): Part[] {
   return paint === null ? parts : parts.map((part) => (PAINTED[model]!.includes(part.color) ? { ...part, color: paint } : part));
 }
 
-/** Open pass-through mid station (no return wheel blocking chairs): Modellbau timber/steel/glass shelter per lift model. */
+/** Snow lying on both sides of a ridge along x, in soft uneven patches. */
+function roofSnow(x: number, z: number, width: number, peak: number, angle: number, deep: number): Part[] {
+  const parts: Part[] = [box(x, peak + 0.3, z, width, 0.16, 0.6, SNOW)];
+  for (const side of [-1, 1]) for (let i = 0; i < 4; i += 1) {
+    const long = deep * [1, 0.72, 0.9, 0.6][(i + (side > 0 ? 1 : 0)) % 4]!;
+    const run = (long / 2) * Math.cos(angle);
+    parts.push(box(x + (i - 1.5) * (width / 4), peak + 0.28 - run * Math.tan(angle), z + side * run, width / 4 + 0.02, 0.13, long, SNOW, { rx: side * angle }));
+  }
+  return parts;
+}
+
+/** Faceted shell over the rope, open below: flat crown with sloping flanks, the modern counterpart of a gable roof. */
+function shell(half: number, y: number, z: number, long: number, color: number, flank: number, rib: number): Part[] {
+  const crown = half * 0.55;
+  const slope = half - crown;
+  const parts: Part[] = [box(0, y + 0.5, z, crown * 2 + 0.1, 0.18, long, color), box(0, y + 0.62, z, crown * 2 - 0.3, 0.12, long - 0.5, SNOW)];
+  for (const s of [-1, 1]) parts.push(box(s * (crown + slope / 2), y + 0.24, z, Math.hypot(slope, 0.5) + 0.06, 0.16, long, flank, { rz: -s * Math.atan2(0.5, slope) }), box(s * half, y - 0.1, z, 0.14, 0.3, long, color));
+  for (let i = 0; i < 4; i += 1) {
+    const at = z + (i - 1.5) * ((long - 0.3) / 3);
+    for (const s of [-1, 1]) parts.push(box(s * (crown + slope / 2), y + 0.31, at, Math.hypot(slope, 0.5), 0.14, 0.12, rib, { rz: -s * Math.atan2(0.5, slope) }));
+  }
+  return parts;
+}
+
+/** Board with the runs of the mountain: blue, red and black lines on a snowy slope. Faces +x (`side` 1) or -x. */
+function pisteMap(x: number, z: number, side: 1 | -1): Part[] {
+  return [
+    post(x, z - 0.72, 0.2, 2.2, 0.12, DARK_WOOD), post(x, z + 0.72, 0.2, 2.2, 0.12, DARK_WOOD),
+    box(x, 1.6, z, 0.1, 1.05, 1.56, STYLE.wood), box(x + side * 0.05, 1.6, z, 0.04, 0.86, 1.36, GLASS_BLUE), box(x + side * 0.07, 1.42, z, 0.03, 0.48, 1.3, SNOW),
+    box(x + side * 0.09, 1.5, z - 0.3, 0.02, 0.5, 0.07, STYLE.teal, { rx: 0.5 }), box(x + side * 0.09, 1.5, z + 0.05, 0.02, 0.56, 0.07, STYLE.brick, { rx: -0.4 }), box(x + side * 0.09, 1.5, z + 0.38, 0.02, 0.46, 0.07, PLUM, { rx: 0.3 }),
+    box(x, 2.24, z, 0.34, 0.1, 1.8, STYLE.brick),
+  ];
+}
+
+/** Bench along z against a wall. */
+const bench = (x: number, z: number, long: number): Part[] => [box(x, 0.66, z, 0.46, 0.1, long, STYLE.wood), box(x, 0.44, z - long / 2 + 0.2, 0.36, 0.4, 0.1, DARK_WOOD), box(x, 0.44, z + long / 2 - 0.2, 0.36, 0.4, 0.1, DARK_WOOD)];
+
+/**
+ * Open pass-through mid station (no return wheel blocking chairs): shelter with wind wall, bench, piste map and ski rack.
+ * Between x -3 and 3 everything stays free up to the rope, big chairs and cabins pass there.
+ */
 export function midStationParts(model: number): Part[] {
   const parts: Part[] = [
-    box(0, -1.4, 0, 7.2, 3.0, 6.4, STYLE.stone),
-    box(0, 0.16, 0, 7.4, 0.18, 6.6, STYLE.wood),
-    box(0, STATION_ROPE + 0.32, -1.6, ROPE_SIDE * 2 + 1.8, 0.24, 0.28, STEEL),
-    box(0, STATION_ROPE + 0.32, 1.6, ROPE_SIDE * 2 + 1.8, 0.24, 0.28, STEEL),
+    box(0, -1.4, 0, 7.6, 3.0, 6.8, STYLE.stone), box(0, 0.06, 0, 7.8, 0.14, 7.0, 0xe4d8c4),
+    box(0, STATION_ROPE + 0.42, -1.6, ROPE_SIDE * 2 + 1.8, 0.24, 0.28, STEEL), box(0, STATION_ROPE + 0.42, 1.6, ROPE_SIDE * 2 + 1.8, 0.24, 0.28, STEEL),
   ];
+  for (let i = 0; i < 7; i += 1) parts.push(box(0, 0.17, -2.94 + i * 0.98, 7.3, 0.12, 0.92, i % 2 ? 0xb07a4c : 0xa56f43));
   for (const side of [-1, 1]) {
     const sx = side * ROPE_SIDE;
-    parts.push(
-      box(sx, STATION_ROPE + 0.08, 0, 0.18, 0.22, 3.6, STEEL),
-      cyl(sx, STATION_ROPE - 0.04, -1.2, 0.26, 0.12, PLUM),
-      cyl(sx, STATION_ROPE - 0.04, 1.2, 0.26, 0.12, PLUM),
-    );
+    parts.push(box(sx, STATION_ROPE + 0.18, 0, 0.18, 0.22, 4.2, STEEL));
+    for (let i = 0; i < 5; i += 1) parts.push(cyl(sx, STATION_ROPE + 0.02, (i - 2) * 0.9, 0.2, 0.14, model === 1 ? STYLE.yellow : PLUM, { rz: Math.PI / 2 }));
+    // Yellow edge: step back, chairs pass here
+    parts.push(box(side * 2.95, 0.25, 0, 0.14, 0.05, 6.4, STYLE.yellow));
   }
+  const walls = model === 0 ? STYLE.wood : STYLE.cream;
+  const posts = model === 0 ? DARK_WOOD : model === 1 ? PLUM : STYLE.cream;
+  const top = 5.15;
+  for (const x of [-3.35, 3.35]) for (const z of [-2.5, 2.5]) parts.push(post(x, z, 0.2, top, 0.32, posts), box(x, 0.4, z, 0.52, 0.5, 0.52, STYLE.stone));
+  for (const x of [-3.35, 3.35]) parts.push(box(x, top - 0.1, 0, 0.3, 0.26, 5.9, posts));
+  for (const z of [-2.5, 2.5]) parts.push(box(0, top - 0.06, z, 6.9, 0.24, 0.26, posts));
+  // Wind wall with windows on one side, railing on the other
+  parts.push(box(-3.38, 0.9, 0, 0.16, 1.3, 4.7, walls), box(-3.38, 3.15, 0, 0.16, 0.5, 4.7, walls), box(-3.38, 2.2, 0, 0.06, 1.5, 4.7, GLASS_BLUE));
+  for (const z of [-2.2, -0.75, 0.75, 2.2]) parts.push(box(-3.38, 2.2, z, 0.2, 1.5, 0.12, STYLE.white));
+  parts.push(box(-3.38, 1.52, 0, 0.3, 0.1, 4.8, STYLE.white), ...bench(-3.1, -0.9, 2.2));
+  parts.push(box(3.38, 1.2, 0, 0.12, 0.12, 4.8, posts), box(3.38, 0.75, 0, 0.1, 0.1, 4.8, posts), ...pisteMap(3.62, 1.3, 1), ...skiRack(3.62, -1.2, 3), ...lantern(-3.35, 4.2, 2.8), ...lantern(3.35, 4.2, 2.8));
   if (model === 0) {
-    const wood = STYLE.wood;
-    const dark = 0x6d4128;
-    for (const x of [-3.1, 3.1]) for (const z of [-2.4, 2.4]) parts.push(box(x, 2.0, z, 0.32, 4.0, 0.32, dark));
-    parts.push(
-      box(-1.8, 4.35, 0, 3.9, 0.18, 5.6, STYLE.brick, { rz: 0.22 }),
-      box(1.8, 4.35, 0, 3.9, 0.18, 5.6, STYLE.brick, { rz: -0.22 }),
-      box(-3.1, 1.0, 0, 0.18, 1.5, 4.6, wood),
-    );
+    parts.push(...shingleRoof({ width: 7.9, half: 2.7, top, angle: 0.5, rows: 4, colors: [STYLE.tile], eave: 0.45, fill: STYLE.wood, fillWidth: 6.7, ridge: STYLE.brick }), ...roofSnow(0, 0, 7.2, top + 2.7 * Math.tan(0.5), 0.5, 1.5));
+    for (const x of [-3.35, 3.35]) for (const z of [-1, 1]) parts.push(box(x, top - 0.55, z * 2.05, 0.18, 0.18, 1.1, DARK_WOOD, { rx: z * 0.8 }));
   } else if (model === 1) {
-    for (const x of [-3.2, 3.2]) for (const z of [-2.3, 2.3]) parts.push(box(x, 2.1, z, 0.28, 4.2, 0.28, STEEL));
-    parts.push(
-      box(0, 4.35, 0, 7.6, 0.28, 5.6, PLUM),
-      box(0, 4.52, 0, 7.8, 0.16, 5.8, ORANGE),
-      box(-3.2, 1.1, 0, 0.18, 1.6, 4.4, STYLE.cream),
-    );
+    parts.push(...shell(3.9, top + 0.15, 0, 6.3, PLUM, ORANGE, STYLE.cream), box(0, top + 0.18, 3.1, 5.4, 0.34, 0.08, STYLE.cream), box(0, top + 0.18, -3.1, 5.4, 0.34, 0.08, STYLE.cream));
   } else {
-    for (const x of [-3.3, 3.3]) for (const z of [-2.5, 2.5]) parts.push(box(x, 2.2, z, 0.3, 4.4, 0.3, STEEL));
-    parts.push(
-      box(0, 4.55, 0, 7.8, 0.32, 6.0, STYLE.cream),
-      box(0, 4.74, 0, 8.0, 0.18, 6.2, STYLE.brick),
-      box(-3.3, 1.2, 0, 0.2, 1.8, 4.8, STYLE.glass),
-    );
+    parts.push(...shell(4.0, top + 0.15, 0, 6.6, STYLE.cream, STYLE.teal, STYLE.cream), box(0, top + 0.18, 3.25, 5.6, 0.36, 0.08, STYLE.brick), box(0, top + 0.18, -3.25, 5.6, 0.36, 0.08, STYLE.brick));
   }
   return parts;
 }
@@ -96,20 +131,26 @@ export function stationParts(model: number, summit: boolean, withoutRestaurant =
     for (let i = 0; i < 6; i += 1) parts.push(box(0, 0.34, -3.2 + i * 1.2, 7, 0.05, 1.05, i % 2 ? 0xb07a4c : 0xa56f43));
     for (const x of [-2.5, 2.5]) for (const z of [-2.2, 1.7]) parts.push(post(x, z, 0.3, 5.4, 0.36, dark));
     for (const z of [-2.2, 1.7]) parts.push(box(0, 5.3, z, 5.6, 0.34, 0.34, dark), box(0, STATION_ROPE + 0.35, z, 5, 0.2, 0.24, wood));
-    parts.push(gable(0, 5.45, -0.25, 6.4, 1.9, 5.6, STYLE.tile), gable(0, 5.6, -0.25, 5.6, 1.86, 4.7, SNOW));
+    parts.push(...shingleRoof({ z: -0.25, width: 7, half: 2.5, top: 5.56, angle: 0.56, rows: 5, colors: [STYLE.tile], eave: 0.6, fill: wood, fillWidth: 5.9, ridge: STYLE.brick }), ...roofSnow(0, -0.25, 6.3, 5.56 + 2.5 * Math.tan(0.56), 0.56, 1.5));
     parts.push(box(0, 1.6, -2.3, 4.6, 2.5, 0.2, wood));
     for (let i = 0; i < 5; i += 1) parts.push(box(-1.9 + i * 0.95, 1.6, -2.18, 0.08, 2.4, 0.06, dark));
+    for (const x of [-1.2, 1.2]) parts.push(...framedWindow("z", -1, -2.4, x, 1.9, 1.1, 1.0, { shutters: STYLE.teal, flowers: true }));
+    for (const x of [-2.5, 2.5]) for (const z of [-1, 1]) parts.push(box(x, 4.85, -0.25 + z * 1.45, 0.2, 0.2, 1.1, dark, { rx: z * 0.8 }));
+    for (const x of [-2.5, 2.5]) for (const z of [-2.2, 1.7]) parts.push(box(x, 0.5, z, 0.58, 0.5, 0.58, STYLE.stone));
+    parts.push(...skiRack(3.3, -1.3, 4), ...lantern(2.5, 3.9, 2.05), ...lantern(-2.5, 3.9, 2.05));
     if (!summit) parts.push(...ticketHut(wood, STYLE.tile));
+    else parts.push(...pisteMap(-3.3, 0.6, -1));
     parts.push(box(0, 4.95, 1.92, 3.4, 0.62, 0.12, STYLE.cream), box(0, 4.95, 1.99, summit ? 1.3 : 2.4, 0.2, 0.05, STYLE.brick));
   } else if (model === 1) {
     parts.push(box(0, 0.24, -0.2, 7.2, 0.2, 7.2, 0xdccfbe));
     for (const z of [-1.7, 1.5]) parts.push(post(0, z, 0.2, 5, 0.62, PLUM));
     parts.push(
-      box(0, 5.25, -0.1, 4.6, 0.5, 6.2, STYLE.cream), box(0, 5.62, -0.1, 4.1, 0.34, 5.7, STYLE.cream), box(0, 5.86, -0.1, 3.4, 0.2, 5, SNOW),
-      box(-2.33, 5.22, -0.1, 0.06, 0.2, 5.9, STYLE.teal), box(2.33, 5.22, -0.1, 0.06, 0.2, 5.9, STYLE.teal),
+      box(0, 5.25, -0.1, 4.6, 0.5, 6.2, STYLE.cream), ...shell(2.6, 5.5, -0.1, 6.0, STYLE.cream, ORANGE, STYLE.cream),
+      box(-2.33, 5.2, -0.1, 0.06, 0.2, 5.9, STYLE.teal), box(2.33, 5.2, -0.1, 0.06, 0.2, 5.9, STYLE.teal),
       box(0, 5.25, 3.02, 4.2, 0.24, 0.06, ORANGE), box(0, 5.25, -3.22, 4.2, 0.24, 0.06, ORANGE),
+      box(0, 4.86, -0.1, 0.9, 0.3, 5.4, PLUM),
     );
-    parts.push(box(2.75, 1.45, -2.1, 1.7, 2.3, 2, STYLE.cream), box(2.75, 1.75, -1.07, 1.35, 1.1, 0.06, STYLE.glass), box(1.88, 1.75, -2.1, 0.06, 1.1, 1.5, STYLE.glass), box(2.75, 2.68, -2.1, 2, 0.2, 2.3, PLUM));
+    parts.push(box(2.75, 1.45, -2.1, 1.7, 2.3, 2, STYLE.cream), box(2.75, 1.75, -1.07, 1.35, 1.1, 0.06, STYLE.glass), box(1.88, 1.75, -2.1, 0.06, 1.1, 1.5, STYLE.glass), box(2.75, 2.68, -2.1, 2, 0.2, 2.3, PLUM), box(2.75, 2.84, -2.1, 1.8, 0.14, 2.1, SNOW), box(2.75, 1.14, -1.02, 1.6, 0.1, 0.22, STYLE.white), box(2.75, 1.75, -1.02, 0.07, 1.1, 0.05, STYLE.white), box(2.75, 0.55, -2.1, 1.78, 0.5, 2.08, STYLE.teal), ...framedWindow("z", -1, -3.1, 2.75, 1.75, 0.9, 0.9), ...skiRack(-3.3, -1.8, 4), ...pisteMap(-3.3, 0.9, -1));
     if (!summit) parts.push(...gates());
   } else {
     parts.push(box(0, 0.24, -0.2, 7.4, 0.2, 7.4, 0xdccfbe));
@@ -117,10 +158,16 @@ export function stationParts(model: number, summit: boolean, withoutRestaurant =
     parts.push(
       box(0, 3.1, -3.4, 7, 5.6, 0.3, STYLE.cream), box(-3.4, 3.1, -1.6, 0.3, 5.6, 3.6, STYLE.cream), box(3.4, 3.1, -1.6, 0.3, 5.6, 3.6, STYLE.cream),
       post(-3.35, 2.6, 0.3, 5.9, 0.4, PLUM), post(3.35, 2.6, 0.3, 5.9, 0.4, PLUM),
-      box(0, 6.05, -0.3, 8, 0.4, 7.4, STYLE.teal), box(0, 6.35, -0.3, 7.5, 0.26, 6.9, SNOW), box(0, 5.55, 3.3, 7.6, 0.7, 0.2, STYLE.cream), box(0, 5.55, 3.42, 3.6, 0.3, 0.05, STYLE.brick),
+      box(0, 6.0, -0.3, 8, 0.3, 7.4, STYLE.cream), ...shell(4.05, 6.1, -0.3, 7.5, STYLE.teal, STYLE.teal, STYLE.cream), box(0, 5.55, 3.3, 7.6, 0.7, 0.2, STYLE.cream), box(0, 5.55, 3.42, 3.6, 0.3, 0.05, STYLE.brick),
     );
     for (const x of [-2.1, 0, 2.1]) parts.push(box(x, 3.3, -3.58, 1.5, 2.6, 0.08, STYLE.glass), box(x, 3.3, -3.64, 0.08, 2.6, 0.04, STYLE.white));
     for (const side of [-1, 1]) parts.push(box(side * 3.57, 3.3, -1.6, 0.08, 2.6, 2.4, STYLE.glass), box(side * 3.63, 3.3, -1.6, 0.04, 2.6, 0.08, STYLE.white));
+    // Timber slats below the windows, sills, flower boxes, lanterns
+    for (let i = 0; i < 12; i += 1) parts.push(box(-3.3 + i * 0.6, 1.1, -3.6, 0.44, 1.5, 0.1, i % 2 ? STYLE.wood : 0xb07a4c));
+    for (const side of [-1, 1]) for (let i = 0; i < 6; i += 1) parts.push(box(side * 3.6, 1.1, -3.1 + i * 0.6, 0.1, 1.5, 0.44, i % 2 ? STYLE.wood : 0xb07a4c));
+    for (const x of [-2.1, 0, 2.1]) parts.push(box(x, 1.94, -3.72, 1.8, 0.12, 0.34, STYLE.white), box(x, 3.3, -3.64, 1.5, 0.08, 0.04, STYLE.white));
+    for (const side of [-1, 1]) parts.push(box(side * 3.7, 1.94, -1.6, 0.34, 0.12, 2.7, STYLE.white), ...lantern(side * 3.35, 4.3, 2.95));
+    parts.push(...skiRack(3.5, 1.3, 4), ...pisteMap(-3.5, 1.2, -1));
     parts.push(box(0, STATION_ROPE + 0.7, 0.2, 0.7, 0.7, 6, PLUM));
   }
   if (summit) parts.push(post(-3.1, 2.9, 0.2, 7.6, 0.14, STYLE.white), box(-2.35, 7.1, 2.9, 1.4, 0.85, 0.06, STYLE.brick), box(-2.35, 6.8, 2.9, 1.4, 0.26, 0.08, STYLE.yellow));
@@ -129,8 +176,8 @@ export function stationParts(model: number, summit: boolean, withoutRestaurant =
 
 function ticketHut(wall: number, roof: number): Part[] {
   return [
-    box(-3.1, 1.45, 2.1, 1.7, 2.3, 1.8, wall), box(-3.1, 1.75, 3.03, 1.1, 0.9, 0.06, STYLE.glass), box(-3.1, 1.22, 3.12, 1.4, 0.1, 0.3, STYLE.cream),
-    gable(-3.1, 2.6, 2.1, 2.1, 0.8, 2.3, roof),
+    box(-3.1, 1.45, 2.1, 1.7, 2.3, 1.8, wall), ...framedWindow("z", 1, 3.0, -3.1, 1.75, 1.0, 0.85), ...framedWindow("x", -1, -3.95, 2.1, 1.75, 0.8, 0.8, { flowers: true }), box(-3.1, 1.16, 3.24, 1.5, 0.1, 0.4, STYLE.cream),
+    ...shingleRoof({ x: -3.1, z: 2.1, width: 2.3, half: 0.9, top: 2.6, angle: 0.6, rows: 3, colors: [roof], eave: 0.35, fill: wall, fillWidth: 1.66, ridge: STYLE.brick }), box(-3.1, 3.5, 2.1, 1.9, 0.14, 0.5, SNOW),
   ];
 }
 
@@ -148,9 +195,15 @@ function towerParts(model: number, height: number): Part[] {
   if (model === 0) {
     const lean = Math.atan2(1, height);
     for (const side of [-1, 1]) parts.push(box(side * 0.55, height / 2, 0, 0.34, height, 0.36, STYLE.wood, { rz: side * lean }));
-    parts.push(box(0, height * 0.45, 0, 1.25, 0.2, 0.24, 0x6d4128));
+    for (const at of [0.25, 0.5, 0.75]) parts.push(box(0, height * at, 0, 2 * (1.05 - at) + 0.3, 0.2, 0.26, 0x6d4128));
   } else if (model === 1) parts.push(cyl(0, height / 2, 0, 0.36, height, PLUM, undefined, 0.26));
   else parts.push(cyl(0, height / 2, 0, 0.55, height, STYLE.cream, undefined, 0.36), cyl(0, height - 0.5, 0, 0.4, 0.5, STYLE.brick));
+  // Concrete cap, ladder up one side and a maintenance step under the arm
+  parts.push(box(0, 0.36, 0, 1.15, 0.2, 1.15, 0xe4d8c4));
+  const ladder = model === 0 ? 0.3 : model === 1 ? 0.42 : 0.58;
+  for (const x of [-0.17, 0.17]) parts.push(box(x, height / 2 + 0.2, ladder, 0.05, height - 1.4, 0.05, STEEL));
+  for (let y = 1.1; y < height - 0.8; y += 0.8) parts.push(box(0, y, ladder, 0.36, 0.05, 0.05, STEEL));
+  parts.push(box(0, height - 0.72, 0, 1.3, 0.08, 1.3, STEEL), box(0, Math.min(3.2, height * 0.5), ladder + 0.06, 0.5, 0.5, 0.05, STYLE.yellow));
   const arm = model === 0 ? STYLE.wood : model === 1 ? PLUM : STYLE.cream;
   parts.push(box(0, height - 0.12, 0, ROPE_SIDE * 2 + 0.7, 0.28, 0.36, arm), box(0, height + 0.06, 0, ROPE_SIDE * 2 + 0.4, 0.1, 0.42, SNOW));
   const wheels = model === 0 ? 2 : 4;
@@ -704,7 +757,6 @@ export const DRAG_BAR_DROP = 3.55;
 export const TRAM_SIDE = 3.1;
 const TRAM_STATION_ROPE = 7.2;
 const CREAM_WALL = STYLE.cream;
-const DARK_WOOD = 0x6d4128;
 
 function dragStationParts(summit: boolean): Part[] {
   const parts: Part[] = [
@@ -718,8 +770,9 @@ function dragStationParts(summit: boolean): Part[] {
       box(0, DRAG_STATION_ROPE + 0.35, -0.1, 4.6, 0.3, 3.4, STYLE.wood),
       cyl(0, DRAG_STATION_ROPE - 0.05, -0.1, ROPE_SIDE + 0.1, 0.22, STYLE.brick),
       box(-3.9, 1.35, -1.6, 2.4, 2.3, 2.6, STYLE.wood),
-      gable(-3.9, 2.5, -1.6, 2.9, 0.9, 3.1, STYLE.tile),
-      box(-3.9, 1.55, -0.27, 1.0, 0.8, 0.06, STYLE.glass),
+      ...shingleRoof({ x: -3.9, z: -1.6, width: 3, half: 1.3, top: 2.5, angle: 0.58, rows: 3, colors: [STYLE.tile, 0xd9572a, 0xee7a3c], eave: 0.4, fill: STYLE.wood, fillWidth: 2.36, ridge: STYLE.brick }), box(-3.9, 3.62, -1.6, 2.6, 0.14, 0.5, SNOW),
+      ...framedWindow("z", 1, -0.3, -3.9, 1.6, 1.0, 0.8, { flowers: true }), ...framedWindow("z", -1, -2.9, -3.9, 1.6, 1.0, 0.8), ...framedWindow("x", -1, -5.1, -1.6, 1.6, 1.0, 0.8, { shutters: STYLE.teal }),
+      box(0, DRAG_STATION_ROPE + 0.58, -0.1, 5, 0.16, 3.8, STYLE.tile), box(0, DRAG_STATION_ROPE + 0.72, -0.1, 4.6, 0.14, 3.4, SNOW), cyl(0, DRAG_STATION_ROPE - 0.05, -0.1, 0.4, 0.5, PLUM), ...skiRack(-5.5, 0.6, 3),
       box(-2.67, 1.1, -1.6, 0.06, 1.7, 0.8, DARK_WOOD),
     );
     // Starting gate: a bar that swings up when the next rider is ready
@@ -730,7 +783,8 @@ function dragStationParts(summit: boolean): Part[] {
       post(0, -0.6, 0.2, DRAG_STATION_ROPE + 0.4, 0.5, DARK_WOOD),
       box(0, DRAG_STATION_ROPE + 0.3, -0.6, 4.4, 0.3, 0.5, STYLE.wood),
       cyl(0, DRAG_STATION_ROPE - 0.05, -0.6, ROPE_SIDE + 0.1, 0.22, STYLE.brick),
-      box(0, DRAG_STATION_ROPE + 0.75, -0.6, 4.8, 0.16, 1.2, STYLE.brick),
+      box(0, DRAG_STATION_ROPE + 0.75, -0.6, 4.8, 0.16, 1.2, STYLE.brick), box(0, DRAG_STATION_ROPE + 0.88, -0.6, 4.4, 0.14, 0.9, SNOW), cyl(0, DRAG_STATION_ROPE - 0.05, -0.6, 0.4, 0.5, PLUM),
+      box(-1.0, 3.9, -0.6, 2.2, 0.2, 0.24, DARK_WOOD, { rz: -0.75 }), box(1.0, 3.9, -0.6, 2.2, 0.2, 0.24, DARK_WOOD, { rz: 0.75 }), box(0, 0.5, -0.6, 1, 0.7, 1, STYLE.stone),
     );
   }
   return parts;
@@ -760,6 +814,18 @@ function dragCarrierParts(): Part[] {
   ];
 }
 
+/** Roof of the tramway hall, high enough for ropes and wheels below it, with a glass lantern band around. */
+function tramRoof(z: number): Part[] {
+  const parts: Part[] = shell(7.9, 9.15, z, 12.6, STYLE.brick, STYLE.brick, STYLE.cream);
+  for (const s of [-1, 1]) {
+    parts.push(box(s * 7.0, 7.95, z, 0.12, 1.9, 11.4, GLASS_BLUE));
+    for (let i = 0; i < 6; i += 1) parts.push(box(s * 7.0, 7.95, z + (i - 2.5) * 2.24, 0.26, 1.9, 0.2, STYLE.white));
+  }
+  parts.push(box(0, 7.95, z - 5.3, 14, 1.9, 0.12, GLASS_BLUE));
+  for (let i = 0; i < 7; i += 1) parts.push(box((i - 3) * 2.3, 7.95, z - 5.3, 0.2, 1.9, 0.26, STYLE.white));
+  return parts;
+}
+
 function tramStationParts(summit: boolean, withoutRestaurant = false): Part[] {
   const side = TRAM_SIDE;
   const parts: Part[] = [box(0, -2.2, -0.4, 15, 4.6, 13, STYLE.stone)];
@@ -769,11 +835,15 @@ function tramStationParts(summit: boolean, withoutRestaurant = false): Part[] {
       box(0, 0.2, -0.4, 14.6, 0.3, 12.6, 0xdccfbe),
       box(0, 3.4, -6.2, 14.4, 6.2, 0.5, CREAM_WALL),
       box(-7.0, 3.4, -1.2, 0.5, 6.2, 10.4, CREAM_WALL), box(7.0, 3.4, -1.2, 0.5, 6.2, 10.4, CREAM_WALL),
-      box(0, 6.8, -1.0, 15.4, 0.5, 12.2, STYLE.brick), box(0, 7.15, -1.0, 14.6, 0.22, 11.4, SNOW),
+      box(0, 6.8, -5.6, 15.4, 0.5, 2.6, STYLE.brick), ...[-1, 1].map((s) => box(s * 7.1, 6.8, 0.4, 1.2, 0.5, 9.4, STYLE.brick)), box(0, 9.0, -1.0, 15.0, 0.3, 12.0, CREAM_WALL), ...tramRoof(-1.0),
       box(0, 6.1, 4.9, 14.4, 0.9, 0.3, CREAM_WALL), box(0, 6.1, 5.08, 4.6, 0.36, 0.05, STYLE.brick),
     );
     for (const x of [-4.6, -2.3, 0, 2.3, 4.6]) parts.push(box(x, 3.6, -6.48, 1.6, 3.0, 0.08, STYLE.glass), box(x, 3.6, -6.54, 0.08, 3.0, 0.04, STYLE.white));
     for (const s of [-1, 1]) for (const z of [-3.6, -0.6]) parts.push(box(s * 7.28, 3.6, z, 0.08, 3.0, 2.2, STYLE.glass), box(s * 7.34, 3.6, z, 0.04, 3.0, 0.08, STYLE.white));
+    for (let i = 0; i < 20; i += 1) parts.push(box(-6.84 + i * 0.72, 1.15, -6.5, 0.54, 1.6, 0.1, i % 2 ? STYLE.wood : 0xb07a4c));
+    for (const s of [-1, 1]) for (let i = 0; i < 14; i += 1) parts.push(box(s * 7.3, 1.15, -5.9 + i * 0.72, 0.1, 1.6, 0.54, i % 2 ? STYLE.wood : 0xb07a4c));
+    for (const x of [-4.6, -2.3, 0, 2.3, 4.6]) parts.push(box(x, 2.05, -6.64, 1.9, 0.12, 0.36, STYLE.white));
+    for (const s of [-1, 1]) parts.push(box(s * 7.0, 3.4, 4.3, 0.7, 6.2, 0.7, STYLE.brick), ...lantern(s * 7.0, 3.6, 4.95), ...bench(s * 6.4, -1.5, 2.4));
     // Platform edges and the buffers where the cabins stop
     for (const s of [-1, 1]) parts.push(box(s * (side + 2.4), 0.45, 0.6, 1.6, 0.2, 7.4, STYLE.brick), box(s * side, 1.0, 3.9, 0.3, 1.4, 0.3, STYLE.yellow));
     for (const s of [-1, 1]) parts.push(cyl(s * side, TRAM_STATION_ROPE, -4.6, 1.6, 0.4, PLUM), box(s * side, TRAM_STATION_ROPE + 0.4, -1.0, 0.5, 0.5, 7.4, STEEL));
@@ -785,8 +855,13 @@ function tramStationParts(summit: boolean, withoutRestaurant = false): Part[] {
     box(0, 0.2, -0.4, 14.6, 0.3, 12.6, 0xdccfbe),
     box(-4.6, 3.6, -5.6, 5.2, 6.6, 0.5, CREAM_WALL),
     box(-7.0, 3.6, -1.0, 0.5, 6.6, 9.6, CREAM_WALL),
-    box(-4.6, 7.2, -1.0, 5.8, 0.5, 11.6, STYLE.teal),
+    box(-7.1, 7.1, -1.0, 0.9, 0.5, 11.6, STYLE.teal), box(-4.6, 7.1, -5.8, 5.8, 0.5, 1.6, STYLE.teal), box(-4.6, 9.0, -1.0, 6.2, 0.4, 11.8, STYLE.teal), box(-4.6, 9.28, -1.0, 5.7, 0.2, 11.2, SNOW),
+    box(-7.0, 8.0, -1.0, 0.12, 1.7, 9.6, GLASS_BLUE), box(-4.6, 8.0, -5.6, 5.0, 1.7, 0.12, GLASS_BLUE),
+    ...[-3.9, -1.0, 1.9].flatMap((z) => framedWindow("x", -1, -7.25, z, 4.0, 1.8, 2.2)), ...framedWindow("z", -1, -5.85, -4.6, 4.0, 2.6, 2.2),
+    post(-7.0, 3.9, 0.3, 9, 0.5, CREAM_WALL), ...lantern(-7.0, 4.2, 4.3), ...bench(-6.5, -1, 3),
   );
+  for (const z of [-5.6, -2.6, 0.5, 3.6]) parts.push(box(-7.0, 8.0, z, 0.26, 1.7, 0.2, STYLE.white));
+  for (let i = 0; i < 13; i += 1) parts.push(box(-7.3, 1.3, -5.4 + i * 0.72, 0.1, 1.9, 0.54, i % 2 ? STYLE.wood : 0xb07a4c));
   for (const s of [-1, 1]) parts.push(cyl(s * side, TRAM_STATION_ROPE, -4.4, 1.6, 0.4, PLUM), box(s * side, TRAM_STATION_ROPE + 0.4, -0.8, 0.5, 0.5, 7.2, STEEL));
   parts.push(box(0, TRAM_STATION_ROPE + 0.6, -4.4, side * 2 + 1.2, 0.5, 0.6, STEEL));
   if (!withoutRestaurant) parts.push(...tramRestaurantParts());

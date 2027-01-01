@@ -37,11 +37,7 @@ import {
   type SnowCannonMode,
   type FunparkTune,
   ROOM_MAX_PLAYERS,
-  SHOW_TOWNS,
   readyTown,
-  showTownCode,
-  biomePreset,
-  type ShowTown,
   MORE_RUNS,
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
@@ -84,6 +80,10 @@ export type ToolId =
   | "tf_flatten"
   | "tf_waterpit"
   | "tf_paint"
+  | "tf_peak"
+  | "tf_ridge"
+  | "tf_terrace"
+  | "tf_smooth"
   | "cottage"
   | "apartments"
   | "tower"
@@ -405,8 +405,6 @@ export interface HudControls {
   onNewSolo: () => void;
   onNewCoop: () => void;
   /** Opens an own copy of one of the finished example cities. */
-  onShowTown: (id: string) => void;
-  onResetTown: (id: string) => void;
   onContinue: () => void;
   onOpenSolo: (code: string) => void;
   onOpenCoop: (code: string) => void;
@@ -1232,8 +1230,6 @@ export function createHud(events: HudControls): Hud {
     document.querySelector("#lobby-join")?.classList.toggle("loading", busy && key === "join");
   };
   requiredButton("#solo-new").addEventListener("click", () => events.onNewCoop());
-  const townGrid = required("#town-grid");
-  townGrid.replaceChildren(...SHOW_TOWNS.map((town) => townCard(town, () => events.onShowTown(town.id), () => events.onResetTown(town.id))));
   document.querySelector("#lobby-join")?.addEventListener("submit", (event) => {
     event.preventDefault();
     if (joinCode) events.onJoinCode(joinCode.value);
@@ -2222,13 +2218,8 @@ export function createHud(events: HudControls): Hud {
       if (cityGrid.childElementCount > 0 && (lobbyPointerDown || performance.now() - lobbyTouchedAt < 700)) return;
       roomsStamp = stamp;
       const live = entries.filter((entry) => entry.players > 0);
-      // Ready-made towns have their own cards further down
+      // Ready-made towns are no longer offered; they stay saved and open with their room code
       const saved = entries.filter((entry) => entry.players === 0 && !readyTown(entry.code));
-      for (const town of SHOW_TOWNS) {
-        const reset = townGrid.querySelector<HTMLElement>(`[data-reset="${town.id}"]`);
-        const code = showTownCode(town);
-        if (reset) reset.hidden = !entries.some((entry) => entry.code === code && entry.players === 0);
-      }
       liveBlock.hidden = live.length === 0;
       liveHeading.textContent = live.length === 1 ? "Jetzt online" : `Jetzt online (${live.length})`;
       liveNote.textContent = live.some((entry) => entry.players < ROOM_MAX_PLAYERS)
@@ -3158,39 +3149,6 @@ function cityNewCard(onCreate: () => void): HTMLElement {
   card.innerHTML = "<b>+</b><span>Neue Stadt</span>";
   card.addEventListener("click", onCreate);
   return card;
-}
-
-function townCard(town: ShowTown, onOpen: () => void, onReset: () => void): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.className = "town-wrap";
-  const card = document.createElement("button");
-  card.type = "button";
-  card.className = "town-card";
-  card.dataset.town = town.id;
-  const image = document.createElement("img");
-  image.src = `${BASE_URL}staedte/${town.id}.webp`;
-  image.alt = "";
-  image.loading = "lazy";
-  image.width = 480;
-  image.height = 270;
-  const name = document.createElement("strong");
-  name.textContent = town.name;
-  const biome = document.createElement("em");
-  biome.textContent = biomePreset(town.biome).label;
-  const blurb = document.createElement("span");
-  blurb.textContent = town.blurb;
-  card.append(image, biome, name, blurb);
-  card.addEventListener("click", onOpen);
-  const reset = document.createElement("button");
-  reset.type = "button";
-  reset.className = "town-reset";
-  reset.dataset.reset = town.id;
-  reset.hidden = true;
-  reset.textContent = "Zurücksetzen";
-  reset.setAttribute("aria-label", `${town.name} auf den Anfang zurücksetzen`);
-  reset.addEventListener("click", onReset);
-  wrap.append(card, reset);
-  return wrap;
 }
 
 function liveCityCard(entry: RoomCard, onJoin: () => void): HTMLElement {

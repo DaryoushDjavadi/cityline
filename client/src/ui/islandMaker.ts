@@ -45,7 +45,7 @@ export function mountIslandMaker(): IslandMaker {
 
   const options = (): MapGenOptions => {
     if (!seed.value.trim()) seed.value = String(randomSeed());
-    const out: MapGenOptions = { v: 2, seed: normalizeSeed(seed.value.trim()), biome };
+    const out: MapGenOptions = { v: 3, seed: normalizeSeed(seed.value.trim()), biome };
     for (const key of SLIDERS) out[key] = Number(inputs[key].value);
     return out;
   };
@@ -60,7 +60,7 @@ export function mountIslandMaker(): IslandMaker {
       card.setAttribute("aria-checked", String(on));
     }
     for (const key of SLIDERS) {
-      inputs[key].value = String(preset.land[key]);
+      inputs[key].value = String(preset.isle[key]);
       paintLabel(key);
     }
   };

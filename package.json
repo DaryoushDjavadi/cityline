@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-    "version": "0.303.71",
+    "version": "0.303.72",
   "private": true,
   "workspaces": [
     "client",
@@ -21,9 +21,8 @@
     "logistics-tests": "tsx scripts/logistics-tests.ts",
     "look-shots": "tsx scripts/look-shots.ts",
     "alle-tests": "node scripts/alle-tests.mjs",
-    "staedte": "tsx scripts/fertige-staedte.ts",
-    "build": "npm run staedte && npm run build -w cityline-client",
-    "build:cloudflare": "npm run staedte && VITE_NET=ws npm run build -w cityline-client",
+    "build": "npm run build -w cityline-client",
+    "build:cloudflare": "VITE_NET=ws npm run build -w cityline-client",
     "cloudflare": "npx wrangler@4 dev --port 8790",
     "start": "npm run start -w cityline-server",
     "progress-tests": "tsx scripts/progress-tests.ts",
