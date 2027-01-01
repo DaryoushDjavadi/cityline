@@ -159,7 +159,7 @@ const service = (tool: ToolId, kind: number, label: string, needs: string[], blu
  * 1. Stadt (Wohnen, Bildung, Gesundheit, Sicherheit, Baufirma, Rathaus)
  * 2. Wirtschaft (Gewerbe, Industrie, Rohstoffe)
  * 3. Versorgung (Kraftwerk, Wasserwerk, Leitung, Laterne)
- * 4. Verkehr (Straße, Parkplatz, Spedition, Hafen, Flughafen)
+ * 4. Verkehr (Straße, Parkplatz, Spedition, Hafen, Flughafen, Pier, Zäune & Mauern)
  * 5. Freizeit (Park, Erlebnispark, Tourismus, Wahrzeichen, Gelände & Abriss)
  */
 const CUSTOM_RAIL_ITEM: BuildItem = {
@@ -233,6 +233,7 @@ export const BUILD_MENU: BuildCategory[] = [
       building("lumber", "Holzfäller", "Rohstoffe", "Liefert Holz für Gebäude & Fabriken. Mit Sägewerk +15 % für nahe Fabriken.", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
       building("farm", "Bauernhof", "Rohstoffe", "Liefert Lebensmittel für die Stadt & Gewerbe (+18 % per LKW).", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
       building("mine", "Bergwerk", "Rohstoffe", "Fördert Erz & schmilzt Stahl für Fabriken, Achterbahnen & Export.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),
+      service("butcher", ServiceKind.Butcher, "Metzgerei", ["Am besten an einer Straße", "Liefert Stadt-Nahrung"], "Verarbeitet Wildfleisch aus der Jagd direkt zu Nahrung für deine Stadt.", "Wirtschaft"),
     ],
   },
   {
@@ -284,7 +285,6 @@ export const BUILD_MENU: BuildCategory[] = [
       service("seaworld", ServiceKind.Seaworld, "Meereswelt", ["4 Fischarten gefangen", "3×3 Felder", "Straße an einer Seite"], undefined, "Freizeit"),
       service("tackle_shop", ServiceKind.TackleShop, "Angelladen", ["Freies Land oder Strand", "Keine Straße nötig"], "Fachgeschäft für bessere Angelköder (Taler) & Fangliste.", "Freizeit"),
     service("hunting_stand", ServiceKind.HuntingStand, "Hochsitz", ["Freies Land / Waldrand", "Keine Straße nötig"], "Zu Fuß besteigbar (E): bessere Übersicht & −55 % Witterung beim Jagen.", "Freizeit"),
-    service("butcher", ServiceKind.Butcher, "Metzgerei", ["Am besten an einer Straße", "Liefert Stadt-Nahrung"], "Verarbeitet Wildfleisch aus der Jagd direkt zu Nahrung für deine Stadt.", "Wirtschaft"),
       service("dike", ServiceKind.Dike, "Deich", ["Küste, Flussufer oder freies Land", "Keine Straße nötig"], "Schutzwall gegen Sturmflut und Hochwasser (4 Felder Schutzradius).", "Schutz"),
       service("lightning_rod", ServiceKind.LightningRod, "Blitzableiter", ["Freies Land", "Keine Straße nötig"], "Fängt Blitze im Umkreis von 6 Feldern ab und schützt Gebäude.", "Schutz"),
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },

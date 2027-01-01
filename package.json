@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-    "version": "0.303.77",
+    "version": "0.303.78",
   "private": true,
   "workspaces": [
     "client",
