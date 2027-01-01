@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.39",
+    at: "01. Jan 2027, 01:30 Uhr",
+    title: "Jagen: Jagdladen & Bonus-Anzeige",
+    items: [
+      "Neuer Jagdladen (Taler): Präzisionsgewehr, Schrotflinte, leiser Jagdbogen, Optik 4×/8×/12×, Lockmittel (L) & Tarnung.",
+      "Waffenwechsel per Knopf oder Tasten 1–4; Ausrüstung direkt im Jagd-HUD.",
+      "Fangkarte zeigt jetzt auch Taler-Boni aus Sportzielen & Rangaufstiegen transparent an.",
+    ],
+  },
+  {
     version: "0.303.38",
     at: "01. Jan 2027, 00:45 Uhr",
     title: "Neue Sportart: Jagen",

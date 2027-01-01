@@ -68,6 +68,17 @@ export class PlayerWallet {
     return change;
   }
 
+  /** Local Taler spend (e.g. in-memory hunting shop); returns true if player had enough Taler. */
+  spendLocal(amount: number): boolean {
+    const want = Math.max(0, Math.round(amount));
+    if (want < 1) return true;
+    if (this.kept.wallet.coins < want) return false;
+    this.kept.wallet.coins -= want;
+    this.save();
+    this.tell();
+    return true;
+  }
+
   /** Local Taler penalty (e.g. caught by bear/wolves while hunting); no server/save change. */
   penalizeLocal(amount: number): number {
     const want = Math.max(0, Math.round(amount));

@@ -241,6 +241,272 @@ export const HUNTING_SPECIES_BY_KIND: Record<HuntingAnimalKind, HuntingSpeciesDe
   HUNTING_SPECIES.map((s) => [s.kind, s]),
 ) as Record<HuntingAnimalKind, HuntingSpeciesDef>;
 
+
+export type HuntingWeaponId = "rifle_basic" | "rifle_long" | "shotgun" | "bow";
+export type HuntingScopeId = "scope_4x" | "scope_8x" | "scope_12x";
+export type HuntingLureId = "lure_none" | "lure_deer" | "lure_all";
+export type HuntingCamoId = "camo_none" | "camo_forest" | "camo_pro";
+export type HuntingGearId = HuntingWeaponId | HuntingScopeId | HuntingLureId | HuntingCamoId;
+export type HuntingGearCategory = "weapon" | "scope" | "lure" | "camo";
+
+export interface HuntingWeaponDef {
+  readonly id: HuntingWeaponId;
+  readonly category: "weapon";
+  readonly name: string;
+  readonly shortName: string;
+  readonly price: number;
+  readonly desc: string;
+  readonly maxRange: number;
+  readonly noiseRadius: number;
+  readonly cooldownSec: number;
+  readonly aimAssistBonus: number;
+  /** Extra hit radius & reward multiplier for ducks and pheasants (shotgun). */
+  readonly birdAimBonus: number;
+  readonly birdRewardMult: number;
+  /** Extra points multiplier on long shots (>= 45 m). */
+  readonly longShotPointsMult: number;
+  /** Extra points multiplier when sneaking (bow). */
+  readonly sneakPointsMult: number;
+}
+
+export interface HuntingScopeDef {
+  readonly id: HuntingScopeId;
+  readonly category: "scope";
+  readonly name: string;
+  readonly shortName: string;
+  readonly price: number;
+  readonly desc: string;
+  readonly zoomLabel: string;
+  readonly fov: number;
+  readonly lookSens: number;
+}
+
+export interface HuntingLureDef {
+  readonly id: HuntingLureId;
+  readonly category: "lure";
+  readonly name: string;
+  readonly shortName: string;
+  readonly price: number;
+  readonly desc: string;
+  readonly radius: number;
+  readonly durationSec: number;
+  readonly cooldownSec: number;
+  /** Undefined means all non-hostile wildlife; otherwise listed species. */
+  readonly kinds?: readonly HuntingAnimalKind[];
+}
+
+export interface HuntingCamoDef {
+  readonly id: HuntingCamoId;
+  readonly category: "camo";
+  readonly name: string;
+  readonly shortName: string;
+  readonly price: number;
+  readonly desc: string;
+  /** Multiplier on animal hearing & smell detection radii (lower = stealthier). */
+  readonly senseMult: number;
+}
+
+export type HuntingGearDef = HuntingWeaponDef | HuntingScopeDef | HuntingLureDef | HuntingCamoDef;
+
+export const HUNTING_WEAPONS: readonly HuntingWeaponDef[] = [
+  {
+    id: "rifle_basic",
+    category: "weapon",
+    name: "Jagdgewehr",
+    shortName: "Gewehr",
+    price: 0,
+    desc: "Solides Einsteiger-Gewehr für alle Wildarten im Wald.",
+    maxRange: 120,
+    noiseRadius: 58,
+    cooldownSec: 0.44,
+    aimAssistBonus: 0.22,
+    birdAimBonus: 0,
+    birdRewardMult: 1,
+    longShotPointsMult: 1,
+    sneakPointsMult: 1,
+  },
+  {
+    id: "shotgun",
+    category: "weapon",
+    name: "Schrotflinte",
+    shortName: "Schrot",
+    price: 140,
+    desc: "Breite Streuung für Wildenten & Fasane (+25 % Taler auf Flugwild).",
+    maxRange: 60,
+    noiseRadius: 68,
+    cooldownSec: 0.56,
+    aimAssistBonus: 0.65,
+    birdAimBonus: 0.45,
+    birdRewardMult: 1.25,
+    longShotPointsMult: 1,
+    sneakPointsMult: 1,
+  },
+  {
+    id: "rifle_long",
+    category: "weapon",
+    name: "Präzisionsgewehr",
+    shortName: "Präzision",
+    price: 180,
+    desc: "Extra Reichweite (185 m) und +20 % Punkte auf Weitschüsse ab 45 m.",
+    maxRange: 185,
+    noiseRadius: 62,
+    cooldownSec: 0.52,
+    aimAssistBonus: 0.32,
+    birdAimBonus: 0,
+    birdRewardMult: 1,
+    longShotPointsMult: 1.2,
+    sneakPointsMult: 1,
+  },
+  {
+    id: "bow",
+    category: "weapon",
+    name: "Jagdbogen",
+    shortName: "Bogen",
+    price: 220,
+    desc: "Flüsterleise (14 m): verschreckt kaum Tiere. +25 % Punkte beim Schleichen.",
+    maxRange: 80,
+    noiseRadius: 14,
+    cooldownSec: 0.62,
+    aimAssistBonus: 0.26,
+    birdAimBonus: 0.1,
+    birdRewardMult: 1,
+    longShotPointsMult: 1.1,
+    sneakPointsMult: 1.25,
+  },
+];
+
+export const HUNTING_SCOPES: readonly HuntingScopeDef[] = [
+  {
+    id: "scope_4x",
+    category: "scope",
+    name: "Zielfernrohr 4×",
+    shortName: "4×",
+    price: 0,
+    desc: "Standard-Optik mit 4-facher Vergrößerung.",
+    zoomLabel: "4×",
+    fov: 25,
+    lookSens: 0.42,
+  },
+  {
+    id: "scope_8x",
+    category: "scope",
+    name: "Zielfernrohr 8×",
+    shortName: "8×",
+    price: 120,
+    desc: "8-facher Zoom für mittlere bis weite Distanzen.",
+    zoomLabel: "8×",
+    fov: 15,
+    lookSens: 0.26,
+  },
+  {
+    id: "scope_12x",
+    category: "scope",
+    name: "Zielfernrohr 12×",
+    shortName: "12×",
+    price: 240,
+    desc: "12-facher Weitschuss-Zoom mit extra ruhiger Zielsteuerung.",
+    zoomLabel: "12×",
+    fov: 9.5,
+    lookSens: 0.17,
+  },
+];
+
+export const HUNTING_LURES: readonly HuntingLureDef[] = [
+  {
+    id: "lure_none",
+    category: "lure",
+    name: "Kein Lockmittel",
+    shortName: "Aus",
+    price: 0,
+    desc: "Ohne Lockruf pirschen.",
+    radius: 0,
+    durationSec: 0,
+    cooldownSec: 0,
+  },
+  {
+    id: "lure_deer",
+    category: "lure",
+    name: "Wild-Lockruf",
+    shortName: "Lockruf",
+    price: 60,
+    desc: "Lockt Hirsch, Fuchs & Feldhase im Umkreis von 52 m näher (Taste L).",
+    radius: 52,
+    durationSec: 16,
+    cooldownSec: 28,
+    kinds: ["deer", "fox", "hare"],
+  },
+  {
+    id: "lure_all",
+    category: "lure",
+    name: "Meister-Lockmittel",
+    shortName: "Meister-Lock",
+    price: 130,
+    desc: "Lockt alle friedlichen Wildtiere im Umkreis von 68 m heran (Taste L).",
+    radius: 68,
+    durationSec: 22,
+    cooldownSec: 24,
+  },
+];
+
+export const HUNTING_CAMOS: readonly HuntingCamoDef[] = [
+  {
+    id: "camo_none",
+    category: "camo",
+    name: "Alltagskleidung",
+    shortName: "Normal",
+    price: 0,
+    desc: "Normale Sicht- und Witterungsreichweite.",
+    senseMult: 1.0,
+  },
+  {
+    id: "camo_forest",
+    category: "camo",
+    name: "Wald-Tarnung",
+    shortName: "Waldtarn",
+    price: 160,
+    desc: "Reduziert Hör- und Witterungsradius der Tiere um 35 %.",
+    senseMult: 0.65,
+  },
+  {
+    id: "camo_pro",
+    category: "camo",
+    name: "Profi-Tarnanzug",
+    shortName: "Profi-Tarn",
+    price: 320,
+    desc: "Geruchsblocker & Blatt-Tarnung: −55 % Hör- und Witterungsradius.",
+    senseMult: 0.45,
+  },
+];
+
+export const HUNTING_ALL_GEAR: readonly HuntingGearDef[] = [
+  ...HUNTING_WEAPONS,
+  ...HUNTING_SCOPES,
+  ...HUNTING_LURES,
+  ...HUNTING_CAMOS,
+];
+
+export const HUNTING_GEAR_BY_ID: Record<HuntingGearId, HuntingGearDef> = Object.fromEntries(
+  HUNTING_ALL_GEAR.map((g) => [g.id, g]),
+) as Record<HuntingGearId, HuntingGearDef>;
+
+export const HUNTING_WEAPON_BY_ID: Record<HuntingWeaponId, HuntingWeaponDef> = Object.fromEntries(
+  HUNTING_WEAPONS.map((w) => [w.id, w]),
+) as Record<HuntingWeaponId, HuntingWeaponDef>;
+
+export const HUNTING_SCOPE_BY_ID: Record<HuntingScopeId, HuntingScopeDef> = Object.fromEntries(
+  HUNTING_SCOPES.map((s) => [s.id, s]),
+) as Record<HuntingScopeId, HuntingScopeDef>;
+
+export const HUNTING_LURE_BY_ID: Record<HuntingLureId, HuntingLureDef> = Object.fromEntries(
+  HUNTING_LURES.map((l) => [l.id, l]),
+) as Record<HuntingLureId, HuntingLureDef>;
+
+export const HUNTING_CAMO_BY_ID: Record<HuntingCamoId, HuntingCamoDef> = Object.fromEntries(
+  HUNTING_CAMOS.map((c) => [c.id, c]),
+) as Record<HuntingCamoId, HuntingCamoDef>;
+
+const STARTER_GEAR: readonly HuntingGearId[] = ["rifle_basic", "scope_4x", "lure_none", "camo_none"];
+
 export interface HuntingRecord {
   count: number;
   maxWeightKg: number;
@@ -254,6 +520,8 @@ export interface HuntingCatch {
   sizeCm: number;
   distanceM: number;
   coins: number;
+  /** Extra Taler awarded on the same shot from Sportziele / rank-up, shown transparently on the catch card. */
+  bonusCoins?: number;
   points: number;
   isNewSpecies: boolean;
   isNewRecord: boolean;
@@ -275,6 +543,17 @@ export interface HuntingStore {
     points: number,
   ): { isNewSpecies: boolean; isNewRecord: boolean };
   resetForCity(cityKey: string): void;
+  ownsGear(id: HuntingGearId): boolean;
+  unlockGear(id: HuntingGearId): void;
+  getOwnedGear(): readonly HuntingGearId[];
+  getWeaponId(): HuntingWeaponId;
+  setWeaponId(id: HuntingWeaponId): boolean;
+  getScopeId(): HuntingScopeId;
+  setScopeId(id: HuntingScopeId): boolean;
+  getLureId(): HuntingLureId;
+  setLureId(id: HuntingLureId): boolean;
+  getCamoId(): HuntingCamoId;
+  setCamoId(id: HuntingCamoId): boolean;
 }
 
 interface CityHuntMemory {
@@ -282,6 +561,11 @@ interface CityHuntMemory {
   records: Partial<Record<HuntingAnimalKind, HuntingRecord>>;
   totalCaught: number;
   totalPoints: number;
+  ownedGear: Set<HuntingGearId>;
+  weaponId: HuntingWeaponId;
+  scopeId: HuntingScopeId;
+  lureId: HuntingLureId;
+  camoId: HuntingCamoId;
 }
 
 export class InMemoryHuntingStore implements HuntingStore {
@@ -291,7 +575,17 @@ export class InMemoryHuntingStore implements HuntingStore {
   private mem(): CityHuntMemory {
     let m = this.byCity.get(this.currentKey);
     if (!m) {
-      m = { stock: 1, records: {}, totalCaught: 0, totalPoints: 0 };
+      m = {
+        stock: 1,
+        records: {},
+        totalCaught: 0,
+        totalPoints: 0,
+        ownedGear: new Set<HuntingGearId>(STARTER_GEAR),
+        weaponId: "rifle_basic",
+        scopeId: "scope_4x",
+        lureId: "lure_none",
+        camoId: "camo_none",
+      };
       this.byCity.set(this.currentKey, m);
     }
     return m;
@@ -350,5 +644,61 @@ export class InMemoryHuntingStore implements HuntingStore {
     m.totalCaught += 1;
     m.totalPoints += points;
     return { isNewSpecies, isNewRecord };
+  }
+
+  ownsGear(id: HuntingGearId): boolean {
+    return this.mem().ownedGear.has(id);
+  }
+
+  unlockGear(id: HuntingGearId): void {
+    this.mem().ownedGear.add(id);
+  }
+
+  getOwnedGear(): readonly HuntingGearId[] {
+    return [...this.mem().ownedGear];
+  }
+
+  getWeaponId(): HuntingWeaponId {
+    return this.mem().weaponId;
+  }
+
+  setWeaponId(id: HuntingWeaponId): boolean {
+    const m = this.mem();
+    if (!m.ownedGear.has(id)) return false;
+    m.weaponId = id;
+    return true;
+  }
+
+  getScopeId(): HuntingScopeId {
+    return this.mem().scopeId;
+  }
+
+  setScopeId(id: HuntingScopeId): boolean {
+    const m = this.mem();
+    if (!m.ownedGear.has(id)) return false;
+    m.scopeId = id;
+    return true;
+  }
+
+  getLureId(): HuntingLureId {
+    return this.mem().lureId;
+  }
+
+  setLureId(id: HuntingLureId): boolean {
+    const m = this.mem();
+    if (!m.ownedGear.has(id)) return false;
+    m.lureId = id;
+    return true;
+  }
+
+  getCamoId(): HuntingCamoId {
+    return this.mem().camoId;
+  }
+
+  setCamoId(id: HuntingCamoId): boolean {
+    const m = this.mem();
+    if (!m.ownedGear.has(id)) return false;
+    m.camoId = id;
+    return true;
   }
 }

@@ -57,6 +57,8 @@ export interface WalkHost {
   onHuntFire?: () => void;
   onHuntScope?: () => void;
   onHuntSneak?: () => void;
+  onHuntLure?: () => void;
+  onHuntWeaponSlot?: (slot: number) => void;
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */
@@ -280,6 +282,7 @@ export class WalkMode {
   private huntOn = false;
   private huntScoped = false;
   private huntSneak = false;
+  private huntScopeSens = 0.42;
   private lastSpeed = 0;
 
   /** Current horizontal movement speed (m/s) for wildlife hearing checks. */
@@ -288,10 +291,11 @@ export class WalkMode {
   }
 
   /** Sync hunting rifle / scope / sneak visual & control state. */
-  setHuntingState(state: { active: boolean; scoped: boolean; sneaking: boolean }): void {
+  setHuntingState(state: { active: boolean; scoped: boolean; sneaking: boolean; scopeSens?: number }): void {
     this.huntOn = state.active;
     this.huntScoped = state.active && state.scoped;
     this.huntSneak = state.active && state.sneaking;
+    this.huntScopeSens = state.scopeSens ?? 0.42;
     const huntBtn = this.hud.querySelector<HTMLElement>(".walk-hunt-btn");
     if (huntBtn) {
       huntBtn.setAttribute("aria-pressed", String(this.huntOn));
@@ -755,7 +759,7 @@ export class WalkMode {
 
   private look(dx: number, dy: number, k0: number): void {
     // 0.137: Dev-Menü "Zu-Fuß-Blick" sensitivity (finer when looking through rifle scope).
-    const k = k0 * lookSens() * (this.huntScoped ? 0.42 : 1);
+    const k = k0 * lookSens() * (this.huntScoped ? this.huntScopeSens : 1);
     this.yaw -= dx * k;
     this.pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, this.pitch - dy * k));
   }

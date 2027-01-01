@@ -22,8 +22,11 @@ import {
   HUNTING_SPECIES,
   HUNTING_SPECIES_BY_KIND,
   type HuntingAnimalKind,
+  HUNTING_WEAPON_BY_ID,
+  type HuntingLureDef,
   type HuntingSpeciesDef,
   type HuntingStore,
+  type HuntingWeaponDef,
 } from "./huntingStore.ts";
 
 export type AnimalAiState = "graze" | "walk" | "alert" | "flee" | "chase" | "fallen";
@@ -63,6 +66,10 @@ export interface HunterSenseInput {
   sneaking: boolean;
   /** True during the frame a shot was fired. */
   shotFired?: boolean;
+  /** Noise radius of the shot fired this frame (metres; bow is quiet ~14 m). */
+  shotNoiseRadius?: number;
+  /** Camouflage multiplier on hearing/smell radii (1 = normal, 0.65 = forest, 0.45 = pro). */
+  camoFactor?: number;
 }
 
 export interface PredatorAttackEvent {
@@ -164,13 +171,15 @@ export function senseHunter(
     else if (hunter.speed > 7.2) noiseMult = 1.75;
     else noiseMult = 1.0;
   }
-  const effectiveHear = spec.hearRadius * noiseMult;
-  const heard = dist <= effectiveHear || (!!hunter.shotFired && dist <= 58);
+  const camo = Math.max(0.25, Math.min(1, hunter.camoFactor ?? 1));
+  const shotNoise = hunter.shotNoiseRadius ?? 58;
+  const effectiveHear = spec.hearRadius * noiseMult * camo;
+  const heard = dist <= effectiveHear || (!!hunter.shotFired && dist <= shotNoise);
 
   const dirToAnimalX = dx / dist;
   const dirToAnimalZ = dz / dist;
   const downwindDot = dirToAnimalX * windDirX + dirToAnimalZ * windDirZ;
-  const effectiveSmell = spec.smellRadius * (0.55 + 0.75 * Math.max(0, Math.min(1.5, windPower)));
+  const effectiveSmell = spec.smellRadius * (0.55 + 0.75 * Math.max(0, Math.min(1.5, windPower))) * camo;
   const smelled = downwindDot > 0.35 && dist <= effectiveSmell * (0.55 + 0.45 * downwindDot);
 
   return { heard, smelled, detected: heard || smelled };
@@ -188,8 +197,10 @@ export function evaluateHuntingShot(
   dirY: number,
   dirZ: number,
   animals: readonly HuntingAnimal[],
-  maxRange = MAX_SHOT_RANGE,
-  aimAssistBonus = 0.22,
+  maxRange?: number,
+  aimAssistBonus?: number,
+  weapon: HuntingWeaponDef = HUNTING_WEAPON_BY_ID.rifle_basic,
+  sneaking = false,
 ): ShotResult {
   const dirLen = Math.hypot(dirX, dirY, dirZ);
   if (dirLen < 1e-6) return { hit: false };
@@ -197,8 +208,10 @@ export function evaluateHuntingShot(
   const dy = dirY / dirLen;
   const dz = dirZ / dirLen;
 
+  const effRange = maxRange ?? weapon.maxRange;
+  const baseAim = aimAssistBonus ?? weapon.aimAssistBonus;
   let best: HuntingAnimal | null = null;
-  let bestT = maxRange;
+  let bestT = effRange;
 
   for (const a of animals) {
     if (a.state === "fallen") continue;
@@ -215,7 +228,8 @@ export function evaluateHuntingShot(
     const py = originY + dy * proj - cy;
     const pz = originZ + dz * proj - cz;
     const perpSq = px * px + py * py + pz * pz;
-    const r = spec.hitRadius + aimAssistBonus + Math.min(0.35, proj * 0.004);
+    const isBird = a.kind === "duck" || a.kind === "pheasant";
+    const r = spec.hitRadius + baseAim + (isBird ? weapon.birdAimBonus : 0) + Math.min(0.35, proj * 0.004);
     if (perpSq <= r * r) {
       bestT = proj;
       best = a;
@@ -228,15 +242,19 @@ export function evaluateHuntingShot(
     (spec.minWeightKg + (spec.maxWeightKg - spec.minWeightKg) * best.sizeRoll).toFixed(1),
   );
   const sizeCm = Math.round(spec.minSizeCm + (spec.maxSizeCm - spec.minSizeCm) * best.sizeRoll);
-  const distBonus = bestT >= 45 ? 1.25 : 1;
-  const points = Math.round(spec.points * (0.85 + 0.35 * best.sizeRoll) * distBonus);
+  const isBird = best.kind === "duck" || best.kind === "pheasant";
+  const distBonus = bestT >= 45 ? 1.25 * weapon.longShotPointsMult : 1;
+  const sneakBonus = sneaking ? weapon.sneakPointsMult : 1;
+  const birdMult = isBird ? weapon.birdRewardMult : 1;
+  const coins = Math.round(spec.coins * birdMult);
+  const points = Math.round(spec.points * (0.85 + 0.35 * best.sizeRoll) * distBonus * sneakBonus * birdMult);
   return {
     hit: true,
     animal: best,
     distanceM: Math.round(bestT),
     weightKg,
     sizeCm,
-    coins: spec.coins,
+    coins,
     points,
   };
 }
@@ -274,6 +292,8 @@ export class HuntingSim {
   private cachedRev = -1;
   private spawnTimer = 0;
   private rngState = 0x9e3779b9;
+  private lure: { x: number; z: number; radius: number; remaining: number; kinds?: readonly HuntingAnimalKind[] } | null = null;
+  private lureCooldown = 0;
 
   constructor(readonly store: HuntingStore) {}
 
@@ -402,6 +422,40 @@ export class HuntingSim {
     return true;
   }
 
+  activateLure(x: number, z: number, lureDef: HuntingLureDef): { ok: boolean; attracted: number; cooldownLeft: number } {
+    if (lureDef.id === "lure_none" || lureDef.radius <= 0) {
+      return { ok: false, attracted: 0, cooldownLeft: 0 };
+    }
+    if (this.lureCooldown > 0.05) {
+      return { ok: false, attracted: 0, cooldownLeft: Math.ceil(this.lureCooldown) };
+    }
+    this.lure = { x, z, radius: lureDef.radius, remaining: lureDef.durationSec, kinds: lureDef.kinds };
+    this.lureCooldown = lureDef.cooldownSec;
+    let attracted = 0;
+    for (const a of this.animals) {
+      if (a.state === "fallen" || a.state === "flee" || a.state === "chase") continue;
+      if (HUNTING_SPECIES_BY_KIND[a.kind].hostile) continue;
+      if (lureDef.kinds && !lureDef.kinds.includes(a.kind)) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d <= lureDef.radius && d > 8) {
+        a.state = "walk";
+        a.stateTimer = Math.max(a.stateTimer, 5);
+        a.tx = x + (a.x - x) * (7 / d);
+        a.tz = z + (a.z - z) * (7 / d);
+        attracted += 1;
+      }
+    }
+    return { ok: true, attracted, cooldownLeft: 0 };
+  }
+
+  getLureCooldown(): number {
+    return Math.max(0, this.lureCooldown);
+  }
+
+  isLureActive(): boolean {
+    return this.lure !== null && this.lure.remaining > 0;
+  }
+
   fireShot(
     originX: number,
     originY: number,
@@ -409,8 +463,10 @@ export class HuntingSim {
     dirX: number,
     dirY: number,
     dirZ: number,
+    weapon: HuntingWeaponDef = HUNTING_WEAPON_BY_ID.rifle_basic,
+    sneaking = false,
   ): ShotResult {
-    const result = evaluateHuntingShot(originX, originY, originZ, dirX, dirY, dirZ, this.animals);
+    const result = evaluateHuntingShot(originX, originY, originZ, dirX, dirY, dirZ, this.animals, undefined, undefined, weapon, sneaking);
     if (result.hit) {
       result.animal.state = "fallen";
       result.animal.fallProgress = 0;
@@ -421,9 +477,10 @@ export class HuntingSim {
       if (a.state === "fallen") continue;
       if (result.hit && a.id === result.animal.id) continue;
       const d = Math.hypot(a.x - originX, a.z - originZ);
-      if (d <= 58) {
+      const spookR = weapon.noiseRadius;
+      if (d <= spookR) {
         const spec = HUNTING_SPECIES_BY_KIND[a.kind];
-        if (spec.hostile && d <= 26) {
+        if (spec.hostile && d <= Math.min(26, spookR)) {
           a.state = "chase";
           a.stateTimer = 7;
         } else {
@@ -459,6 +516,11 @@ export class HuntingSim {
 
     this.ensureAnchors(city);
     this.store.setStock(stepWildlifeRegrowth(this.store.getStock(), clampedDt));
+    if (this.lureCooldown > 0) this.lureCooldown = Math.max(0, this.lureCooldown - clampedDt);
+    if (this.lure) {
+      this.lure.remaining -= clampedDt;
+      if (this.lure.remaining <= 0) this.lure = null;
+    }
 
     const hour = cityHourOf(city, overrideHour);
     const period = timePeriodOf(hour);
@@ -530,6 +592,17 @@ export class HuntingSim {
       }
 
       let moveSpeed = 0;
+      if (this.lure && (a.state === "graze" || a.state === "walk") && !spec.hostile) {
+        if (!this.lure.kinds || this.lure.kinds.includes(a.kind)) {
+          const ld = Math.hypot(a.x - this.lure.x, a.z - this.lure.z);
+          if (ld <= this.lure.radius && ld > 8.5) {
+            a.state = "walk";
+            a.tx = this.lure.x + (a.x - this.lure.x) * (7.5 / ld);
+            a.tz = this.lure.z + (a.z - this.lure.z) * (7.5 / ld);
+            if (a.stateTimer < 1.2) a.stateTimer = 2.5;
+          }
+        }
+      }
       if (a.state === "graze") {
         moveSpeed = 0;
         if (a.stateTimer <= 0) {
