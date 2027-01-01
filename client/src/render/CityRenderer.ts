@@ -8864,9 +8864,8 @@ uniform float uRoadDeckSplit;`)
     const m = mesh.instanceMatrix.array as Float32Array;
     const o = slot * 16;
     if (o + 15 >= m.length) return;
-    m[o] = 0;
-    m[o + 5] = 0;
-    m[o + 10] = 0;
+    // All three axes: of a turned piece the diagonal alone leaves a flat print on the ground
+    m.fill(0, o, o + 12);
     this.staticTouched.add(mesh);
   }
 

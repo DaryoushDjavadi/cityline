@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.67",
+    at: "01. Jan 2027, 17:40 Uhr",
+    title: "Keine Reste mehr beim Bauen",
+    items: ["Nach dem Bauen und Abreißen bleiben keine alten Straßenstücke und platten Büsche mehr liegen."],
+  },
+  {
     version: "0.303.66",
     at: "01. Jan 2027, 17:20 Uhr",
     title: "Große Asphaltflächen",
