@@ -3884,7 +3884,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.fog.near = THREE.MathUtils.lerp(this.fog.near, Math.min(this.fog.near, 6), a);
       this.fog.far = THREE.MathUtils.lerp(this.fog.far, Math.min(this.fog.far, Math.max(170, near * 1.7)), a);
     }
-    if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: foggy ? [near < 40 ? 3 : near * 0.6, Math.max(85, near * 2.5)] : [1.8, 7], hazeWorld: foggy, skyHaze: foggy ? 0.88 : this.skyExtra === "storm" ? 0.45 : 0, hazeAmount: (foggy ? 1.15 : 0.42) * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
+    if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: foggy ? [near < 40 ? 3 : near * 0.6, Math.max(85, near * 2.5)] : [1.8, 7], hazeWorld: foggy, skyHaze: foggy ? 0.88 : this.skyExtra === "storm" ? 0.45 * (this.stormState ? Math.min(1, this.stormState.intensity * 1.6) : 1) : 0, hazeAmount: (foggy ? 1.15 : 0.42) * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
       // stylised frame done
     } else if (this.composer && this.renderPass) {
       this.renderPass.camera = camera;

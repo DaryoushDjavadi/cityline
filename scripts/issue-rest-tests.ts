@@ -6,7 +6,7 @@ const walk = readFileSync("client/src/ui/walkMode.ts", "utf8");
 assert.match(walk, /localStorage\.getItem\(CAM_KEY\) !== "1p"/);
 
 const dock = readFileSync("client/src/leisten.css", "utf8");
-assert.match(dock, /body:has\(\.hunt-hud:not\(\[hidden\]\)\) :is\(#rail, \.build-tabs, \.build-grids, #toggle-rail\)/);
+assert.match(dock, /body:has\(\.hunt-hud:not\(\[hidden\]\)\) :is\(#rail, #dock, \.build-tabs, \.build-grids, #toggle-rail\)/);
 
 const lobby = readFileSync("client/src/fenster.css", "utf8");
 assert.match(lobby, /@media \(max-width: 560px\)/);

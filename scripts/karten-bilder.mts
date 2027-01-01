@@ -17,7 +17,7 @@ const MODEL: Record<string, string> = {
   water: "waterworks", windmill: "windTurbine", solarpark: "solarPark", waveplant: "wavePlant", hydroplant: "hydroPlant", coalplant: "coalPlant", gasstation: "gasStation", ski_lift: "skiLift", ski_lodge: "skiLodge", ski_rental: "skiRental",
   snow_cannon: "snowCannon", hunting_stand: "huntingStand", lightning_rod: "lightningRod", fp_kicker: "fpKicker", fp_rail: "fpRail", fp_box: "fpBox", fp_pipe: "fpPipe", deco_allotment: "deco0", deco_picnic: "deco1", deco_playground: "deco2", deco_orchard: "deco3", deco_pitch: "deco4", deco_pingpong: "deco5", apartments: "apartments~2", tower: "tower~2",
 };
-const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2"];
+const tools = [...BUILD_MENU.flatMap((category) => category.items.map((item) => item.tool as string)), "lift_0", "lift_1", "lift_2", "lift_3", "lift_4"];
 /** Baumenü im Erlebnispark: Dateiname pk_… (Doppelpunkt wird Unterstrich). */
 const park = ["path", "entrance", "coaster", "rafting", "pitbike", "flat_carousel", "flat_wheel", "flat_bumper", "flat_tower", "food", "drink", "souvenir", "toilet", "bench", "bin", "tree", "flowers", "savanne", "wald", "wasser", "polar", "wiese", "janitor", "mechanic", "act_artist", "act_mascot"];
 tools.push(...park.map((name) => `pk_${name}`));
@@ -108,8 +108,8 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     bulldoze: (g) => { box(g, 0, 0.2, 0, 9, 0.4, 9, CREAM); for (const x of [-1.8, 1.8]) box(g, x, 1.2, -0.8, 1.2, 1.7, 5.4, PLUM); box(g, 0, 2.7, -1, 3.2, 1.7, 4.6, YELLOW); box(g, 0, 4.4, -1.6, 2.6, 1.9, 2.4, YELLOW); box(g, 0, 4.5, -0.35, 2.1, 1.3, 0.1, 0x9ad1e6); box(g, 0, 1.6, 3, 6, 2.4, 0.5, RED); for (const x of [-1.8, 1.8]) box(g, x, 1.5, 1.8, 0.4, 0.4, 2.4, PLUM); },
   };
 
-  for (const id of [0, 1, 2]) SCENES[`lift_${id}`] = (g) => {
-    g.add(new T.Mesh(compose(lift.carrierParts(id)), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: id === 2 ? lift.CABIN_PAINTS[0] : 0xffffff })));
+  for (const id of [0, 1, 2, 3, 4]) SCENES[`lift_${id}`] = (g) => {
+    g.add(new T.Mesh(compose(lift.carrierParts(id)), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: id === 2 || id === 4 ? lift.CABIN_PAINTS[0] : 0xffffff })));
     const rope = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 3, 6), mat(PLUM)); rope.rotation.x = Math.PI / 2; rope.position.y = 0.06; g.add(rope);
   };
 

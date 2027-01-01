@@ -7,6 +7,26 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.64",
+    at: "01. Jan 2027, 16:45 Uhr",
+    title: "Pistenleben, Plätze und viele Fehler weniger",
+    items: [
+      "Lift: Die Leute stehen wirklich an, fahren hoch und wieder ab. Skifahrer und Snowboarder nutzen auch den Funpark.",
+      "Liftanlage: Beide Stationen setzt du selbst, die zweite darf auch tiefer liegen.",
+      "Trampelpfade sehen schöner aus und lassen sich als Linie ziehen.",
+      "Straßen direkt nebeneinander wachsen zu einem Platz zusammen.",
+      "Sturm und Regen ziehen langsam auf und klingen sanft ab.",
+      "Surfen: schönere Wellen, bei denen die Tube an der Welle entlangläuft. Boote fahren sauber durch die Wellen.",
+      "Neue Lieder beim Sport und eine kleinere Musikanzeige.",
+      "Leute einstellen: Du siehst, wie sie ins Gebäude fliegen. Fertiges Holz zeigt ein Schild über dem Holzfäller.",
+      "Ladebildschirm: Bilder zum Blättern, darunter wieder Tipps.",
+      "Am Handy zeigt das Baumenü mehr von der Insel, die Leisten oben sind aufgeräumt.",
+      "PC: In den Einstellungen klappt das Scrollen wieder, und das Menü verdeckt die Zoom-Knöpfe nicht mehr.",
+      "Alles braucht weniger Rechenleistung, vor allem das Surfen am Handy.",
+      "Test-Profile und Test-Städte stehen nicht mehr in der Auswahl.",
+    ],
+  },
+  {
     version: "0.303.63",
     at: "01. Jan 2027, 14:55 Uhr",
     title: "Trampelpfade",
