@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.71",
+    at: "01. Jan 2027, 22:15 Uhr",
+    title: "Zäune, Mauern und Tore",
+    items: [
+      "Neu unter „Gelände“: Holzzaun, Gartenzaun, Weidezaun, Hecke, Eisenzaun, Pistenzaun, Steinmauer, Ziegelmauer und Burgmauer. Einfach ziehen, auch am Gehweg entlang und um Häuser herum. Mit „Tor“ kommt ein Durchgang hinein.",
+      "Parkplätze schließen jetzt ohne Lücke an die Straße an, die Einfahrt zeigt immer zur Straße.",
+      "Am PC drehst du mit R, was du gerade bauen willst, schon vor dem Setzen. Ein Hinweis zeigt es an.",
+      "Am PC steht unter der Uhr die Jahreszeit, mit einem Balken, wie weit sie schon ist.",
+      "Jagen: Der Schuss kommt sofort beim Klick, mit Feuer, Rauch, Rückstoß und Knall.",
+      "Spine-Rampe und alle anderen Teile siehst du schon vor dem Bauen. Passt es nicht, sind sie rot.",
+      "Laternen im Erlebnispark lassen sich mit „Abriss“ einzeln wegnehmen, der Weg bleibt.",
+      "Ein neuer Lift lässt sich nicht mehr direkt an eine Zwischenstation kleben.",
+    ],
+  },
+  {
     version: "0.303.70",
     at: "01. Jan 2027, 21:00 Uhr",
     title: "Rampen und Rails abreißen",
