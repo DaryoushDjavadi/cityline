@@ -35,6 +35,7 @@ for (const one of NEWS) {
   check(`${one.title}: kurz`, one.title.length <= 28 && one.text.length <= 95);
   check(`${one.title}: Version`, CHANGELOG.some((note) => note.version === one.version) && !newer(one.version, version));
 }
+check("Jedes Bild nur einmal", new Set(NEWS.map((one) => one.shot)).size === NEWS.length);
 check("Neueste zuerst", NEWS.every((one, i) => i === 0 || !newer(one.version, NEWS[i - 1]!.version)));
 check("Ohne Gedächtnis die letzten paar", unseen(null, NEWS, "0.278.0").length === NEWS_MAX);
 check("Nur Neues", unseen("0.277.0", NEWS, "0.278.0").map((one) => one.shot).join() === "graffiti");

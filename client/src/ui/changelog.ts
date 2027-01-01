@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.53",
+    at: "01. Jan 2027, 11:55 Uhr",
+    title: "Neuigkeiten kürzer",
+    items: [
+      "News-Karten: Titel höchstens 28 Zeichen, Text höchstens 95.",
+      "Ähnliche Karten zusammengefasst, Fehlerbehebungen nur im Changelog, jedes Bild nur einmal.",
+    ],
+  },
+  {
     version: "0.303.52",
     at: "01. Jan 2027, 11:54 Uhr",
     title: "Jagd & Angeln: größere Knöpfe",
