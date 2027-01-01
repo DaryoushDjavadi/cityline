@@ -7,8 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.77",
+    at: "01. Jan 2027, 22:50 Uhr",
+    title: "Richtige Uhrzeiten",
+    items: [
+      "Die Neuigkeiten von heute zeigen die echten Uhrzeiten und stehen wieder in der richtigen Reihenfolge, das Neueste oben.",
+    ],
+  },
+  {
     version: "0.303.76",
-    at: "01. Jan 2027, 21:33 Uhr",
+    at: "01. Jan 2027, 21:43 Uhr",
     title: "Jagen am Handy",
     items: [
       "Beim Zielen folgt das Bild deinem Finger sofort und bleibt stehen, sobald du anhältst. Ziehst du über den Rand, dreht es weiter.",
@@ -19,7 +27,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.75",
-    at: "01. Jan 2027, 21:19 Uhr",
+    at: "01. Jan 2027, 21:29 Uhr",
     title: "Land im offenen Meer",
     items: [
       "Die Geländepinsel schütten jetzt überall im Meer Land auf, bis an den Rand der Karte. Das neue Land ist sofort bebaubar.",
@@ -31,7 +39,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.74",
-    at: "01. Jan 2027, 21:08 Uhr",
+    at: "01. Jan 2027, 21:17 Uhr",
     title: "Lifte leichter ausbauen",
     items: [
       "Auf der Karte eines Lifts stehen jetzt „Station dazu“ und „Weiterer Gipfel“.",
@@ -43,7 +51,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.73",
-    at: "01. Jan 2027, 21:01 Uhr",
+    at: "01. Jan 2027, 21:07 Uhr",
     title: "Lifte zweigen ab",
     items: [
       "An einer Zwischenstation startet jetzt ein zweiter Lift: Lift antippen, „Lift ab Zwischenstation“ wählen und auf das Ziel tippen. Oder mit dem Lift-Werkzeug direkt auf die Zwischenstation tippen.",
@@ -55,7 +63,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.72",
-    at: "01. Jan 2027, 22:45 Uhr",
+    at: "01. Jan 2027, 20:45 Uhr",
     title: "Größere Inseln, feinere Berge",
     items: [
       "Neue Inseln sind deutlich größer, mit schöneren Bergen, Tälern, Flüssen und Seen, auch auf dem Archipel.",
@@ -70,7 +78,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.71",
-    at: "01. Jan 2027, 22:15 Uhr",
+    at: "01. Jan 2027, 20:06 Uhr",
     title: "Zäune, Mauern und Tore",
     items: [
       "Neu unter „Gelände“: Holzzaun, Gartenzaun, Weidezaun, Hecke, Eisenzaun, Pistenzaun, Steinmauer, Ziegelmauer und Burgmauer. Einfach ziehen, auch am Gehweg entlang und um Häuser herum. Mit „Tor“ kommt ein Durchgang hinein.",
@@ -85,31 +93,31 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.70",
-    at: "01. Jan 2027, 21:00 Uhr",
+    at: "01. Jan 2027, 18:43 Uhr",
     title: "Rampen und Rails abreißen",
     items: ["„Abriss“ wählen und antippen: Das geht jetzt auch bei Skate-Rampen, Rails, Dirt-Hügeln, Wakeboard-Hindernissen und Custom Rails.", "Gelöschte Custom Rails kommen nicht mehr zurück."],
   },
   {
     version: "0.303.69",
-    at: "01. Jan 2027, 19:30 Uhr",
+    at: "01. Jan 2027, 18:06 Uhr",
     title: "Nochmal bauen",
     items: ["Gebäude oder Straße antippen und „Nochmal bauen“ wählen: Du bist sofort im Baumodus und setzt das Gleiche noch einmal."],
   },
   {
     version: "0.303.68",
-    at: "01. Jan 2027, 18:15 Uhr",
+    at: "01. Jan 2027, 17:34 Uhr",
     title: "Strom auf einen Blick, volle Lifte",
     items: ["In neuen Liften fahren jetzt auch Leute mit, statt nur in der Schlange zu stehen.", "Tippst du oben auf den Strom, zeigt die Karte gleich das Stromnetz mit allen Kraftwerken. Beim Schließen kommt die vorherige Ansicht zurück."],
   },
   {
     version: "0.303.67",
-    at: "01. Jan 2027, 17:40 Uhr",
+    at: "01. Jan 2027, 17:18 Uhr",
     title: "Keine Reste mehr beim Bauen",
     items: ["Nach dem Bauen und Abreißen bleiben keine alten Straßenstücke und platten Büsche mehr liegen."],
   },
   {
     version: "0.303.66",
-    at: "01. Jan 2027, 17:20 Uhr",
+    at: "01. Jan 2027, 16:42 Uhr",
     title: "Große Asphaltflächen",
     items: [
       "Straßen direkt nebeneinander sind jetzt eine durchgehende Asphaltfläche, ohne helle Platten dazwischen.",
@@ -118,13 +126,13 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.65",
-    at: "01. Jan 2027, 16:50 Uhr",
+    at: "01. Jan 2027, 16:28 Uhr",
     title: "Freie Sicht beim Surfen",
     items: ["Der Knopf „Wellen-Helfer“ ist beim Surfen und auf dem Wasser weg. Du findest ihn nur noch im Dev-Menü."],
   },
   {
     version: "0.303.64",
-    at: "01. Jan 2027, 16:45 Uhr",
+    at: "01. Jan 2027, 16:13 Uhr",
     title: "Pistenleben, Plätze und viele Fehler weniger",
     items: [
       "Lift: Die Leute stehen wirklich an, fahren hoch und wieder ab. Skifahrer und Snowboarder nutzen auch den Funpark.",
@@ -144,7 +152,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.63",
-    at: "01. Jan 2027, 14:55 Uhr",
+    at: "01. Jan 2027, 14:08 Uhr",
     title: "Trampelpfade",
     items: [
       "Schmale Erdwege im Baumenü Verkehr, 12 €, nur zu Fuß.",
@@ -153,7 +161,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.62",
-    at: "01. Jan 2027, 14:25 Uhr",
+    at: "01. Jan 2027, 14:08 Uhr",
     title: "Bauklick bleibt lokal",
     items: [
       "Nur die angefassten 16×16-Abschnitte werden neu gesetzt; der Rest bleibt auf der Grafikkarte.",
@@ -162,7 +170,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.61",
-    at: "01. Jan 2027, 14:00 Uhr",
+    at: "01. Jan 2027, 13:43 Uhr",
     title: "Stadtansicht in Chunks",
     items: [
       "Bauklick setzt nur betroffene 16×16-Abschnitte neu, nicht die ganze Insel.",
@@ -171,7 +179,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.60",
-    at: "01. Jan 2027, 13:40 Uhr",
+    at: "01. Jan 2027, 13:34 Uhr",
     title: "Stahl, 3P, Jagd-Dock",
     items: [
       "Stahl-LKW nur mit Schmelzofen, nicht aus Erz-Bergwerk.",
@@ -181,7 +189,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.59",
-    at: "01. Jan 2027, 13:15 Uhr",
+    at: "01. Jan 2027, 13:13 Uhr",
     title: "Alte Chunks, Pass-Chip",
     items: [
       "Nach einem Deploy: fehlende JS-Chunks zeigen das Update-Banner statt Stille.",
@@ -190,7 +198,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.58",
-    at: "01. Jan 2027, 13:05 Uhr",
+    at: "01. Jan 2027, 13:06 Uhr",
     title: "Lift-Kamera, Boje, Surf-HUD",
     items: [
       "Lift bearbeiten: Kamera zeigt Tal, Pfosten und Gipfel.",
@@ -201,7 +209,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.57",
-    at: "01. Jan 2027, 12:50 Uhr",
+    at: "01. Jan 2027, 13:03 Uhr",
     title: "Baukarte, Sticks, Banner",
     items: [
       "Baukarte Einschienenbahn trennt am Handy mit Trennstrich.",
@@ -212,7 +220,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.56",
-    at: "01. Jan 2027, 12:45 Uhr",
+    at: "01. Jan 2027, 12:49 Uhr",
     title: "Lift-Hinweise, Piste, Kite-Tasten",
     items: [
       "Handy: Lift- und Pisten-Hinweise ohne Rechtsklick/Esc.",
@@ -223,7 +231,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.55",
-    at: "01. Jan 2027, 12:30 Uhr",
+    at: "01. Jan 2027, 12:38 Uhr",
     title: "Koop-Namen, Wake-HUD, Zeitlupe",
     items: [
       "Koop: Mitspieler mit gleichem Namen bleiben sichtbar, Geister nur per ID.",
@@ -234,7 +242,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.54",
-    at: "01. Jan 2027, 12:01 Uhr",
+    at: "01. Jan 2027, 12:27 Uhr",
     title: "Wassersport: Spins zählen",
     items: [
       "360/720 auf dem Wasser zählen wieder als Spin-Ziel, nicht als Grab.",
@@ -242,7 +250,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.53",
-    at: "01. Jan 2027, 11:55 Uhr",
+    at: "01. Jan 2027, 12:20 Uhr",
     title: "Neuigkeiten kürzer",
     items: [
       "News-Karten: Titel höchstens 28 Zeichen, Text höchstens 95.",
@@ -251,7 +259,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.52",
-    at: "01. Jan 2027, 11:54 Uhr",
+    at: "01. Jan 2027, 12:16 Uhr",
     title: "Jagd & Angeln: größere Knöpfe",
     items: [
       "Jagd: Gewehr, Hund, Laden, Schleichen, Optik, Laden-Reiter und Kaufen sind mindestens 44 px mit 14-px-Schrift.",
@@ -261,7 +269,7 @@ export const CHANGELOG: PatchNote[] = [
   },
   {
     version: "0.303.51",
-    at: "01. Jan 2027, 11:50 Uhr",
+    at: "01. Jan 2027, 12:10 Uhr",
     title: "Koop: gleicher Name",
     items: [
       "Zwei Spieler mit gleichem Namen bleiben in der Stadt und in anderen Städten sitzen.",
