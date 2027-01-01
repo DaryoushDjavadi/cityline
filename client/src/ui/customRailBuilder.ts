@@ -18,6 +18,11 @@ import {
   type RailProfile,
 } from "../../../shared/src/index.ts";
 
+/** 0.303.44: Auf dem Handy gibt es keine Q/E-Tasten – dort heben die +/−-Knöpfe an. */
+function railHeightKeys(): string {
+  return window.matchMedia("(pointer: coarse)").matches ? "+/− = Höhe" : "Q/E = Höhe";
+}
+
 export interface CustomRailBuilderHost {
   canvas: HTMLCanvasElement;
   pick: (clientX: number, clientY: number) => { x: number; z: number } | null;
@@ -196,10 +201,10 @@ export class CustomRailBuilder {
       this.part("hint").textContent = "Tippe für den ersten Ankerpunkt";
       this.part("sum").textContent = "Tippe für den ersten Ankerpunkt";
     } else if (this.points.length === 1) {
-      this.part("hint").textContent = "Tippe für den zweiten Ankerpunkt · Ziehen = verschieben · Q/E = Höhe";
+      this.part("hint").textContent = `Tippe für den zweiten Ankerpunkt · Ziehen = verschieben · ${railHeightKeys()}`;
       this.part("sum").textContent = `${RAIL_PROFILE_INFO[this.profile].name} · 1/${CUSTOM_RAIL_MAX_POINTS} Ankerpunkt (noch 1 nötig)`;
     } else {
-      this.part("hint").textContent = "Tippen = neuer Anker · Ziehen = verschieben · Q/E = Höhe";
+      this.part("hint").textContent = `Tippen = neuer Anker · Ziehen = verschieben · ${railHeightKeys()}`;
       this.part("sum").textContent = `${RAIL_PROFILE_INFO[this.profile].name} · ${this.points.length}/${CUSTOM_RAIL_MAX_POINTS} Ankerpunkte`;
     }
   }

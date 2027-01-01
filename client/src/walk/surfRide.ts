@@ -1170,7 +1170,9 @@ export function buildSurferRig(riderConfig?: AvatarConfig): SurferRig {
   }
 
   // Tail traction pad + wax deck accent
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.01, 0.36), finMat);
+  // 0.303.44: Griffpolster in Pflaume statt fast Schwarz (Stil: kein Schwarz)
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x5b4c58, roughness: 0.85, metalness: 0.0 });
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.01, 0.36), padMat);
   pad.position.set(0, 0.096, -0.68);
   const wax = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.006, 0.62), waxMat);
   wax.position.set(0, 0.095, 0.08);

@@ -39,3 +39,8 @@ body:has(#sport-goals) #coin-note { bottom: auto; top: calc(env(safe-area-inset-
 .sg-level button { min-height: 44px; margin: 0; padding: 0 7px; border: 0; border-radius: 8px; background: none; color: var(--ls-tinte-2); font: 600 14px/1 var(--cl-text); text-transform: none; letter-spacing: 0; cursor: pointer; }
 .sg-level button[aria-pressed="true"] { background: var(--ls-gelb); box-shadow: 0 2px 0 var(--ls-gelb-tief); color: var(--ls-tinte); }
 .sg-level button small { display: block; margin-top: 4px; font: 700 14px/1 var(--cl-text); color: var(--ls-rot-tief); }
+
+/* 0.303.44: Handy hochkant beim Surfen – Taler-Meldung unter Hinweis und gelbem Banner */
+@media (max-width: 600px) and (orientation: portrait) {
+  body.surf-mode:has(#sport-goals) #coin-note { top: calc(env(safe-area-inset-top) + 214px); }
+}

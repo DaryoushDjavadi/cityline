@@ -2069,3 +2069,8 @@ body.lift-ride.drag-ride .snowboard-hud .sk-right { visibility: hidden; }
 .sb-balance small { font-weight: 500; opacity: 0.8; }
 .sb-balance.warn i b { background: #d9482c; }
 .insp-lift-queue { margin: 8px 0 2px; font-weight: 700; }
+
+/* 0.303.44: Handy hochkant – gelbe Surf-Banner (Lineup/Take-off/Kick-out) unter „Wellen-Helfer“ */
+@media (max-width: 600px) and (orientation: portrait) {
+  .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 166px) !important; }
+}

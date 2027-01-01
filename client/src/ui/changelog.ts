@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.44",
+    at: "01. Jan 2027, 04:58 Uhr",
+    title: "Surf-HUD & Handy-Hinweise",
+    items: [
+      "Handy: 1×/Wiederholung, gelbe Banner und Taler-Meldungen überdecken beim Surfen keine Knöpfe mehr.",
+      "Griffpolster auf dem Surfbrett in Pflaume statt Schwarz.",
+      "Handy: Hinweise ohne PC-Tasten (Pier, Surfbrett, Caveman, Custom Rail).",
+      "Gelber Straßenhinweis lugt nicht mehr hinter der Pier-Leiste hervor.",
+    ],
+  },
+  {
     version: "0.303.43",
     at: "01. Jan 2027, 04:02 Uhr",
     title: "Pier kostet Geld & Kartenbilder",
