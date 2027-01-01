@@ -6337,7 +6337,7 @@ export class Game {
   private walkAct(clientX: number, clientY: number): boolean {
     const cell = this.pick({ clientX, clientY });
     if (!cell) {
-      if (this.tool === "fill") this.flash("Das offene Meer hat keine Felder. Aufschütten geht auf den blauen Feldern an der Küste.");
+      if (this.tool === "fill") this.flash(MAP_END);
       return false;
     }
     if (this.tool === "inspect") {
@@ -6944,7 +6944,7 @@ export class Game {
         return count;
       }
     }
-    return matchMedia("(pointer: coarse)").matches ? "Ziehen baut" : "Doppelklick beendet";
+    return matchMedia("(pointer: coarse)").matches ? (this.terraformModeOf(this.tool) ? "Ziehen formt" : "Ziehen baut") : "Doppelklick beendet";
   }
 
   private refreshHint(): void {
@@ -7259,7 +7259,7 @@ export class Game {
         if (event.pointerType !== "mouse") this.canvas.setPointerCapture(event.pointerId);
         return;
       }
-      if (this.tool === "fill") this.flash("Das offene Meer hat keine Felder. Aufschütten geht auf den blauen Feldern an der Küste.");
+      if (this.tool === "fill") this.flash(MAP_END);
       return;
     }
     this.anchor = cell;
@@ -7273,6 +7273,7 @@ export class Game {
     if (tfMode) {
       const pt = this.pickWorldPoint(event.clientX, event.clientY);
       if (pt) {
+        if (!worldToCell(this.city, pt.x, pt.z)) this.flash(MAP_END);
         this.tfDragging = true;
         this.tfFlattenY = tfMode === "flatten" || tfMode === "ridge" ? sampleLiveTerrainHeight(this.city, pt.x, pt.z) : undefined;
         // Bäume/Häuser erst am Ende des Pinselstrichs neu setzen, nur die geänderten Terrain-Chunks sofort.
@@ -8880,7 +8881,7 @@ export class Game {
         this.stroke = stroke.cells;
         this.strokeComplete = stroke.complete;
       } else {
-        this.stroke = this.rectStroke(this.anchor.x, this.anchor.y, cell.x, cell.y);
+        this.stroke = this.rectStroke(this.anchor.x, this.anchor.y, cell.x, cell.y, 31);
       }
     } else if (this.roadTool || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing) {
       const stroke = lineStroke(this.city, this.anchor.x, this.anchor.y, cell.x, cell.y);
@@ -8997,6 +8998,8 @@ export class Game {
     if (this.stroke.length === 0 && pending && isCityConfirmTool(this.tool)) this.stroke = [cellIndex(this.city, pending.x, pending.y)];
     const linked = this.roadTool || this.tool === "line" || this.tool === "pipe" || this.tool === "bulldoze" || this.tool === "flatten" || this.tool === "raise" || this.erasing;
     const broken = linked && (!this.strokeComplete || this.strokeHasGap());
+    // A brush shows its ring; single fields under it say nothing (and would always be red)
+    if (this.terraformModeOf(this.tool)) return this.view.setPreview(this.city, [], []);
     const legal: boolean[] = [];
     const supplied: boolean[] = [];
     const decks: boolean[] = [];
@@ -9227,6 +9230,8 @@ export class Game {
 
   private rejectReason(preview: number[]): string {
     if (this.tool === "fill") {
+      const open = preview.filter((index) => this.canUse(index)).length;
+      if (open > 0 && this.city.funds < COST.fill * open) return `Zu wenig Geld: ${open} ${open === 1 ? "Feld kostet" : "Felder kosten"} ${(COST.fill * open).toLocaleString("de-DE")} €. Mit dem Pinsel „Erde anheben“ geht es kostenlos.`;
       return "Aufschütten nur auf einem blauen Wasserfeld, nicht auf Land oder auf einer Brücke.";
     }
     const index = preview[0] ?? (this.anchor ? cellIndex(this.city, this.anchor.x, this.anchor.y) : -1);
@@ -9271,6 +9276,8 @@ export class Game {
     if (this.tool === "raise") return "Anheben";
     if (this.tool === "bulldoze") return "Abriss";
     if (this.tool === "line" || this.tool === "pipe") return "Leitung";
+    const brush = this.terraformModeOf(this.tool);
+    if (brush) return BRUSH_NAMES[brush];
     return "Das";
   }
 
@@ -9340,7 +9347,7 @@ export class Game {
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.cost;
     if (this.tool === "line" || this.tool === "pipe") return COST.line;
-    if (this.tool === "bulldoze" || this.tool === "inspect") return 0;
+    if (this.tool === "bulldoze" || this.tool === "inspect" || this.terraformModeOf(this.tool)) return 0;
     return serviceInfo(SERVICES[this.tool] ?? 0)?.cost ?? COST.zone;
   }
 
@@ -11479,8 +11486,8 @@ export class Game {
     return hit.cell;
   }
 
-  private rectStroke(ax: number, ay: number, bx: number, by: number): number[] {
-    const maxSpan = 11; // up to 12×12 = 144 cells per drag
+  private rectStroke(ax: number, ay: number, bx: number, by: number, maxSpan = 11): number[] {
+    // Without a wish up to 12×12 = 144 cells per drag
     const cx = bx > ax ? Math.min(bx, ax + maxSpan) : Math.max(bx, ax - maxSpan);
     const cy = by > ay ? Math.min(by, ay + maxSpan) : Math.max(by, ay - maxSpan);
     const x0 = Math.max(0, Math.min(ax, cx));
@@ -17001,6 +17008,9 @@ export class Game {
 }
 
 const FUN_KEY = "cityline-fun";
+/** The terrain brushes as the build menu calls them. */
+const BRUSH_NAMES: Record<TerrainBrushMode, string> = { raise: "Erde anheben", peak: "Bergspitze", ridge: "Berggrat", terrace: "Terrassen", smooth: "Gelände glätten", lower: "Erde graben", flatten: "Gelände planieren", waterpit: "Wassergrube", paint: "Boden malen" };
+const MAP_END = "Hier endet die Karte. Bis zu ihrem Rand kannst du überall Land aufschütten.";
 const MARK_SPORTS: Record<string, string> = { skate: "Skate", snow: "Schnee", wake: "Wakeboard", surf: "Surfen", bike: "Pitbike", water: "Wasser", bmx: "BMX", drive: "Auto" };
 
 const OVERLAY_KEY = "cityline.overlays";

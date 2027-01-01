@@ -302,7 +302,7 @@ export const BUILD_MENU: BuildCategory[] = [
     icon: "terrain",
     blurb: "Hügel formen, Gruben ausheben, glätten, Wasser aufschütten, Boden bemalen, abreißen, Zäune und Mauern ziehen.",
     items: [
-      { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung.", needs: ["Freies Land"] },
+      { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung. Macht auch im Meer neues Land.", needs: ["Land oder Wasser"] },
       { tool: "tf_peak", label: "Spitze", name: "Bergspitze", cost: 0, group: "Terraforming", blurb: "Zieht einen spitzen Gipfel mit steilen Flanken hoch. Mit großem Pinsel beginnen, mit kleinem die Spitze formen.", needs: ["Freies Land"] },
       { tool: "tf_ridge", label: "Grat", name: "Berggrat", cost: 0, group: "Terraforming", blurb: "Am Gipfel ansetzen und ziehen: Der Grat hält die Höhe vom Startpunkt und fällt zu beiden Seiten steil ab.", needs: ["Freies Land"] },
       { tool: "tf_terrace", label: "Terrasse", name: "Terrassen", cost: 0, group: "Terraforming", blurb: "Macht aus einem Hang breite Stufen, 6 Meter hoch.", needs: ["Freies Land"] },

@@ -618,7 +618,6 @@ export function legacyRunPoints(city: CityState, route: Omit<SkiRunRoute, "path"
 /** Minimum vertical elevation gain (world units) between valley and summit for a valid chairlift. */
 export const SKI_LIFT_MIN_ELEVATION_GAIN = 5.0;
 export const SKI_LIFT_MIN_SPAN_WORLD = 35;
-export const SKI_LIFT_MAX_SPAN_WORLD = 2000;
 /** Pylons may stand on land or shallow shore, never in deep water. */
 export const SKI_LIFT_SHALLOW_WATER_MIN_Y = TERRAIN_WATER_LEVEL - 0.9;
 
@@ -703,7 +702,7 @@ export function suggestSkiLiftPartner(city: CityState, first: number, allowed: (
   if (!isSkiLiftStationFree(city, first)) return null;
   const from = cellCoords(city, first);
   const firstY = cellGroundY(city, first);
-  const suggestMaxSpan = Math.min(540, SKI_LIFT_MAX_SPAN_WORLD);
+  const suggestMaxSpan = 540;
   const reach = Math.floor(suggestMaxSpan / CELL_SIZE);
   const ranked: Array<{ cell: number; score: number }> = [];
   for (let y = Math.max(0, from.y - reach); y <= Math.min(city.height - 1, from.y + reach); y += 2) {
@@ -733,7 +732,7 @@ export const SKI_LIFT_MIN_NODE_GAP = 12;
 
 /**
  * Validate a chairlift route with optional intermediate nodes (pylons + mid stations).
- * All span rules (35–540 m, no water, no higher ridge between) apply PER SEGMENT between stations.
+ * All span rules (at least 35 m, no water, no higher ridge between; no upper limit) apply PER SEGMENT between stations.
  * `ignoreLiftCell` lets an existing lift keep its own current summit/mid-station cells during editing.
  */
 export function validateSkiLiftRoute(
@@ -864,9 +863,6 @@ export function validateSkiLiftRoute(
     }
     if (segSpan < SKI_LIFT_MIN_SPAN_WORLD) {
       return { ok: false, reason: `Strecke zu kurz (${Math.round(segSpan)} m · min. ${SKI_LIFT_MIN_SPAN_WORLD} m).`, gain, span: totalSpan, valleyY, summitY };
-    }
-    if (segSpan > SKI_LIFT_MAX_SPAN_WORLD) {
-      return { ok: false, reason: `Abschnitt zu lang (${Math.round(segSpan)} m · max. ${SKI_LIFT_MAX_SPAN_WORLD} m pro Abschnitt).`, gain, span: totalSpan, valleyY, summitY };
     }
     // Which end lies higher does not matter, but the rope may not cut through a hill
     if (peak > Math.max(from.y, to.y) + 0.6) {

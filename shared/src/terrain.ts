@@ -660,6 +660,11 @@ export const SCULPT_RAISE_MAX = 7;
 export const SCULPT_CLEARED = 0b10000;
 /** 0.191: Cell reclaimed from water via Aufschütten (bit 5); stays buildable land even at the ocean edge. */
 export const SCULPT_RECLAIMED = 0b100000;
+/**
+ * New land piled up with a terrain brush (bit 6, together with the two above). Its whole height is in the terrain deltas,
+ * the ground below still counts as water, so the hills beside it stay exactly as they were.
+ */
+export const SCULPT_SHAPED = 0b1000000;
 /** World units per raise step. */
 export const SCULPT_RAISE_STEP = 1.45;
 
@@ -702,7 +707,7 @@ function touchesWater(city: CityState, x: number, y: number): boolean {
   for (const dir of DIRS) {
     const nx = x + dir.dx;
     const ny = y + dir.dy;
-    if (!inBounds(city, nx, ny) || city.terrain[cellIndex(city, nx, ny)] === TERRAIN_WATER) return true;
+    if (!inBounds(city, nx, ny) || sunk(city, cellIndex(city, nx, ny))) return true;
   }
   return false;
 }
@@ -804,10 +809,15 @@ function hillCacheFor(city: CityState): HillCache {
   return cache;
 }
 
+/** Water, or land a brush has piled up on it. */
+function sunk(city: CityState, index: number): boolean {
+  return city.terrain[index] === TERRAIN_WATER || ((city.sculpt[index] ?? 0) & SCULPT_SHAPED) !== 0;
+}
+
 export function rawHill(city: CityState, x: number, y: number): number {
   if (!city.gen || !inBounds(city, x, y)) return 0;
   const index = cellIndex(city, x, y);
-  if (city.terrain[index] === TERRAIN_WATER) return -0.14;
+  if (sunk(city, index)) return -0.14;
   if (hasRelief(city.gen)) return reliefHill(city, x, y, index);
   const inland = waterDistance(city, x, y);
   if (inland < 2 || city.terrain[index] === TERRAIN_BEACH) return computeHill(city, x, y, index, inland);
@@ -823,17 +833,17 @@ const WATER_SCAN_RADIUS = 14;
 
 /** Steps to the nearest water or map edge along the eight directions (nearest ring first), 10 when none is close. */
 function waterDistance(city: CityState, x: number, y: number): number {
-  const { width, height, terrain } = city;
+  const { width, height } = city;
   // Every direction leaves the map at the latest here, so no bounds test is needed inside the loop.
   const edge = Math.min(x + 1, width - x, y + 1, height - y);
   const last = Math.min(WATER_SCAN_RADIUS, edge - 1);
   const at = y * width + x;
   for (let radius = 1, down = width; radius <= last; radius += 1, down += width) {
     if (
-      terrain[at + radius] === TERRAIN_WATER || terrain[at - radius] === TERRAIN_WATER ||
-      terrain[at + down] === TERRAIN_WATER || terrain[at - down] === TERRAIN_WATER ||
-      terrain[at + down + radius] === TERRAIN_WATER || terrain[at - down + radius] === TERRAIN_WATER ||
-      terrain[at + down - radius] === TERRAIN_WATER || terrain[at - down - radius] === TERRAIN_WATER
+      sunk(city, at + radius) || sunk(city, at - radius) ||
+      sunk(city, at + down) || sunk(city, at - down) ||
+      sunk(city, at + down + radius) || sunk(city, at - down + radius) ||
+      sunk(city, at + down - radius) || sunk(city, at - down - radius)
     ) return radius;
   }
   return edge <= WATER_SCAN_RADIUS ? edge : 10;
