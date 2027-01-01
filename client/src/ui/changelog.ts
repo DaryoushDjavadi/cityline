@@ -7,6 +7,21 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.80",
+    at: "02. Jan 2027, 00:54 Uhr",
+    title: "Wakeboard-Anlage",
+    items: [
+      "Neu unter Wakeboard: die Wakeboard-Anlage. Setz 3 bis 8 Masten aufs Wasser und zieh sie, wohin du willst. Hindernisse dürfen auf die Strecke.",
+      "Fahr mit Wakeboard oder Wasserski, mit Sitzstart oder Sprungstart, allein oder zu zweit an einem Mitnehmer. Loslassen geht jederzeit.",
+      "An den Ecken wirst du schneller. Lenk vorher nach außen, dann schleudert es dich richtig heraus.",
+      "Besucher stehen an, fahren mit und zahlen Eintritt. Den Preis bestimmst du.",
+      "Alle Geländewerkzeuge stecken jetzt in einer Karte „Landschaft“. Neu dabei: Bäume, Steine und Gestrüpp entfernen oder wachsen lassen.",
+      "Schlepplifte nehmen Besucher nur noch mit, wenn auf der ganzen Spur Schnee liegt.",
+      "Ist das Gerät voll, räumt das Spiel selbst auf und sichert deine Stadt auf dem Server.",
+      "Viele Knöpfe und Schriften am Handy sind größer, und Straßen verschwinden nicht mehr im Schnee.",
+    ],
+  },
+  {
     version: "0.303.79",
     at: "01. Jan 2027, 23:41 Uhr",
     title: "Große Pinsel laufen flüssig",

@@ -60,7 +60,7 @@ export interface GuestRuns {
 
 interface Crowd {
   place: LiftPlace;
-  /** Guests the line should hold, from the rules of the game. */
+  /** Guests the line should hold, from the rules of the game. 0 = the lift takes nobody. */
   waiting: number;
   queue: Guest[];
   boarding: Map<number, Guest[]>;
@@ -119,6 +119,7 @@ export class SkiCrowds {
 
   /** How many guests this lift keeps going: the line, the chairs and the runs. */
   private wanted(crowd: Crowd): number {
+    if (crowd.waiting === 0) return 0;
     const runs = this.runs.routesOf(crowd.place.cell).length;
     const all = crowd.waiting + (crowd.place.cabins ? 6 : Math.min(MAX_SEATED, Math.round(crowd.place.carriers * crowd.place.seats * 0.4))) + Math.min(3, runs) * 5;
     // Fair shares: older lifts pass guests on to a new one
@@ -160,8 +161,17 @@ export class SkiCrowds {
         if (!fresh) guest.size = 0;
         crowd.queue.push(guest);
       }
+      // Nobody is taken up any more: the line goes home, one after the other
+      if (crowd.waiting === 0 && crowd.queue.length > 0) {
+        const last = crowd.queue[crowd.queue.length - 1]!;
+        last.size -= dt * 3;
+        if (last.size <= 0) {
+          crowd.queue.pop();
+          crowd.size -= 1;
+        }
+      }
       crowd.queue.forEach((guest, k) => {
-        guest.size = Math.min(1, guest.size + dt);
+        if (crowd.waiting > 0) guest.size = Math.min(1, guest.size + dt);
         const to = crowd.place.slot(k);
         const gap = Math.hypot(to.x - guest.x, to.z - guest.z);
         // Nobody starts at the same moment: the one in front goes first
@@ -241,7 +251,7 @@ export class SkiCrowds {
     if (!crowd || seconds > BOARD_SEC || crowd.boarding.has(carrier)) return;
     const list: Guest[] = [];
     crowd.boarding.set(carrier, list);
-    if (crowd.size === 0) return;
+    if (crowd.size === 0 || crowd.waiting === 0) return;
     let riding = 0;
     for (const guests of crowd.seated.values()) riding += guests.length;
     // The line never runs dry: those in front wait for the next ones to come down
@@ -271,7 +281,7 @@ export class SkiCrowds {
   /** A new lift already has people on its chairs. */
   fill(cell: number, carrier: number): void {
     const crowd = this.crowds.get(cell);
-    if (!crowd || crowd.seated.has(carrier)) return;
+    if (!crowd || crowd.waiting === 0 || crowd.seated.has(carrier)) return;
     const room = Math.min(crowd.place.seats, MAX_SEATED - crowd.seated.size * crowd.place.seats, Math.max(MAX_GUESTS - this.total(), MIN_GUESTS / 2 - crowd.size));
     if (room < 1) return;
     crowd.seated.set(carrier, Array.from({ length: room }, () => this.guest(crowd, crowd.place.slot(0))));

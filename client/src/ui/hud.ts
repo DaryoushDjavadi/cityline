@@ -42,7 +42,7 @@ import {
 } from "../../../shared/src/index.ts";
 import { playSfx } from "../audio/sfx.ts";
 import { mountIslandMaker } from "./islandMaker.ts";
-import { mountBuildMenu } from "./buildMenu.ts";
+import { cardOf, mountBuildMenu } from "./buildMenu.ts";
 import { cityFlags, mountWerte } from "./werte.ts";
 import { cargoIcon, upgradeIcon } from "./icons.ts";
 import type { PatchNote } from "./changelog.ts";
@@ -84,6 +84,8 @@ export type ToolId =
   | "tf_ridge"
   | "tf_terrace"
   | "tf_smooth"
+  | "tf_clear"
+  | "tf_grow"
   | "cottage"
   | "apartments"
   | "tower"
@@ -148,6 +150,7 @@ export type ToolId =
   | `skate_${SkateKind}`
   | `reef_${number}`
   | "wake_route"
+  | "wake_cable"
   | "wake_custom_rail"
   | `fence_${string}`
   | WakeStreetKind
@@ -376,7 +379,7 @@ export interface InspectView {
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
   pisteInfo?: { liftCell: number; runIndex: number; pisteName: string; liftName: string };
-  skiResort?: { queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean }; light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
+  skiResort?: { queue?: { model: number; name: string; waiting: number; wait: string; closed?: boolean; restaurant?: boolean }; light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
@@ -1453,7 +1456,7 @@ export function createHud(events: HudControls): Hud {
     setTool(tool) {
       document.body.dataset.tool = tool;
       toolButtons.forEach((button) => {
-        const on = button.dataset.tool === tool;
+        const on = button.dataset.tool === cardOf(tool);
         button.classList.toggle("active", on);
       });
       buildMenu.showTool(tool);
@@ -3842,7 +3845,7 @@ function skiResortPanel(
   snowDepthCm: number,
   onStartDropIn: () => void,
   onStartLift: () => void,
-  queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean },
+  queue?: { model: number; name: string; waiting: number; wait: string; closed?: boolean; restaurant?: boolean },
   onEnterRestaurant?: () => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
@@ -3886,7 +3889,9 @@ function skiResortPanel(
     line.className = "insp-lift-queue";
     line.dataset.liftQueue = "";
     const people = queue.waiting === 0 ? "Niemand wartet" : queue.waiting === 1 ? "1 Person wartet" : `${queue.waiting} Personen warten`;
-    line.textContent = `Warteschlange an der Talstation: ${people} · Wartezeit ${queue.wait}`;
+    line.textContent = queue.closed
+      ? "Auf der Spur liegt zu wenig Schnee. Besucher fahren erst wieder mit, wenn sie ganz weiß ist. Schneekanonen helfen."
+      : `Warteschlange an der Talstation: ${people} · Wartezeit ${queue.wait}`;
     wrap.append(line);
     if (queue.restaurant) {
       const note = document.createElement("small");

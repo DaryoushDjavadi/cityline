@@ -13,7 +13,7 @@ import { CELL_SIZE } from "../../../shared/src/grid.ts";
 import { isBridge, isDirt, isRoad } from "../../../shared/src/city.ts";
 import type { CityState } from "../../../shared/src/types.ts";
 import { cityGroundY } from "../../../shared/src/walk.ts";
-import { vertexHeight } from "../../../shared/src/terrain.ts";
+import { groundSubVertexHeight, TERRAIN_SUB_DIV } from "../../../shared/src/terraforming.ts";
 
 type KitTile = "straight" | "bend" | "intersection" | "crossroad" | "end" | "bridge" | "pillar";
 /** `platz_<connections>_<open quarters>`: pieces for streets lying side by side, cut from the kit. */
@@ -366,7 +366,7 @@ export function bridgeCrestLevel(city: CityState, index: number): number {
       touchesBridge = true;
     } else {
       touchesLandRoad = true;
-      landHeightSum += vertexHeight(city, x + (side.dx > 0 ? 1 : 0), y + (side.dy > 0 ? 1 : 0));
+      landHeightSum += groundCorner(city, x + (side.dx > 0 ? 1 : 0), y + (side.dy > 0 ? 1 : 0));
       landHeightCount += 1;
     }
   }
@@ -413,7 +413,7 @@ function rawRoadCornerSurface(city: CityState, vx: number, vy: number): number {
     if (!orthoConnected) return bridgeSum / bridgeCount;
   }
   if (!land && bridgeCount > 0) return bridgeSum / bridgeCount;
-  return vertexHeight(city, vx, vy) + ROAD_ASPHALT_ABOVE_TERRAIN;
+  return groundCorner(city, vx, vy) + ROAD_ASPHALT_ABOVE_TERRAIN;
 }
 
 /**
@@ -506,6 +506,11 @@ export function roadTileDeform(
     number,
   ];
   return { corners, flippedDiagonal: k % 2 === 1 };
+}
+
+/** Ground under a grid corner, with what the brushes did to it. */
+function groundCorner(city: CityState, vx: number, vy: number): number {
+  return groundSubVertexHeight(city, vx * TERRAIN_SUB_DIV, vy * TERRAIN_SUB_DIV);
 }
 
 /** How far the pavement of the tiles stands above their asphalt, and where the kerb runs (metres from the middle line). */

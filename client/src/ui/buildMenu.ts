@@ -7,6 +7,8 @@ export type BuildCategoryId = "city" | "economy" | "supply" | "transport" | "lei
 
 export interface BuildItem {
   tool: ToolId;
+  /** Picture in karten/ when it is not named like the tool. */
+  picture?: string;
   /** Short tile label. */
   label: string;
   name: string;
@@ -302,21 +304,9 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "terrain",
     label: "Gelände",
     icon: "terrain",
-    blurb: "Hügel formen, Gruben ausheben, glätten, Wasser aufschütten, Boden bemalen und abreißen.",
+    blurb: "Berge, Täler und Seen formen, Bäume roden und Boden malen.",
     items: [
-      { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung. Macht auch im Meer neues Land.", needs: ["Land oder Wasser"] },
-      { tool: "tf_peak", label: "Spitze", name: "Bergspitze", cost: 0, group: "Terraforming", blurb: "Zieht einen spitzen Gipfel mit steilen Flanken hoch. Mit großem Pinsel beginnen, mit kleinem die Spitze formen.", needs: ["Freies Land"] },
-      { tool: "tf_ridge", label: "Grat", name: "Berggrat", cost: 0, group: "Terraforming", blurb: "Am Gipfel ansetzen und ziehen: Der Grat hält die Höhe vom Startpunkt und fällt zu beiden Seiten steil ab.", needs: ["Freies Land"] },
-      { tool: "tf_terrace", label: "Terrasse", name: "Terrassen", cost: 0, group: "Terraforming", blurb: "Macht aus einem Hang breite Stufen, 6 Meter hoch.", needs: ["Freies Land"] },
-      { tool: "tf_smooth", label: "Glätten", name: "Gelände glätten", cost: 0, group: "Terraforming", blurb: "Nimmt Buckel und Kanten weg, der Berg behält seine Form.", needs: ["Freies Land"] },
-      { tool: "tf_lower", label: "Senken", name: "Erde graben", cost: 0, group: "Terraforming", blurb: "Gräbt Erde ab und legt automatisch Erde-, Sand- und Felsschichten frei.", needs: ["Freies Land"] },
-      { tool: "tf_flatten", label: "Planieren", name: "Gelände planieren", cost: 0, group: "Terraforming", blurb: "Macht das Gelände flach, auf der Höhe vom Startpunkt.", needs: ["Freies Land"] },
-      { tool: "tf_waterpit", label: "Wassergrube", name: "Wassergrube ausheben", cost: 0, group: "Terraforming", blurb: "Hebt einen Teich oder Kanal bis unter den Wasserspiegel aus.", needs: ["Freies Land"] },
-      { tool: "tf_paint", label: "Boden malen", name: "Bodenschicht malen", cost: 0, group: "Terraforming", blurb: "Bemalt das Terrain direkt mit Gras, Erde, Sand oder Fels.", needs: ["Land"] },
-      { tool: "fill", label: "Aufschütten", name: "Aufschütten", cost: COST.fill, per: "pro Feld", group: "Gelände", blurb: "Macht ein blaues Wasserfeld zu Land.", needs: ["Wasserfeld"] },
-      { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
-      { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
-      { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
+      { tool: "tf_raise", picture: "tf_land", label: "Landschaft", name: "Landschaft formen", cost: 0, group: "Gelände", blurb: "Alles in einem Werkzeug: heben, graben, glätten, roden und Boden malen. Zum Wechseln Rechtsklick oder den Knopf neben den Pinselgrößen nehmen.", needs: ["Land oder Wasser"] },
     ],
   },
   {
@@ -371,6 +361,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Eigene Runden für das Boot. Kicker, Slider und Rails stehen frei auf dem Wasser und an Land.",
     items: [
       { tool: "wake_route", label: "Bootsstrecke", name: "Bootsstrecke", cost: 0, group: "Strecke", blurb: "Punkte aufs Wasser setzen und ziehen, das Boot fährt genau diese Runde. Mit Namen, für alle in der Stadt.", needs: ["Offenes Wasser"] },
+      { tool: "wake_cable", label: "Wakeboard-Anlage", name: "Wakeboard-Anlage", cost: 5000, group: "Strecke", blurb: "Masten aufs Wasser setzen, das Seil zieht dich im Kreis. Besucher zahlen Eintritt. Der Preis hängt von Masten und Seillänge ab.", needs: ["Offenes Wasser"] },
       ...SHARED_BOARD_OBSTACLES,
     ],
   },
@@ -404,6 +395,27 @@ function cardName(name: string): string {
   return BREAKS[name.replace(/\u00ad/g, "")] ?? name;
 }
 
+/** What the card "Landschaft" holds: reached through its wheel and the search, without cards of their own. */
+export const LAND_TOOLS: BuildItem[] = [
+  { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung. Macht auch im Meer neues Land.", needs: ["Land oder Wasser"] },
+  { tool: "tf_peak", label: "Spitze", name: "Bergspitze", cost: 0, group: "Terraforming", blurb: "Zieht einen spitzen Gipfel mit steilen Flanken hoch. Mit großem Pinsel beginnen, mit kleinem die Spitze formen.", needs: ["Freies Land"] },
+  { tool: "tf_ridge", label: "Grat", name: "Berggrat", cost: 0, group: "Terraforming", blurb: "Am Gipfel ansetzen und ziehen: Der Grat hält die Höhe vom Startpunkt und fällt zu beiden Seiten steil ab.", needs: ["Freies Land"] },
+  { tool: "tf_terrace", label: "Terrasse", name: "Terrassen", cost: 0, group: "Terraforming", blurb: "Macht aus einem Hang breite Stufen, 6 Meter hoch.", needs: ["Freies Land"] },
+  { tool: "tf_smooth", label: "Glätten", name: "Gelände glätten", cost: 0, group: "Terraforming", blurb: "Nimmt Buckel und Kanten weg, der Berg behält seine Form.", needs: ["Freies Land"] },
+  { tool: "tf_lower", label: "Senken", name: "Erde graben", cost: 0, group: "Terraforming", blurb: "Gräbt Erde ab und legt automatisch Erde-, Sand- und Felsschichten frei.", needs: ["Freies Land"] },
+  { tool: "tf_flatten", label: "Planieren", name: "Gelände planieren", cost: 0, group: "Terraforming", blurb: "Macht das Gelände flach, auf der Höhe vom Startpunkt.", needs: ["Freies Land"] },
+  { tool: "tf_waterpit", label: "Wassergrube", name: "Wassergrube ausheben", cost: 0, group: "Terraforming", blurb: "Hebt einen Teich oder Kanal bis unter den Wasserspiegel aus.", needs: ["Freies Land"] },
+  { tool: "tf_paint", label: "Boden malen", name: "Bodenschicht malen", cost: 0, group: "Terraforming", blurb: "Bemalt das Terrain direkt mit Gras, Erde, Sand oder Fels.", needs: ["Land"] },
+  { tool: "tf_clear", label: "Roden", name: "Roden", cost: 0, group: "Terraforming", blurb: "Nimmt Bäume, Steine und Gestrüpp weg. Der Boden bleibt, wie er ist.", needs: ["Land"] },
+  { tool: "tf_grow", label: "Bewachsen", name: "Bewachsen lassen", cost: 0, group: "Terraforming", blurb: "Lässt auf gerodeten Flächen wieder Bäume, Steine und Gestrüpp wachsen.", needs: ["Gerodetes Land"] },
+  { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
+];
+
+/** The card a tool belongs to: all terrain brushes share one. */
+export function cardOf(tool: ToolId): ToolId {
+  return tool.startsWith("tf_") ? "tf_raise" : tool;
+}
+
 const TAB_KEY = "cityline-build-tab";
 
 function loadTab(): BuildCategoryId {
@@ -417,7 +429,7 @@ function loadTab(): BuildCategoryId {
 }
 
 export function categoryOf(tool: ToolId): BuildCategory | null {
-  return BUILD_MENU.find((category) => category.items.some((item) => item.tool === tool)) ?? null;
+  return BUILD_MENU.find((category) => category.items.some((item) => item.tool === cardOf(tool))) ?? null;
 }
 
 export interface BuildMenu {
@@ -676,7 +688,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
       if (item.group) button.dataset.group = item.group;
       const key = PALETTE_KEYS[itemIndex];
       button.setAttribute("aria-label", `${item.name}, ${item.own ? costText(item) : item.cost > 0 ? `${money.format(item.cost)} €` : "kostenlos"}${key ? `, Taste ${key.toUpperCase()}` : ""}`);
-      button.innerHTML = `<img class="build-item-bild" src="${BASE_URL}karten/${item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
+      button.innerHTML = `<img class="build-item-bild" src="${BASE_URL}karten/${item.picture ?? item.tool}.webp" alt="" width="80" height="80" loading="lazy" decoding="async" draggable="false"><span class="build-item-label"></span><em class="build-item-cost"></em>${key ? `<kbd class="build-item-key">${key.toUpperCase()}</kbd>` : ""}`;
       button.querySelector(".build-item-label")!.textContent = cardName(item.label ?? item.name);
       paintCost(button.querySelector(".build-item-cost")!, item);
       itemByTool.set(item.tool, { item, category, button });
@@ -744,7 +756,7 @@ export function mountBuildMenu(tabsHost: HTMLElement, gridHost: HTMLElement): Bu
     showTool(tool) {
       if (tool === current) return;
       current = tool;
-      const entry = itemByTool.get(tool);
+      const entry = itemByTool.get(cardOf(tool));
       if (entry && entry.category.id !== active) select(entry.category.id);
     },
     setLocked(locks) {

@@ -65,9 +65,9 @@
   .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-size { align-self: center; padding: 3px 6px; }
   .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-name { flex: none; max-width: 50%; font-size: 16px; }
   .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-line { flex: 1; min-width: 0; line-height: 1.15; }
-  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-actions { flex-wrap: nowrap; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-actions { flex-wrap: wrap; }
   .build-confirm-bar.bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-btn { min-height: 44px; }
-  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-ok { flex: 1 1 auto; min-width: 0; padding: 0 8px; }
+  .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-ok { flex: 1 1 auto; min-width: max-content; padding: 0 12px; white-space: nowrap; }
   .bcb--city:not(.bcb--aside, .bcb--piste-draft) .bcb-always { flex: none; order: -1; min-height: 44px; margin: 0; padding: 0 4px; }
 }
 @media (max-width: 375px) and (min-height: 521px) {

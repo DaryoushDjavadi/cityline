@@ -178,13 +178,20 @@ export interface MapGen {
 
 /** 5 = ground that looks as it grew there (mountain brushes), not like a heap of earth. */
 export type TerrainMaterialId = 0 | 1 | 2 | 3 | 4 | 5;
-export type TerrainBrushMode = "raise" | "lower" | "flatten" | "waterpit" | "paint" | "peak" | "ridge" | "terrace" | "smooth";
+export type TerrainBrushMode = "raise" | "lower" | "flatten" | "waterpit" | "paint" | "peak" | "ridge" | "terrace" | "smooth" | "clear" | "grow";
 export interface TerrainDeltaMap {
   h: Record<string, number>;
   m?: Record<string, TerrainMaterialId>;
   /** Snow piled up for ski runs, same steps as `h`. Worked out from the runs of the lifts (piste.ts). */
   s?: Record<string, number>;
+  /** Cells without trees, rocks and bushes: one bit per cell, base64 (clearedCells in terraforming.ts). Missing on old saves. */
+  c?: string;
   rev: number;
+}
+
+/** Saved list of cleared cells, checked. 30 000 letters are enough for 400 × 400 cells. */
+export function cleanClearedCells(raw: unknown): string | undefined {
+  return typeof raw === "string" && raw.length > 0 && raw.length <= 30_000 && raw.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined;
 }
 
 /** Defensive copy of the piled snow. */
@@ -566,7 +573,8 @@ export function writeCity(state: CityState, packed: Uint8Array, meta: SimMeta): 
     }
     const rev = typeof raw.rev === "number" && Number.isFinite(raw.rev) ? (raw.rev >>> 0) : 0;
     const s = cloneRunSnow(raw.s);
-    state.terrainDeltas = { h, ...(m ? { m } : {}), ...(s ? { s } : {}), rev };
+    const c = cleanClearedCells(raw.c);
+    state.terrainDeltas = { h, ...(m ? { m } : {}), ...(s ? { s } : {}), ...(c ? { c } : {}), rev };
   } else {
     state.terrainDeltas = undefined;
   }

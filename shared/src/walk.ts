@@ -5,7 +5,7 @@
 import { CELL_SIZE, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { isBridge, isLine, isPipe, isRoad, isWater } from "./city.ts";
 import { isBeach, vegetationRoll, vertexHeight } from "./terrain.ts";
-import { hasTerrainEdits, sampleLiveTerrainHeight } from "./terraforming.ts";
+import { hasTerrainEdits, isCellCleared, sampleLiveTerrainHeight } from "./terraforming.ts";
 import { PARK_SIZE, PARK_TILE, walkable } from "./park.ts";
 import { onSlab, siteHeight, skateparkAnchorOf, skateSite } from "./skatepark.ts";
 import { pierDeckY } from "./pier.ts";
@@ -32,7 +32,7 @@ export function cityTreeAt(city: CityState, x: number, y: number): { x: number; 
   if (isRoad(city, index) || isLine(city, index) || isPipe(city, index) || city.zones[index] !== Zone.None || city.services[index] !== ServiceKind.None || isWater(city, index) || isBeach(city, index)) return null;
   const forest = city.gen?.forest ?? 50;
   const seed = city.gen?.seed ?? 1;
-  if (vegetationRoll(x, y, seed) >= forest * 0.72) return null;
+  if (vegetationRoll(x, y, seed) >= forest * 0.72 || isCellCleared(city, index)) return null;
   const world = cellToWorld(city, x, y);
   const jx = ((scatterHash(x + 3, y) % 7) - 3) * 0.7;
   const jz = ((scatterHash(x, y + 5) % 7) - 3) * 0.7;

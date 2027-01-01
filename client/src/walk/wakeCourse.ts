@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { deckHeight, findSurfSpots, isKicker, pathNear, pathPoint, routePath, WAKE_KINDS, WAKE_SHAPES, type BoatRoute, type CityState, type WakeKind } from "../../../shared/src/index.ts";
+import { deckHeight, findSurfSpots, isKicker, pathNear, pathPoint, routePath, wayPath, WAKE_KINDS, WAKE_SHAPES, type BoatRoute, type CityState, type WakeKind } from "../../../shared/src/index.ts";
 import { STYLE } from "../render/modelStyle.ts";
 import { WAKE_REST } from "./wakeTrail.ts";
 import { AutoLoopBoatController, WAKE_WATER_Y, clearOfSurf, isSafeOpenWater } from "./wakeboardBoat.ts";
@@ -289,8 +289,8 @@ export class WakeCourse {
 }
 
 /** The flat list of a route as obstacles. The flag stands away from the boat. */
-export function routeObstacles(points: readonly number[], pieces: readonly number[]): WakeObstacle[] {
-  const path = points.length >= 6 ? routePath(points) : null;
+export function routeObstacles(points: readonly number[], pieces: readonly number[], cable = false): WakeObstacle[] {
+  const path = points.length >= 6 ? wayPath(points, cable) : null;
   return Array.from({ length: pieces.length / 4 }, (_, i) => {
     const [x, z, yaw, kind] = pieces.slice(i * 4, i * 4 + 4) as [number, number, number, number];
     let side: 1 | -1 = 1;

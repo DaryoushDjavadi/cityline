@@ -140,6 +140,8 @@ import {
   cellInDirtyChunks,
   changedEntries,
   reshapedCells,
+  clearedCells,
+  isCellCleared,
   viewChunkCells,
   type CityState,
   type SeaAnimalKind,
@@ -2903,6 +2905,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       } else if (
         isBeach(city, index) &&
+        !isCellCleared(city, index) &&
         !this.coast.claims(city, index) &&
         !isRoad(city, index) &&
         !isLine(city, index) &&
@@ -8679,7 +8682,7 @@ uniform float uRoadDeckSplit;`)
     const fests = (city.progress?.fests ?? []).flatMap((fest) => festCells(city, fest));
     // No trees and grass through a party or through skate ramps
     const ramps = streetCells(city);
-    this.clearing = new Set([...fests, ...ramps]);
+    this.clearing = new Set([...fests, ...ramps, ...clearedCells(city)]);
     const con = city.progress?.construction;
     const conSig = con ? `${con.totalCompleted}:${con.jobs.map((j) => `${j.houseCell}-${j.upgrade}-${j.status}-${constructionJobPhase(j)}`).join(",")}` : "";
     const rotMap = city.progress?.buildingRot;
@@ -8801,6 +8804,22 @@ uniform float uRoadDeckSplit;`)
     this.farmMark = this.farmSpots.length;
     this.yardMark = this.backyardSpots.length;
     this.wheelMark = this.wheelCells.length;
+  }
+
+  /** Under the moving brush: these plants vanish at once, the rest of the picture follows after the stroke. */
+  clearPlants(cells: readonly number[]): void {
+    const touched = new Set<THREE.InstancedMesh>();
+    for (const index of cells) {
+      for (const item of this.greenery.standing(index) ?? []) {
+        if (item.lastSlot < 0) continue;
+        this.hideInstance(item.mesh, item.lastSlot);
+        touched.add(item.mesh);
+      }
+    }
+    for (const mesh of touched) {
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private takePlantsAway(index: number): void {

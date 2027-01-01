@@ -88,6 +88,8 @@ export * from "./passes.ts";
 export * from "./fuel.ts";
 export * from "./wedding.ts";
 export * from "./boatRoutes.ts";
+export * from "./cablePark.ts";
+export * from "./cableTrade.ts";
 export * from "./snowKits.ts";
 export * from "./fests.ts";
 export * from "./calls.ts";

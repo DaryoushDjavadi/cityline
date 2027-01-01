@@ -3,11 +3,11 @@ import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
 import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
 import { parseCommand } from "../shared/src/protocol.ts";
 import { cloneProgress } from "../shared/src/progressState.ts";
-import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { LIFT_DRAG, LIFT_MODELS, liftTrackOpen, skiLiftIncome, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, seasonSnowKeep, validateSkiLiftSpan } from "../shared/src/ski.ts";
 import { cityToSave, saveToCity } from "../shared/src/save.ts";
 import { pisteDownYaw, pistePoint } from "../shared/src/piste.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
-import { sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
+import { TERRAIN_SUB_DIV, sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
 import { ServiceKind } from "../shared/src/types.ts";
 import { pickCityRay } from "../shared/src/picking.ts";
 import { passGate, planSnowGates } from "../client/src/walk/snowTerrain.ts";
@@ -21,6 +21,17 @@ function ok(cond: boolean, label: string): void {
 
 const city = createCity(undefined, undefined, { v: 2, biome: "alpine", seed: 77 });
 city.funds = 1_000_000;
+// Drag lifts only run on snow (own test: drag-lift-snow-tests), so this one is set in winter
+for (let i = 0; i < 4000 && seasonSnowKeep(city) !== 1; i += 1) city.tick += 24;
+ok(seasonSnowKeep(city) === 1, "it is winter");
+city.snowDepth = 100;
+/** Snow everywhere. Every new lift lays the snow of the runs out anew, so this has to come after building. */
+function snowed(): void {
+  const cover = (city.terrainDeltas ??= { h: {}, rev: 0 });
+  const snow = { ...cover.s };
+  for (let i = 0; i < (city.width * TERRAIN_SUB_DIV + 1) * (city.height * TERRAIN_SUB_DIV + 1); i += 1) snow[i] = Math.max(snow[i] ?? 0, 6);
+  cover.s = snow;
+}
 const heightOf = (cell: number) => {
   const c = cellCoords(city, cell);
   const w = cellToWorld(city, c.x, c.y);
@@ -45,7 +56,12 @@ for (const share of [0.1, 0.3, 0.5, 0.7, 0.9]) {
   ok(funds - city.funds === LIFT_MODELS[model]!.cost, "each model costs its own price");
   ok(liftModelOf(city, valley).id === model && cloneProgress(city.progress)?.skiLifts?.[valley]?.summitCell === summit, "model and summit are stored");
   ok((cloneProgress(city.progress)?.skiLifts?.[valley]?.model ?? 0) === model, "the model survives saving");
-  ok(skiResortIncome(city) > income, "every lift earns");
+  if (!liftTrackOpen(city, valley)) {
+    ok(model === LIFT_DRAG, "only the Schlepplift needs snow on its track");
+    ok(skiLiftIncome(city, valley) === 0, "without it nobody pays there");
+    snowed();
+  }
+  ok(skiLiftIncome(city, valley) > 0 && skiResortIncome(city) > income, "every lift earns");
   ok(isLiftSummit(city, summit) && !isSkiLiftStationFree(city, summit), "the summit is taken");
   ok(!canPlace(city, summit, "service", { kind: ServiceKind.SkiLodge }) && !canPlace(city, summit, "road"), "nothing is built into the summit station");
 

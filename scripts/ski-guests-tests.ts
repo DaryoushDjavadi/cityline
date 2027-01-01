@@ -118,4 +118,36 @@ ok(closed.count(7).size === 0, "the line goes with the lift");
   ok(riding >= 3, `the new lift carries people (${riding})`);
 }
 
+// A Schlepplift whose track turned green: those on the way arrive, the line goes home, nobody gets on. With snow they come back
+{
+  const quiet = { routesOf: () => [], startOf: () => ({ x: 0, z: 0 }), spawn: () => false, arrivals: [] } as unknown as ConstructorParameters<typeof SkiCrowds>[0];
+  const drag = new SkiCrowds(quiet, () => 0);
+  drag.sync([place]);
+  let phase = 0;
+  const turn = (seconds: number): number => {
+    let most = 0;
+    for (let t = 0; t < seconds; t += dt) {
+      phase = (phase + SPEED * dt) % loop;
+      for (let i = 0; i < CHAIRS; i += 1) {
+        const distance = (phase + (i * loop) / CHAIRS) % loop;
+        if (drag.isNew(7) && distance < LENGTH) drag.fill(7, i);
+        drag.approach(7, i, (loop - distance) / SPEED, (s) => ({ x: s, z: 0 }));
+        if (distance < loop / CHAIRS) drag.depart(7, i);
+        if (distance >= LENGTH) drag.arrive(7, i, () => ({ x: 6, z: 20 }));
+      }
+      drag.update(dt);
+      if (t > seconds - 30) most = Math.max(most, drag.count(7).seated);
+    }
+    return most;
+  };
+  drag.setWaiting(7, 8);
+  ok(turn(150) > 0, "with snow the Schlepplift carries guests");
+  drag.setWaiting(7, 0);
+  const late = turn(200);
+  const left = drag.count(7);
+  ok(late === 0 && left.queue === 0 && left.boarding === 0 && left.size === 0, `without snow it is empty: ${late} riding, ${JSON.stringify(left)}`);
+  drag.setWaiting(7, 8);
+  ok(turn(200) > 0, "and fills up again with the snow");
+}
+
 console.log(`ski-guests-tests: ${checks} checks ok`);

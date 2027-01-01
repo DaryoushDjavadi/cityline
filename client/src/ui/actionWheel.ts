@@ -6,7 +6,7 @@ import "./actionWheel.css";
 export interface WheelItem {
   id: string;
   label: string;
-  /** Picture in karten/rad_….webp. */
+  /** Picture in karten/rad_….webp, or karten/tf_….webp for the terrain brushes. */
   image: string;
   /** Shown in the middle while the finger is on the field. */
   note?: string;
@@ -95,7 +95,7 @@ export class ActionWheel {
     this.el.innerHTML = `<svg viewBox="0 0 ${R * 2} ${R * 2}" aria-hidden="true">${fields.join("")}</svg>${items.map((item, i) => {
       const turn = (i / n) * Math.PI * 2;
       const r = R * 0.685;
-      return `<button type="button" role="menuitem" class="aw-item${item.off ? " off" : ""}" data-i="${i}" style="left:${(R + Math.sin(turn) * r).toFixed(1)}px;top:${(R - Math.cos(turn) * r - Math.max(0, -Math.cos(turn)) * 11).toFixed(1)}px;--n:${i}"><img src="${BASE_URL}karten/rad_${item.image}.webp" alt="" style="width:${size}px;height:${size}px" draggable="false"><span style="max-width:${Math.round(Math.min(130, chord - 8))}px">${item.label.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}${item.items ? "<b aria-hidden=\"true\"> ›</b>" : ""}</span></button>`;
+      return `<button type="button" role="menuitem" class="aw-item${item.off ? " off" : ""}" data-i="${i}" style="left:${(R + Math.sin(turn) * r).toFixed(1)}px;top:${(R - Math.cos(turn) * r - Math.max(0, -Math.cos(turn)) * 11).toFixed(1)}px;--n:${i}"><img src="${BASE_URL}karten/${item.image.startsWith("tf_") ? "" : "rad_"}${item.image}.webp" alt="" style="width:${size}px;height:${size}px" draggable="false"><span style="max-width:${Math.round(Math.min(130, chord - 8))}px">${item.label.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}${item.items ? "<b aria-hidden=\"true\"> ›</b>" : ""}</span></button>`;
     }).join("")}<button type="button" class="aw-mid" aria-label="${this.group ? "Zurück" : "Schließen"}" style="width:${R * HOLE * 2 - 6}px;height:${R * HOLE * 2 - 6}px"><strong></strong><span></span></button>`;
     this.mark(-1, true);
   }

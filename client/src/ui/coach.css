@@ -26,3 +26,5 @@ body[data-cheer] #coach, body:has(#brief:not([hidden])) #coach { visibility: hid
 
 /* 0.303.44: Solange die Bestätigungsleiste (z. B. Pier) offen ist, lugt der gelbe Auftragshinweis nicht darunter hervor */
 body:has(#city-confirm:not([hidden])) #coach { visibility: hidden; }
+/* Handy quer: das offene Baumenü reicht bis unter die Aufträge, der Hinweis wartet so lange */
+@media (max-height: 520px) and (orientation: landscape) { body[data-menu="open"] #coach { visibility: hidden; } }

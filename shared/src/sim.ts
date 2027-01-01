@@ -1,6 +1,7 @@
 import { SEASON_INFO, seasonOf } from "./season.ts";
 import { homeCells } from "./cells.ts";
 import { cloneTerrainDeltas } from "./terraforming.ts";
+import { cableIncome } from "./cableTrade.ts";
 import { citySnowDepth, isSnowCannonActive, skiResortIncome, stepSnowDepth } from "./ski.ts";
 import { FOOD_PER_WORKER, FOOD_STOCK_MAX, foodNeed, serviceInfo } from "./catalog.ts";
 import { houseHappiness } from "./people.ts";
@@ -793,6 +794,7 @@ export function cityLedger(city: CityState): { income: number; upkeep: number } 
   }
   income += totalRetailIncome(city);
   income += skiResortIncome(city);
+  income += cableIncome(city);
   for (let index = 0; index < city.levels.length; index += 1) {
     if (city.zones[index] !== Zone.Lumber || city.levels[index] <= 0) continue;
     const lumber = lumberStatus(city, index);

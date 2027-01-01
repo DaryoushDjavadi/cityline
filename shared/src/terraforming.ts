@@ -1,7 +1,7 @@
 import { CELL_SIZE, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
 import { fbm } from "./noise.ts";
 import { ensureBeaches, SCULPT_CLEARED, SCULPT_RECLAIMED, SCULPT_SHAPED, TERRAIN_LAND, TERRAIN_WATER, vertexHeight, withStillTerrain } from "./terrain.ts";
-import { ServiceKind, Zone, cloneRunSnow, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
+import { ServiceKind, Zone, cloneRunSnow, cleanClearedCells, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
 
 /** Sub-cells per tile edge (2 => 2x2 sub-cells per tile, (w*2+1)*(h*2+1) sub-vertices). */
 export const TERRAIN_SUB_DIV = 2;
@@ -115,6 +115,66 @@ export function hasTerrainEdits(city: CityState): boolean {
   return false;
 }
 
+const clearedOf = new WeakMap<TerrainDeltaMap, { text: string; bits: Uint8Array }>();
+function clearedBits(d: TerrainDeltaMap | undefined): Uint8Array | null {
+  if (!d?.c) return null;
+  const known = clearedOf.get(d);
+  if (known?.text === d.c) return known.bits;
+  const bits = Uint8Array.from(atob(d.c), (ch) => ch.charCodeAt(0));
+  clearedOf.set(d, { text: d.c, bits });
+  return bits;
+}
+
+/** Did somebody take the trees, rocks and bushes off this cell? */
+export function isCellCleared(city: CityState, index: number): boolean {
+  const bits = clearedBits(city.terrainDeltas);
+  return bits !== null && ((bits[index >> 3] ?? 0) & (1 << (index & 7))) !== 0;
+}
+
+export function clearedCells(city: CityState): number[] {
+  const bits = clearedBits(city.terrainDeltas);
+  const out: number[] = [];
+  if (bits) for (let i = 0; i < bits.length; i += 1) if (bits[i]) for (let b = 0; b < 8; b += 1) if (bits[i]! & (1 << b)) out.push(i * 8 + b);
+  return out;
+}
+
+/** Cells whose middle lies under the brush. */
+export function cellsUnderBrush(city: CityState, tx: number, tz: number, radius: number): number[] {
+  const out: number[] = [];
+  for (let y = Math.max(0, Math.floor(tz - radius)); y <= Math.min(city.height - 1, Math.ceil(tz + radius)); y += 1) {
+    for (let x = Math.max(0, Math.floor(tx - radius)); x <= Math.min(city.width - 1, Math.ceil(tx + radius)); x += 1) {
+      if (Math.hypot(x + 0.5 - tx, y + 0.5 - tz) <= radius) out.push(cellIndex(city, x, y));
+    }
+  }
+  return out;
+}
+
+/** Takes trees, rocks and bushes away or lets them grow back. The ground itself stays as it is. */
+function brushPlants(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
+  const deltas = ensureTerrainDeltas(city);
+  const size = Math.ceil((city.width * city.height) / 8);
+  const bits = new Uint8Array(size);
+  bits.set((clearedBits(deltas) ?? bits).subarray(0, size));
+  const chunks = new Set<number>();
+  const { chunksX } = chunkGridSize(city);
+  for (const cell of cellsUnderBrush(city, op.tx, op.tz, Math.max(0.75, Math.min(TERRAIN_BRUSH_MAX, op.radius)))) {
+    const bit = 1 << (cell & 7);
+    const bare = (bits[cell >> 3]! & bit) !== 0;
+    if (bare === (op.mode === "clear")) continue;
+    bits[cell >> 3]! ^= bit;
+    chunks.add(Math.floor(Math.floor(cell / city.width) / TERRAIN_CHUNK_TILES) * chunksX + Math.floor((cell % city.width) / TERRAIN_CHUNK_TILES));
+  }
+  if (chunks.size === 0) return { changed: false, changedChunks: [], movedVolume: 0 };
+  if (bits.some((byte) => byte !== 0)) {
+    let text = "";
+    for (const byte of bits) text += String.fromCharCode(byte);
+    deltas.c = btoa(text);
+    clearedOf.set(deltas, { text: deltas.c, bits });
+  } else delete deltas.c;
+  deltas.rev = ((deltas.rev + 1) >>> 0) || 1;
+  return { changed: true, changedChunks: [...chunks], movedVolume: 0 };
+}
+
 export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDeltaMap | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const h: Record<string, number> = {};
@@ -139,8 +199,9 @@ export function cloneTerrainDeltas(raw: TerrainDeltaMap | undefined): TerrainDel
   }
   const s = cloneRunSnow(raw.s);
   const rev = typeof raw.rev === "number" && Number.isFinite(raw.rev) ? (raw.rev >>> 0) : 0;
-  if (!hasAny && !s && rev === 0) return undefined;
-  return { h, ...(m ? { m } : {}), ...(s ? { s } : {}), rev };
+  const c = cleanClearedCells(raw.c);
+  if (!hasAny && !s && !c && rev === 0) return undefined;
+  return { h, ...(m ? { m } : {}), ...(s ? { s } : {}), ...(c ? { c } : {}), rev };
 }
 
 /** True if tile (x, y) holds a structure (road, building, service, rail) whose footprint must not float. */
@@ -352,6 +413,7 @@ function isOpenWaterSubVertex(city: CityState, sx: number, sy: number): boolean 
  * Handles raise, lower, flatten, waterpit, paint, protection around buildings/roads, and natural slumping.
  */
 export function applyTerrainBrush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
+  if (op.mode === "clear" || op.mode === "grow") return brushPlants(city, op);
   // Only the deltas change, the ground below stays: every corner is worked out once
   const result = withStillTerrain(city, () => brush(city, op));
   if (result.changed && op.mode !== "paint") settleCoast(city, op, result);

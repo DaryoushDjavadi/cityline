@@ -33,7 +33,7 @@ import {
   isCityConfirmTool,
   isCityToolRotatable,
 } from "../client/src/ui/buildConfirmBar.ts";
-import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
+import { BUILD_MENU, LAND_TOOLS } from "../client/src/ui/buildMenu.ts";
 
 function normalize(v: { x: number; y: number; z: number }) {
   const len = Math.hypot(v.x, v.y, v.z);
@@ -238,6 +238,13 @@ function flatTestCity() {
     extra.every((tool) => skateShare.has(tool)),
     `unexpected duplicate tools: ${[...new Set(extra.filter((tool) => !skateShare.has(tool)))].join(", ")}`,
   );
+  // All terrain tools sit behind one card and are picked in the wheel
+  const land = LAND_TOOLS.map((item) => item.tool);
+  assert.equal(new Set(land).size, land.length, "no terrain tool twice in the wheel");
+  for (const required of ["tf_raise", "tf_lower", "tf_smooth", "tf_flatten", "tf_peak", "tf_ridge", "tf_terrace", "tf_waterpit", "tf_paint", "tf_clear", "tf_grow", "bulldoze"]) {
+    assert.ok(land.includes(required as never), `Missing terrain tool ${required}`);
+  }
+  for (const tool of land) unique.add(tool);
   assert.equal(unique.size, 134, "city tools plus board pieces that belong on several sport tabs");
   for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "dirt", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise", "fence_holz", "fence_burg", "fence_tor"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
