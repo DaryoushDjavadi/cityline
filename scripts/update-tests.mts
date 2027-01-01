@@ -4,7 +4,7 @@ import { MiniApp } from "../server/cf/miniApp.ts";
 import { attachUpdates, cleanVersion, NOTICE_MS } from "../server/src/updates.ts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { newer } from "../client/src/version.ts";
-import { CHANGELOG } from "../client/src/ui/changelog.ts";
+import { CHANGELOG, noteIso, sortedNotes } from "../client/src/ui/changelog.ts";
 import { missed, NEWS, NEWS_MAX, NEWS_MISSED, unseen } from "../client/src/ui/newsList.ts";
 
 let ok = 0;
@@ -35,6 +35,11 @@ for (const one of NEWS) {
   check(`${one.title}: kurz`, one.title.length <= 28 && one.text.length <= 95);
   check(`${one.title}: Version`, CHANGELOG.some((note) => note.version === one.version) && !newer(one.version, version));
 }
+// The list in the game is sorted by time: a made-up time pushes newer versions down (0.303.72 stood above 0.303.76)
+const latest = sortedNotes().slice(0, 20);
+check("Patch Notes: neueste Version oben", latest[0]!.version === version);
+check("Patch Notes: Uhrzeiten passen zur Reihenfolge der Versionen", latest.every((note, i) => i === 0 || newer(latest[i - 1]!.version, note.version)));
+check("Patch Notes: keine Uhrzeit in der Zukunft", Date.parse(noteIso(latest[0]!.at)!) < Date.now() + 30 * 60_000);
 check("Jedes Bild nur einmal", new Set(NEWS.map((one) => one.shot)).size === NEWS.length);
 check("Neueste zuerst", NEWS.every((one, i) => i === 0 || !newer(one.version, NEWS[i - 1]!.version)));
 check("Ohne Gedächtnis die letzten paar", unseen(null, NEWS, "0.278.0").length === NEWS_MAX);
