@@ -505,6 +505,11 @@ export function skateChangeCost(before: readonly SkatePiece[], after: readonly S
     const more = after.filter((p) => p.k === kind).length - before.filter((p) => p.k === kind).length;
     cost += more * SKATE_SHAPES[kind].cost * (more > 0 ? 1 : 0.5);
   }
+  // Pier-Teile zählen nicht zu SKATE_KINDS, kosten aber trotzdem (Abriss gibt wie sonst die Hälfte zurück).
+  for (const kind of PIER_KINDS) {
+    const more = after.filter((p) => p.k === kind).length - before.filter((p) => p.k === kind).length;
+    cost += more * SKATE_SHAPES[kind].cost * (more > 0 ? 1 : 0.5);
+  }
   return Math.round(cost);
 }
 

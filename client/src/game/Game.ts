@@ -9279,10 +9279,17 @@ export class Game {
         this.flash(`Zu wenig Geld (${plan.cost.toLocaleString("de-DE")} € nötig).`);
         return;
       }
+      const pierKey = (p: SkatePiece) => `${p.k},${p.x},${p.z},${p.r},${p.c}`;
+      const had = new Set((this.city.progress?.street ?? []).map(pierKey));
       const res = this.applyLocal({ type: "street", gone: [], fresh: plan.pieces }, true);
-      if (!res.ok) {
+      const now = new Set((this.city.progress?.street ?? []).map(pierKey));
+      const placed = plan.pieces.filter((p) => now.has(pierKey(p))).length;
+      if (!res.ok || placed < plan.pieces.length) {
+        // Verworfene Teile wieder entfernen, damit kein halber Pier stehen bleibt und nichts berechnet wird.
+        const added = plan.pieces.filter((p) => now.has(pierKey(p)) && !had.has(pierKey(p)));
+        if (added.length > 0) this.applyLocal({ type: "street", gone: added, fresh: [] }, true);
         playSfx("reject");
-        this.flash("Pier konnte hier nicht gebaut werden.");
+        this.flash(res.reason === "funds" ? `Zu wenig Geld (${plan.cost.toLocaleString("de-DE")} € nötig).` : "Pier konnte hier nicht gebaut werden.");
         return;
       }
       this.pierDraft = null;

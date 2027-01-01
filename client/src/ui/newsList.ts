@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.43", shot: "pier", title: "Pier kostet jetzt Geld", text: "Der Pier am Wellenstrand kostet jetzt den angezeigten Preis, beim Abriss bekommst du die Hälfte zurück. Werden Teile abgelehnt, siehst du einen Fehler statt der Erfolgsmeldung. Hochsitz, Metzgerei, Deich und Blitzableiter haben jetzt eigene Kartenbilder im Baumenü." },
   { version: "0.303.42", shot: "jagen-missionen", title: "Weißer Hirsch & Förster-Aufträge", text: "Erledige tägliche Förster-Aufträge für Extra-Taler, halte Ausschau nach dem seltenen Legendären Weißen Hirsch (goldene Sondertrophäe!) und vertreibe Wildschweine beim Flurschaden-Ereignis von deinen Feldern." },
   { version: "0.303.41", shot: "jagen-welt", title: "Hochsitz, Jagdhund & Metzgerei", text: "Bau einen Hochsitz am Waldrand und klettere zu Fuß hinauf (E), ruf deinen Jagdhund zum Aufspüren (H), verwandle Wildfleisch in der neuen Metzgerei in Stadt-Nahrung und bewundere deine Trophäen in Wohnung & Berghütte." },
   { version: "0.303.39", shot: "jagdladen", title: "Jagdladen: Bogen, Schrot & 12×-Optik", text: "Öffne beim Jagen den neuen Jagdladen (nur Taler): hol dir Präzisionsgewehr, Schrotflinte für Enten & Fasane, den flüsterleisen Jagdbogen, 8×/12×-Zielfernrohre, Lockmittel (L) und Tarnung." },

@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.43",
+    at: "01. Jan 2027, 04:02 Uhr",
+    title: "Pier kostet Geld & Kartenbilder",
+    items: [
+      "Pier am Wellenstrand kostet jetzt seinen Preis, Abriss gibt die Hälfte zurück.",
+      "Werden Pier-Teile abgelehnt, erscheint ein Fehler statt „gebaut“.",
+      "Kartenbilder für Hochsitz, Metzgerei, Deich & Blitzableiter.",
+    ],
+  },
+  {
     version: "0.303.42",
     at: "01. Jan 2027, 02:18 Uhr",
     title: "Jagen: Förster-Aufträge, Weißer Hirsch & Flurschaden",
