@@ -739,8 +739,11 @@ export class SurfWaveSim {
     const colHollow = Math.min(1.5, sec.hollow * w.hollow * this.tune.hollow * (1 + 0.06 * lump * Math.sin(along * 0.045 + phase * 3.1)));
     const peelHollow = Math.min(1.5, sectionAt(spot.style, w.ride).hollow * w.hollow * this.tune.hollow);
     const tubeH = near < 0 ? Math.min(colHollow, peelHollow) : colHollow;
-    const effNear = inside < 1 && near >= 0 && near < 20 ? lerp(20, near, inside) : near;
-    shapeWaveColumn(out, effNear, height, colHollow, spot.zoneLength * (1.2 - 0.6 * peak), this.time, along, w.breakGate, tubeH);
+    // At the end of the reef the rest of the wave closes out: the lip runs off along the shoulder, the tube shuts and white water rolls on
+    const closing = smootherstep((w.progress - (this.runOut > RUN_OUT ? this.runOut - 0.28 : 0.92)) / 0.16);
+    const shut = near - closing * 46 * smoothstep((near + 30) / 30);
+    const effNear = inside < 1 && near >= 0 && near < 20 ? lerp(20, shut, inside) : shut;
+    shapeWaveColumn(out, effNear, height, lerp(colHollow, Math.min(colHollow, 0.5), closing), spot.zoneLength * (1.2 - 0.6 * peak), this.time, along, w.breakGate, tubeH * (1 - closing));
     if (inside < 1 && near < 0) {
       // Smoothly melt broken whitewater/tube back into open-sea swell at the far edge of the reef without ever re-throwing a second lip
       const wF = out.width;
@@ -757,7 +760,7 @@ export class SurfWaveSim {
       out.broken *= inside;
       out.lip *= inside;
     }
-    this.enliven(out, w, along, near, tubeH);
+    this.enliven(out, w, along, shut, tubeH * (1 - closing));
     // Open-sea swell is wide and round, the reef pushes it together smoothly
     const broad = lean * (1 + 1.1 * (1 - smootherstep((w.progress + 0.24) / 0.42)) + 0.7 * (1 - inside));
     // Soft organic foam tongues strictly in broken whitewater
@@ -1128,9 +1131,13 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         // Whitewater scatters light on its own: stays white in shade, blue in the hollows
         vec3 foamLit = foamCol * (0.8 + 0.2 * clamp(normalize(vWaveWorld - cameraPosition).y + 1.0, 0.0, 1.0)) * mix(1.0, 0.55, uWaveNight);
         outgoingLight = mix(outgoingLight, foamLit, totalFoam * 0.78);
-        #include <opaque_fragment>`);
+        #include <opaque_fragment>`)
+      // A wave face is never a mirror: the sun breaks up into glints that run with the ripples instead of one big white patch
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        float glint = wNoise(vec2(lineX * 2.6, vFlow.y * 1.9 - uWaveTime * 1.7)) * 0.6 + wNoise(wp * 2.3 + vec2(-uWaveTime * 1.1, uWaveTime * 0.8)) * 0.4;
+        reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(1.4)) * (0.07 + 0.75 * smoothstep(0.6, 0.78, glint)) * (1.0 - totalFoam);`);
   };
-  mat.customProgramCacheKey = () => "cityline-surf-wave-v7";
+  mat.customProgramCacheKey = () => "cityline-surf-wave-v8";
   return mat;
 }
 
