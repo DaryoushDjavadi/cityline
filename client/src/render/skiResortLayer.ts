@@ -357,6 +357,8 @@ export class SkiResortLayer {
   private readonly riderMatrix = new THREE.Matrix4();
   private readonly chairSpot = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly liftMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
+  private readonly ceilingGeo = new THREE.PlaneGeometry(TRAM_RESTAURANT.x1 - TRAM_RESTAURANT.x0 - 0.5, TRAM_RESTAURANT.z1 - TRAM_RESTAURANT.z0 - 0.5).rotateX(Math.PI / 2);
+  private readonly ceilingMat = new THREE.MeshLambertMaterial({ color: 0xf1e6d2, emissive: 0xf1e6d2, emissiveIntensity: 0.55, side: THREE.DoubleSide });
   private readonly plumes = new SnowPlumes();
   private cannonsOn = 0;
   private readonly piste = new PisteLayer(pisteRider);
@@ -608,6 +610,19 @@ export class SkiResortLayer {
       const body = new THREE.Mesh(line.geometry(model.id, liftPaint(city, cell)), this.liftMat);
       body.castShadow = body.receiveShadow = true;
       this.liftsGroup.add(body);
+      if (model.id === 4) {
+        // 0.303.48: the ceiling underside faces down and stayed almost black; a softly lit panel just below it.
+        const R = TRAM_RESTAURANT;
+        const restaurant = summitRestaurantOf(city, cell);
+        const rise = restaurant ? restaurant.rise : 0;
+        const panel = new THREE.Mesh(this.ceilingGeo, this.ceilingMat);
+        const lx = (R.x0 + R.x1) / 2, lz = (R.z0 + R.z1) / 2;
+        const yaw = line.summitYaw + Math.PI;
+        const c = Math.cos(yaw), sn = Math.sin(yaw);
+        panel.position.set(route.summit.x + lx * c + lz * sn, route.summit.y + rise + R.wallTop - 0.1, route.summit.z - lx * sn + lz * c);
+        panel.rotation.y = yaw;
+        this.liftsGroup.add(panel);
+      }
       for (const summit of [false, true]) {
         const wall = this.stationWalls[model.id * 2 + (summit ? 1 : 0)]!;
         if (wall.count >= 64) continue;
