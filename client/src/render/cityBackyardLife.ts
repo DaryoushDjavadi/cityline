@@ -430,7 +430,8 @@ export class CityBackyardLifeLayer {
           this.ripples.push({ x: spot.x + 0.4 * cos, y: spot.y + 0.16, z: spot.z - 0.4 * sin, phase: ((seed + 47) % 100) / 100 });
         }
       } else if (spot.kind === "pool_lounge") {
-        place(0.0, 0.0, Math.PI, 2, "pool_lounge");
+        // Feet at the foot end, the head on the raised back part
+        place(0, 0.7, 0, 2, "pool_lounge");
       } else if (spot.kind === "pavilion") {
         place(-0.48, 0.18, Math.PI / 2, 0, "pavilion");
         if (residents.length > 1) place(0.48, -0.12, -Math.PI / 2, 1, "pavilion");
@@ -454,6 +455,8 @@ export class CityBackyardLifeLayer {
   update(dt: number): void {
     this.time += dt;
     const t = this.time;
+    // First turned, then leaned: otherwise everybody leans towards the same side of the map
+    this.dummy.rotation.order = "YXZ";
 
     // 1. Backyard residents (real Quaternius models when loaded, clean fallback otherwise)
     if (this.extPeopleReady) {
@@ -462,7 +465,7 @@ export class CityBackyardLifeLayer {
       for (let i = 0; i < this.activePeople.length; i += 1) {
         const p = this.activePeople[i]!;
         const s = this.extResidentIdle.length > RESIDENT_SLOTS ? 0.98 : p.child ? 0.74 : 0.96;
-        const sitting = p.kind === "table" || p.kind === "pavilion" || p.kind === "pool_lounge";
+        const sitting = p.kind === "table" || p.kind === "pavilion";
         const pool = sitting ? this.extResidentSit : this.extResidentIdle;
         const slots = sitting ? sitSlots : idleSlots;
         if (pool.length === 0) continue;
@@ -479,8 +482,9 @@ export class CityBackyardLifeLayer {
           this.dummy.rotation.set(0.16, p.rotY + Math.sin(t * 0.75 + p.phase) * 0.4, 0);
           this.dummy.scale.set(s, s, s);
         } else if (p.kind === "pool_lounge") {
-          this.dummy.position.set(p.x, p.y + 0.14, p.z);
-          this.dummy.rotation.set(-0.28, p.rotY, 0);
+          // On the back, the chest a little higher, breathing calmly
+          this.dummy.position.set(p.x, p.y + 0.53, p.z);
+          this.dummy.rotation.set(-1.38 + Math.sin(t * 1.1 + p.phase) * 0.008, p.rotY, 0);
           this.dummy.scale.set(s, s, s);
         } else if (p.kind === "table" || p.kind === "pavilion") {
           const bob = Math.sin(t * 1.6 + p.phase) * 0.02;

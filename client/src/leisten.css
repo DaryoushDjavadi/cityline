@@ -1472,7 +1472,7 @@ body[data-cheer] #life-toast { visibility: hidden; }
   .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 68px) !important; }
   .surf-hud .wb-badge { max-width: 176px; }
   .surf-hud .wb-chip { display: none; }
-  .surf-guide { left: calc(50% + 6px); }
+  .surf-guide { left: auto; right: calc(env(safe-area-inset-right, 0px) + 224px); }
 }
 
 /* In a sport the own buttons are up there; news from the others comes as a card */

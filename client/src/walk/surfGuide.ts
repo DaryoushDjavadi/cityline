@@ -147,7 +147,7 @@ function takeoff(sim: SurfWaveSim, slot: number): { x: number; z: number } {
 
 const GUIDE_TEXT: Record<SurfGuidePhase, string> = {
   far: "Zur Welle paddeln",
-  go: "Zum Startpunkt paddeln",
+  go: "Zum Startpunkt",
   wait: "Hier warten",
   paddle: "Jetzt paddeln!",
   up: "Take-off!",

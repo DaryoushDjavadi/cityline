@@ -21,14 +21,15 @@ assert.match(wake, /data-role=["']board["']/);
 
 const slow = readFileSync("client/src/ui/mateArrows.css", "utf8");
 assert.match(slow, /#slow-ride \{[^}]*top:\s*38%/);
-assert.match(slow, /body:has\(#song-chip\) #slow-ride/);
-assert.match(slow, /bottom:\s*calc\(430px/);
+// The song tag sits at the left edge and the speed buttons at the right, so nothing has to move out of the way
+assert.match(slow, /#slow-ride \{[^}]*right:/);
 
 const events = readFileSync("client/src/leisten.css", "utf8");
 assert.match(events, /#event-card:not\(\.unfolded\) \{[^}]*top:\s*calc\(38% - 64px\)/);
 
 const song = readFileSync("client/src/ui/songChip.css", "utf8");
-assert.match(song, /orientation: portrait\) \{ #song-chip \{ bottom: calc\(env\(safe-area-inset-bottom, 0px\) \+ 236px\)/);
+assert.match(song, /#song-chip \{[^}]*left: 0; top: 47%/);
+assert.match(song, /#song-chip:not\(\.open\) > :not\(\[data-a="open"\]\) \{ display: none/);
 
 const pier = readFileSync("client/src/game/Game.ts", "utf8");
 assert.match(pier, /bottom:max\(230px,calc\(env\(safe-area-inset-bottom\) \+ 220px\)\)/);

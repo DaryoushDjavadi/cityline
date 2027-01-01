@@ -51,13 +51,12 @@ function parkingParts(): Part[] {
     box(4.12, 3.56, -0.88, 0.06, 0.15, 0.34, paint),
     box(4.12, 3.67, -0.73, 0.06, 0.3, 0.12, paint),
   );
-  // Entrance barrier gate housing & red-white striped arm (clear of right-most bays)
+  // Ticket machine: everybody can drive in, there is nothing to open
   parts.push(
     box(3.85, 0.72, 0.85, 0.38, 0.88, 0.38, 0xd9482c),
     box(3.85, 1.2, 0.85, 0.42, 0.09, 0.42, 0x5b4c58),
-    box(3.85, 1.4, 0.24, 0.07, 0.09, 1.38, paint, { rx: 0.34 }),
-    box(3.85, 1.28, 0.5, 0.08, 0.1, 0.38, 0xd9482c, { rx: 0.34 }),
-    box(3.85, 1.52, -0.02, 0.08, 0.1, 0.38, 0xd9482c, { rx: 0.34 }),
+    box(3.64, 0.95, 0.85, 0.05, 0.2, 0.26, lamp),
+    box(3.64, 0.66, 0.85, 0.05, 0.1, 0.2, pole),
   );
   // Compact Parkschild attendant / pay kiosk on the left median (clear of left-most bays)
   parts.push(
