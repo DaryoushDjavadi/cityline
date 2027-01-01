@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.73",
+    at: "01. Jan 2027, 21:01 Uhr",
+    title: "Lifte zweigen ab",
+    items: [
+      "An einer Zwischenstation startet jetzt ein zweiter Lift: Lift antippen, „Lift ab Zwischenstation“ wählen und auf das Ziel tippen. Oder mit dem Lift-Werkzeug direkt auf die Zwischenstation tippen.",
+      "Pro Zwischenstation gehen zwei Abzweige, jeder mit eigenem Modell, eigener Farbe, eigenem Namen und eigener Piste. Ein überdachter Steg verbindet die Stationen.",
+      "Beim Mitfahren steigst du an der Zwischenstation mit einem Tipp um, auch wieder zurück.",
+      "Reißt du den ersten Lift ab, bleibt der Abzweig als eigener Lift stehen.",
+      "Zwischenstationen lassen sich jetzt direkt antippen.",
+    ],
+  },
+  {
     version: "0.303.72",
     at: "01. Jan 2027, 22:45 Uhr",
     title: "Größere Inseln, feinere Berge",

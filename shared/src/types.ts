@@ -300,7 +300,7 @@ export type Command =
   | { type: "wed"; pair: Couple; x: number; z: number }
   | { type: "part"; who: string }
   | { type: "route"; id: number; route: BoatRoute | null }
-  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; tune?: FunparkTune; /** Lamps, parks and decoration: all of these squares at once, see isSpread. */ cells?: number[] }
+  | { type: "service"; index: number; kind: ServiceId; rot?: number; summitCell?: number; liftModel?: number; /** Lift docked at the intermediate station of another one (liftBranch.ts). */ branch?: boolean; tune?: FunparkTune; /** Lamps, parks and decoration: all of these squares at once, see isSpread. */ cells?: number[] }
   | { type: "budget"; index: number; value: number }
   | { type: "gift"; index: number }
   | { type: "hire"; workplace: number; home: number; slot: number }

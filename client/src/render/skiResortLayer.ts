@@ -469,7 +469,7 @@ export class SkiResortLayer {
       if (s === ServiceKind.SkiLift) {
         liftCells.push(i);
         const span = city.progress?.skiLifts?.[i];
-        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.nodes?.join(",") ?? "") + ":" + (span?.run?.join(",") ?? "") + (span?.more?.join("+") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
+        lifts += "L" + i + ":" + (cityBuildingRot(city, i) ?? -1) + ":" + (span?.summitCell ?? -1) + ":" + (span?.model ?? 0) + ":" + (span?.nodes?.join(",") ?? "") + (span?.branch ? "b" : "") + ":" + (span?.run?.join(",") ?? "") + (span?.more?.join("+") ?? "") + ":" + (span?.color ?? 0) + ":" + (span?.name ?? "");
       } else if (s === ServiceKind.SnowCannon) {
         const active = isSnowCannonActive(city, i);
         cannonCells.push(i);

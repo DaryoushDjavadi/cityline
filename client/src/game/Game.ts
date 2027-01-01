@@ -252,7 +252,6 @@ import {
   isGrindKind,
   liftLight,
   liftLightCost,
-  liftLabel,
   snapFunpark,
   type FunparkPose,
   type FunparkTune,
@@ -277,6 +276,14 @@ import {
   isSkiEntryService,
   liftOfSummit,
   besideMidStation,
+  branchDock,
+  LIFT_BRANCHES,
+  liftBranches,
+  liftJoint,
+  liftLabel,
+  liftMids,
+  midStationNear,
+  type LiftMid,
   liftOfMidStation,
   skiLiftIncome,
   skiLiftRanking,
@@ -1113,6 +1120,7 @@ export class Game {
     onShapeRun: (cell, run) => this.shapeRun(cell, run),
     onPisteFunpark: (cell, run, action) => this.pisteFunpark(cell, run, action),
     onEditLift: (cell) => this.editLift(cell),
+    onBranchLift: (cell) => this.branchFromLift(cell),
     onOpenLift: (cell) => this.showCell(cellCoords(this.city, cell)),
     onLiftStyle: (cell, style) => {
       const keepPiste = this.selected >= 0 && document.querySelector('input[aria-label="Pistenname"]') !== null;
@@ -1727,6 +1735,8 @@ export class Game {
   private liftPisteDraft: { valley: number; summit: number; model: number } | null = null;
   /** The station that a tap or drag moves. */
   private liftEnd: "valley" | "summit" = "valley";
+  /** The new lift branches off at this intermediate station: only its far end is chosen, the near one docks by itself. */
+  private liftBranch: LiftMid | null = null;
   /** A station under the finger; dx/dy: from the finger to the station's foot, in pixels. */
   private liftDrag: { id: number; dx: number; dy: number; moved: boolean } | null = null;
   /** Chosen lift (index into LIFT_MODELS); stays for the next one. */
@@ -4326,6 +4336,7 @@ export class Game {
       startAt: at,
       ...(rideLift && at ? { boardAt: at } : {}),
       liftSeats: () => (this.mode === "multi" ? this.view.peerFigures.liftSeats() : []),
+      onTransfer: (to) => this.startSnowboarding(to.lift, true, to.at),
       treat: this.skiTreat,
       towBy: (x, z, reach) => (this.mode === "multi" ? this.view.peerFigures.sled(x, z, reach) : null),
       onPose: (pose) => {
@@ -4907,8 +4918,9 @@ export class Game {
     this.cityPlacement.cancel();
     this.cityConfirmBar?.hide();
     this.view.setSkiLiftPreview(this.city, null, null, true);
-    const res = this.applyLocal({ type: "service", index: draft.valley, kind: ServiceKind.SkiLift, summitCell: draft.summit, ...(draft.model > 0 ? { liftModel: draft.model } : {}) });
+    const res = this.applyLocal({ type: "service", index: draft.valley, kind: ServiceKind.SkiLift, summitCell: draft.summit, ...(draft.model > 0 ? { liftModel: draft.model } : {}), ...(this.liftBranch ? { branch: true } : {}) });
     if (res.ok && points.length >= 6) this.applyLocal({ type: "piste", index: draft.valley, points });
+    this.liftBranch = null;
     this.cancelStroke(false);
   }
 
@@ -5574,7 +5586,7 @@ export class Game {
     }
     this.walk.offer(!this.offer ? null
       : top ? (myKit().kind === "board" ? "Mit dem Snowboard abfahren" : "Mit Ski abfahren")
-        : kind === ServiceKind.SkiLift ? "Mit dem Lift hochfahren"
+        : kind === ServiceKind.SkiLift ? (midHere || liftJoint(this.city, best) ? `Hoch mit: ${liftLabel(this.city, best)}` : "Mit dem Lift hochfahren")
           : kind === ServiceKind.SkiLodge ? "In die Skibar" : "Zum Verleih");
   }
 
@@ -6360,6 +6372,7 @@ export class Game {
     this.skiLiftFirstCell = null;
     this.liftPair = null;
     this.liftDrag = null;
+    this.liftBranch = null;
     this.view.setSkiLiftPreview(this.city, null, null, true);
     this.cityPlacement.setTool(isCityToolRotatable(tool), 0);
     this.buildTurn = 0;
@@ -8987,7 +9000,7 @@ export class Game {
       this.view.setPreview(this.city, [], []);
       this.view.setBuildGhost(this.city, null);
       if (pair) this.view.setSkiLiftPreview(this.city, pair.valley, pair.summit, this.skiLiftProblem(pair.valley, pair.summit) === null, this.liftModel, this.liftEnd);
-      else this.view.setSkiLiftPreview(this.city, idx, null, this.canPlaceSkiStation(idx), this.liftModel);
+      else this.view.setSkiLiftPreview(this.city, idx, null, this.liftBranch !== null || this.canPlaceSkiStation(idx), this.liftModel);
       return;
     } else {
       this.view.setSkiLiftPreview(this.city, null, null, true);
@@ -9357,6 +9370,16 @@ export class Game {
   private tapLift(idx: number): void {
     const pair = this.liftPair;
     playSfx("click");
+    if (this.liftBranch) return this.aimBranch(idx);
+    if (!pair && !isSkiLiftStationFree(this.city, idx) || !pair && besideMidStation(this.city, idx)) {
+      const mid = midStationNear(this.city, idx, CELL_SIZE * 2);
+      if (mid) {
+        const goal = this.skiLiftFirstCell;
+        this.startLiftBranch(mid);
+        if (this.liftBranch && goal !== null) this.aimBranch(goal);
+        return;
+      }
+    }
     if (pair) {
       // On or right beside the other station: that one is meant from now on
       const other = this.liftEnd === "valley" ? "summit" : "valley";
@@ -9377,6 +9400,49 @@ export class Game {
     }
     this.skiLiftFirstCell = idx;
     this.showLift(idx);
+  }
+
+  /** A new lift that starts at an intermediate station: the player only says where it goes. */
+  private startLiftBranch(mid: LiftMid): void {
+    if (this.tool !== "ski_lift") this.setTool("ski_lift");
+    this.focus = null;
+    this.hud.hideInspect();
+    const spot = branchDock(this.city, mid, -1, this.liftModel, (cell) => !this.denied.has(cell));
+    if (spot === null) {
+      playSfx("reject");
+      this.flash(liftBranches(this.city, mid.lift, mid.cell).length >= LIFT_BRANCHES ? "Hier zweigen schon zwei Lifte ab. Mehr passen nicht." : "Neben dieser Zwischenstation ist kein freier, ebener Platz für einen zweiten Lift.");
+      return;
+    }
+    this.liftBranch = mid;
+    this.liftPair = null;
+    this.skiLiftFirstCell = spot;
+    this.showLift(spot);
+  }
+
+  /** The far end of a branch; its station beside the intermediate one moves to the side that fits. */
+  private aimBranch(goal: number): void {
+    const mid = this.liftBranch!;
+    const dock = branchDock(this.city, mid, goal, this.liftModel, (cell) => !this.denied.has(cell));
+    if (goal === dock || dock === null || this.cellsApart(goal, mid.cell) <= 3) {
+      playSfx("reject");
+      this.flash(this.cellsApart(goal, mid.cell) <= 3 ? "Das Ziel ist zu nah. Tippe weiter weg von der Zwischenstation." : "In diese Richtung ist neben der Zwischenstation kein Platz.");
+      return;
+    }
+    this.skiLiftFirstCell = null;
+    this.liftPair = orderSkiLiftStations(this.city, dock, goal);
+    this.liftEnd = this.liftPair.summit === goal ? "summit" : "valley";
+    this.showLift(goal);
+  }
+
+  /** "Lift von hier" on the card of a lift. */
+  private branchFromLift(lift: number): void {
+    const mids = liftMids(this.city, lift);
+    const mid = mids.find((at) => liftBranches(this.city, lift, at.cell).length < LIFT_BRANCHES && branchDock(this.city, at, -1, this.liftModel) !== null) ?? mids[0];
+    if (!mid) return;
+    this.focus = null;
+    this.hud.hideInspect();
+    this.startLiftBranch(mid);
+    if (this.liftBranch) this.camera.focusNear(mid.x, mid.z, 130);
   }
 
   private plotInSight = -1;
@@ -9401,7 +9467,7 @@ export class Game {
   }
 
   private pickLiftEnd(end: "valley" | "summit"): void {
-    if (!this.liftPair) return;
+    if (!this.liftPair || this.liftBranch) return;
     this.liftEnd = end;
     this.showLift(this.liftPair[end]);
   }
@@ -9410,6 +9476,14 @@ export class Game {
   private moveLiftStation(idx: number, settle: boolean): void {
     const pair = this.liftPair;
     if (!pair) return;
+    if (this.liftBranch) {
+      const dock = branchDock(this.city, this.liftBranch, idx, this.liftModel, (cell) => !this.denied.has(cell));
+      if (dock === null || this.cellsApart(idx, this.liftBranch.cell) <= 3) return;
+      this.liftPair = orderSkiLiftStations(this.city, dock, idx);
+      this.liftEnd = this.liftPair.summit === idx ? "summit" : "valley";
+      this.showLift(idx);
+      return;
+    }
     pair[this.liftEnd] = idx;
     if (settle) {
       this.liftPair = orderSkiLiftStations(this.city, pair.valley, pair.summit);
@@ -9500,8 +9574,9 @@ export class Game {
 
   /** Why the lift between these two stations cannot be built right now, or null. */
   private skiLiftProblem(valley: number, summit: number): string | null {
-    if (besideMidStation(this.city, valley) || besideMidStation(this.city, summit)) return "Hier steht schon eine Zwischenstation. Lass ein Feld Abstand.";
-    if (!this.canPlaceSkiStation(valley) || !this.canPlaceSkiStation(summit)) return "Beide Stationen brauchen ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).";
+    const docked = !this.liftBranch ? -1 : this.liftEnd === "summit" ? valley : summit;
+    if ([valley, summit].some((cell) => cell !== docked && besideMidStation(this.city, cell))) return "Hier steht schon eine Zwischenstation. Lass ein Feld Abstand.";
+    if ([valley, summit].some((cell) => (cell === docked ? !isSkiLiftStationFree(this.city, cell) || this.denied.has(cell) : !this.canPlaceSkiStation(cell)))) return "Beide Stationen brauchen ein freies Landfeld (kein Wasser, Strand, Straße oder Haus).";
     const span = validateSkiLiftSpan(this.city, valley, summit);
     if (!span.ok) return span.reason ?? "Hier geht kein Lift.";
     const cost = LIFT_MODELS[this.liftModel]!.cost;
@@ -9523,6 +9598,7 @@ export class Game {
     if (this.tool === "ski_lift" && (this.skiLiftFirstCell !== null || this.liftPair)) {
       this.skiLiftFirstCell = null;
       this.liftPair = null;
+      this.liftBranch = null;
       this.view.setSkiLiftPreview(this.city, null, null, true);
       this.cityPlacement.cancel();
       this.cityConfirmBar?.hide();
@@ -9708,6 +9784,8 @@ export class Game {
         },
         onChoice: (id) => {
           this.liftModel = LIFT_MODELS[id] ? id : 0;
+          // A bigger station may need another place beside the intermediate one
+          if (this.liftBranch && this.liftPair) this.aimBranch(this.liftPair[this.liftEnd]);
           playSfx("click");
           this.refreshPreview();
           this.renderCityConfirmBar();
@@ -9731,13 +9809,15 @@ export class Game {
     if (this.tool === "ski_lift") {
       const pair = this.liftPair;
       if (!pair) {
-        const free = this.canPlaceSkiStation(idx);
+        const free = this.liftBranch !== null || this.canPlaceSkiStation(idx);
         this.cityConfirmBar.update({
           ok: false,
           size: "1/2",
           name: "Liftanlage",
-          confirmLabel: free ? "Zweite Station fehlt" : "Hier geht es nicht",
-          line: free
+          confirmLabel: this.liftBranch ? "Ziel fehlt" : free ? "Zweite Station fehlt" : "Hier geht es nicht",
+          line: this.liftBranch
+            ? `Der neue Lift startet an der Zwischenstation von „${liftLabel(this.city, this.liftBranch.lift)}“. Tippe jetzt auf sein Ziel.`
+            : free
             ? "Erste Station steht. Tippe jetzt dorthin, wo die zweite stehen soll, weiter oben oder unten."
             : "Eine Station braucht ein freies Landfeld (kein Wasser, Strand, Straße oder Haus). Tippe woandershin.",
           tone: free ? "good" : "bad",
@@ -9752,13 +9832,13 @@ export class Game {
         size: `${Math.round(Math.abs(span.gain))} m`,
         name: "Liftanlage",
         confirmLabel: `Lift bauen · ${LIFT_MODELS[this.liftModel]!.cost.toLocaleString("de-DE")} €`,
-        line: problem ?? `${Math.round(span.span)} m Fahrt. Stationen ziehen oder neu tippen.`,
+        line: problem ?? (this.liftBranch ? `${Math.round(span.span)} m Fahrt ab der Zwischenstation. Ziel ziehen oder neu tippen.` : `${Math.round(span.span)} m Fahrt. Stationen ziehen oder neu tippen.`),
         tone: problem === null ? "good" : "bad",
         canRotate: false,
-        parts: [
+        ...(this.liftBranch ? {} : { parts: [
           { id: "valley", name: "Talstation", active: this.liftEnd === "valley" },
           { id: "summit", name: "Gipfelstation", active: this.liftEnd === "summit" },
-        ],
+        ] }),
         choices: LIFT_MODELS.map((m) => ({ id: m.id, name: m.name, note: m.note, picture: `lift_${m.id}`, active: m.id === this.liftModel })),
       });
       return;
@@ -13323,12 +13403,16 @@ export class Game {
                 tone: rankEntry.isMostPopular ? "good" : undefined,
               });
             }
+            const joint = liftJoint(this.city, index);
+            if (joint) baseStats.push({ icon: "work", label: "Zweigt ab von", value: liftLabel(this.city, joint.mid.lift) });
+            const away = liftBranches(this.city, index).length;
+            if (away > 0) baseStats.push({ icon: "work", label: "Abzweige", value: away === 1 ? "1 Lift" : away + " Lifte" });
           }
           return baseStats;
         })(),
         families: [],
         hires: [],
-        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
+        skiResort: { cell: index, ...(liftMids(this.city, index).length > 0 ? { mid: true } : {}), runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,

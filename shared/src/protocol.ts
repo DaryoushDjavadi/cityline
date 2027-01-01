@@ -482,6 +482,7 @@ export function parseCommand(raw: unknown): Command | null {
       ...(typeof rot === "number" ? { rot } : {}),
       ...(typeof summitCell === "number" ? { summitCell } : {}),
       ...(typeof liftModel === "number" ? { liftModel } : {}),
+      ...((raw as { branch?: unknown }).branch === true ? { branch: true } : {}),
       ...(tune ? { tune } : {}),
       ...(isSpread(command.kind as number) && Array.isArray((raw as { cells?: unknown }).cells) ? { cells: ((raw as { cells: unknown[] }).cells).filter((cell): cell is number => Number.isInteger(cell) && (cell as number) >= 0).slice(0, SPREAD_MAX) } : {}),
     };
