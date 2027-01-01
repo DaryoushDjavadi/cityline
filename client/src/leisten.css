@@ -1918,7 +1918,7 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 #power-panel[hidden] { display: none; }
 .pp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pp-head h2 { margin: 0; font: 400 20px/1.1 var(--cl-sign); color: var(--ls-tinte); }
-.pp-close { width: 38px; height: 38px; min-height: 38px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 22px/1 var(--cl-text); cursor: pointer; }
+.pp-close { width: 44px; height: 44px; min-height: 44px; border: 0; border-radius: 10px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 22px/1 var(--cl-text); cursor: pointer; }
 .pp-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding: 9px 11px; border-radius: 11px; background: var(--ls-karte-2); }
 .pp-summary small { display: block; font-size: 12px; color: var(--ls-tinte-2); }
 .pp-summary b { font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -1935,6 +1935,8 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 @media (max-width: 560px) {
   #power-panel { left: 8px; right: 8px; width: auto; }
 }
+/* Hochkant bleibt darunter die halbe Karte frei: Dort leuchten die Kraftwerke */
+@media (max-width: 560px) and (min-height: 521px) { #power-panel { max-height: 42dvh; } }
 @media (max-height: 520px) { #mark-power { position: absolute; left: 0; top: 52px; height: 44px; } }
 @media (max-width: 760px) and (min-height: 521px) { #mark-power { order: 1; height: 44px; margin-top: 1px; padding: 0 10px 0 7px; } }
 /* Strom, Glocke, Uhr, Menü und Auftrag passen auch auf schmale Handys in eine Zeile */

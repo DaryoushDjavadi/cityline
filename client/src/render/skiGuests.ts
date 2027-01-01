@@ -9,6 +9,8 @@ export const GUEST_LOOKS = 6;
 /** Seats taken per lift at once, and guests on all lifts and runs together: they are detailed figures. */
 export const MAX_SEATED = 20;
 const MAX_GUESTS = 150;
+/** Every lift gets this many, however busy the others are. */
+const MIN_GUESTS = 12;
 /** Time a guest needs from the front of the line to the chair. */
 const BOARD_SEC = 3;
 /** Longer ways are not walked: they fade out and turn up again at the other end. */
@@ -118,7 +120,9 @@ export class SkiCrowds {
   /** How many guests this lift keeps going: the line, the chairs and the runs. */
   private wanted(crowd: Crowd): number {
     const runs = this.runs.routesOf(crowd.place.cell).length;
-    return crowd.waiting + (crowd.place.cabins ? 6 : Math.min(MAX_SEATED, Math.round(crowd.place.carriers * crowd.place.seats * 0.4))) + Math.min(3, runs) * 5;
+    const all = crowd.waiting + (crowd.place.cabins ? 6 : Math.min(MAX_SEATED, Math.round(crowd.place.carriers * crowd.place.seats * 0.4))) + Math.min(3, runs) * 5;
+    // Fair shares: older lifts pass guests on to a new one
+    return Math.min(all, Math.max(MIN_GUESTS, Math.floor(MAX_GUESTS / this.crowds.size)));
   }
 
   update(dt: number): void {
@@ -140,7 +144,7 @@ export class SkiCrowds {
       const fresh = crowd.isNew;
       crowd.isNew = false;
       // A new lift is full at once: the line first, then people on the runs; later single guests join the line
-      for (let n = 0; n < (fresh ? 60 : 1) && crowd.size < wanted && this.total() < MAX_GUESTS; n += 1) {
+      for (let n = 0; n < (fresh ? 60 : 1) && crowd.size < wanted && (crowd.size < MIN_GUESTS || this.total() < MAX_GUESTS); n += 1) {
         const runs = fresh && crowd.queue.length >= crowd.waiting ? this.runs.routesOf(crowd.place.cell).filter((run) => run.riders < 6) : [];
         const run = runs[n % Math.max(1, runs.length)];
         if (run) {
@@ -241,7 +245,8 @@ export class SkiCrowds {
     let riding = 0;
     for (const guests of crowd.seated.values()) riding += guests.length;
     // The line never runs dry: those in front wait for the next ones to come down
-    const hold = Math.max(1, Math.round(crowd.waiting * 0.7));
+    // A small crowd never waits for a full line, otherwise nobody would ride at all
+    const hold = Math.max(1, Math.round(Math.min(crowd.waiting * 0.7, crowd.size * 0.35)));
     while (list.length < crowd.place.seats && crowd.queue.length > hold && riding + list.length < (crowd.place.cabins ? 24 : MAX_SEATED)) {
       const guest = crowd.queue.shift()!;
       guest.way = [seat(list.length)];
@@ -267,7 +272,7 @@ export class SkiCrowds {
   fill(cell: number, carrier: number): void {
     const crowd = this.crowds.get(cell);
     if (!crowd || crowd.seated.has(carrier)) return;
-    const room = Math.min(crowd.place.seats, MAX_SEATED - crowd.seated.size * crowd.place.seats, MAX_GUESTS - this.total());
+    const room = Math.min(crowd.place.seats, MAX_SEATED - crowd.seated.size * crowd.place.seats, Math.max(MAX_GUESTS - this.total(), MIN_GUESTS / 2 - crowd.size));
     if (room < 1) return;
     crowd.seated.set(carrier, Array.from({ length: room }, () => this.guest(crowd, crowd.place.slot(0))));
   }

@@ -964,19 +964,23 @@ export function createHud(events: HudControls): Hud {
       <button type="button" class="pp-net" aria-pressed="${powerNetOn}">${powerNetOn ? "Stromnetz ausblenden" : "Stromnetz auf der Karte zeigen"}</button>
     `;
     powerPanel.querySelector(".pp-close")?.addEventListener("click", () => {
-      powerPanel.hidden = true;
-      markPower.setAttribute("aria-expanded", "false");
+      closePowerPanel();
       playSfx("click");
     });
     powerPanel.querySelector(".pp-net")?.addEventListener("click", () => {
+      viewBefore = null;
       events.onSelectOverlay?.(powerNetOn ? "off" : "power");
       playSfx("click");
     });
   };
+  /** The view of the map before the panel switched the power net on. */
+  let viewBefore: ReturnType<typeof overlayCycleMode> | null = null;
   const closePowerPanel = (): void => {
     if (powerPanel.hidden) return;
     powerPanel.hidden = true;
     markPower.setAttribute("aria-expanded", "false");
+    if (viewBefore && powerNetOn) events.onSelectOverlay?.(viewBefore);
+    viewBefore = null;
   };
   const paintPower = (made: number, need: number): void => {
     const key = `${made}/${need}`;
@@ -995,16 +999,35 @@ export function createHud(events: HudControls): Hud {
   markPower.setAttribute("aria-expanded", "false");
   markPower.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    const opening = powerPanel.hidden;
-    powerPanel.hidden = !opening;
-    markPower.setAttribute("aria-expanded", String(opening));
-    if (opening) renderPowerPanel(true);
+    if (powerPanel.hidden) {
+      const view = (toggleOverlayHud.dataset.overlay ?? "off") as ReturnType<typeof overlayCycleMode>;
+      powerPanel.hidden = false;
+      markPower.setAttribute("aria-expanded", "true");
+      renderPowerPanel(true);
+      // The sources on the map belong to the numbers
+      if (!powerNetOn) {
+        viewBefore = view;
+        events.onSelectOverlay?.("power");
+      }
+    } else closePowerPanel();
     playSfx("click");
   });
   document.addEventListener("pointerdown", (ev) => {
     if (powerPanel.hidden) return;
     const t = ev.target as Node | null;
     if (t && (powerPanel.contains(t) || markPower.contains(t))) return;
+    // Moving the map keeps the panel open, a tap closes it
+    if (t instanceof HTMLCanvasElement) {
+      const up = (end: PointerEvent): void => {
+        if (end.pointerId !== ev.pointerId) return;
+        window.removeEventListener("pointerup", up, true);
+        window.removeEventListener("pointercancel", up, true);
+        if (end.type === "pointerup" && Math.hypot(end.clientX - ev.clientX, end.clientY - ev.clientY) < 10) closePowerPanel();
+      };
+      window.addEventListener("pointerup", up, true);
+      window.addEventListener("pointercancel", up, true);
+      return;
+    }
     closePowerPanel();
   });
   overlayPicker?.addEventListener("click", (ev) => {

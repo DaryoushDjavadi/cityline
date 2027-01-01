@@ -87,4 +87,35 @@ for (let t = 0; t < 120; t += dt) closed.update(dt);
 ok(closed.count(7).queue >= 5, "people wait there too");
 closed.sync([]);
 ok(closed.count(7).size === 0, "the line goes with the lift");
+// A new lift beside many busy ones: people ride it as well, they do not only stand in line
+{
+  const busy = new SkiCrowds({ routesOf: () => [], startOf: () => ({ x: 0, z: 0 }), spawn: () => false, arrivals: [] }, () => 0);
+  const lifts = Array.from({ length: 9 }, (_, n): LiftPlace => ({ ...place, cell: n + 1, carriers: 24 }));
+  let phase = 0;
+  const ride = (cells: LiftPlace[], seconds: number): number => {
+    let riding = 0;
+    for (let t = 0; t < seconds; t += 0.1) {
+      phase = (phase + SPEED * 0.1) % loop;
+      for (const { cell } of cells) for (let i = 0; i < 24; i += 1) {
+        const distance = (phase + (i * loop) / 24) % loop;
+        if (busy.isNew(cell) && distance < LENGTH) busy.fill(cell, i);
+        busy.approach(cell, i, (loop - distance) / SPEED, (s) => ({ x: s, z: 0 }));
+        if (distance < loop / 24) busy.depart(cell, i);
+        if (distance >= LENGTH) busy.arrive(cell, i, () => ({ x: 0, z: 30 }));
+      }
+      busy.update(0.1);
+      if (t > seconds / 2) riding = Math.max(riding, busy.count(9).seated);
+    }
+    return riding;
+  };
+  const old = lifts.slice(0, 8);
+  busy.sync(old);
+  for (const { cell } of old) busy.setWaiting(cell, 14);
+  ride(old, 120);
+  busy.sync(lifts);
+  busy.setWaiting(9, 14);
+  const riding = ride(lifts, 240);
+  ok(riding >= 3, `the new lift carries people (${riding})`);
+}
+
 console.log(`ski-guests-tests: ${checks} checks ok`);

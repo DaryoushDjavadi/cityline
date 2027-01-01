@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.68",
+    at: "01. Jan 2027, 18:15 Uhr",
+    title: "Strom auf einen Blick, volle Lifte",
+    items: ["In neuen Liften fahren jetzt auch Leute mit, statt nur in der Schlange zu stehen.", "Tippst du oben auf den Strom, zeigt die Karte gleich das Stromnetz mit allen Kraftwerken. Beim Schließen kommt die vorherige Ansicht zurück."],
+  },
+  {
     version: "0.303.67",
     at: "01. Jan 2027, 17:40 Uhr",
     title: "Keine Reste mehr beim Bauen",
