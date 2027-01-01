@@ -303,12 +303,10 @@ export class AvatarPreviewStage {
   }
 
   /** Stand to the side of the picture's middle, in metres. */
-  place(x: number, glide = false): void {
-    this.side = x;
-    if (!glide) this.turntable.position.x = x;
+  place(x: number): void {
+    this.turntable.position.x = x;
   }
 
-  private side = 0;
   /** How quickly the camera follows: small is a slow ride. */
   pace = 7;
 
@@ -332,7 +330,6 @@ export class AvatarPreviewStage {
     this.last = stamp;
     this.time += dt;
     const ease = 1 - Math.exp(-dt * this.pace);
-    this.turntable.position.x += (this.side - this.turntable.position.x) * ease;
     this.now.y += (this.goal.y - this.now.y) * ease;
     this.now.d += (this.goal.d - this.now.d) * ease;
     this.now.zoom += (this.zoom - this.now.zoom) * Math.min(1, ease * 2.2);

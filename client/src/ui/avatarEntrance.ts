@@ -1,4 +1,4 @@
-/** Short scene after a character was made: seen from head to toe with its name and a cheer, then the camera rides up to the face. Any tap skips it. Styles: `figur.css`. */
+/** Short scene after a character was made: name next to it, a cheer, then it runs off. Any tap skips it. Styles: `figur.css`. */
 import { AvatarPreviewStage } from "../render/avatarStage.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
 
@@ -25,15 +25,9 @@ export function playAvatarEntrance(name: string, config: AvatarConfig): void {
 
   const timers = [
     window.setTimeout(() => stage.play("cheer"), 350),
-    window.setTimeout(() => {
-      stage.pace = 3.2;
-      stage.look(wide ? { y: 1.38, d: 1.55, yaw: 0.16 } : { y: 1.4, d: 1.15, yaw: 0.16 });
-      if (wide) stage.place(-0.3, true);
-      root.classList.add("near");
-    }, 2000),
-    window.setTimeout(() => stage.play("wink"), 3200),
-    window.setTimeout(() => root.classList.add("out"), 4500),
-    window.setTimeout(() => end(), 4850),
+    window.setTimeout(() => stage.play("run"), 2050),
+    window.setTimeout(() => root.classList.add("out"), 3450),
+    window.setTimeout(() => end(), 3800),
   ];
   const resize = (): void => stage.resize();
   const skip = (ev: KeyboardEvent): void => {

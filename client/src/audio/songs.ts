@@ -1,4 +1,7 @@
 /** The records of the home: songs as short scores, played with the same simple voices everywhere. Everybody in the room hears the same bar. */
+import { Band } from "./band.ts";
+import { BAND_SONGS, type BandSong } from "./bandSongs.ts";
+
 export type SongVoice = "keys" | "stab" | "organ" | "guitar" | "saw" | "flute";
 interface Score {
   id: string;
@@ -26,7 +29,7 @@ interface Score {
 const MIN7 = [0, 3, 7, 10], MAJ7 = [0, 4, 7, 11], MIN = [0, 3, 7, 12], MAJ = [0, 4, 7, 12], DOM = [0, 4, 7, 10];
 const at = (root: number, kind: readonly number[]): number[] => kind.map((n) => root + n);
 
-export const SONGS: readonly Score[] = [
+export const SONGS: readonly (Score | BandSong)[] = [
   {
     id: "disco", name: "Discokugel", bpm: 116, swing: 0,
     chords: [at(52, MIN7), at(57, DOM), at(50, MAJ7), at(47, MIN7)],
@@ -45,15 +48,7 @@ export const SONGS: readonly Score[] = [
     lead: { voice: "flute", notes: [[0, 81, 2], [3, 79, 2], [6, 77, 4], [12, 74, 3], [16, 77, 2], [19, 76, 2], [22, 74, 6], [32, 79, 2], [35, 76, 2], [38, 74, 4], [44, 72, 3], [48, 76, 2], [51, 74, 2], [54, 72, 2], [57, 69, 6]] },
     form: ["dc", "db", "dbc", "dbcl", "c", "dbcl", "dbcl", "db"],
   },
-  {
-    id: "nacht", name: "Nachtfahrt", bpm: 104, swing: 0,
-    chords: [at(57, MIN), at(53, MAJ), at(48, MAJ), at(55, MAJ)],
-    kick: "x.......x.x.....", snare: "....x.......x...", hat: "x.o.x.o.x.o.x.o.", open: "..............x.",
-    bass: [[0, 0, 1.7], [2, 0, 1.7], [4, 0, 1.7], [6, 0, 1.7], [8, 0, 1.7], [10, 0, 1.7], [12, 12, 1.7], [14, 0, 1.7]],
-    comp: { voice: "keys", roll: true, at: [[0, 1], [2, 1], [4, 1], [6, 1], [8, 1], [10, 1], [12, 1], [14, 1]] },
-    lead: { voice: "saw", notes: [[0, 76, 5], [6, 74, 1.7], [8, 72, 7], [16, 69, 5], [22, 72, 1.7], [24, 77, 7], [32, 76, 5], [38, 79, 1.7], [40, 76, 7], [48, 74, 7], [56, 71, 3.5], [60, 74, 3.5]] },
-    form: ["c", "bc", "dbc", "dbcl", "dbcl", "bc", "dbcl", "db"],
-  },
+  BAND_SONGS.nacht!,
   {
     id: "reggae", name: "Hängematte", bpm: 78, swing: 0.16,
     chords: [at(55, MAJ), at(60, MAJ), at(50, MAJ), at(60, MAJ)],
@@ -63,15 +58,7 @@ export const SONGS: readonly Score[] = [
     lead: { voice: "flute", notes: [[2, 74, 3], [6, 71, 3], [10, 74, 5], [18, 76, 3], [22, 79, 3], [26, 76, 5], [34, 74, 3], [38, 78, 3], [42, 81, 5], [50, 79, 3], [54, 76, 3], [58, 74, 5]] },
     form: ["dc", "dbc", "dbcl", "dbc", "db", "dbcl", "dbcl", "bc"],
   },
-  {
-    id: "welle", name: "Wellenreiter", bpm: 158, swing: 0,
-    chords: [at(52, MIN), at(50, MAJ), at(48, MAJ), at(47, DOM)],
-    kick: "x.....x.x.......", snare: "....x.x.....x...", hat: "x.x.x.x.x.x.x.x.", open: "................",
-    bass: [[0, 0, 1.8], [2, 0, 1.8], [4, 7, 1.8], [6, 0, 1.8], [8, 0, 1.8], [10, 0, 1.8], [12, 7, 1.8], [14, 5, 1.8]],
-    comp: { voice: "guitar", at: [[0, 1], [4, 1], [6, 1], [8, 1], [12, 1], [14, 1]] },
-    lead: { voice: "guitar", notes: [[0, 64, 2], [2, 67, 2], [4, 71, 2], [6, 76, 6], [12, 74, 2], [14, 71, 2], [16, 69, 4], [20, 74, 4], [24, 78, 6], [32, 76, 2], [34, 72, 2], [36, 67, 2], [38, 72, 6], [44, 71, 2], [46, 67, 2], [48, 66, 4], [52, 63, 4], [56, 59, 8]] },
-    form: ["d", "dbc", "dbcl", "dbcl", "bc", "dbcl", "dbcl", "dbc"],
-  },
+  BAND_SONGS.welle!,
   {
     // The bridal chorus of 1850, first on the organ alone and then with the whole band
     id: "hochzeit", name: "Hochzeitsmarsch", bpm: 100, swing: 0.1,
@@ -91,42 +78,10 @@ export const SONGS: readonly Score[] = [
     lead: { voice: "keys", notes: [[4, 81, 2], [6, 79, 2], [8, 76, 6], [20, 79, 2], [22, 76, 2], [24, 74, 6], [34, 72, 2], [36, 74, 2], [38, 77, 4], [44, 76, 4], [52, 71, 2], [54, 74, 2], [56, 76, 7]] },
     form: ["c", "dbc", "dbcl", "dbcl", "bc", "dbcl", "dbc", "cl"],
   },
-  {
-    id: "randstein", name: "Randstein", bpm: 172, swing: 0,
-    chords: [at(52, MAJ), at(47, MAJ), at(49, MIN), at(45, MAJ)],
-    kick: "x.....x.x.x.....", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", open: "................",
-    bass: [[0, 0, 1.7], [2, 0, 1.7], [4, 0, 1.7], [6, 0, 1.7], [8, 0, 1.7], [10, 0, 1.7], [12, 0, 1.7], [14, 0, 1.7]],
-    comp: { voice: "guitar", at: [[0, 1.2], [2, 1], [4, 1.2], [6, 1], [8, 1.2], [10, 1], [12, 1.2], [14, 1]] },
-    lead: { voice: "guitar", notes: [[0, 71, 2], [2, 76, 4], [6, 80, 4], [10, 78, 2], [12, 76, 4], [16, 75, 4], [20, 78, 4], [24, 83, 6], [30, 81, 2], [32, 80, 4], [36, 76, 4], [40, 73, 4], [44, 76, 4], [48, 73, 3], [51, 76, 3], [54, 81, 4], [58, 80, 2], [60, 78, 4]] },
-    form: ["bc", "dbc", "dbcl", "dbcl", "db", "dbcl", "bc", "dbcl"],
-  },
-  {
-    id: "pulver", name: "Pulverschnee", bpm: 128, swing: 0,
-    chords: [at(46, MAJ), at(53, MAJ), at(48, MAJ), at(50, MIN)],
-    kick: "x...x...x...x...", snare: "....x.......x...", hat: "x.o.x.o.x.o.x.oo", open: "..x...x...x...x.", clap: true,
-    bass: [[2, 0, 1.4], [4, 0, 0.8], [6, 12, 1.4], [10, 0, 1.4], [12, 0, 0.8], [14, 7, 1.4]],
-    comp: { voice: "keys", roll: true, at: [[0, 1], [2, 1], [4, 1], [6, 1], [8, 1], [10, 1], [12, 1], [14, 1]] },
-    lead: { voice: "saw", notes: [[0, 74, 6], [6, 77, 4], [10, 81, 6], [16, 84, 6], [22, 81, 4], [26, 77, 6], [32, 79, 6], [38, 76, 4], [42, 79, 6], [48, 81, 6], [54, 77, 4], [58, 74, 6]] },
-    form: ["c", "bc", "dbc", "dbcl", "dbcl", "c", "dbcl", "dbcl"],
-  },
-  {
-    id: "heckwelle", name: "Heckwelle", bpm: 102, swing: 0.12,
-    chords: [at(52, MIN7), at(55, MAJ7), at(57, DOM), at(47, DOM)],
-    kick: "x..x..x...x..o..", snare: "....x..o.o..x...", hat: "x.x.x.xox.x.x.xo", open: "..............x.",
-    bass: [[0, 0, 1.6], [3, 0, 0.7], [4, 12, 1], [6, 10, 1.4], [10, 0, 1.2], [11, 7, 0.7], [14, 10, 1.4]],
-    comp: { voice: "guitar", at: [[2, 0.5], [3, 0.4], [6, 0.6], [9, 0.4], [10, 0.6], [14, 0.5], [15, 0.4]] },
-    lead: { voice: "organ", notes: [[0, 76, 2], [2, 79, 1], [3, 81, 3], [6, 79, 2], [8, 76, 4], [12, 74, 2], [14, 71, 2], [16, 74, 4], [20, 71, 2], [22, 74, 2], [24, 79, 6], [30, 78, 2], [32, 76, 3], [35, 73, 3], [38, 76, 2], [40, 79, 6], [46, 76, 2], [48, 75, 3], [51, 78, 3], [54, 81, 4], [58, 78, 2], [60, 75, 4]] },
-    form: ["db", "dbc", "dbcl", "dbcl", "bc", "dbcl", "dbc", "dbcl"],
-  },
-  {
-    id: "vollgas", name: "Vollgas", bpm: 146, swing: 0,
-    chords: [at(45, MIN), at(48, MAJ), at(50, MAJ), at(52, DOM)],
-    kick: "x..x..x.x..x....", snare: "....x.......x..o", hat: "x.x.x.x.x.x.x.x.", open: "................",
-    bass: [[0, 0, 1.7], [2, 0, 1.7], [4, 0, 1.7], [6, 0, 1.7], [8, 0, 1.7], [10, 0, 1.7], [12, 0, 1.7], [14, 0, 1.7]],
-    comp: { voice: "guitar", at: [[0, 2.4], [3, 2.2], [6, 1.4], [8, 2.4], [11, 2.2], [14, 1.4]] },
-    lead: { voice: "guitar", notes: [[0, 69, 3], [3, 72, 3], [6, 74, 2], [8, 76, 6], [14, 74, 2], [16, 72, 3], [19, 76, 3], [22, 79, 2], [24, 76, 8], [32, 78, 3], [35, 81, 3], [38, 78, 2], [40, 74, 6], [46, 76, 2], [48, 76, 3], [51, 80, 3], [54, 83, 4], [58, 80, 3], [61, 76, 3]] },
-    form: ["c", "bc", "dbc", "dbcl", "dbcl", "db", "dbcl", "dbcl"],
-  },
+  BAND_SONGS.randstein!,
+  BAND_SONGS.pulver!,
+  BAND_SONGS.heckwelle!,
+  BAND_SONGS.vollgas!,
   {
     id: "bahnsteig", name: "Gleis 3", bpm: 112, swing: 0.3,
     chords: [at(55, MAJ), at(60, MAJ), at(55, MAJ), at(50, DOM)],
@@ -163,6 +118,12 @@ export const SONGS: readonly Score[] = [
     lead: { voice: "organ", notes: [[0, 77, 2], [2, 81, 2], [4, 84, 3], [7, 82, 1], [8, 81, 4], [12, 77, 4], [16, 79, 2], [18, 82, 2], [20, 84, 3], [23, 82, 1], [24, 79, 4], [28, 76, 4], [32, 77, 2], [34, 82, 2], [36, 86, 3], [39, 84, 1], [40, 82, 4], [44, 77, 4], [48, 79, 2], [50, 76, 2], [52, 79, 2], [54, 82, 2], [56, 84, 8]] },
     form: ["dc", "dbcl", "dbcl", "dbc", "dbcl", "bcl", "dbcl", "dbcl"],
   },
+  // New ones always at the end: cities remember a record by its number
+  BAND_SONGS.riffkante!,
+  BAND_SONGS.halfpipe!,
+  BAND_SONGS.staubwolke!,
+  BAND_SONGS.hinterhof!,
+  BAND_SONGS.neonpiste!,
 ];
 
 export const barSeconds = (song: number): number => 240 / SONGS[song]!.bpm;
@@ -175,13 +136,16 @@ const hertz = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
 export class Jukebox {
   /** A fresh one for every record: the old one takes what was laid out ahead with it. */
   private out: GainNode;
+  /** The part of it that goes into the room, for the band only. */
+  private outWet: GainNode | null = null;
+  private band: Band | null = null;
   private readonly tone: BiquadFilterNode;
   private song = -1;
   /** Context time of bar 0. */
   private zero = 0;
   private bar = 0;
 
-  constructor(private readonly ctx: BaseAudioContext, into: AudioNode, wet: AudioNode, private readonly noise: AudioBuffer) {
+  constructor(private readonly ctx: BaseAudioContext, into: AudioNode, private readonly wet: AudioNode, private readonly noise: AudioBuffer) {
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     this.tone = ctx.createBiquadFilter();
@@ -201,7 +165,14 @@ export class Jukebox {
     if (song === this.song && Math.abs(now - this.zero - since) < 0.35) return;
     const old = this.out;
     old.gain.setTargetAtTime(0, now, 0.08);
-    if (typeof window !== "undefined") window.setTimeout(() => old.disconnect(), 2500);
+    const oldWet = this.outWet;
+    oldWet?.gain.setTargetAtTime(0, now, 0.08);
+    this.outWet = null;
+    this.band = null;
+    if (typeof window !== "undefined") window.setTimeout(() => {
+      old.disconnect();
+      oldWet?.disconnect();
+    }, 2500);
     this.song = -1;
     if (song < 0 || !SONGS[song]) return;
     this.out = this.ctx.createGain();
@@ -209,10 +180,20 @@ export class Jukebox {
     this.out.connect(this.tone);
     this.song = song;
     this.zero = now - since;
+    this.fresh = since < 0.1;
     this.bar = Math.max(0, Math.ceil(since / barSeconds(song)));
     this.out.gain.setTargetAtTime(this.loud, now, 0.2);
+    const score = SONGS[song]!;
+    if ("band" in score) {
+      this.outWet = this.ctx.createGain();
+      this.outWet.gain.value = 0;
+      this.outWet.connect(this.wet);
+      this.outWet.gain.setTargetAtTime(this.loud, now, 0.2);
+      this.band = new Band(this.ctx, this.out, this.outWet, score.band, 15 / score.bpm, score.form);
+    }
   }
 
+  private fresh = false;
   private loud = 0.8;
   /** Louder and clearer close by; from the next room mostly the bass comes through. */
   level(loud: number, clear: number): void {
@@ -220,6 +201,7 @@ export class Jukebox {
     if (this.song < 0) return;
     const now = this.ctx.currentTime;
     this.out.gain.setTargetAtTime(loud, now, 0.25);
+    this.outWet?.gain.setTargetAtTime(loud * clear, now, 0.25);
     this.tone.frequency.setTargetAtTime(500 + 14500 * clear * clear, now, 0.25);
   }
 
@@ -228,6 +210,10 @@ export class Jukebox {
     if (this.song < 0) return;
     const long = barSeconds(this.song);
     const now = this.ctx.currentTime;
+    if (this.band && !this.band.ready()) return;
+    // A song that starts from the beginning waits for its sounds; one that is already running elsewhere joins in
+    if (this.fresh && this.band) this.zero = Math.max(this.zero, now + 0.05);
+    this.fresh = false;
     while (this.zero + this.bar * long < until) {
       const start = this.zero + this.bar * long;
       if (start > now - 0.05) this.lay(SONGS[this.song]!, this.bar, Math.max(now, start));
@@ -235,10 +221,16 @@ export class Jukebox {
     }
   }
 
-  private lay(song: Score, bar: number, start: number): void {
+  private lay(song: Score | BandSong, bar: number, start: number): void {
     const six = 60 / song.bpm / 4;
     const time = (step: number): number => start + (Math.floor(step / 2) * 2 + (step % 2) * (1 + song.swing)) * six;
-    const part = song.form[Math.floor(bar / 4) % song.form.length]!;
+    const turn = Math.floor(bar / 4);
+    const part = song.form[turn % song.form.length]!;
+    if ("band" in song) {
+      const next = song.form[(turn + 1) % song.form.length]!;
+      this.band!.lay(part, bar, bar % 4 === 3 && next !== part, time, next);
+      return;
+    }
     const chord = song.chords[bar % song.chords.length]!;
     if (part.includes("d")) {
       const fill = bar % 8 === 7;

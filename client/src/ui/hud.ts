@@ -1268,6 +1268,7 @@ export function createHud(events: HudControls): Hud {
       subtitle: clean,
       confirmLabel: "Profil erstellen",
       initial: defaultAvatarForSeed(clean),
+      reveal: true,
       onConfirm: (cfg) => {
         profileForm.hidden = true;
         events.onCreateProfile(clean, cfg);
