@@ -2086,3 +2086,6 @@ body.lift-ride.drag-ride .snowboard-hud .sk-right { visibility: hidden; }
 /* 0.303.45: Beim Jagen keinen Lauf-/Skate-Hinweis einblenden */
 body:has(.hunt-hud:not([hidden])) .walk-note { display: none !important; }
 body:has(.hunt-hud:not([hidden])) :is(#rail, .build-tabs, .build-grids, #toggle-rail) { display: none !important; }
+/* Beim Einstellen macht die Karte kurz Platz: Man sieht die Leute ins Gebäude fliegen */
+#inspector { transition: opacity 0.18s ease, translate 0.26s ease; }
+body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-events: none; }

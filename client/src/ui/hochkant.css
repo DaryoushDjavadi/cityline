@@ -25,11 +25,12 @@
   #topbar #quest[data-collapsed="on"] .quest-main { width: 44px; padding: 0; justify-content: center; border-radius: 14px; }
   #topbar #quest .quest-icon, #topbar #quest .quest-ring { width: 32px; height: 32px; }
   #topbar #quest .quest-icon > svg:first-child { width: 17px; height: 17px; }
-  #topbar #quest .quest-copy { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 6px; }
+  #topbar #quest .quest-copy { display: grid; grid-template-columns: minmax(0, auto) minmax(0, auto); justify-content: start; align-items: baseline; gap: 0 6px; }
   #topbar #quest[data-collapsed="on"] .quest-copy { display: none; }
   #topbar #quest-title { grid-area: 1 / 1 / 2 / 3; overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
   #topbar #quest-kicker, #topbar .quest-bar { display: none; }
-  #topbar .quest-progress { grid-area: 2 / 1; margin: 0; }
+  #topbar .quest-progress { grid-area: 2 / 1; min-width: 0; margin: 0; overflow: hidden; }
+  #topbar #quest-count { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #topbar .quest-line { grid-area: 2 / 2; justify-content: flex-start; min-width: 0; overflow: hidden; }
   #topbar #quest .quest-collapse { width: 44px; height: 44px; border-radius: 0 14px 14px 0; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
 

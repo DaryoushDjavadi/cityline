@@ -16,6 +16,18 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
   { shot: "start-freunde", title: "Hol deine Freunde dazu", text: "Einer fährt das Boot, einer macht den Backflip. Ihr spielt zusammen in einer Stadt, am Handy und am PC." },
 ];
 
+/** The best of the game for the loading screen: what somebody should know who was away for long. */
+export const HIGHLIGHTS: readonly Pick<News, "shot" | "title" | "text">[] = [
+  INTRO[0]!,
+  INTRO[1]!,
+  { shot: "start-freunde", title: "Zu zweit macht es mehr Spaß", text: "Lade Freunde in deine Stadt ein: bauen, Wakeboard fahren, feiern." },
+  { shot: "crossstrecke", title: "Motocross und BMX", text: "Bau dir Strecken und Rampen und spring drüber." },
+  { shot: "neue-lifte", title: "Ab in den Schnee", text: "Lifte und Pisten bauen, dann mit dem Snowboard vom Gipfel." },
+  { shot: "villa", title: "Dein eigenes Zuhause", text: "Haus einrichten, in den Pool springen, Freunde einladen." },
+  { shot: "pier", title: "Pier am Wellenstrand", text: "Spaziere über den Pier und spring mit dem Brett hinein." },
+  { shot: "jagen-wald", title: "Jagen und Angeln", text: "Schleich durch den Wald oder wirf am Strand die Angel aus." },
+];
+
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
   { version: "0.303.63", shot: "trampelpfad", title: "Trampelpfade", text: "Schmale Erdwege für Dorf und Feld. Nur zu Fuß, später zur Straße ausbauen." },

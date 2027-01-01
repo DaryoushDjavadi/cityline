@@ -169,6 +169,8 @@ import { FarmWorkerLayer, type FarmSpot } from "./farmWorkerLayer.ts";
 import { CityIncidentLayer, type AccidentTriggerResult } from "./cityIncidentLayer.ts";
 import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/index.ts";
 import { LumberLayer } from "./lumberLayer.ts";
+import { GoodsPops } from "./goodsPops.ts";
+import { HireFlight } from "./hireFlight.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
 import { PowerLayer } from "./powerLayer.ts";
@@ -708,6 +710,8 @@ export class CityRenderer {
   private backyardSpots: BackyardSpot[] = [];
   private farmSpots: FarmSpot[] = [];
   private readonly lumber: LumberLayer;
+  private readonly goods: GoodsPops;
+  private readonly hires: HireFlight;
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
   private readonly trucks: TruckLayer;
@@ -1150,6 +1154,8 @@ export class CityRenderer {
     }
     this.ambient = new AmbientLayer(this.scene);
     this.lumber = new LumberLayer(this.scene);
+    this.goods = new GoodsPops(this.scene);
+    this.hires = new HireFlight(this.scene);
     this.trucks = new TruckLayer(this.scene);
     this.buildingAnim = new BuildingAnimLayer(this.scene);
     this.buildFx = new BuildFxLayer(this.scene);
@@ -1885,6 +1891,34 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     for (const [index, d] of cells) this.births.set(index, now + 120 + (d / far) * 620);
   }
+
+  /** Goods lie ready for pickup: a little sign pops up over the building. */
+  goodsReady(cell: number, amount: number): void {
+    const city = this.shown;
+    if (!city) return;
+    this.goods.ready(cell, amount, () => {
+      const w = cellToWorld(city, cell % city.width, Math.floor(cell / city.width));
+      return { x: w.x, y: cityGroundY(city, w.x, w.z) + 7.5, z: w.z };
+    });
+  }
+
+  /** New staff flies from home into the workplace. `done` always comes, also when it is cut short. */
+  flyStaff(homes: readonly number[], workplace: number, quick: boolean, done: () => void): void {
+    const city = this.shown;
+    if (!city || homes.length === 0) {
+      done();
+      return;
+    }
+    const at = (cell: number, up: number): THREE.Vector3 => {
+      const w = cellToWorld(city, cell % city.width, Math.floor(cell / city.width));
+      return new THREE.Vector3(w.x, cityGroundY(city, w.x, w.z) + up, w.z);
+    };
+    this.hires.start(homes.map((home) => at(home, 5)), at(workplace, 2.2), quick, (x, y, z) => this.buildFx.spawnBuild(x, y - 2, z, 3.2), done);
+  }
+
+  get staffFlying(): boolean { return this.hires.busy; }
+
+  landStaff(): void { this.hires.stop(); }
 
   /** Fresh builds pop in for a short beat with tactile ground dust & ring feedback. */
   noteBuilt(cells: readonly number[]): void {
@@ -3562,6 +3596,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt, this.quality.level);
     this.buildFx.update(dt);
+    if (this.viewCamera) this.goods.update(dt, this.viewCamera);
+    this.hires.update(dt);
     // 0.181: keep drifting clouds through golden hour/dusk; hide only in deep night.
     this.atmosphere.clouds.visible = this.quality.clouds && nightAmt < 0.8;
     // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).

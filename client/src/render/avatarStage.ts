@@ -303,9 +303,14 @@ export class AvatarPreviewStage {
   }
 
   /** Stand to the side of the picture's middle, in metres. */
-  place(x: number): void {
-    this.turntable.position.x = x;
+  place(x: number, glide = false): void {
+    this.side = x;
+    if (!glide) this.turntable.position.x = x;
   }
+
+  private side = 0;
+  /** How quickly the camera follows: small is a slow ride. */
+  pace = 7;
 
   setConfig(config: AvatarConfig): void {
     const { glowHex, hex, edgeHex } = avatarBackdrop(config);
@@ -326,7 +331,8 @@ export class AvatarPreviewStage {
     const dt = Math.max(0, Math.min(0.05, this.last ? (stamp - this.last) / 1000 : 0.016));
     this.last = stamp;
     this.time += dt;
-    const ease = 1 - Math.exp(-dt * 7);
+    const ease = 1 - Math.exp(-dt * this.pace);
+    this.turntable.position.x += (this.side - this.turntable.position.x) * ease;
     this.now.y += (this.goal.y - this.now.y) * ease;
     this.now.d += (this.goal.d - this.now.d) * ease;
     this.now.zoom += (this.zoom - this.now.zoom) * Math.min(1, ease * 2.2);

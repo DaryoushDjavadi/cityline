@@ -470,6 +470,9 @@ import {
   supplyStatusForBuilding,
   type LogisticsTruck,
   lumberWoodYield,
+  staffCounts,
+  POST_SLOTS,
+  WOOD_STOCK_MAX,
   lumberStatus,
   hasSawmillNear,
   LUMBER_UPGRADES,
@@ -10569,10 +10572,27 @@ export class Game {
     return this.serverCells;
   }
 
+  private harvestTick = -1;
+
+  /** Every few seconds: wood lies ready at the lumber camps, so a sign pops up there. */
+  private showHarvest(): void {
+    const round = Math.floor(this.city.tick / 16);
+    if (round === this.harvestTick) return;
+    const first = this.harvestTick < 0 || round !== this.harvestTick + 1;
+    this.harvestTick = round;
+    if (first || (this.city.wood ?? 0) >= WOOD_STOCK_MAX) return;
+    const camps = cellsWith(this.city.zones, Zone.Lumber);
+    if (camps.length === 0) return;
+    const staff = staffCounts(this.city);
+    // The stock is credited every fourth tick
+    for (const cell of camps) if (this.city.levels[cell]! > 0) this.view.goodsReady(cell, 4 * lumberWoodYield(this.city, cell, staff[cell]!));
+  }
+
   private publish(meta: SimMeta = buildMeta(this.city)): void {
     if (this.lookCard.open) this.lookCard.sync();
     this.lastPublish = { meta, city: this.city, tick: this.city.tick, revision: this.city.revision };
     this.noticeArrivals();
+    this.showHarvest();
     const live = this.liveOverlays();
     this.view.surfForecast.wanted = live.surf;
     document.body.dataset.powerNet = live.power ? "on" : "off";
@@ -13879,12 +13899,37 @@ export class Game {
 
   private hire(home: number, slot: number): void {
     if (this.selected < 0) return;
-    this.applyLocal({ type: "hire", workplace: this.selected, home, slot });
+    const result = this.applyLocal({ type: "hire", workplace: this.selected, home, slot });
     if (this.focus === "cell") this.showCell(cellCoords(this.city, this.selected));
+    if (result.ok) this.showHired(this.selected, [home]);
+  }
+
+  private hireShown = { at: -1, time: 0 };
+
+  /** The card steps aside, the new people are drawn into the building, then the card comes back by itself. */
+  private showHired(workplace: number, homes: number[]): void {
+    if (homes.length === 0 || this.focus !== "cell" || this.walk.active || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const again = this.hireShown.at === workplace && performance.now() - this.hireShown.time < 30_000;
+    this.hireShown = { at: workplace, time: performance.now() };
+    const { x, y } = cellCoords(this.city, workplace);
+    const world = cellToWorld(this.city, x, y);
+    if (!again) this.camera.focusNear(world.x, world.z, THREE.MathUtils.clamp(this.camera.distance, 90, 150), this.camera.polar, 7);
+    // A tap skips the show
+    const skip = (): void => this.view.landStaff();
+    const done = (): void => {
+      window.removeEventListener("pointerdown", skip, true);
+      delete document.body.dataset.hiring;
+    };
+    this.view.flyStaff(homes, workplace, again, done);
+    if (!this.view.staffFlying) return;
+    document.body.dataset.hiring = "on";
+    window.addEventListener("pointerdown", skip, true);
+    playSfx("whoosh");
   }
 
   /** Fill all free seats of one workplace, or of the whole city (-1). */
   private hireAll(workplace: number): void {
+    const before = this.city.posts.slice();
     const result = this.applyLocal({ type: "staff", workplace });
     if (result.ok) {
       const people = result.applied.length;
@@ -13893,6 +13938,24 @@ export class Game {
       this.flash(people === 1 ? "1 Person hat eine Stelle gefunden." : places > 1 ? `${people} Leute arbeiten jetzt in ${places} Betrieben.` : `${people} Leute eingestellt.`);
     }
     if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
+    if (!result.ok) return;
+    const fresh = new Map<number, number[]>();
+    for (let i = 0; i < before.length; i += 1) {
+      const post = this.city.posts[i]!;
+      if (post > 0 && post !== before[i]) fresh.set(post - 1, [...(fresh.get(post - 1) ?? []), Math.floor(i / POST_SLOTS)]);
+    }
+    if (workplace >= 0) this.showHired(workplace, fresh.get(workplace) ?? []);
+    else {
+      // The whole city at once: show it at the workplace in the middle of the picture
+      const { x: cx, z: cz } = this.camera.target;
+      const away = (cell: number): number => {
+        const { x, y } = cellCoords(this.city, cell);
+        const world = cellToWorld(this.city, x, y);
+        return Math.hypot(world.x - cx, world.z - cz);
+      };
+      const near = [...fresh.keys()].sort((a, b) => away(a) - away(b))[0];
+      if (near !== undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.view.flyStaff(fresh.get(near)!, near, false, () => undefined);
+    }
   }
 
   private setTourismTrack(home: number, slot: number, role: "janitor" | "artist" | "mascot" | "ranger"): void {
