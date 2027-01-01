@@ -513,8 +513,9 @@ export function applyLook(
     : tmpB.set(mood.horizon).lerp(mixB.set(0xfbc69a), dawnAmt * 0.94).lerp(mixB.set(0xf69850), duskAmt * 0.96);
   if (storm || stormIntensity > 0.02) {
     const si = Math.max(storm ? 0.65 : 0, stormIntensity);
-    dayZenith.lerp(mixB.set(0x1b2436), Math.min(0.95, 0.55 + si * 0.42));
-    dayHorizon.lerp(mixB.set(0x47576b), Math.min(0.92, 0.48 + si * 0.42));
+    // 0.303.47: darker storm sky, especially the zenith seen from high up; horizon stays readable (plum, not black).
+    dayZenith.lerp(mixB.set(0x2a2433), Math.min(0.97, 0.72 + si * 0.28));
+    dayHorizon.lerp(mixB.set(0x4a4252), Math.min(0.9, 0.5 + si * 0.36));
   } else if (foggy) {
     dayZenith.lerp(mixB.set(0xb6c4cc), 0.8);
     dayHorizon.lerp(mixB.set(0xdde3e2), 0.85);

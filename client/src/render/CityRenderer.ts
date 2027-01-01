@@ -1326,10 +1326,11 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.wildBushes = mesh(buildWildBushGeometry(), beachMat, 1400);
     this.wildFlowers = mesh(buildWildFlowerGeometry(), beachMat, 1200);
     this.wildFerns = mesh(buildFernGeometry(), floraMat, 1200);
-    const rainGeo = new THREE.BoxGeometry(0.045, 1, 0.045);
+    // 0.303.47: slightly thicker, brighter and less transparent rain so it reads against the darker storm sky.
+    const rainGeo = new THREE.BoxGeometry(0.07, 1, 0.07);
     this.rain = new THREE.InstancedMesh(
       rainGeo,
-      new THREE.MeshBasicMaterial({ color: 0xdceeff, transparent: true, opacity: 0.44, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: 0xeaf5ff, transparent: true, opacity: 0.72, depthWrite: false }),
       700,
     );
     for (let i = 0; i < 700; i += 1) {
