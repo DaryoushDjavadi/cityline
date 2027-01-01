@@ -1,7 +1,7 @@
 import { CELL_SIZE, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
 import { fbm } from "./noise.ts";
-import { TERRAIN_WATER, vertexHeight, withStillTerrain } from "./terrain.ts";
-import { ServiceKind, cloneRunSnow, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
+import { ensureBeaches, SCULPT_CLEARED, SCULPT_RECLAIMED, SCULPT_SHAPED, TERRAIN_LAND, TERRAIN_WATER, vertexHeight, withStillTerrain } from "./terrain.ts";
+import { ServiceKind, Zone, cloneRunSnow, type CityState, type TerrainBrushMode, type TerrainDeltaMap, type TerrainMaterialId } from "./types.ts";
 
 /** Sub-cells per tile edge (2 => 2x2 sub-cells per tile, (w*2+1)*(h*2+1) sub-vertices). */
 export const TERRAIN_SUB_DIV = 2;
@@ -28,6 +28,11 @@ const MAX_SLOPE_STEP = 1.35;
 const MOUNTAIN_SLOPE_STEP = 6;
 /** Height of one step of the terrace brush. */
 const TERRACE_STEP = 6;
+/** Brushes that make land out of water, in lakes and far out in the open sea. */
+const FILLERS: ReadonlySet<TerrainBrushMode> = new Set<TerrainBrushMode>(["raise", "peak", "ridge", "flatten"]);
+/** Piled up this far above the bottom a water cell becomes land; dug down this far it is water again. */
+const LAND_FROM = 0.3;
+const WATER_FROM = -0.3;
 /** Brushes that shape mountains: steep flanks allowed in every size, the ground keeps its natural look. */
 const SHAPERS: ReadonlySet<TerrainBrushMode> = new Set<TerrainBrushMode>(["peak", "ridge", "terrace", "smooth"]);
 
@@ -304,7 +309,7 @@ function addTouchedChunks(city: CityState, sx: number, sy: number, out: Set<numb
   }
 }
 
-/** True if all tiles around sub-vertex (sx, sy) are deep original water (don't raise open ocean). */
+/** True if all tiles around sub-vertex (sx, sy) are water: only the brushes that fill up work there. */
 function isOpenWaterSubVertex(city: CityState, sx: number, sy: number): boolean {
   const txMin = Math.floor((sx - 1) / TERRAIN_SUB_DIV);
   const txMax = Math.floor(sx / TERRAIN_SUB_DIV);
@@ -327,7 +332,37 @@ function isOpenWaterSubVertex(city: CityState, sx: number, sy: number): boolean 
  */
 export function applyTerrainBrush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
   // Only the deltas change, the ground below stays: every corner is worked out once
-  return withStillTerrain(city, () => brush(city, op));
+  const result = withStillTerrain(city, () => brush(city, op));
+  if (result.changed && op.mode !== "paint") settleCoast(city, op, result);
+  return result;
+}
+
+/** Water that was piled up becomes building land, and such land that was dug away becomes water again. */
+function settleCoast(city: CityState, op: TerrainBrushOp, result: TerrainBrushResult): void {
+  const reach = Math.max(0.45, Math.min(TERRAIN_BRUSH_MAX, op.radius)) + 2;
+  const touched = new Set(result.changedChunks);
+  let moved = false;
+  for (let y = Math.max(0, Math.floor(op.tz - reach)); y <= Math.min(city.height - 1, Math.floor(op.tz + reach)); y += 1) {
+    for (let x = Math.max(0, Math.floor(op.tx - reach)); x <= Math.min(city.width - 1, Math.floor(op.tx + reach)); x += 1) {
+      const index = cellIndex(city, x, y);
+      const wet = city.terrain[index] === TERRAIN_WATER;
+      if (!wet && ((city.sculpt[index] ?? 0) & SCULPT_SHAPED) === 0) continue;
+      if (isTileTerrainProtected(city, x, y) || city.services[index] !== ServiceKind.None || city.zones[index] !== Zone.None) continue;
+      const mx = x * TERRAIN_SUB_DIV + 1;
+      const my = y * TERRAIN_SUB_DIV + 1;
+      if (wet ? !FILLERS.has(op.mode) || subVertexDelta(city, mx, my) < LAND_FROM : groundSubVertexHeight(city, mx, my) > WATER_FROM) continue;
+      city.terrain[index] = wet ? TERRAIN_LAND : TERRAIN_WATER;
+      const marks = SCULPT_CLEARED | SCULPT_RECLAIMED | SCULPT_SHAPED;
+      city.sculpt[index] = wet ? (city.sculpt[index] ?? 0) | marks : (city.sculpt[index] ?? 0) & ~marks;
+      for (const [dx, dy] of [[-1, -1], [3, -1], [-1, 3], [3, 3]] as const) {
+        addTouchedChunks(city, Math.max(0, Math.min(subGridCols(city) - 1, mx - 1 + dx)), Math.max(0, Math.min(subGridRows(city) - 1, my - 1 + dy)), touched);
+      }
+      moved = true;
+    }
+  }
+  if (!moved) return;
+  ensureBeaches(city);
+  result.changedChunks = [...touched];
 }
 
 function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
@@ -335,6 +370,7 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
   const strength = Math.max(0.1, Math.min(3.0, op.strength ?? 1.0));
   const mountain = radius > MOUNTAIN_BRUSH;
   const shaper = SHAPERS.has(op.mode);
+  const fills = FILLERS.has(op.mode);
   const steepest = mountain || shaper ? MOUNTAIN_SLOPE_STEP : MAX_SLOPE_STEP;
   const deepest = shaper ? TERRAIN_DELTA_DEEPEST : TERRAIN_DELTA_MIN;
   const sCols = subGridCols(city);
@@ -382,7 +418,7 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
     for (let sx = minSx; sx <= maxSx; sx += 1) {
       const dist = Math.hypot(sx - cx, sy - cz);
       if (dist > rSub) continue;
-      if (isOpenWaterSubVertex(city, sx, sy)) continue;
+      if (!fills && isOpenWaterSubVertex(city, sx, sy)) continue;
 
       const prot = subVertexProtection(city, sx, sy);
       if (op.mode !== "paint" && prot >= 1) continue;
@@ -478,7 +514,7 @@ function brush(city: CityState, op: TerrainBrushOp): TerrainBrushResult {
     const holds = new Float32Array(wide * (sMaxY - sMinY + 1)).fill(-1);
     const hold = (sx: number, sy: number): number => {
       const at = (sy - sMinY) * wide + sx - sMinX;
-      if (holds[at]! < 0) holds[at] = isOpenWaterSubVertex(city, sx, sy) ? 1 : subVertexProtection(city, sx, sy);
+      if (holds[at]! < 0) holds[at] = !fills && isOpenWaterSubVertex(city, sx, sy) ? 1 : subVertexProtection(city, sx, sy);
       return holds[at]!;
     };
 

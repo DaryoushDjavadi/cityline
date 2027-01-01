@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.75",
+    at: "01. Jan 2027, 21:19 Uhr",
+    title: "Land im offenen Meer",
+    items: [
+      "Die Geländepinsel schütten jetzt überall im Meer Land auf, bis an den Rand der Karte. Das neue Land ist sofort bebaubar.",
+      "Gräbst du neues Land wieder ab, wird es wieder Meer.",
+      "Unter den Pinseln liegt kein rotes Feld mehr.",
+      "„Aufschütten“ geht pro Zug bis 32 × 32 Felder und sagt klar, wenn das Geld fehlt.",
+      "Lifte haben keine Höchstlänge mehr, auch nicht zwischen zwei Stationen.",
+    ],
+  },
+  {
     version: "0.303.74",
     at: "01. Jan 2027, 21:08 Uhr",
     title: "Lifte leichter ausbauen",

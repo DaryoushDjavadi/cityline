@@ -3,7 +3,7 @@ import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
 import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
 import { parseCommand } from "../shared/src/protocol.ts";
 import { cloneProgress } from "../shared/src/progressState.ts";
-import { LIFT_MODELS, SKI_LIFT_MAX_SPAN_WORLD, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
 import { cityToSave, saveToCity } from "../shared/src/save.ts";
 import { pisteDownYaw, pistePoint } from "../shared/src/piste.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
@@ -123,5 +123,17 @@ if (validateSkiLiftRoute(city, firstLift, firstSpan.summitCell, shifted, firstLi
   ok(resetRes.ok && city.progress?.skiLifts?.[firstLift]?.nodes === undefined, "nodes: null resets to automatic straight lift");
 }
 ok(parseCommand({ type: "liftEdit", index: 5, summitCell: 10, nodes: [1, 2, 9] }) === null, "invalid node type refused");
-if (SKI_LIFT_MAX_SPAN_WORLD !== 2000) throw new Error("expected 2000 m max lift span");
+// A lift may be as long as the player likes, in one piece and with its towers written down
+{
+  const wide = createCity(undefined, undefined, {});
+  wide.terrain.fill(0);
+  wide.sculpt.fill(1);
+  const w = wide.width;
+  const nodes: number[] = [];
+  const at = (cx: number, cy: number): void => { const p = cellToWorld(wide, cx, cy); nodes.push(p.x, p.z, 0); };
+  for (let row = 0; row < 6; row += 1) for (let k = 0; k < 15; k += 1) at(row % 2 ? 110 - k * 7 : 12 + k * 7, 20 + row * 14 + (k % 15 === 14 ? 7 : 0));
+  const long = validateSkiLiftRoute(wide, 20 * w + 5, 100 * w + 5, nodes);
+  ok(!(long.reason ?? "").includes("zu lang"), `no upper limit: ${long.reason}`);
+  ok(parseCommand({ type: "liftEdit", index: 5, summitCell: 10, nodes }) !== null, "more than 64 towers are accepted");
+}
 console.log(`lift-tests: ${checks} checks ok`);

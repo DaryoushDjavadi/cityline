@@ -224,7 +224,7 @@ const str = (value: unknown, max = 160): string => (typeof value === "string" ? 
 export const LIFT_NAME_MAX = 20;
 
 /** Max intermediate anchor nodes (pylons + mid stations) on one chairlift. */
-export const LIFT_MAX_NODES = 64;
+export const LIFT_MAX_NODES = 400;
 
 /** So many runs a lift may have besides its first. */
 export const MORE_RUNS = 3;
