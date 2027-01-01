@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.47",
+    at: "01. Jan 2027, 07:35 Uhr",
+    title: "Fangfisch, Sturm & Jagd-Stern",
+    items: [
+      "Angeln: gefangener Fisch ist jetzt ein Low-Poly-Fisch mit Schwanzflosse.",
+      "Sturm: Himmel von oben dunkler, Regen deutlicher.",
+      "Jagd: Sternzähler zeigt /9, neues Ziel alle 9 Wildarten.",
+    ],
+  },
+  {
     version: "0.303.46",
     at: "01. Jan 2027, 06:47 Uhr",
     title: "Weniger Speicher",
