@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.42",
+    at: "01. Jan 2027, 02:18 Uhr",
+    title: "Jagen: Förster-Aufträge, Weißer Hirsch & Flurschaden",
+    items: [
+      "Tägliche Förster-Aufträge im Jagdmenü (Rekorde) mit Taler-Belohnungen.",
+      "Seltener Legendärer Weißer Hirsch mit goldenem Geweih: 180 Taler & goldene Wand-Trophäe.",
+      "Flurschaden-Ereignis: Wildschweine plündern Felder — vertreib sie für +90 Taler vom Förster.",
+    ],
+  },
+  {
     version: "0.303.41",
     at: "01. Jan 2027, 02:05 Uhr",
     title: "Jagen: Hochsitz, Jagdhund, Metzgerei & Trophäen",
