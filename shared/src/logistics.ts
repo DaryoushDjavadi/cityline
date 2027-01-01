@@ -372,7 +372,8 @@ function isProducerCell(city: CityState, cell: number): CargoKind | null {
   if (city.levels[cell] <= 0) return null;
   const z = city.zones[cell];
   if (z === Zone.Lumber) return "wood";
-  if (z === Zone.Mine) return "steel";
+  // Stahl-LKW nur mit Schmelzofen: Erz allein ist noch kein Stahl.
+  if (z === Zone.Mine) return mineStatus(city, cell)?.furnace ? "steel" : null;
   if (z === Zone.Farm) return "food";
   if (z === Zone.Industrial) return "goods";
   return null;

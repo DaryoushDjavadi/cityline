@@ -70,6 +70,11 @@ let st = depotStatus(city, depotCell);
 assert.equal(st.drivers, 0);
 assert.equal(st.activeTrucks, 0);
 assert.equal(st.connectedRoad, true);
+const producersWithoutFurnace = st.reachableProducers;
+assert.ok(producersWithoutFurnace < 4, "Mine without furnace is not a steel producer");
+assert.equal(applyCommand(city, { type: "mine", index: mineCell, action: "furnace" }).ok, true, "Mine furnace");
+st = depotStatus(city, depotCell);
+assert.ok(st.reachableProducers > producersWithoutFurnace, "Furnace turns the mine into a steel producer");
 assert.ok(st.reachableProducers >= 4, "Should see all 4 connected producers");
 assert.match(st.hint, /Fahrer/i);
 

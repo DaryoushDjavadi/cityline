@@ -2085,3 +2085,4 @@ body.lift-ride.drag-ride .snowboard-hud .sk-right { visibility: hidden; }
 }
 /* 0.303.45: Beim Jagen keinen Lauf-/Skate-Hinweis einblenden */
 body:has(.hunt-hud:not([hidden])) .walk-note { display: none !important; }
+body:has(.hunt-hud:not([hidden])) :is(#rail, .build-tabs, .build-grids, #toggle-rail) { display: none !important; }

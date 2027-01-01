@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.60",
+    at: "01. Jan 2027, 13:40 Uhr",
+    title: "Stahl, 3P, Jagd-Dock",
+    items: [
+      "Stahl-LKW nur mit Schmelzofen, nicht aus Erz-Bergwerk.",
+      "Zu Fuß startet in 3. Person, 1P nur nach Wahl.",
+      "Beim Jagen sind Bauen und Abriss ausgeblendet.",
+    ],
+  },
+  {
     version: "0.303.59",
     at: "01. Jan 2027, 13:15 Uhr",
     title: "Alte Chunks, Pass-Chip",
