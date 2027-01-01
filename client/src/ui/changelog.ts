@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.45",
+    at: "01. Jan 2027, 05:40 Uhr",
+    title: "Taler-Anzeige & Jagd-Hinweise",
+    items: [
+      "Handy zu Fuß: Taler-Anzeige liegt nicht mehr hinter den oberen Knöpfen.",
+      "Beim Jagen erscheint kein Lauf-Hinweis mehr.",
+      "Jagdladen: Taler-Meldung liegt nicht mehr über dem Titel; Abriss/Bauen sind solange ausgeblendet.",
+    ],
+  },
+  {
     version: "0.303.44",
     at: "01. Jan 2027, 04:58 Uhr",
     title: "Surf-HUD & Handy-Hinweise",
