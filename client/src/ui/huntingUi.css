@@ -400,6 +400,10 @@
 }
 
 @media (max-width: 640px) {
+  /* Ziel-Stick über die Knopfreihe, sonst verdecken Abriss/Bauen ihn am Handy. */
+  .hunt-controls {
+    flex-direction: column-reverse;
+  }
   .hunt-hint {
     display: none;
   }
