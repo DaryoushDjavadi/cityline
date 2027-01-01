@@ -16,6 +16,10 @@ let soon = 0;
 
 /** Also while somebody just plays on: looks again every three minutes, as long as the tab is seen. */
 export function watchForUpdate(): void {
+  window.addEventListener("vite:preloadError", (event) => {
+    event.preventDefault();
+    show();
+  });
   window.setInterval(() => {
     if (!document.hidden) void checkForUpdate();
   }, 180_000);

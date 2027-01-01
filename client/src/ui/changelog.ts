@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.59",
+    at: "01. Jan 2027, 13:15 Uhr",
+    title: "Alte Chunks, Pass-Chip",
+    items: [
+      "Nach einem Deploy: fehlende JS-Chunks zeigen das Update-Banner statt Stille.",
+      "Entdeckerpass sitzt in der Dock-Zeile, nicht über „Nahrung fehlt“.",
+    ],
+  },
+  {
     version: "0.303.58",
     at: "01. Jan 2027, 13:05 Uhr",
     title: "Lift-Kamera, Boje, Surf-HUD",
