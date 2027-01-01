@@ -128,7 +128,7 @@ export class HuntingUi {
       '    <div class="hunt-shop-head">',
       '      <div>',
       '        <h3 class="hunt-shop-title">Jagdladen</h3>',
-      '        <div class="hunt-shop-sub">Nur mit Talern · gilt für die laufende Sitzung</div>',
+      '        <div class="hunt-shop-sub">Nur mit Talern · wird mit der Stadt gespeichert</div>',
       "      </div>",
       '      <div class="hunt-shop-head-right">',
       '        <span class="hunt-shop-coins">0 Taler</span>',

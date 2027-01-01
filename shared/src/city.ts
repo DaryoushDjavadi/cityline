@@ -45,6 +45,7 @@ import { changeBonds } from "./bonds.ts";
 import { fuelCost, giftSpot } from "./fuel.ts";
 import { stampPass } from "./passes.ts";
 import { applyFishingBuy, applyFishingCatch } from "./fishing.ts";
+import { applyHuntingBuy, applyHuntingCatch, applyHuntingEquip } from "./hunting.ts";
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 import { changeCustomRails } from "./customRails.ts";
@@ -1678,6 +1679,28 @@ function carryOut(city: CityState, command: Command): ApplyResult {
   }
 
   if (command.type === "stormDamage") return applyStormDamageChanges(city, command.changes);
+
+  if (command.type === "hunting") {
+    if (command.op === "buy") {
+      const next = applyHuntingBuy(city.progress?.hunting, command.gear);
+      if (!next) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+      ensureProgress(city).hunting = next;
+      return { ok: true, spent: 0, applied: [], rejected: [] };
+    }
+    if (command.op === "equip") {
+      const next = applyHuntingEquip(city.progress?.hunting, command.gear);
+      if (!next) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+      ensureProgress(city).hunting = next;
+      return { ok: true, spent: 0, applied: [], rejected: [] };
+    }
+    if (command.op === "catch") {
+      const next = applyHuntingCatch(city.progress?.hunting, command.kind, command.kg, command.cm, command.points, command.stock, city.tick);
+      if (!next) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+      ensureProgress(city).hunting = next;
+      return { ok: true, spent: 0, applied: [], rejected: [] };
+    }
+    return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+  }
 
   if (command.type === "fishing") {
     if (command.op === "buy") {

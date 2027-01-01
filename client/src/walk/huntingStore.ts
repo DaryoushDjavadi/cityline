@@ -1,3 +1,4 @@
+import type { HuntingSaveState } from "../../../shared/src/hunting.ts";
 /**
  * Phase 1 Hunting ("Jagen") state & species definitions.
  * Kept behind a clean HuntingStore interface so save persistence can be wired later
@@ -543,6 +544,7 @@ export interface HuntingStore {
     points: number,
   ): { isNewSpecies: boolean; isNewRecord: boolean };
   resetForCity(cityKey: string): void;
+  loadFromSave(saved: HuntingSaveState | undefined): void;
   ownsGear(id: HuntingGearId): boolean;
   unlockGear(id: HuntingGearId): void;
   getOwnedGear(): readonly HuntingGearId[];
@@ -594,6 +596,35 @@ export class InMemoryHuntingStore implements HuntingStore {
   resetForCity(cityKey: string): void {
     this.currentKey = cityKey || "default";
     this.mem();
+  }
+
+  loadFromSave(saved: HuntingSaveState | undefined): void {
+    const m = this.mem();
+    m.stock = 1;
+    m.records = {};
+    m.totalCaught = 0;
+    m.totalPoints = 0;
+    m.ownedGear = new Set<HuntingGearId>(STARTER_GEAR);
+    m.weaponId = "rifle_basic";
+    m.scopeId = "scope_4x";
+    m.lureId = "lure_none";
+    m.camoId = "camo_none";
+    if (!saved) return;
+    m.stock = Math.max(0, Math.min(1, saved.stock));
+    m.totalCaught = Math.max(0, Math.floor(saved.total));
+    m.totalPoints = Math.max(0, Math.floor(saved.points));
+    for (const id of saved.gear) {
+      if (id in HUNTING_GEAR_BY_ID) m.ownedGear.add(id as HuntingGearId);
+    }
+    if (saved.weapon in HUNTING_WEAPON_BY_ID && m.ownedGear.has(saved.weapon as HuntingGearId)) m.weaponId = saved.weapon as HuntingWeaponId;
+    if (saved.scope in HUNTING_SCOPE_BY_ID && m.ownedGear.has(saved.scope as HuntingGearId)) m.scopeId = saved.scope as HuntingScopeId;
+    if (saved.lure in HUNTING_LURE_BY_ID && m.ownedGear.has(saved.lure as HuntingGearId)) m.lureId = saved.lure as HuntingLureId;
+    if (saved.camo in HUNTING_CAMO_BY_ID && m.ownedGear.has(saved.camo as HuntingGearId)) m.camoId = saved.camo as HuntingCamoId;
+    for (const [k, rec] of Object.entries(saved.records)) {
+      if (k in HUNTING_SPECIES_BY_KIND && rec) {
+        m.records[k as HuntingAnimalKind] = { count: rec.count, maxWeightKg: rec.maxKg, maxSizeCm: rec.maxCm };
+      }
+    }
   }
 
   getRecords(): Partial<Record<HuntingAnimalKind, HuntingRecord>> {

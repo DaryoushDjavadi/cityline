@@ -337,7 +337,9 @@ export type Command =
   | { type: "wildlife"; id: number; action: "chase" | "capture" }
   | { type: "fishing"; op: "buy"; bait: string }
   | { type: "fishing"; op: "catch"; species: string; cm: number; kg: number; bait: string }
-  | { type: "stormDamage"; changes: StormDamageChange[] };
+  | { type: "stormDamage"; changes: StormDamageChange[] }
+  | { type: "hunting"; op: "buy" | "equip"; gear: string }
+  | { type: "hunting"; op: "catch"; kind: string; kg: number; cm: number; points: number; stock: number };
 
 export interface ApplyResult {
   ok: boolean;

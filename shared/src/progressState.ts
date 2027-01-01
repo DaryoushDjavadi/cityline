@@ -14,6 +14,7 @@ import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cleanCalls, type CallBoard } from "./callState.ts";
 import { cleanFishing, type FishingState } from "./fishing.ts";
+import { cleanHunting, type HuntingSaveState } from "./hunting.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cleanReefs, type ReefPick } from "./reefs.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
@@ -186,6 +187,8 @@ export interface CityProgress {
   stormDamage?: DamagedBuilding[];
   /** Player fishing: unlocked baits and catch records (fishing.ts). Missing on old saves. */
   fishing?: FishingState;
+  /** Player hunting: unlocked gear, records/trophies and wildlife stock (hunting.ts). Missing on old saves. */
+  hunting?: HuntingSaveState;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
   skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number; nodes?: number[]; runNames?: (string | null)[] }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
@@ -352,6 +355,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),
     ...(p.stormDamage !== undefined ? (() => { const stormDamage = cleanStormDamage(p.stormDamage); return stormDamage ? { stormDamage } : {}; })() : {}),
     ...(p.fishing ? (() => { const fishing = cleanFishing(p.fishing); return fishing ? { fishing } : {}; })() : {}),
+    ...(p.hunting ? (() => { const hunting = cleanHunting(p.hunting); return hunting ? { hunting } : {}; })() : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
     ...(p.tourism ? { tourism: copyTourism(p.tourism) } : {}),
   };
