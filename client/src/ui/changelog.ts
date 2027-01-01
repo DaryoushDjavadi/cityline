@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.63",
+    at: "01. Jan 2027, 14:55 Uhr",
+    title: "Trampelpfade",
+    items: [
+      "Schmale Erdwege im Baumenü Verkehr, 12 €, nur zu Fuß.",
+      "Später zur Straße ausbauen; alte Speicherstände bleiben gültig.",
+    ],
+  },
+  {
     version: "0.303.62",
     at: "01. Jan 2027, 14:25 Uhr",
     title: "Bauklick bleibt lokal",

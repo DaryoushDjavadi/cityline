@@ -64,6 +64,7 @@ import {
   DIRS,
   GRID_SIZE,
   AVENUE_FLAG,
+  DIRT_FLAG,
   BRIDGE_FLAG,
   ROAD_FLAG,
   cellCoords,
@@ -522,6 +523,11 @@ export function isAvenue(city: CityState, index: number): boolean {
   return index >= 0 && index < city.roads.length && (city.roads[index]! & AVENUE_FLAG) !== 0;
 }
 
+/** Packed-earth path: still a road for walking and “near a street”, not for cars. */
+export function isDirt(city: CityState, index: number): boolean {
+  return index >= 0 && index < city.roads.length && (city.roads[index]! & DIRT_FLAG) !== 0;
+}
+
 /** Every third piece has a lantern of its own. */
 export function avenueLantern(city: CityState, index: number): boolean {
   return isAvenue(city, index) && !isBridge(city, index) && (index % city.width + Math.floor(index / city.width)) % 3 === 0;
@@ -592,6 +598,15 @@ export function placeBlockReason(
     return "Hier geht Anheben nicht.";
   }
   if (action === "avenue" && isAvenue(city, index)) return "Hier ist schon eine Allee.";
+  if (action === "dirt") {
+    if (isWater(city, index)) return "Trampelpfade nur auf Land.";
+    if (isRoad(city, index)) return "Hier liegt schon ein Weg oder eine Straße.";
+    if (city.levels[index] > 0 || city.zones[index] !== Zone.None) return "Hier steht schon ein Gebäude.";
+    if (city.services[index] !== ServiceKind.None && city.services[index] !== ServiceKind.Lamp) {
+      return "Hier steht schon ein Gebäude.";
+    }
+    return "Hier geht der Weg nicht.";
+  }
   if (action === "road" || action === "avenue") {
     if (isWater(city, index)) {
       if (isRoad(city, index)) return "Hier liegt schon eine Straße oder Brücke.";
@@ -706,7 +721,7 @@ function orthogonalRoad(city: CityState, index: number): boolean {
   return false;
 }
 
-export type PlaceAction = "road" | "avenue" | "bridge" | "fill" | "sculpt" | "zone" | "bulldoze" | "service" | "line" | "pipe" | "build";
+export type PlaceAction = "road" | "avenue" | "dirt" | "bridge" | "fill" | "sculpt" | "zone" | "bulldoze" | "service" | "line" | "pipe" | "build";
 
 /** Roads / buildings already force a flat pad (without counting manual sculpt). */
 function structureFlattens(city: CityState, index: number): boolean {
@@ -765,8 +780,13 @@ export function canPlace(
     return !isRoad(city, index) && city.services[index] === ServiceKind.None && plantProblem(city, index, extra.kind) === null;
   }
   if (action !== "bulldoze" && isWater(city, index)) return false;
+  if (action === "dirt") {
+    const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
+    return free && !isRoad(city, index) && city.levels[index] === 0 && city.zones[index] === Zone.None;
+  }
   if (action === "road" || action === "avenue") {
     const free = city.services[index] === ServiceKind.None || city.services[index] === ServiceKind.Lamp;
+    if (action === "road" && isDirt(city, index)) return true;
     return free && !isRoad(city, index) && city.levels[index] === 0 && city.zones[index] === Zone.None;
   }
   if (action === "build") {
@@ -865,7 +885,7 @@ function recomputeLayer(city: CityState, layer: Uint8Array, index: number): void
     const ny = y + dir.dy;
     if (inBounds(city, nx, ny) && isLink(layer, cellIndex(city, nx, ny))) mask |= dir.bit;
   }
-  layer[index] = (bridge ? mask | BRIDGE_FLAG : mask) | (layer[index]! & AVENUE_FLAG);
+  layer[index] = (bridge ? mask | BRIDGE_FLAG : mask) | (layer[index]! & AVENUE_FLAG) | (layer[index]! & DIRT_FLAG);
 }
 
 function recomputeAround(city: CityState, layer: Uint8Array, indices: readonly number[]): void {
@@ -891,6 +911,7 @@ function releaseWork(city: CityState, index: number): void {
 
 /** Land road cost, or bridge cost when the cell is water. */
 export function roadCellCost(city: CityState, index: number): number {
+  if (isDirt(city, index)) return Math.max(0, COST.road - COST.dirt);
   return isWater(city, index) ? COST.bridge : COST.road;
 }
 
@@ -903,6 +924,7 @@ export function avenueCellCost(city: CityState, index: number): number {
 
 function costOf(action: PlaceAction, kind?: ServiceId, mode?: "flat" | "raise"): number {
   if (action === "road") return COST.road;
+  if (action === "dirt") return COST.dirt;
   if (action === "avenue") return COST.avenue;
   if (action === "bridge") return COST.bridge;
   if (action === "fill") return COST.fill;
@@ -2015,6 +2037,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     const cost =
       command.type === "build" ? (buildingInfo(command.kind)?.cost ?? 0)
       : command.type === "road" ? roadCellCost(city, index)
+      : command.type === "dirt" ? COST.dirt
       : command.type === "avenue" ? avenueCellCost(city, index)
       : command.type === "sculpt" ? costOf("sculpt", undefined, command.mode)
       : costOf(command.type);
@@ -2033,6 +2056,12 @@ function carryOut(city: CityState, command: Command): ApplyResult {
       city.roads[index] = ROAD_FLAG | AVENUE_FLAG | (isWater(city, index) ? BRIDGE_FLAG : 0);
       city.lines[index] = ROAD_FLAG;
       city.pipes[index] = ROAD_FLAG;
+      city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
+    } else if (command.type === "dirt") {
+      releaseWork(city, index);
+      city.roads[index] = ROAD_FLAG | DIRT_FLAG;
+      city.zones[index] = Zone.None;
+      city.levels[index] = 0;
       city.sculpt[index] = (city.sculpt[index] ?? 0) | SCULPT_CLEARED;
     } else if (command.type === "road" || command.type === "bridge") {
       releaseWork(city, index);
@@ -2130,6 +2159,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
         city.skills[index] = 0;
       } else {
         if (isAvenue(city, index)) city.funds += Math.floor((COST.avenue + (isBridge(city, index) ? COST.bridge - COST.road : 0)) / 3);
+        else if (isDirt(city, index)) city.funds += Math.floor(COST.dirt / 3);
         else if (isBridge(city, index)) city.funds += Math.floor(COST.bridge / 3);
         else if (isRoad(city, index)) city.funds += Math.floor(COST.road / 3);
         else if (!onLine && (isLine(city, index) || isPipe(city, index))) city.funds += 5;
@@ -2161,7 +2191,7 @@ function carryOut(city: CityState, command: Command): ApplyResult {
 
   if (applied.length === 0) return { ok: false, reason: reason ?? "rejected", spent: 0, applied, rejected };
   if (command.type === "fill") ensureBeaches(city);
-  if (command.type === "road" || command.type === "avenue" || command.type === "bridge" || command.type === "bulldoze") recomputeAround(city, city.roads, cells);
+  if (command.type === "road" || command.type === "dirt" || command.type === "avenue" || command.type === "bridge" || command.type === "bulldoze") recomputeAround(city, city.roads, cells);
   if (command.type === "line" || command.type === "avenue" || command.type === "pipe" || command.type === "bulldoze" || command.type === "build" || command.type === "zone") {
     recomputeAround(city, city.lines, cells);
     recomputeAround(city, city.pipes, cells);

@@ -264,6 +264,8 @@ export interface CityState {
 
 export type Command =
   | { type: "road"; cells: number[] }
+  /** Packed-earth path, people only. */
+  | { type: "dirt"; cells: number[] }
   /** The nicer street, also over a plain one. */
   | { type: "avenue"; cells: number[] }
   | { type: "bridge"; cells: number[] }

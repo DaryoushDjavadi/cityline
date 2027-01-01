@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.63", shot: "trampelpfad", title: "Trampelpfade", text: "Schmale Erdwege für Dorf und Feld. Nur zu Fuß, später zur Straße ausbauen." },
   { version: "0.303.48", shot: "fangfisch-sturm", title: "Dunkler Sturm, heller Gipfel", text: "Sturm macht den Boden dunkel. Gipfeldecke hell, T-Bügel hinten, der Fang ein echter Fisch." },
   { version: "0.303.42", shot: "jagen-missionen", title: "Weißer Hirsch, Förster", text: "Tägliche Förster-Aufträge, seltener weißer Hirsch und Wildschweine, die deine Felder plündern." },
   { version: "0.303.41", shot: "jagen-welt", title: "Hochsitz, Hund, Metzgerei", text: "Hochsitz am Wald (E), Jagdhund (H), Metzgerei macht aus Wild Nahrung, Trophäen zuhause." },

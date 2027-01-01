@@ -74,6 +74,7 @@ import {
   isPipe,
   isRoad,
   isAvenue,
+  isDirt,
   avenueLantern,
   populationOf,
   lifeActivity,
@@ -2275,6 +2276,33 @@ gl_Position = projectionMatrix * mvPosition;`,
           poles = laid.poles;
           cables = laid.cables;
         }
+      } else if (isDirt(city, index)) {
+        const mask = city.roads[index] & 0b1111;
+        const gy = this.heightOf(index);
+        const dirt = 0xe4d8c4;
+        const thick = 0.09;
+        const wide = CELL_SIZE * 0.38;
+        this.put(this.asphalt, roads, world.x, gy + 0.05, world.z, wide, thick, wide, 0, dirt);
+        roads += 1;
+        for (const dir of DIRS) {
+          if ((mask & dir.bit) === 0) continue;
+          const alongX = dir.dx !== 0;
+          const ox = dir.dx * CELL_SIZE * 0.28;
+          const oz = dir.dy * CELL_SIZE * 0.28;
+          this.put(
+            this.asphalt,
+            roads,
+            world.x + ox,
+            gy + 0.05,
+            world.z + oz,
+            alongX ? CELL_SIZE * 0.32 : wide * 0.92,
+            thick,
+            alongX ? wide * 0.92 : CELL_SIZE * 0.32,
+            0,
+            dirt,
+          );
+          roads += 1;
+        }
       } else if (isRoad(city, index)) {
         const mask = city.roads[index] & 0b1111;
         const bend = CORNER_ROT[mask];
@@ -4104,9 +4132,11 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** Shortest road path from -> to (without from), cached per road version. */
-  private roadPath(from: number, to: number): number[] | null {
+  private roadPath(from: number, to: number, cars = false): number[] | null {
     if (from === to) return [];
-    const key = from + ">" + to;
+    const city = this.shown;
+    if (cars && city && (isDirt(city, from) || isDirt(city, to))) return null;
+    const key = `${cars ? "c" : "w"}${from}>${to}`;
     const cached = this.routeCache.get(key);
     if (cached !== undefined) return cached;
     let result: number[] | null = null;
@@ -4119,6 +4149,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         if (at === to) break;
         for (const next of this.graph.get(at) ?? []) {
           if (prev.has(next)) continue;
+          if (cars && city && isDirt(city, next)) continue;
           prev.set(next, at);
           queue.push(next);
         }
@@ -4145,8 +4176,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   private planTrip(at: number, prev: number, seed: number, minSteps: number): { goal: number; path: number[] } | null {
     const comp = this.roadComp.get(at);
     if (comp === undefined) return null;
-    const pool = this.destCells.filter((d) => d !== at && this.roadComp.get(d) === comp);
-    const links = (this.graph.get(at) ?? []).filter((l) => this.graph.has(l));
+    const city = this.shown;
+    const carOk = (i: number) => !city || !isDirt(city, i);
+    const pool = this.destCells.filter((d) => d !== at && this.roadComp.get(d) === comp && carOk(d));
+    const links = (this.graph.get(at) ?? []).filter((l) => this.graph.has(l) && carOk(l));
     if (pool.length === 0) {
       // No destination in this network: at least leave a dead end instead of standing there.
       const fwd = links.filter((l) => l !== prev);
@@ -4158,7 +4191,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let fallback: { goal: number; path: number[] } | null = null;
     for (let k = 0; k < Math.min(6, pool.length); k += 1) {
       const goal = pool[Math.abs(seed * 31 + k * 7919 + k * k * 17) % pool.length]!;
-      const path = this.roadPath(at, goal);
+      const path = this.roadPath(at, goal, true);
       if (!path || path.length === 0) continue;
       const back = path[0] === prev && links.length > 1;
       if (path.length >= minSteps && !back) return { goal, path };
@@ -4167,7 +4200,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         // Nobody turns round in the middle of the road: once around the block instead
         for (const first of links) {
           if (first === prev) continue;
-          const round = this.roadPath(first, goal);
+          const round = this.roadPath(first, goal, true);
           if (!round || round[0] === at) continue;
           fallback = { goal, path: [first, ...round] };
           break;
@@ -4242,7 +4275,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     // stays in its bay until its own timer sends it off, instead of vanishing with the roster.
     // 0.209.1: driving cars that leave the roster keep going and retire only once they reach home.
     const kept = new Set(roster.map((car) => car.id));
-    const roads = [...this.graph.keys()];
+    const roads = [...this.graph.keys()].filter((i) => !isDirt(city, i));
     for (const walker of previous.values()) {
       if (kept.has(walker.id)) continue;
       if (this.parking.isHeld(walker.id)) {
@@ -4253,7 +4286,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         walker.leaving = true;
         const home = nearestRoad(city, walker.home, roads);
         walker.goal = home >= 0 ? home : undefined;
-        const path = walker.goal !== undefined ? this.roadPath(walker.to, walker.goal) : null;
+        const path = walker.goal !== undefined ? this.roadPath(walker.to, walker.goal, true) : null;
         walker.route = path ? path.slice() : undefined;
       }
       if (this.carReachedHome(walker)) continue;
@@ -4273,9 +4306,9 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   private spawnCar(city: CityState, car: StreetCar): Walker {
-    const roads = [...this.graph.keys()];
+    const roads = [...this.graph.keys()].filter((i) => !isDirt(city, i));
     const nearest = nearestRoad(city, car.home, roads);
-    const links = this.graph.get(nearest) ?? [];
+    const links = (this.graph.get(nearest) ?? []).filter((i) => !isDirt(city, i));
     const to = links[0] ?? nearest;
     let t = (hashCode(car.id) % 100) / 100;
     // Spread out if someone already sits on this edge.

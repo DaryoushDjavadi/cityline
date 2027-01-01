@@ -256,6 +256,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Straßen, Parkplätze, Spedition, Hafen und Flughafen.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
+      { tool: "dirt", label: "Trampelpfad", name: "Trampelpfad", cost: COST.dirt, per: "pro Feld", group: "Straße", blurb: "Schmaler Erdweg für Felder, Waldrand und Dorf. Nur zu Fuß, keine Autos. Später zur Straße ausbauen, du zahlst nur den Unterschied.", needs: ["Freies Land"] },
       { tool: "avenue", label: "Allee", name: "Allee", cost: COST.avenue, per: "pro Feld", group: "Straße", blurb: "Die schönere Straße: Bäume, Blumenbeete, Laternen. Strom und Wasser laufen darunter mit, ganz ohne Masten. Auch über eine alte Straße ziehen, dann zahlst du nur den Unterschied.", needs: ["Freies Land, Wasser oder eine alte Straße"] },
       { tool: "train", label: "Einschienen­bahn", name: "Einschienenbahn", cost: TRAIN_STOP_COST * 2 + TRAIN_MODELS[0]!.price, per: "inkl. 2 Halte", group: "Bahn", blurb: "Linie frei auf die Karte setzen: Punkte tippen und ziehen, der Zug fährt über Häuser, Straßen und Wasser. Mitfahren oder selbst steuern.", needs: ["Zwei Haltestellen auf freiem Boden"] },
       service("parking", ServiceKind.Parking, "Parkplatz", ["Straße direkt daneben"], "Acht Stellplätze. Autos parken hier statt zu kreisen und zu hupen.", "Straße"),

@@ -1,5 +1,5 @@
 import { climateAt, streetActivityAt } from "./climate.ts";
-import { isRoad } from "./city.ts";
+import { isDirt, isRoad } from "./city.ts";
 import { cellCoords } from "./grid.ts";
 import { RAIL_TRAFFIC_RELIEF, railNetwork } from "./monorail.ts";
 import { Quadtree } from "./quadtree.ts";
@@ -26,7 +26,7 @@ export function computeTraffic(city: CityState): { load: Uint8Array; score: numb
   let total = 0;
   let roads = 0;
   for (let index = 0; index < count; index += 1) {
-    if (!isRoad(city, index)) continue;
+    if (!isRoad(city, index) || isDirt(city, index)) continue;
     const { x, y } = cellCoords(city, index);
     nearby.length = 0;
     tree.query({ x: x - QUERY_RADIUS, y: y - QUERY_RADIUS, w: QUERY_RADIUS * 2, h: QUERY_RADIUS * 2 }, nearby);

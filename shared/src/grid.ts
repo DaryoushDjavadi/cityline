@@ -4,12 +4,16 @@ export const ROAD_FLAG = 0b10000;
 export const BRIDGE_FLAG = 0b100000;
 /** The nicer street with trees, its lines run below it. */
 export const AVENUE_FLAG = 0b1000000;
+/** Narrow packed-earth path: people walk, cars stay off. Old saves have 0 here. */
+export const DIRT_FLAG = 0b10000000;
 
 export const COST = {
   road: 40,
   bridge: 140,
   /** A street with trees, lanterns and the lines below it. */
   avenue: 120,
+  /** Packed earth path, cheaper than a street. */
+  dirt: 12,
   fill: 8000,
   /** Flatten one land cell to a building pad. */
   flatten: 90,

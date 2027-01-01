@@ -509,6 +509,7 @@ import {
   isPipe,
   isRoad,
   isAvenue,
+  isDirt,
   avenueCellCost,
   freeTrainId,
   isRail,
@@ -8795,7 +8796,8 @@ export class Game {
     if (this.erasing) return false;
     if (this.tool === "line") return isLine(this.city, index);
     if (this.tool === "pipe") return isPipe(this.city, index);
-    if (this.tool === "road") return isRoad(this.city, index);
+    if (this.tool === "road") return isRoad(this.city, index) && !isDirt(this.city, index);
+    if (this.tool === "dirt") return isDirt(this.city, index);
     if (this.tool === "avenue") return isAvenue(this.city, index) && isLine(this.city, index);
     return false;
   }
@@ -8961,7 +8963,7 @@ export class Game {
       const tip = this.city.funds < 1000 ? " Tipp: Wohn- und Gewerbegebiete bringen Steuern, erledigte Aufträge Geld; Abriss teurer Dienste senkt den Unterhalt." : "";
       return `Zu wenig Geld: ${label} kostet ${cost.toLocaleString("de-DE")} €, in der Kasse sind ${this.city.funds.toLocaleString("de-DE")} €.${tip}`;
     }
-    if (this.tool === "road" || this.tool === "avenue") return placeBlockReason(this.city, index, this.tool) ?? "Keine gültige Fläche unter dem Zeiger.";
+    if (this.tool === "road" || this.tool === "avenue" || this.tool === "dirt") return placeBlockReason(this.city, index, this.tool) ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "line") return placeBlockReason(this.city, index, "line") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "pipe") return placeBlockReason(this.city, index, "pipe") ?? "Keine gültige Fläche unter dem Zeiger.";
     if (this.tool === "bulldoze") return placeBlockReason(this.city, index, "bulldoze") ?? "Keine gültige Fläche unter dem Zeiger.";
@@ -8976,7 +8978,7 @@ export class Game {
   }
 
   private get roadTool(): boolean {
-    return this.tool === "road" || this.tool === "avenue";
+    return this.tool === "road" || this.tool === "avenue" || this.tool === "dirt";
   }
 
   private toolLabel(): string {
@@ -8985,6 +8987,7 @@ export class Game {
     const kind = SERVICES[this.tool];
     if (kind) return serviceInfo(kind)?.name ?? "Dieses Gebäude";
     if (this.tool === "road") return "Straße";
+    if (this.tool === "dirt") return "Trampelpfad";
     if (this.tool === "avenue") return "Allee";
     if (this.tool === "fill") return "Aufschütten";
     if (this.tool === "flatten") return "Einebenen";
@@ -8995,7 +8998,7 @@ export class Game {
 
   private canUse(index: number): boolean {
     if (this.tool === "inspect") return false;
-    if (this.tool === "road" || this.tool === "avenue") return canPlace(this.city, index, this.tool);
+    if (this.tool === "road" || this.tool === "avenue" || this.tool === "dirt") return canPlace(this.city, index, this.tool);
     if (this.tool === "fill") return canPlace(this.city, index, "fill");
     if (this.tool === "flatten") return canPlace(this.city, index, "sculpt", { mode: "flat" });
     if (this.tool === "raise") return canPlace(this.city, index, "sculpt", { mode: "raise" });
@@ -9010,6 +9013,7 @@ export class Game {
 
   private cellCost(index: number): number {
     if (this.tool === "road") return isWater(this.city, index) ? COST.bridge : COST.road;
+    if (this.tool === "dirt") return COST.dirt;
     if (this.tool === "avenue") return avenueCellCost(this.city, index);
     return this.cost();
   }
@@ -9049,6 +9053,7 @@ export class Game {
 
   private cost(): number {
     if (this.tool === "road") return COST.road;
+    if (this.tool === "dirt") return COST.dirt;
     if (this.tool === "avenue") return COST.avenue;
     if (this.tool === "fill") return COST.fill;
     if (this.tool === "flatten") return COST.flatten;
@@ -9061,7 +9066,7 @@ export class Game {
   }
 
   private command(cells: number[], rot?: number): Command {
-    if (this.tool === "road" || this.tool === "avenue") return { type: this.tool, cells };
+    if (this.tool === "road" || this.tool === "avenue" || this.tool === "dirt") return { type: this.tool, cells };
     if (this.tool === "fill") return { type: "fill", cells };
     if (this.tool === "flatten") return { type: "sculpt", mode: "flat", cells };
     if (this.tool === "raise") return { type: "sculpt", mode: "raise", cells };
@@ -10862,7 +10867,7 @@ export class Game {
         ? placeBlockReason(this.city, index, "service", { kind })
         : building
           ? placeBlockReason(this.city, index, "build")
-          : this.tool === "road" || this.tool === "avenue" || this.tool === "fill" || this.tool === "bulldoze"
+          : this.tool === "road" || this.tool === "dirt" || this.tool === "avenue" || this.tool === "fill" || this.tool === "bulldoze"
             ? placeBlockReason(this.city, index, this.tool)
             : this.tool === "flatten"
               ? placeBlockReason(this.city, index, "sculpt", { mode: "flat" })
@@ -16586,7 +16591,7 @@ export class Game {
       }
       if (command.type === "fill") this.wheel.hide();
       if (command.type === "bulldoze" || command.type === "strip") this.view.noteDemolished(result.applied);
-      else if (command.type === "build" || command.type === "road" || command.type === "avenue" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || (command.type === "home" && command.home.cell >= 0)) {
+      else if (command.type === "build" || command.type === "road" || command.type === "dirt" || command.type === "avenue" || command.type === "zone" || command.type === "service" || command.type === "line" || command.type === "pipe" || (command.type === "home" && command.home.cell >= 0)) {
         this.view.noteBuilt(result.applied);
       }
     }
