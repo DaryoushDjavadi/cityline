@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.303.51",
+  "version": "0.303.52",
   "private": true,
   "workspaces": [
     "client",
@@ -113,7 +113,8 @@
     "brawl-tests": "tsx scripts/brawl-tests.ts",
     "mine-tests": "tsx scripts/mine-explore-tests.ts",
     "release-0197-tests": "tsx scripts/release-0197-tests.ts",
-    "join-profile-tests": "tsx scripts/join-profile-tests.mts"
+    "join-profile-tests": "tsx scripts/join-profile-tests.mts",
+    "hunt-fish-ui-tests": "tsx scripts/hunt-fish-ui-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

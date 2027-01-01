@@ -19,6 +19,9 @@ import {
 import { playSfx } from "../audio/sfx.ts";
 import { wallet } from "../game/wallet.ts";
 import type { FishingSnapshot } from "../walk/fishingMode.ts";
+import { toolSvg } from "./buildMenu.ts";
+
+const TACKLE_MARK = toolSvg("tackle_shop", "fish-head-icon");
 
 export interface FishingUiHooks {
   getState: () => FishingState | undefined;
@@ -187,7 +190,7 @@ export class FishingUi {
       <div class="fish-card" role="dialog" aria-label="Köder wählen">
         <div class="fish-head">
           <div class="fish-head-title">
-            <h2>🎣 Köder wählen</h2>
+            <h2 class="fish-head-mark">${TACKLE_MARK}<span>Köder wählen</span></h2>
             <span class="fish-head-sub">${esc(sub)}</span>
           </div>
           <div class="fish-head-right">
@@ -203,7 +206,7 @@ export class FishingUi {
           ${hasShop
             ? `<button type="button" class="fish-btn soft" data-act="shop">Angelladen</button>`
             : `<button type="button" class="fish-btn soft" data-act="records">Fangliste</button>`}
-          <button type="button" class="fish-btn primary" data-act="cast">🎣 Auswerfen!</button>
+          <button type="button" class="fish-btn primary" data-act="cast">Auswerfen!</button>
         </div>
       </div>`;
 
@@ -294,7 +297,7 @@ export class FishingUi {
       <div class="fish-card" role="dialog" aria-label="Angelladen">
         <div class="fish-head">
           <div class="fish-head-title">
-            <h2>🐟 Angelladen</h2>
+            <h2 class="fish-head-mark">${TACKLE_MARK}<span>Angelladen</span></h2>
             <span class="fish-head-sub">Bessere Köder für Taler & Fangliste</span>
           </div>
           <div class="fish-head-right">
