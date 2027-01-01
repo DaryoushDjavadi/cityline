@@ -34,7 +34,9 @@ import { makeWaveColumn, SurfWaveSim } from "../client/src/render/surfWaves.ts";
 import { SurfCrew } from "../client/src/render/npcSurf.ts";
 import { createSurfPhysicsState, stepSurfPhysics } from "../client/src/walk/surfRide.ts";
 
-const city = createCity();
+// Fester Seed: jede neue Stadt bekommt dieselbe Insel, sonst passen die geplanten Pier-Teile mal nicht zur Küste.
+const PIER_TEST_MAP = { seed: 20270101 };
+const city = createCity(undefined, undefined, PIER_TEST_MAP);
 city.funds = 100_000;
 const spots = findSurfSpots(city);
 assert.ok(spots.length > 0, "default island has at least one wave beach");
@@ -270,7 +272,7 @@ assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays b
 
 // 0.303.43: Pier kostet Geld, Abriss gibt die Hälfte zurück, verworfene Teile bleiben erkennbar.
 {
-  const c = createCity();
+  const c = createCity(undefined, undefined, PIER_TEST_MAP);
   c.funds = 100_000;
   const before = c.funds;
   const built = applyCommand(c, { type: "street", gone: [], fresh: longPlan.pieces });
@@ -285,7 +287,7 @@ assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays b
   assert.equal(c.progress?.street?.length ?? 0, 0, "pier removed");
 
   // Zu wenig Geld: nichts wird gebaut.
-  const poor = createCity();
+  const poor = createCity(undefined, undefined, PIER_TEST_MAP);
   poor.funds = 10;
   const denied = applyCommand(poor, { type: "street", gone: [], fresh: longPlan.pieces });
   assert.equal(denied.ok, false, "pier rejected without funds");
@@ -293,7 +295,7 @@ assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays b
 
   // Teile abseits des Wellenstrands werden verworfen, der Befehl meldet trotzdem ok:
   // der Client muss das an den fehlenden Teilen erkennen und einen Fehler zeigen.
-  const far = createCity();
+  const far = createCity(undefined, undefined, PIER_TEST_MAP);
   far.funds = 100_000;
   const inlandPieces: SkatePiece[] = longPlan.pieces.map((p) => ({ ...p, x: 0, z: 0 }));
   const dropped = applyCommand(far, { type: "street", gone: [], fresh: inlandPieces });
