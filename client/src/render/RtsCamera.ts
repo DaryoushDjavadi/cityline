@@ -257,6 +257,15 @@ export class RtsCamera {
     };
   }
 
+  /** Slide gently, without zooming or turning, until the point lies between these heights of the screen (-1…1). */
+  keepInSight(point: THREE.Vector3, low: number, high: number): void {
+    const p = point.clone().project(this.camera);
+    const off = p.y < low ? p.y - low : p.y > high ? p.y - high : 0;
+    if (off === 0) return;
+    const dy = (off * this.distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / Math.cos(this.polar);
+    this.focusNear(this.target.x - Math.sin(this.azimuth) * dy, this.target.z - Math.cos(this.azimuth) * dy, this.distance, this.polar);
+  }
+
   /** Move so that all points are seen inside `free` (screen part not covered by panels, in -1…1). */
   frame(points: readonly THREE.Vector3[], free: { left: number; right: number; bottom: number; top: number }, from = 130, polar = 0.72, precise = false): void {
     const { target, camera } = this;

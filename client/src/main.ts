@@ -5,10 +5,12 @@ import { loadRoadTiles } from "./render/roadTiles.ts";
 import { failSplash, finishSplash, splashProgress } from "./ui/splash.ts";
 import { installErrorLog } from "./ui/errorLog.ts";
 import { installStorageRoom } from "./storageRoom.ts";
+import { quietText } from "./ui/quietText.ts";
 import { installNoSelect } from "./ui/noSelect.ts";
 import { installSoftKeyboard } from "./ui/softKeyboard.ts";
 
 installErrorLog();
+quietText();
 try {
   installStorageRoom();
 } catch {

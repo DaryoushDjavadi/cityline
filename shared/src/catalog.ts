@@ -210,7 +210,7 @@ export const SERVICES: Record<number, ServiceInfo> = {
   },
   [ServiceKind.SkiLift]: {
     kind: ServiceKind.SkiLift,
-    name: "Sessellift",
+    name: "Liftanlage",
     cost: COST.skiLift,
     upkeep: 14,
     radius: 14,

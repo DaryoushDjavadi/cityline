@@ -285,6 +285,12 @@ export class CoastDecor {
     }
   }
 
+  /** Meshes with many copies and how finely their far twins are made (0 = no twin, only left out when out of sight). */
+  *plenty(): Iterable<[THREE.InstancedMesh, number]> {
+    for (const mesh of this.rocks.values()) yield [mesh, 2];
+    for (const [kind, mesh] of this.beach) yield [mesh, kind === "crab" || kind === "volley" ? 0 : 3];
+  }
+
   /** Cheap things per picture only: what is too small to see from here is not drawn at all. */
   update(camera: THREE.Vector3, focusDistance: number, night: number, low: boolean): void {
     this.shade.value = 1 - night * 0.62;

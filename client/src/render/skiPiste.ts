@@ -5,17 +5,30 @@
 import * as THREE from "three";
 import { snowBalance } from "./look.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { localSnowDepthMeters, sampleLiveTerrainHeight, pisteDownYaw, pistePoint, RUN_BOARDS, runBoards, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
+import { CELL_SIZE, isFunparkService, isGrindKind, localSnowDepthMeters, ServiceKind, sampleLiveTerrainHeight, pisteDownYaw, pisteNear, pistePoint, type FunparkObstacle, RUN_BOARDS, runBoards, snowVisualLiftAt, type CityState, type SkiRunRoute, type SnowCannonSpray } from "../../../shared/src/index.ts";
 import { box, compose, signText, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
-import { cellTaken } from "./skiLiftModels.ts";
-import { PISTE_HALF } from "./skiShapes.ts";
+import { cellTaken as somethingThere } from "./skiLiftModels.ts";
+import { KICKER, PISTE_HALF } from "./skiShapes.ts";
+import { besideRun, GUEST_LOOKS, type GuestRuns } from "./skiGuests.ts";
+import { pipeHeight } from "../walk/snowPipe.ts";
 
 const STEP = 2.5;
 const COLS = 9;
-const RIDERS_PER_RUN = 5;
-const MAX_RIDERS = 20;
-export const PISTE_LOOKS = 3;
+/** Places per look in the shared meshes. */
+const ROOM = 48;
+const MAX_ON_RUN = 9;
+/** Board or skis on a rail, above the snow under it. */
+const RAIL_TOP = 1.42;
+const GRAVITY = 12;
+
+/** Something blocks the run here. The snow park belongs to it and lies on the groomed snow. */
+function cellTaken(city: CityState, x: number, z: number): boolean {
+  if (!somethingThere(city, x, z)) return false;
+  const cx = Math.floor(x / CELL_SIZE + city.width / 2);
+  const cy = Math.floor(z / CELL_SIZE + city.height / 2);
+  return cx < 0 || cy < 0 || cx >= city.width || cy >= city.height || !isFunparkService(city.services[cy * city.width + cx]!);
+}
 const LANE = (PISTE_HALF * 2) / 4;
 /** The groomer keeps to the outer lane. */
 const GROOMER_LANE = LANE * 1.5;
@@ -25,12 +38,36 @@ interface Run {
   rows: number;
   /** Height of the snow per row and column. */
   y: Float32Array;
+  /** How far one can ride to both sides per row, metres from the middle. */
+  lo: Float32Array;
+  hi: Float32Array;
   /** Longest stretch with snow and nothing in the way, in metres from the valley. */
   from: number;
   to: number;
+  /** Snow park pieces on this run, the highest one first. */
+  park: ParkSpot[];
 }
 
-interface Rider { run: Run; look: number; at: number; speed: number; swing: number; wave: number; shift: number; dodge: number; careless: boolean; fall: number; fallSide: number }
+/** A piece of the snow park as seen from the run. */
+interface ParkSpot {
+  piece: FunparkObstacle;
+  grind: boolean;
+  /** Where riders come to it and where they leave it: metres along the run and to the side. */
+  inAt: number;
+  inSide: number;
+  outAt: number;
+  outSide: number;
+  /** Lies roughly along the run, so one can ride it. */
+  rideable: boolean;
+}
+
+interface Rider {
+  /** Pieces already behind them, whether they take the next one, and how far they are over to it (0..1). */
+  spot: number; take: boolean; over: number;
+  across: number; heading: number;
+  y: number; vy: number; air: boolean; pitch: number;
+  spin: number; spinRate: number; slide: number;
+  run: Run; look: number; at: number; speed: number; swing: number; wave: number; shift: number; dodge: number; careless: boolean; fall: number; fallSide: number }
 
 /** Where the groomer drives, for riders who come across it. y is the snow under it, null = none. */
 export const groomerSpot: { at: { x: number; y: number; z: number; yaw: number } | null } = { at: null };
@@ -82,7 +119,11 @@ function groomerParts(): Part[] {
   return parts;
 }
 
-export class PisteLayer {
+export class PisteLayer implements GuestRuns {
+  /** Guests who came down since the last look. */
+  readonly arrivals: { cell: number; look: number; x: number; z: number; yaw: number }[] = [];
+  private runs: Run[] = [];
+  private born = 0;
   readonly group = new THREE.Group();
   private readonly snow: THREE.MeshStandardMaterial;
   private readonly solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
@@ -95,7 +136,7 @@ export class PisteLayer {
   private groomerAt = 0;
   private groomerWay = 1;
 
-  /** `figure` gives a finished snowboarder (one shape per look). */
+  /** `figure` gives a finished skier or snowboarder (one shape per look). */
   constructor(private readonly figure: (look: number) => THREE.BufferGeometry) {
     this.snow = new THREE.MeshStandardMaterial({ map: corduroy(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.group.add(this.ground);
@@ -105,31 +146,41 @@ export class PisteLayer {
     return this.riderMeshes;
   }
 
-  /** Measure and lay out all runs anew. */
-  build(city: CityState, routes: readonly SkiRunRoute[], sprays: readonly SnowCannonSpray[]): void {
+  /** Measure and lay out all runs anew. Whoever is on their way down stays there. */
+  build(city: CityState, routes: readonly SkiRunRoute[], sprays: readonly SnowCannonSpray[], park: readonly FunparkObstacle[] = []): void {
     this.clear();
     this.snow.color.copy(snowBalance(city.gen?.biome ?? "temperate"));
     const runs = routes.filter((route) => route.path.length > 40).map((route) => this.lay(city, route, sprays));
     this.boards(city, runs, routes, sprays);
-    this.riders = [];
-    for (const run of runs) {
+    const before = this.runs;
+    this.runs = runs.filter((run) => run.to - run.from >= 35);
+    this.setPark(park);
+    for (const run of this.runs) {
       const free = run.to - run.from;
-      if (free < 35) continue;
       this.gates(city, run);
-      const count = Math.min(RIDERS_PER_RUN, Math.floor(free / 32) + 1, MAX_RIDERS - this.riders.length);
-      for (let i = 0; i < count; i += 1) {
-        const k = i + (run.route.liftCell % 7);
-        this.riders.push({ run, look: k % PISTE_LOOKS, at: (free * (i + 0.5)) / count, speed: 7.5 + (k * 1.7) % 4, swing: 2.4 + (k * 1.3) % 3.6, wave: 24 + (k * 5) % 13, shift: ((k * 2.6) % 5) - 2.5, dodge: 0, careless: k % 2 === 0, fall: 0, fallSide: 1 });
-      }
       if (free > 60 && (!this.groomed || free > this.groomed.to - this.groomed.from)) this.groomed = run;
     }
-    for (let look = 0; look < PISTE_LOOKS && this.riders.length > 0; look += 1) {
-      const count = this.riders.filter((rider) => rider.look === look).length;
-      const mesh = new THREE.InstancedMesh(this.figure(look), this.solid, Math.max(1, count));
-      mesh.count = count;
-      mesh.frustumCulled = false;
-      this.riderMeshes.push(mesh);
-      this.group.add(mesh);
+    const nth = (list: readonly Run[], run: Run): number => list.filter((other) => other.route.liftCell === run.route.liftCell).indexOf(run);
+    this.riders = this.riders.filter((rider) => {
+      const same = this.runs.filter((run) => run.route.liftCell === rider.run.route.liftCell)[nth(before, rider.run)];
+      if (!same) {
+        this.down(rider);
+        return false;
+      }
+      rider.run = same;
+      rider.at = Math.min(rider.at, same.to - same.from - 1);
+      rider.spot = 0;
+      rider.air = false;
+      return true;
+    });
+    if (this.riderMeshes.length === 0 && this.runs.length > 0) {
+      for (let look = 0; look < GUEST_LOOKS; look += 1) {
+        const mesh = new THREE.InstancedMesh(this.figure(look), this.solid, ROOM);
+        mesh.count = 0;
+        mesh.frustumCulled = false;
+        this.riderMeshes.push(mesh);
+        this.group.add(mesh);
+      }
     }
     if (this.groomed) {
       this.groomer = new THREE.Mesh(compose(groomerParts()), this.solid);
@@ -141,10 +192,70 @@ export class PisteLayer {
     }
   }
 
+  /** Which pieces of the snow park lie on which run. */
+  setPark(park: readonly FunparkObstacle[]): void {
+    for (const run of this.runs) {
+      run.park = [];
+      for (const piece of park) {
+        const mid = pisteNear(run.route, piece.x, piece.z);
+        if (mid.dist > PISTE_HALF - 0.5 || mid.along < run.from + 4 || mid.along > run.to - 6) continue;
+        const yaw = pisteDownYaw(run.route, mid.along);
+        const facing = Math.cos(piece.yaw - yaw);
+        const grind = isGrindKind(piece.kind);
+        const dir = facing >= 0 ? 1 : -1;
+        const half = piece.kind === ServiceKind.FunparkKicker ? 0 : piece.len / 2;
+        const spot = (way: number): { at: number; side: number } => {
+          const x = piece.x + Math.sin(piece.yaw) * way * dir;
+          const z = piece.z + Math.cos(piece.yaw) * way * dir;
+          const ahead = (x - piece.x) * Math.sin(yaw) + (z - piece.z) * Math.cos(yaw);
+          const at = mid.along - ahead;
+          return { at, side: besideRun(run.route, at, pisteDownYaw(run.route, at), x, z) };
+        };
+        const a = spot(piece.kind === ServiceKind.FunparkKicker ? KICKER.lip - KICKER.length : -half);
+        const b = spot(piece.kind === ServiceKind.FunparkKicker ? KICKER.lip : half);
+        run.park.push({ piece, grind, inAt: a.at, inSide: a.side, outAt: b.at, outSide: b.side, rideable: piece.kind === ServiceKind.FunparkKicker ? facing > 0.8 : Math.abs(facing) > 0.8 });
+      }
+      run.park.sort((p, q) => q.inAt - p.inAt);
+    }
+  }
+
+  routesOf(cell: number): { index: number; route: SkiRunRoute; riders: number }[] {
+    const out: { index: number; route: SkiRunRoute; riders: number }[] = [];
+    this.runs.forEach((run, index) => {
+      if (run.route.liftCell === cell) out.push({ index, route: run.route, riders: this.riders.filter((rider) => rider.run === run).length });
+    });
+    return out;
+  }
+
+  startOf(index: number): { x: number; z: number } {
+    const run = this.runs[index];
+    return run ? pistePoint(run.route, run.to) : { x: 0, z: 0 };
+  }
+
+  /** A guest pushes off at the top, or is already somewhere on the way down (`at` 0..1). */
+  spawn(index: number, look: number, at = 0): boolean {
+    const run = this.runs[index];
+    if (!run || this.riders.filter((rider) => rider.run === run).length >= MAX_ON_RUN) return false;
+    const k = this.born + (run.route.liftCell % 7);
+    this.born += 1;
+    const shift = ((k * 2.6) % 5) - 2.5;
+    this.riders.push({
+      run, look, at: at * (run.to - run.from), speed: 7.5 + (k * 1.7) % 4, swing: 2.4 + (k * 1.3) % 3.6, wave: 24 + (k * 5) % 13, shift, dodge: at > 0 ? 0 : -shift, careless: k % 2 === 0, fall: 0, fallSide: 1,
+      spot: 0, take: true, over: 0, across: at > 0 ? shift : 0, heading: 0, y: -1e9, vy: 0, air: false, pitch: 0, spin: 0, spinRate: 0, slide: 0,
+    });
+    return true;
+  }
+
+  private down(rider: Rider): void {
+    const along = rider.run.to - rider.at;
+    const { x, z } = pistePoint(rider.run.route, along, rider.across);
+    this.arrivals.push({ cell: rider.run.route.liftCell, look: rider.look, x, z, yaw: pisteDownYaw(rider.run.route, along) });
+  }
+
   private lay(city: CityState, route: SkiRunRoute, sprays: readonly SnowCannonSpray[]): Run {
     const rows = Math.ceil(route.path.length / STEP) + 1;
     const run: Run = {
-      route, rows, y: new Float32Array(rows * COLS), from: 0, to: 0,
+      route, rows, y: new Float32Array(rows * COLS), lo: new Float32Array(rows), hi: new Float32Array(rows), from: 0, to: 0, park: [],
     };
     const pos = new Float32Array(rows * COLS * 3);
     const uv = new Float32Array(rows * COLS * 2);
@@ -153,7 +264,7 @@ export class PisteLayer {
     let open = -1;
     for (let r = 0; r < rows; r += 1) {
       const along = r * STEP;
-      let clear = true;
+      const wide: boolean[] = [];
       for (let c = 0; c < COLS; c += 1) {
         const across = (c / (COLS - 1) - 0.5) * 2 * PISTE_HALF;
         const { x, z } = pistePoint(route, along, across);
@@ -167,10 +278,18 @@ export class PisteLayer {
         const rim = c === 0 || c === COLS - 1 || r === 0 || r === rows - 1 ? 0 : 1;
         const cover = Math.max(0, Math.min(1, (depth - 0.08) / 0.25));
         color[i * 4 + 3] = rim * cover;
-        if (rim && r > 0 && cover < 0.6) clear = false;
+        wide.push(c > 0 && c < COLS - 1 && !taken && cover >= 0.6);
         if (r < rows - 1 && c < COLS - 1) index.push(i, i + COLS, i + 1, i + 1, i + COLS, i + COLS + 1);
       }
-      const usable = clear && r > 0 && r < rows - 1;
+      // Something at the edge only makes the run narrower; the middle has to be free
+      const mid = (COLS - 1) / 2;
+      let left = mid;
+      let right = mid;
+      while (wide[left - 1]) left -= 1;
+      while (wide[right + 1]) right += 1;
+      run.lo[r] = (left / (COLS - 1) - 0.5) * 2 * PISTE_HALF;
+      run.hi[r] = (right / (COLS - 1) - 0.5) * 2 * PISTE_HALF;
+      const usable = Boolean(wide[mid]) && right - left >= 2 && r > 0 && r < rows - 1;
       if (usable && open < 0) open = r;
       if (!usable && open >= 0) {
         if ((r - 1 - open) * STEP > run.to - run.from) {
@@ -179,6 +298,16 @@ export class PisteLayer {
         }
         open = -1;
       }
+    }
+    // Narrow places announce themselves: the lines close in over some metres, no sudden step to the side
+    const ease = STEP * 0.3;
+    for (let r = 1; r < rows; r += 1) {
+      run.lo[r] = Math.max(run.lo[r]!, run.lo[r - 1]! - ease);
+      run.hi[r] = Math.min(run.hi[r]!, run.hi[r - 1]! + ease);
+    }
+    for (let r = rows - 2; r >= 0; r -= 1) {
+      run.lo[r] = Math.max(run.lo[r]!, run.lo[r + 1]! - ease);
+      run.hi[r] = Math.min(run.hi[r]!, run.hi[r + 1]! + ease);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -301,57 +430,170 @@ export class PisteLayer {
     return a + (b - a) * (r - r0);
   }
 
-  update(dt: number): void {
-    if (this.riders.length > 0) {
-      const used = [0, 0, 0];
-      const o = this.dummy;
-      for (const rider of this.riders) {
-        const { run } = rider;
-        const free = run.to - run.from;
-        const down = rider.fall > 0;
-        if (down) rider.fall -= dt;
-        // Falling they slide on a little, then stand up and pick up speed again
-        const pace = down ? Math.max(0, rider.fall / FALL_SEC - 0.7) * 1.4 : 1;
-        const before = rider.at;
-        rider.at = (rider.at + rider.speed * pace * dt) % free;
-        if (rider.at < before) rider.careless = Math.random() < 0.55;
-        const along = run.to - rider.at;
-        const angle = (rider.at / rider.wave) * Math.PI * 2;
-        const line = rider.shift + Math.sin(angle) * rider.swing;
-        const onRun = run === this.groomed && this.groomer !== null;
-        const gap = along - this.groomerAt;
-        if (onRun && !down) {
-          // Most of them see the machine in time and ride round it on the open side
-          const meet = gap > -7 && gap < (rider.careless ? 0 : 26);
-          const want = meet ? Math.min(0, GROOMER_LANE - 3.9 - line) : 0;
-          rider.dodge += (want - rider.dodge) * Math.min(1, dt * (meet ? 2.2 : 0.8));
-          if (Math.abs(gap) < GROOMER_SIZE.z + 0.5 && Math.abs(line + rider.dodge - GROOMER_LANE) < GROOMER_SIZE.x + 0.3) {
-            rider.fall = FALL_SEC;
-            rider.fallSide = Math.random() < 0.5 ? -1 : 1;
-            rider.careless = false;
-          }
-        }
-        // Thrown off to the open side, so the machine does not roll over anybody
-        if (down && onRun && Math.abs(gap) < 9) rider.dodge += (Math.min(rider.dodge, GROOMER_LANE - 4.2 - line) - rider.dodge) * Math.min(1, dt * 7);
-        const across = line + rider.dodge;
-        const swing = (Math.cos(angle) * rider.swing * Math.PI * 2) / rider.wave;
-        const y = this.height(run, along, across);
-        const ahead = this.height(run, along - 1.6, across + swing * 1.6);
-        const past = 1 - rider.fall / FALL_SEC;
-        // One roll over the board, a moment on the side, then up again
-        const lying = !down ? 0 : past < 0.25 ? (past / 0.25) * (Math.PI * 2 + 1.35) : past < 0.68 ? Math.PI * 2 + 1.35 : Math.PI * 2 + 1.35 * (1 - (past - 0.68) / 0.32);
-        const hop = !down ? 0 : past < 0.25 ? Math.sin((past / 0.25) * Math.PI) * 0.9 + 0.2 * (past / 0.25) : past < 0.68 ? 0.2 : 0.2 * (1 - (past - 0.68) / 0.32);
-        const at = pistePoint(run.route, along, across);
-        o.position.set(at.x, y + 0.08 + hop, at.z);
-        o.rotation.set(Math.atan2(y - ahead, 1.6 * Math.hypot(1, swing)), pisteDownYaw(run.route, along) - Math.atan(swing), down ? lying * rider.fallSide : Math.sin(angle) * -0.34, "YXZ");
-        // They push off at the start gate and leave the run behind the finish
-        o.scale.setScalar(Math.min(1, rider.at / 3, (free - rider.at) / 3));
-        o.updateMatrix();
-        this.riderMeshes[rider.look]!.setMatrixAt(used[rider.look]!++, o.matrix);
+  /** Top of the kicker, halfpipe or rail under a rider, or -Infinity beside it. Rails carry only those who come from above. */
+  private parkTop(spot: ParkSpot, x: number, z: number, snow: number, y: number): number {
+    const { piece } = spot;
+    const dx = x - piece.x;
+    const dz = z - piece.z;
+    const along = dx * Math.sin(piece.yaw) + dz * Math.cos(piece.yaw);
+    const beside = Math.abs(dx * Math.cos(piece.yaw) - dz * Math.sin(piece.yaw));
+    if (spot.grind) {
+      if (Math.abs(along) > piece.len / 2 || beside > 0.9) return -Infinity;
+      const top = piece.y + RAIL_TOP + piece.rise * along;
+      return y > top - 0.5 ? top : -Infinity;
+    }
+    if (piece.kind === ServiceKind.FunparkKicker) {
+      const u = (along - KICKER.lip + KICKER.length) / KICKER.length;
+      return u < 0 || u > 1 || beside > KICKER.width / 2 ? -Infinity : snow + KICKER.height * piece.scale * Math.pow(u, 1.55);
+    }
+    return pipeHeight([piece], x, z);
+  }
+
+  private ride(rider: Rider, dt: number, o: THREE.Object3D): boolean {
+    const { run } = rider;
+    const free = run.to - run.from;
+    const down = rider.fall > 0;
+    if (down) rider.fall -= dt;
+    // Falling they slide on a little, then stand up and pick up speed again; the first metres they push off
+    const pace = (down ? Math.max(0, rider.fall / FALL_SEC - 0.7) * 1.4 : 1) * Math.min(1, 0.35 + rider.at / 14);
+    rider.at += rider.speed * pace * dt;
+    if (rider.at >= free) {
+      this.down(rider);
+      return false;
+    }
+    const along = run.to - rider.at;
+    const angle = (rider.at / rider.wave) * Math.PI * 2;
+    let line = rider.shift + Math.sin(angle) * rider.swing;
+
+    // Snow park: most ride the pieces, the others pass them on the open side
+    let spot = run.park[rider.spot];
+    while (spot && along < spot.outAt - 1 && !rider.air) {
+      rider.spot += 1;
+      rider.take = Math.random() < 0.72;
+      spot = run.park[rider.spot];
+    }
+    const near = spot !== undefined && along < spot.inAt + 26;
+    rider.over += ((near ? 1 : 0) - rider.over) * Math.min(1, dt * (near ? 1.9 : 1.1));
+    const taking = spot !== undefined && spot.rideable && rider.take && !down;
+    if (spot && near) {
+      const way = Math.max(-0.4, Math.min(1.4, (spot.inAt - along) / Math.max(0.5, spot.inAt - spot.outAt)));
+      const mid = spot.inSide + (spot.outSide - spot.inSide) * way;
+      const sway = spot.piece.kind === ServiceKind.FunparkPipe ? Math.sin(way * Math.PI * 2) * 3.1 : 0;
+      line += ((taking ? mid + sway : mid + (mid > 0 ? -5 : 5)) - line) * rider.over;
+    }
+
+    const onRun = run === this.groomed && this.groomer !== null;
+    const gap = along - this.groomerAt;
+    if (onRun && !down) {
+      // Most of them see the machine in time and ride round it on the open side
+      const meet = gap > -7 && gap < (rider.careless ? 0 : 26);
+      const want = meet ? Math.min(0, GROOMER_LANE - 3.9 - line) : 0;
+      rider.dodge += (want - rider.dodge) * Math.min(1, dt * (meet ? 2.2 : 0.8));
+      if (!rider.air && Math.abs(gap) < GROOMER_SIZE.z + 0.5 && Math.abs(line + rider.dodge - GROOMER_LANE) < GROOMER_SIZE.x + 0.3) {
+        this.tumble(rider);
+        rider.careless = false;
       }
+    } else if (!onRun) rider.dodge *= Math.max(0, 1 - dt * 0.8);
+    // Thrown off to the open side, so the machine does not roll over anybody
+    if (down && onRun && Math.abs(gap) < 9) rider.dodge += (Math.min(rider.dodge, GROOMER_LANE - 4.2 - line) - rider.dodge) * Math.min(1, dt * 7);
+    const row = Math.max(0, Math.min(run.rows - 1.001, along / STEP));
+    const r0 = Math.floor(row);
+    const edge = (side: Float32Array): number => side[r0]! + (side[r0 + 1]! - side[r0]!) * (row - r0);
+    const across = Math.max(edge(run.lo), Math.min(edge(run.hi), line + rider.dodge));
+    const moved = rider.speed * pace * dt;
+    if (moved > 0.01) {
+      const swing = Math.max(-0.9, Math.min(0.9, (across - rider.across) / moved));
+      rider.heading += (swing - rider.heading) * Math.min(1, dt * 9);
+    }
+    rider.across = across;
+    const swing = rider.heading;
+    const at = pistePoint(run.route, along, across);
+    const snow = this.height(run, along, across);
+
+    // What carries them: snow, ramp, pipe or rail. Over the lip they fly, and come down again
+    if (rider.y < -1e8) rider.y = snow;
+    let floor = snow;
+    let rail = false;
+    if (spot && taking && along < spot.inAt + 1 && along > spot.outAt - 1) {
+      const top = this.parkTop(spot, at.x, at.z, snow, rider.y);
+      if (top > floor) {
+        floor = top;
+        rail = spot.grind;
+      }
+    }
+    if (rider.air) {
+      rider.vy -= GRAVITY * dt;
+      rider.y += rider.vy * dt;
+      if (rider.y <= floor) {
+        rider.y = floor;
+        rider.air = false;
+        rider.vy = 0;
+        // Not every landing works out
+        if (Math.abs(rider.spinRate) > 4 && !rail && Math.random() < 0.14) this.tumble(rider);
+        rider.spinRate = 0;
+        rider.spin = Math.atan2(Math.sin(rider.spin), Math.cos(rider.spin));
+      }
+    } else if (spot && taking && spot.grind && !rail && along > spot.inAt && along - spot.inAt < rider.speed * pace * 0.55) {
+      // Hop up in front of the rail
+      const t = 0.62;
+      const railIn = spot.piece.y + RAIL_TOP + Math.abs(spot.piece.rise) * spot.piece.len * 0.5;
+      rider.vy = Math.max(2.5, Math.min(8.5, (railIn + 0.15 - rider.y + 0.5 * GRAVITY * t * t) / t));
+      rider.air = true;
+    } else if (rider.y - floor > 0.45) {
+      // The ramp or the rail is over: off it goes, now and then with a full turn
+      rider.air = true;
+      rider.vy = Math.max(0, Math.min(6.5, rider.vy));
+      if (rider.vy > 2.5 && Math.random() < 0.6) rider.spinRate = ((Math.random() < 0.5 ? -1 : 1) * Math.PI * 2) / ((2 * rider.vy) / GRAVITY + 0.25);
+    } else {
+      if (dt > 0) rider.vy += ((floor - rider.y) / dt - rider.vy) * Math.min(1, dt * 14);
+      rider.y = floor;
+    }
+    rider.spin = rider.air ? rider.spin + rider.spinRate * dt : rider.spin * Math.max(0, 1 - dt * 7);
+    // Across the rail like in a real park, both on a board and on skis
+    rider.slide += ((rail ? Math.PI * 0.44 : 0) - rider.slide) * Math.min(1, dt * 8);
+
+    const ahead = this.height(run, along - 1.6, across + swing * 1.6);
+    const slope = Math.atan2(snow - ahead, 1.6 * Math.hypot(1, swing));
+    const pitch = rider.air ? slope * 0.5 : floor > snow + 0.05 && !rail ? -Math.atan2(rider.vy, rider.speed) : slope;
+    rider.pitch += (pitch - rider.pitch) * Math.min(1, dt * (rider.air ? 3 : 16));
+    const past = 1 - rider.fall / FALL_SEC;
+    // One roll over the board, a moment on the side, then up again
+    const lying = !down ? 0 : past < 0.25 ? (past / 0.25) * (Math.PI * 2 + 1.35) : past < 0.68 ? Math.PI * 2 + 1.35 : Math.PI * 2 + 1.35 * (1 - (past - 0.68) / 0.32);
+    const hop = !down ? 0 : past < 0.25 ? Math.sin((past / 0.25) * Math.PI) * 0.9 + 0.2 * (past / 0.25) : past < 0.68 ? 0.2 : 0.2 * (1 - (past - 0.68) / 0.32);
+    o.position.set(at.x, rider.y + (rail ? 0 : 0.08) + hop, at.z);
+    o.rotation.set(rider.pitch, pisteDownYaw(run.route, along) - Math.atan(swing) + rider.spin + rider.slide, down ? lying * rider.fallSide : rider.air || rail ? 0 : Math.sin(angle) * -0.34 * (1 - rider.over), "YXZ");
+    o.updateMatrix();
+    return true;
+  }
+
+  private tumble(rider: Rider): void {
+    rider.fall = FALL_SEC;
+    rider.fallSide = Math.random() < 0.5 ? -1 : 1;
+  }
+
+  /** For tests: where everybody is. */
+  ridersNow(): readonly { look: number; at: number; y: number; air: boolean; slide: number; spot: number }[] {
+    return this.riders;
+  }
+
+  update(dt: number): void {
+    if (this.riders.length > 0 || this.riderMeshes.some((mesh) => mesh.count > 0)) {
+      const o = this.dummy;
+      for (const mesh of this.riderMeshes) mesh.count = 0;
+      o.scale.setScalar(1);
+      let gone = false;
+      for (const rider of this.riders) {
+        if (!this.ride(rider, dt, o)) {
+          rider.look = -1;
+          gone = true;
+          continue;
+        }
+        const mesh = this.riderMeshes[rider.look]!;
+        if (mesh.count < ROOM) mesh.setMatrixAt(mesh.count++, o.matrix);
+      }
+      if (gone) this.riders = this.riders.filter((rider) => rider.look >= 0);
       for (const mesh of this.riderMeshes) mesh.instanceMatrix.needsUpdate = true;
       o.rotation.set(0, 0, 0, "XYZ");
-      o.scale.setScalar(1);
     }
     if (this.groomed && this.groomer) this.driveGroomer(dt, this.groomed, this.groomer);
   }
@@ -397,11 +639,6 @@ export class PisteLayer {
   private clear(): void {
     for (const mesh of this.ground.children) (mesh as THREE.Mesh).geometry.dispose();
     this.ground.clear();
-    for (const mesh of this.riderMeshes) {
-      this.group.remove(mesh);
-      mesh.dispose();
-    }
-    this.riderMeshes = [];
     if (this.groomer) {
       this.group.remove(this.groomer);
       this.groomer.geometry.dispose();
@@ -413,6 +650,7 @@ export class PisteLayer {
 
   dispose(): void {
     this.clear();
+    for (const mesh of this.riderMeshes) mesh.dispose();
     this.snow.map?.dispose();
     this.snow.dispose();
     this.solid.dispose();

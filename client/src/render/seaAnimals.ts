@@ -1,5 +1,6 @@
 /** Dolphin pods on their way around the island (and through the surf), whales far out, manatees in the rivers. Everything follows from the clock. */
 import * as THREE from "three";
+import { farShape } from "./farShapes.ts";
 import { animalHash, findSurfSpots, manateeSpots, oceanMask, type AnimalSpot, type CityState, type SeaAnimalKind } from "../../../shared/src/index.ts";
 import { openSea } from "./currents.ts";
 import { jetskiTour } from "./jetskiLayer.ts";
@@ -54,6 +55,8 @@ export class SeaAnimals {
   private calm: AnimalSpot[] = [];
   private seed = 1;
   private readonly bodies: Record<SeaAnimalKind, THREE.InstancedMesh>;
+  private readonly coarse = {} as Record<SeaAnimalKind, THREE.BufferGeometry>;
+  private readonly full: Record<SeaAnimalKind, THREE.BufferGeometry>;
   private readonly shades: Record<SeaAnimalKind, THREE.InstancedMesh>;
   private readonly bend: Record<SeaAnimalKind, THREE.InstancedBufferAttribute>;
   private readonly drops = new PointPool(500, 0.5, 0.8, 8.5, 0.5);
@@ -79,9 +82,13 @@ export class SeaAnimals {
           transformed.y += (sin(aBend.x + along * 4.2) * aBend.y * tail * tail + aBend.z * along * along * 2.0) * aBend.w;`);
       };
     }
+    shade.forceSinglePass = true;
+    const pale = shade.clone();
     const models = { dolphin: dolphinModel(), whale: whaleModel(), manatee: manateeModel() };
     const make = (kind: SeaAnimalKind, material: THREE.Material): THREE.InstancedMesh => {
-      const mesh = new THREE.InstancedMesh(models[kind], material, MAX[kind]);
+      // A shadow in the water only shows its outline
+      const shape = material === shade || material === pale ? this.coarse[kind] : models[kind];
+      const mesh = new THREE.InstancedMesh(shape, material, MAX[kind]);
       mesh.count = 0;
       mesh.frustumCulled = false;
       this.group.add(mesh);
@@ -92,10 +99,11 @@ export class SeaAnimals {
       this.bend[kind] = new THREE.InstancedBufferAttribute(new Float32Array(MAX[kind] * 4), 4);
       models[kind].setAttribute("aBend", this.bend[kind]);
     }
-    const pale = shade.clone();
+    for (const kind of ["dolphin", "whale", "manatee"] as const) this.coarse[kind] = farShape(models[kind], 22);
     pale.onBeforeCompile = shade.onBeforeCompile;
     pale.opacity = 0.24;
     this.bodies = { dolphin: make("dolphin", skin), whale: make("whale", skin), manatee: make("manatee", skin) };
+    this.full = models;
     this.shades = { dolphin: make("dolphin", shade), whale: make("whale", shade), manatee: make("manatee", pale) };
     for (const mesh of Object.values(this.shades)) mesh.renderOrder = 4;
     this.group.add(this.drops.points, this.mist.points);
@@ -133,6 +141,9 @@ export class SeaAnimals {
     this.calm = manateeSpots(city, this.open);
   }
 
+  /** Distance from the camera to the closest pod or animal. */
+  private closest = Infinity;
+
   /** Sea all the way between two places. */
   private free(a: { x: number; z: number }, b: { x: number; z: number }): boolean {
     for (let t = 0; t <= 1; t += 0.05) if (this.water(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) < 0.3) return false;
@@ -153,7 +164,12 @@ export class SeaAnimals {
     const count = { dolphin: 0, whale: 0, manatee: 0 };
     if (!this.city || !this.ring || !this.deep) return;
     this.night.value = night;
-    const near = (x: number, z: number): boolean => Math.hypot(x - camera.x, z - camera.z) < FAR;
+    this.closest = Infinity;
+    const near = (x: number, z: number): boolean => {
+      const away = Math.hypot(x - camera.x, camera.y, z - camera.z);
+      this.closest = Math.min(this.closest, away);
+      return Math.hypot(x - camera.x, z - camera.z) < FAR;
+    };
     this.pods.forEach((pod, i) => {
       this.ring!.put(pod.way * now * DOLPHIN_SPEED + pod.from * this.ring!.length, this.spot);
       const yaw = this.spot.yaw + (pod.way < 0 ? Math.PI : 0);
@@ -174,6 +190,7 @@ export class SeaAnimals {
       }
       if (count[kind] > 0) this.bend[kind].needsUpdate = true;
       this.bodies[kind].castShadow = !low;
+      this.bodies[kind].geometry = this.closest < 120 ? this.full[kind] : this.coarse[kind];
     }
     (this.shades.dolphin.material as THREE.MeshBasicMaterial).opacity = 0.4 - night * 0.2;
     this.drops.update(dt);

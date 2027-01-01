@@ -10,6 +10,8 @@ import {
   parseCommand,
   roadCellCost,
 } from "../shared/src/index.ts";
+import { isCityConfirmTool } from "../client/src/ui/buildConfirmBar.ts";
+import { PATH_HALF, pathDistance, pathLines } from "../client/src/render/dirtPathLayer.ts";
 
 let failed = 0;
 let passed = 0;
@@ -46,6 +48,12 @@ check("Flag", [a, b, c].every((i) => isDirt(city, i) && isRoad(city, i)));
 check("hängt zusammen", (city.roads[b]! & 15) === 10, city.roads[b]);
 check("zweimal geht nicht", !applyCommand(city, { type: "dirt", cells: [a] }).ok);
 check("kein Wasser", !city.terrain.some((_, i) => isWater(city, i) && canPlace(city, i, "dirt")));
+
+check("lässt sich als Linie ziehen", !isCityConfirmTool("dirt") && !isCityConfirmTool("road"));
+// Neighbours meet at the same spot of the shared edge
+const [west, east] = [pathLines(7, 9, 10), pathLines(8, 9, 10)];
+check("Pfad ohne Versatz", Math.abs(west[0]!.find((p) => p[0] > 4.99)![1] - east[0]!.find((p) => p[0] < -4.99)![1]) < 1e-6);
+check("Pfad läuft durch", pathDistance(west, 0, 0) < PATH_HALF);
 
 const packed = city.roads[a]!;
 const loaded = createCity(64, 64, { seed: 1 });

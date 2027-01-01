@@ -720,7 +720,7 @@ export const SKI_LIFT_MIN_NODE_GAP = 12;
 
 /**
  * Validate a chairlift route with optional intermediate nodes (pylons + mid stations).
- * All span rules (35–540 m, no water, >= 5 m uphill gain, no higher ridge between) apply PER SEGMENT between stations.
+ * All span rules (35–540 m, no water, no higher ridge between) apply PER SEGMENT between stations.
  * `ignoreLiftCell` lets an existing lift keep its own current summit/mid-station cells during editing.
  */
 export function validateSkiLiftRoute(
@@ -849,21 +849,15 @@ export function validateSkiLiftRoute(
       peak = Math.max(peak, highestBetween(city, a, b));
       if (k > i0) peak = Math.max(peak, a.y);
     }
-    const segGain = to.y - from.y;
     if (segSpan < SKI_LIFT_MIN_SPAN_WORLD) {
       return { ok: false, reason: `Strecke zu kurz (${Math.round(segSpan)} m · min. ${SKI_LIFT_MIN_SPAN_WORLD} m).`, gain, span: totalSpan, valleyY, summitY };
     }
     if (segSpan > SKI_LIFT_MAX_SPAN_WORLD) {
       return { ok: false, reason: `Abschnitt zu lang (${Math.round(segSpan)} m · max. ${SKI_LIFT_MAX_SPAN_WORLD} m pro Abschnitt).`, gain, span: totalSpan, valleyY, summitY };
     }
-    if (segGain <= 0.2) {
-      return { ok: false, reason: stationIdx.length > 2 ? "Jede Station muss höher liegen als die vorherige." : "Gipfelstation muss höher liegen als die Talstation.", gain, span: totalSpan, valleyY, summitY };
-    }
-    if (segGain < SKI_LIFT_MIN_ELEVATION_GAIN) {
-      return { ok: false, reason: `Zu flach: +${segGain.toFixed(1).replace(".", ",")} m Höhenunterschied, es fehlen noch ${(SKI_LIFT_MIN_ELEVATION_GAIN - segGain).toFixed(1).replace(".", ",")} m.`, gain, span: totalSpan, valleyY, summitY };
-    }
-    if (peak > to.y + 0.6) {
-      return { ok: false, reason: "Dazwischen liegt ein höherer Punkt. Die obere Station muss ganz oben stehen.", gain, span: totalSpan, valleyY, summitY };
+    // Which end lies higher does not matter, but the rope may not cut through a hill
+    if (peak > Math.max(from.y, to.y) + 0.6) {
+      return { ok: false, reason: "Dazwischen liegt ein Hügel. Setz eine Station höher oder fahr außen herum.", gain, span: totalSpan, valleyY, summitY };
     }
     if (skiLiftCrossesWater(city, from, to)) {
       return { ok: false, reason: "Die Seilbahn darf nicht über Wasser führen.", gain, span: totalSpan, valleyY, summitY };
@@ -871,8 +865,9 @@ export function validateSkiLiftRoute(
   }
 
   const minSummit = skiLiftMinSummitY(city);
-  if (summitY < minSummit) {
-    return { ok: false, reason: `Gipfel zu niedrig: ${summitY.toFixed(1).replace(".", ",")} m hoch, es fehlen noch ${(minSummit - summitY).toFixed(1).replace(".", ",")} m.`, gain, span: totalSpan, valleyY, summitY };
+  const top = Math.max(summitY, valleyY);
+  if (top < minSummit) {
+    return { ok: false, reason: `Zu niedrig: Eine Station muss im Schnee stehen. Es fehlen noch ${(minSummit - top).toFixed(1).replace(".", ",")} m.`, gain, span: totalSpan, valleyY, summitY };
   }
   return { ok: true, reason: null, gain, span: totalSpan, valleyY, summitY };
 }
@@ -939,13 +934,13 @@ export function skiLiftPlacementBlockReason(city: CityState, cell: number): stri
   const lowSummit = summitY < minSummit;
   const flatSlope = gain < SKI_LIFT_MIN_ELEVATION_GAIN;
   if (lowSummit && flatSlope) {
-    return "Sessellift nur an einem echten Berg — Gelände ist zu flach und zu niedrig (erst Berg aufschütten).";
+    return "Liftanlage nur an einem echten Berg — Gelände ist zu flach und zu niedrig (erst Berg aufschütten).";
   }
   if (lowSummit) {
-    return "Gipfel zu niedrig für einen Sessellift — erst einen höheren Berg formen.";
+    return "Gipfel zu niedrig für eine Liftanlage — erst einen höheren Berg formen.";
   }
   if (flatSlope) {
-    return "Zu wenig Höhenunterschied am Hang — Sessellift braucht Tal und Berggipfel.";
+    return "Zu wenig Höhenunterschied am Hang — die Liftanlage braucht Tal und Berggipfel.";
   }
   return null;
 }

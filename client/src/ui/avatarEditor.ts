@@ -34,6 +34,8 @@ export interface AvatarEditorOptions {
   initial: AvatarConfig;
   onConfirm: (config: AvatarConfig) => void;
   onCancel: () => void;
+  /** A brand-new character: first seen from head to toe, then the camera rides up to the face. */
+  reveal?: boolean;
 }
 
 type Field = keyof AvatarConfig;
@@ -68,6 +70,7 @@ const HAIR: AvatarView = { y: 1.41, d: 1.5, yaw: 0.5 };
 const BEHIND = new Set(["backpack", "guitar", "cape", "wings"]);
 const FULL_BUILD = { build: "normal", height: "medium" } as const;
 const CLOTHES: readonly Field[] = ["shirtColor", "shirtStyle", "pantsColor", "bottomStyle", "shoeStyle", "accessory"];
+const WHOLE: AvatarView = { y: 0.86, d: 4, yaw: 0.2 };
 const NO_HAT = { accessory: "none" } as const;
 const svg = (body: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 
@@ -213,10 +216,27 @@ export class AvatarEditor {
     this.stage = new AvatarPreviewStage(this.stageHost, this.config);
     this.openTopic(TOPICS[0]!);
     this.stage.play("wave");
+    if (options.reveal && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.stage.look(WHOLE);
+      this.stageHost.addEventListener("pointerdown", this.stopReveal);
+      this.revealTimer = window.setTimeout(() => {
+        if (!this.stage) return;
+        this.stage.pace = 2.6;
+        this.stage.look(this.topic.view);
+      }, 1900);
+    }
     this.undoButton.disabled = true;
     window.addEventListener("resize", this.onResize);
     this.root.querySelector<HTMLElement>(".fe")!.focus({ preventScroll: true });
   }
+
+  private revealTimer = 0;
+  /** Whoever is already choosing or turning the figure need not wait for the camera. */
+  private readonly stopReveal = (): void => {
+    window.clearTimeout(this.revealTimer);
+    this.stageHost.removeEventListener("pointerdown", this.stopReveal);
+    if (this.stage) this.stage.pace = 7;
+  };
 
   isOpen(): boolean {
     return !this.root.hidden;
@@ -289,6 +309,7 @@ export class AvatarEditor {
 
   /** Under a hat nobody sees the hairstyle being chosen, so it comes off meanwhile. */
   private dressStage(): void {
+    this.stopReveal();
     this.stage?.setConfig(this.topic.id === "hair" ? { ...this.config!, ...NO_HAT } : this.config!);
     this.stage?.look(this.topic.id === "extras" && BEHIND.has(this.config!.accessory) ? { ...this.topic.view, yaw: 2.6 } : this.topic.view);
   }
@@ -400,6 +421,7 @@ export class AvatarEditor {
 
   private closeInternal(): void {
     window.clearTimeout(this.thumbTimer);
+    this.stopReveal();
     window.removeEventListener("resize", this.onResize);
     this.stage?.dispose();
     this.stage = null;

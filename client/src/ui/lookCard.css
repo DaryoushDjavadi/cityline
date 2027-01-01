@@ -19,7 +19,7 @@
 .look-foot button { flex: 1 1 auto; }
 .look-card button:disabled { opacity: 0.45; cursor: default; }
 .look-card :is(button, input):focus-visible { outline: 3px solid var(--ls-gelb); outline-offset: 2px; }
-#insp-look { justify-self: start; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1 var(--cl-text); }
+#insp-look { justify-self: start; margin: 12px 14px 0; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-gelb); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1 var(--cl-text); }
 #insp-look[hidden] { display: none; }
 body[data-looks="on"] :is(#dock, #zoom, .city-undo-pill, #event-card) { visibility: hidden; }
 @media (max-width: 700px) {

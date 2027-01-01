@@ -246,7 +246,7 @@ body[data-build="on"] #view { cursor: none; }
   z-index: 2;
 }
 
-#demand, #brief, #toast, #save-toast { pointer-events: none; }
+#brief, #toast, #save-toast { pointer-events: none; }
 
 #demand button, #inspector, #inspector button, #inspector input, #roster, #roster button, #chat, #chat-log, #chat-note, #chat button, #chat input, #lobby, #notes, #brief button, #level-end, #name-gate {
   pointer-events: auto;

@@ -1,11 +1,16 @@
-/* Between the two sticks; with a keyboard above the line of keys */
-#song-chip { position: fixed; z-index: 58; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 98px); display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 24px); padding: 0 0 0 12px; transform: translateX(-50%); border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font-family: var(--cl-text); box-shadow: 0 3px 0 rgb(56 45 54 / 0.35); animation: song-in 0.35s ease-out; }
-#song-chip svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
-#song-chip > svg { stroke: var(--ls-rot); }
-#song-chip b { overflow: hidden; margin: 0 4px; font: 400 16px/1.15 var(--cl-sign); text-overflow: ellipsis; white-space: nowrap; }
-#song-chip button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ls-tinte); cursor: pointer; }
+/* A small tag at the left edge, where no sport has a button. The finger area is larger than what one sees. */
+#song-chip { position: fixed; z-index: 58; left: 0; top: 47%; display: flex; align-items: center; max-width: 62vw; padding-left: env(safe-area-inset-left, 0px); border-radius: 0 10px 10px 0; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 2px 0 rgb(56 45 54 / 0.35); animation: song-in 0.35s ease-out; }
+#song-chip svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+#song-chip button { position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 30px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+#song-chip button::after { content: ""; position: absolute; inset: -7px 0; }
+#song-chip [data-a="open"] { display: flex; flex: 0 1 auto; gap: 6px; width: auto; min-width: 0; padding: 0 10px 0 9px; }
+#song-chip [data-a="open"] svg { stroke: var(--ls-rot); }
+#song-chip b { overflow: hidden; font: 700 14px/1.2 var(--cl-text); text-overflow: ellipsis; white-space: nowrap; }
+#song-chip:not(.open) > :not([data-a="open"]) { display: none; }
 #song-chip button:hover { background: var(--ls-karte-2); }
-@media (hover: none) and (pointer: coarse) { #song-chip { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); } }
-@media (hover: none) and (pointer: coarse) and (orientation: portrait) { #song-chip { bottom: calc(env(safe-area-inset-bottom, 0px) + 236px); } }
-@keyframes song-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+/* With a keyboard the edge of the screen is far away from the game: below, above the line of keys */
+@media (hover: hover) and (pointer: fine) { #song-chip { left: 50%; top: auto; bottom: 98px; border-radius: 10px; transform: translateX(-50%); animation-name: song-up; } }
+@media (orientation: landscape) and (max-height: 520px) { #song-chip { left: 50%; top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); border-radius: 10px; transform: translateX(-50%); animation-name: song-up; } }
+@keyframes song-in { from { transform: translateX(-100%); } }
+@keyframes song-up { from { opacity: 0; transform: translate(-50%, 12px); } }
 @media (prefers-reduced-motion: reduce) { #song-chip { animation: none; } }

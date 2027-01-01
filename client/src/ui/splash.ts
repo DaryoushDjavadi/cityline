@@ -73,9 +73,25 @@ export function finishSplash(models: () => Promise<unknown>): void {
   const hide = (): void => {
     if (done) return;
     done = true;
+    window.clearInterval(reading);
     covering = false;
     stopTicker();
     playIntro(splash);
+  };
+  let reading = 0;
+  /** Whoever is leafing through the pictures is not torn away: a button starts the game, or nothing touched for a while. */
+  const offerStart = (touched: () => number): void => {
+    if (status) status.hidden = true;
+    splash.querySelectorAll<HTMLElement>(".splash-bar, .splash-pct").forEach((el) => (el.hidden = true));
+    const go = document.createElement("button");
+    go.type = "button";
+    go.className = "ss-start";
+    go.textContent = "Los geht’s";
+    go.addEventListener("click", hide);
+    splash.querySelector(".splash-show")?.after(go);
+    reading = window.setInterval(() => {
+      if (Date.now() - touched() > 9000) hide();
+    }, 500);
   };
   let tipEl = splash.querySelector<HTMLElement>(".splash-tip");
   if (!tipEl && status?.parentElement) {
@@ -110,6 +126,11 @@ export function finishSplash(models: () => Promise<unknown>): void {
       if (status) status.textContent = "Bereit";
       // Let the bar arrive before the sign lights up
       await wait(480);
+      const touched = (window as { __show?: { touched: () => number } }).__show?.touched;
+      if (touched?.() && !done) {
+        offerStart(touched);
+        return;
+      }
     }
     hide();
   });

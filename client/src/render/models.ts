@@ -4380,7 +4380,7 @@ export function buildUpgradePoolGeometry(): THREE.BufferGeometry {
     box(1.52, 0.58, -0.48, 0.68, 0.1, 0.48, 0xe86c4a, { rx: 0.56 }),
     // Tall garden sun umbrella next to the lounger
     { shape: "cyl", x: 1.98, y: 1.2, z: -1.0, sx: 0.06, sy: 2.3, sz: 0.06, color: 0x7d5c3a },
-    box(1.72, 2.32, -0.7, 0.07, 0.07, 0.86, 0x7d5c3a, { ry: 0.72 }),
+    box(1.7, 2.33, -0.69, 0.07, 0.07, 0.92, 0x7d5c3a, { ry: -0.735 }),
     { shape: "cone", x: 1.42, y: 2.14, z: -0.38, sx: 0.74, sy: 0.36, sz: 0.74, color: 0xe6a82e },
   ]);
 }

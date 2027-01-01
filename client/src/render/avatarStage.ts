@@ -307,6 +307,9 @@ export class AvatarPreviewStage {
     this.turntable.position.x = x;
   }
 
+  /** How quickly the camera follows: small is a slow ride. */
+  pace = 7;
+
   setConfig(config: AvatarConfig): void {
     const { glowHex, hex, edgeHex } = avatarBackdrop(config);
     if (!this.bust) this.host.style.background = `radial-gradient(circle at 50% 38%, ${glowHex} 0, ${hex} 58%, ${edgeHex} 130%)`;
@@ -326,7 +329,7 @@ export class AvatarPreviewStage {
     const dt = Math.max(0, Math.min(0.05, this.last ? (stamp - this.last) / 1000 : 0.016));
     this.last = stamp;
     this.time += dt;
-    const ease = 1 - Math.exp(-dt * 7);
+    const ease = 1 - Math.exp(-dt * this.pace);
     this.now.y += (this.goal.y - this.now.y) * ease;
     this.now.d += (this.goal.d - this.now.d) * ease;
     this.now.zoom += (this.zoom - this.now.zoom) * Math.min(1, ease * 2.2);

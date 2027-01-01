@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { cleanHomeBall, cleanHomeRoom, homeBlocked, HOME_ACTS, PIECES, type HomePiece } from "../shared/src/index.ts";
 import { Ball, barAt, barPower, barWidth, hoopOf, SWEET, throwSpeed } from "../client/src/walk/hoop.ts";
 import { seatsOf, seatText, HIPS } from "../client/src/walk/homeSeats.ts";
+import { chordOf } from "../client/src/audio/band.ts";
 import { SONGS, songSeconds } from "../client/src/audio/songs.ts";
 let n = 0;
 const ok = (value: unknown, text: string): void => { n += 1; assert.ok(value, text); };
@@ -46,9 +47,22 @@ for (let t = 0; t < 20; t += 0.13) ok(barAt(t, 3) >= 0 && barAt(t, 3) <= 1, "bar
 
 // Records: complete bars, notes inside their four bars, on the scale
 for (const [i, song] of SONGS.entries()) {
+  ok(songSeconds(i) > 40 && songSeconds(i) < 120, song.id);
+  if ("band" in song) {
+    // Songs of the band: every part is there, its lines are 16 or 32 steps long and lie on signs the band knows
+    for (const name of song.form) ok(song.band.parts[name.split("-")[0]!] !== undefined && /^[A-Z](-[dbgkla]+)?$/.test(name), `${song.id} ${name}`);
+    for (const [name, part] of Object.entries(song.band.parts)) {
+      const line = (text: string | undefined, signs: RegExp): void => ok(text === undefined || ((text.length === 16 || text.length === 32) && signs.test(text)), `${song.id} ${name} ${text}`);
+      line(part.kick, /^[x.]+$/); line(part.snare, /^[xo.]+$/); line(part.hat, /^[xor.]+$/); line(part.tom, /^[hml.]+$/);
+      line(part.gtr, /^[Xxm.-]+$/); line(part.bass, /^[rfotsFl.-]+$/); line(part.keys?.line, /^[Xx.-]+$/); line(part.arp?.line, /^[0-7.-]+$/);
+      ok([1, 2, 4].includes(part.chords.length) && part.chords.every((chord) => chordOf(chord).tones.length === 4), `${song.id} ${name} chords`);
+      ok((part.lead?.notes ?? []).every(([step, midi, length]) => step >= 0 && step + length <= 64 && midi > 50 && midi < 90), `${song.id} ${name} lead`);
+    }
+    continue;
+  }
   ok([song.kick, song.snare, song.hat, song.open].every((line) => line.length === 16 && /^[xo.]+$/.test(line)), song.id);
   ok(song.lead.notes.every(([step, midi, length]) => step >= 0 && step + length <= 64.5 && midi > 50 && midi < 90), song.id);
-  ok(song.chords.length === 4 && songSeconds(i) > 40 && songSeconds(i) < 120, song.id);
+  ok(song.chords.length === 4, song.id);
 }
 
 // Messages: only what makes sense goes through

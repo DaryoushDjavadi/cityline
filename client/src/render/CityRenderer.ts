@@ -1,6 +1,7 @@
 import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
+import { DirtPathLayer } from "./dirtPathLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
 import { tornadoCarPose, type DamagedBuilding, type LightningStrike, type StormRepairWorker, type StormSnapshot } from "../../../shared/src/index.ts";
@@ -27,6 +28,7 @@ import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
 import { PierLayer } from "./pierLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
+import { LookFade } from "./lookFade.ts";
 import { PeerFigures } from "./peerFigures.ts";
 import { SeaAnimals } from "./seaAnimals.ts";
 import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
@@ -133,6 +135,8 @@ import {
   copyStaticLayers,
   dirtyViewChunks,
   cellInDirtyChunks,
+  changedEntries,
+  reshapedCells,
   viewChunkCells,
   type CityState,
   type SeaAnimalKind,
@@ -167,6 +171,8 @@ import { FarmWorkerLayer, type FarmSpot } from "./farmWorkerLayer.ts";
 import { CityIncidentLayer, type AccidentTriggerResult } from "./cityIncidentLayer.ts";
 import type { PoliceIncidentStatus, WildAnimalState } from "../../../shared/src/index.ts";
 import { LumberLayer } from "./lumberLayer.ts";
+import { GoodsPops } from "./goodsPops.ts";
+import { HireFlight } from "./hireFlight.ts";
 import { TruckLayer } from "./truckLayer.ts";
 import { ConstructionVanLayer } from "./constructionVanLayer.ts";
 import { PowerLayer } from "./powerLayer.ts";
@@ -182,6 +188,7 @@ import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { NatureLod } from "./natureLod.ts";
+import { FarShapes } from "./farShapes.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   compose,
@@ -270,6 +277,9 @@ import {
   roadSurfaceAt,
   roadTileDeform,
   type RoadTileKind,
+  PLAZA_KINDS,
+  choosePlaza,
+  openQuarters,
 } from "./roadTiles.ts";
 
 const CORNER_ROT: Record<number, number> = {
@@ -572,7 +582,6 @@ export class CityRenderer {
   private replayingStatic = false;
   private skipStatic = new Uint8Array(0);
   private staticPaintMode = "";
-  private staticExtraSig = "";
   /** In-place chunk paint: keep other instances on the GPU, only rewrite dirty cells. */
   private staticPartial = false;
   private staticHaveSlots = false;
@@ -601,7 +610,7 @@ export class CityRenderer {
   private readonly buildingOutlines: THREE.LineSegments;
   private readonly outlineMat: THREE.LineBasicMaterial;
   private readonly outlineCache = new Map<string, Float32Array>();
-  private readonly outlinePlacements: Array<{ key: string; x: number; y: number; z: number; scale: number; rotY: number }> = [];
+  private readonly outlinePlacements: Array<{ key: string; x: number; y: number; z: number; scale: number; rotY: number; cell: number }> = [];
   /** 0.142: diorama roof details (HVAC, terrace planters, awnings), antennas and street crosswalks/markings. */
   private readonly roofDetails: THREE.InstancedMesh;
   private readonly roofMasts: THREE.InstancedMesh;
@@ -707,6 +716,8 @@ export class CityRenderer {
   private backyardSpots: BackyardSpot[] = [];
   private farmSpots: FarmSpot[] = [];
   private readonly lumber: LumberLayer;
+  private readonly goods: GoodsPops;
+  private readonly hires: HireFlight;
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
   private readonly trucks: TruckLayer;
@@ -769,6 +780,8 @@ export class CityRenderer {
   private readonly roofs: THREE.InstancedMesh;
   private readonly treeMeshes = new Map<string, THREE.InstancedMesh>();
   private natureLod: NatureLod | null = null;
+  private readonly farPeople = new FarShapes(15);
+  private readonly farWheels = new FarShapes(26);
   /** People on lifts, runs and jetskis: about 15,000 triangles each up close, a tenth of that from afar. */
   private guestLod: NatureLod | null = null;
   private readonly guests: THREE.InstancedMesh[] = [];
@@ -1149,6 +1162,8 @@ export class CityRenderer {
     }
     this.ambient = new AmbientLayer(this.scene);
     this.lumber = new LumberLayer(this.scene);
+    this.goods = new GoodsPops(this.scene);
+    this.hires = new HireFlight(this.scene);
     this.trucks = new TruckLayer(this.scene);
     this.buildingAnim = new BuildingAnimLayer(this.scene);
     this.buildFx = new BuildFxLayer(this.scene);
@@ -1536,10 +1551,11 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
-    this.scene.add(this.avenues.group);
+    this.scene.add(this.avenues.group, this.dirtPaths.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
+    for (const [mesh, finer] of this.coast.plenty()) this.natureLod.add(mesh, finer);
     this.rebuildComposer();
     this.applyShadowFlags();
     this.idleMaterial = new THREE.SpriteMaterial({ map: personBadge(), transparent: true, depthWrite: false });
@@ -1885,6 +1901,34 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const [index, d] of cells) this.births.set(index, now + 120 + (d / far) * 620);
   }
 
+  /** Goods lie ready for pickup: a little sign pops up over the building. */
+  goodsReady(cell: number, amount: number): void {
+    const city = this.shown;
+    if (!city) return;
+    this.goods.ready(cell, amount, () => {
+      const w = cellToWorld(city, cell % city.width, Math.floor(cell / city.width));
+      return { x: w.x, y: cityGroundY(city, w.x, w.z) + 7.5, z: w.z };
+    });
+  }
+
+  /** New staff flies from home into the workplace. `done` always comes, also when it is cut short. */
+  flyStaff(homes: readonly number[], workplace: number, quick: boolean, done: () => void): void {
+    const city = this.shown;
+    if (!city || homes.length === 0) {
+      done();
+      return;
+    }
+    const at = (cell: number, up: number): THREE.Vector3 => {
+      const w = cellToWorld(city, cell % city.width, Math.floor(cell / city.width));
+      return new THREE.Vector3(w.x, cityGroundY(city, w.x, w.z) + up, w.z);
+    };
+    this.hires.start(homes.map((home) => at(home, 5)), at(workplace, 2.2), quick, (x, y, z) => this.buildFx.spawnBuild(x, y - 2, z, 3.2), done);
+  }
+
+  get staffFlying(): boolean { return this.hires.busy; }
+
+  landStaff(): void { this.hires.stop(); }
+
   /** Fresh builds pop in for a short beat with tactile ground dust & ring feedback. */
   noteBuilt(cells: readonly number[]): void {
     const now = performance.now();
@@ -1970,6 +2014,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.greens.sync(city, built);
     this.houses = built;
     this.avenues.sync(city, built);
+    this.dirtPaths.sync(city, built);
     this.seasonDecor.sync(city, viewSeason(city.tick).id, built);
     this.syncFlights(city);
     this.syncNoticeBoard(city);
@@ -1995,25 +2040,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     let homes = 0;
     let roofs = 0;
     let plants = 0;
-    let zoneCount = 0;
-    let powerCount = 0;
-    let waterCount = 0;
-    this.zones.reset();
-    this.power.reset();
-    this.water.reset();
-    this.dataOverlay.reset();
-    const serviceSpots: { x: number; y: number; radius: number }[] = [];
-    if (overlays.services) {
-      for (let si = 0; si < city.services.length; si += 1) {
-        const sk = city.services[si];
-        if (sk === ServiceKind.None) continue;
-        const sinfo = serviceInfo(sk);
-        if (!sinfo || sinfo.radius <= 0) continue;
-        const sc = cellCoords(city, si);
-        const effRadius = Math.max(2, Math.round(sinfo.radius * (cellBudget(city, si) / 100)));
-        serviceSpots.push({ x: sc.x, y: sc.y, radius: effRadius });
-      }
-    }
     let cables = 0;
     let poles = 0;
     let pipes = 0;
@@ -2091,24 +2117,25 @@ gl_Position = projectionMatrix * mvPosition;`,
     const greenCaps = this.quality.level === "low" ? { tufts: 420, bushes: 240, flowers: 180, ferns: 160 }
       : this.quality.level === "medium" ? { tufts: 1600, bushes: 800, flowers: 650, ferns: 700 }
       : { tufts: 1600, bushes: 1400, flowers: 1200, ferns: 1200 };
-    this.greenery.refresh(city, `${this.islandStamp}:${this.quality.level}:${this.builtTerrainRev}:${Math.round(citySnowDepth(city) / 20)}:${activeSnowCannonSignature(city)}:${JSON.stringify(pisteSegments)}`);
+    const alsoChanged = this.cellsThatLookNew(city);
+    this.greenery.refresh(city, `${this.islandStamp}:${this.quality.level}:${Math.round(citySnowDepth(city) / 20)}:${activeSnowCannonSignature(city)}:${JSON.stringify(pisteSegments)}`, alsoChanged);
 
-    const overlayOn = !!(overlays.zones || overlays.power || overlays.water || overlays.mood || overlays.services || overlays.logistics);
-    const paintMode = `${this.quality.level}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.builtTerrainRev}:${this.clearing.size}`;
-    const extraSig = `${city.progress?.construction?.totalCompleted ?? 0}:${Object.keys(city.progress?.looks ?? {}).length}:${Object.keys(city.progress?.buildingRot ?? {}).length}:${(city.progress?.street ?? []).length}`;
+    this.paintOverlays(city, overlays);
+    const paintMode = `${this.quality.level}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}`;
     const { chunksX, chunksY } = chunkGridSize(city);
     const totalChunks = chunksX * chunksY;
     let dirty: number[] | "all" =
-      overlayOn || paintMode !== this.staticPaintMode || extraSig !== this.staticExtraSig || this.staticCellOps.length !== count
+      paintMode !== this.staticPaintMode || this.greenery.wiped || this.staticCellOps.length !== count
         ? "all"
-        : dirtyViewChunks(city, this.staticLayers, 2);
+        : dirtyViewChunks(city, this.staticLayers, 2, alsoChanged);
+    // Places of removed road pieces stay empty until the next full paint: do that before they run out
+    if (dirty !== "all") for (const tile of this.roadTiles.values()) if (tile.count + dirty.length * 256 > tile.instanceMatrix.count) dirty = "all";
     this.staticPaintMode = paintMode;
-    this.staticExtraSig = extraSig;
     this.skipStatic = new Uint8Array(count);
     this.lastPaintedCells = 0;
     this.staticPartial = false;
     this.staticTouched.clear();
-    if (dirty !== "all" && dirty.length > 0 && dirty.length <= Math.max(4, totalChunks * 0.25) && this.staticCellOps.length === count) {
+    if (dirty !== "all" && dirty.length <= Math.max(4, totalChunks * 0.25) && this.staticCellOps.length === count) {
       this.lastDirtyChunks = dirty.length;
       this.staticPartial = this.staticHaveSlots;
       if (this.staticPartial) {
@@ -2116,6 +2143,9 @@ gl_Position = projectionMatrix * mvPosition;`,
         this.backyardSpots = [];
         this.wheelCells = [];
         const dirtySet = new Set(dirty);
+        const standing = this.outlinePlacements.filter((p) => !cellInDirtyChunks(p.cell, city.width, dirtySet, chunksX));
+        this.outlinePlacements.length = 0;
+        for (const p of standing) this.outlinePlacements.push(p);
         for (let i = 0; i < count; i += 1) {
           if (cellInDirtyChunks(i, city.width, dirtySet, chunksX)) continue;
           const extra = this.staticCellExtra[i];
@@ -2277,32 +2307,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           cables = laid.cables;
         }
       } else if (isDirt(city, index)) {
-        const mask = city.roads[index] & 0b1111;
-        const gy = this.heightOf(index);
-        const dirt = 0xe4d8c4;
-        const thick = 0.09;
-        const wide = CELL_SIZE * 0.38;
-        this.put(this.asphalt, roads, world.x, gy + 0.05, world.z, wide, thick, wide, 0, dirt);
-        roads += 1;
-        for (const dir of DIRS) {
-          if ((mask & dir.bit) === 0) continue;
-          const alongX = dir.dx !== 0;
-          const ox = dir.dx * CELL_SIZE * 0.28;
-          const oz = dir.dy * CELL_SIZE * 0.28;
-          this.put(
-            this.asphalt,
-            roads,
-            world.x + ox,
-            gy + 0.05,
-            world.z + oz,
-            alongX ? CELL_SIZE * 0.32 : wide * 0.92,
-            thick,
-            alongX ? wide * 0.92 : CELL_SIZE * 0.32,
-            0,
-            dirt,
-          );
-          roads += 1;
-        }
+        // Drawn by the layer of the paths
       } else if (isRoad(city, index)) {
         const mask = city.roads[index] & 0b1111;
         const bend = CORNER_ROT[mask];
@@ -2312,6 +2317,9 @@ gl_Position = projectionMatrix * mvPosition;`,
           // Follows the terrain triangles through the four shared grid corners: no step at seams on slopes.
           const rCorners = roadCellCorners(city, x, y);
           const bits = (mask & 1 ? 1 : 0) + (mask & 2 ? 1 : 0) + (mask & 4 ? 1 : 0) + (mask & 8 ? 1 : 0);
+          // Streets side by side grow together to one square without kerbs and crossings in between
+          const open = bits >= 2 ? openQuarters(city, x, y) : 0;
+          const onSquare = (bit: number): boolean => (open & (bit | (bit === 1 ? 8 : bit >> 1))) !== 0;
           if (bits === 0 && (growInstances(this.roadEndCaps, roadEndCaps), roadEndCaps < this.roadEndCaps.instanceMatrix.count)) {
             // Isolated single road cell: clean rounded roundabout / cul-de-sac disc instead of a cut-off stub.
             const cy = roadSurfaceAt(rCorners, 0, 0) - 0.14;
@@ -2321,7 +2329,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               this.put(this.curbs, curbs, world.x, cy + 0.02, world.z, 0.001, 0.001, 0.001, 0, 0xd4cec2);
             }
           } else {
-            const choice = chooseRoadTile(mask);
+            const choice = (open ? choosePlaza(mask, open) : null) ?? chooseRoadTile(mask);
             const deform = roadTileDeform(rCorners, choice.quarterTurns, gy + ROAD_SURFACE);
             this.putRoadTile(choice, world.x, gy + ROAD_TILE_LIFT, world.z, deform);
 
@@ -2354,7 +2362,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               { bit: 8, dx: -3.48, dz: 0, alongZ: false },
             ];
             for (const arm of arms) {
-              if ((mask & arm.bit) === 0 || streetMarkCount + 4 >= 2400) continue;
+              if ((mask & arm.bit) === 0 || onSquare(arm.bit) || streetMarkCount + 4 >= 2400) continue;
               for (const offset of [-1.5, -0.5, 0.5, 1.5]) {
                 const lx = arm.alongZ ? offset : arm.dx;
                 const lz = arm.alongZ ? arm.dz : offset;
@@ -2374,7 +2382,7 @@ gl_Position = projectionMatrix * mvPosition;`,
                 streetMarkCount += 1;
               }
             }
-            if (bits === 4 && streetMarkCount + 4 < 2400) {
+            if (bits === 4 && open === 0 && streetMarkCount + 4 < 2400) {
               // Subtle ochre-yellow intersection box at 4-way crossroads.
               const boxHalf = 1.45;
               const bars: Array<[number, number, number, number]> = [
@@ -2390,7 +2398,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               }
             }
             // Corner street furniture strictly on outer sidewalk corners (±4.22) in lively districts.
-            if (lively) {
+            if (lively && open === 0) {
               const h = scatter(x, y);
               const corners: Array<[number, number, number]> = [
                 [-4.22, -4.22, Math.PI * 0.25],
@@ -2473,7 +2481,7 @@ gl_Position = projectionMatrix * mvPosition;`,
               { bit: 8, dx: -1, dz: 0 },
             ];
             for (const arm of stopArms) {
-              if ((mask & arm.bit) === 0 || streetMarkCount >= 6000) continue;
+              if ((mask & arm.bit) === 0 || onSquare(arm.bit) || streetMarkCount >= 6000) continue;
               // Right-hand traffic: the approaching lane is the right half when looking outward along the arm.
               const outX = arm.dx;
               const outZ = arm.dz;
@@ -2511,94 +2519,6 @@ gl_Position = projectionMatrix * mvPosition;`,
         const laid = this.layUtility(city, index, poles, cables);
         poles = laid.poles;
         cables = laid.cables;
-        if (overlays.power) {
-          this.power.addCell(city, index, 0.94, 0.11, (city.utility[index] & POWER_BIT) !== 0 ? 0xffd45a : 0x6a6358);
-          powerCount += 1;
-        }
-        if (overlays.water) {
-          this.water.addCell(city, index, 0.90, 0.09, (city.utility[index] & WATER_BIT) !== 0 ? 0x4ea6e6 : 0x6a7c86);
-          waterCount += 1;
-        }
-      }
-
-      if (overlays.power && (city.levels[index] > 0 || isPlant(city.services[index]) || isCivicSupply(city.services[index]) || ((city.utility[index] & POWER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
-        const live = (city.utility[index] & POWER_BIT) !== 0;
-        this.power.addCell(city, index, 0.86, 0.10, live ? 0xffe08a : 0x8a3d36);
-        powerCount += 1;
-      }
-      if (overlays.water && (city.levels[index] > 0 || city.services[index] === ServiceKind.Water || isCivicSupply(city.services[index]) || ((city.utility[index] & WATER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
-        const live = (city.utility[index] & WATER_BIT) !== 0;
-        this.water.addCell(city, index, 0.80, 0.08, live ? 0x6cbcf0 : 0x4a5a66);
-        waterCount += 1;
-      }
-
-      if (overlays.zones && city.zones[index] !== Zone.None && !isRoad(city, index)) {
-        const color =
-          city.zones[index] === Zone.Residential ? 0x3f9d55
-          : city.zones[index] === Zone.Commercial ? 0x2f86c6
-          :           city.zones[index] === Zone.Farm
-            ? ((city.skills[index] & 0b1000) !== 0 ? 0x7a9a55 : 0xc4b44a)
-          : city.zones[index] === Zone.Mine
-            ? 0x7a6a5a
-          : city.zones[index] === Zone.Lumber
-            ? 0x6f8a4c
-          : 0xd0892b;
-        this.zones.addCell(city, index, 0.92, 0.06, color);
-        zoneCount += 1;
-      }
-
-      if (overlays.mood && !isWater(city, index)) {
-        let moodColor: number | null = null;
-        if (city.zones[index] === Zone.Residential && city.levels[index] > 0) {
-          const hasP = (city.utility[index] & POWER_BIT) !== 0;
-          const hasW = (city.utility[index] & WATER_BIT) !== 0;
-          let score = 0.45 + (hasP ? 0.16 : -0.22) + (hasW ? 0.16 : -0.22);
-          if (serviceNearby(city, index, ServiceKind.Park)) score += 0.12;
-          if (serviceNearby(city, index, ServiceKind.Clinic)) score += 0.1;
-          if (serviceNearby(city, index, ServiceKind.School)) score += 0.07;
-          score += moodBonus(city, index);
-          moodColor = score >= 0.74 ? 0x45bc68 : score >= 0.48 ? 0xebb944 : 0xdc4f3d;
-        } else if (city.services[index] === ServiceKind.Park || city.services[index] === ServiceKind.Wheel || city.services[index] === ServiceKind.CityHall || city.services[index] === ServiceKind.Tower || isBigTierpark(city, index)) {
-          moodColor = 0x389c78;
-        }
-        if (moodColor !== null) {
-          this.dataOverlay.addCell(city, index, 0.88, 0.09, moodColor);
-        }
-      } else if (overlays.services && !isWater(city, index)) {
-        let svcColor: number | null = null;
-        const sk = city.services[index];
-        const sinfo = sk !== ServiceKind.None ? serviceInfo(sk) : null;
-        if (sinfo && sinfo.radius > 0) {
-          svcColor = 0xf2c249;
-        } else if (!isRoad(city, index)) {
-          let hits = 0;
-          for (const sp of serviceSpots) {
-            if (Math.max(Math.abs(sp.x - x), Math.abs(sp.y - y)) <= sp.radius) hits += 1;
-          }
-          if (hits >= 3) svcColor = 0x2ea866;
-          else if (hits === 2) svcColor = 0x52c484;
-          else if (hits === 1) svcColor = 0x4db5c8;
-          else if (city.levels[index] > 0) svcColor = 0xc95a4c;
-        }
-        if (svcColor !== null) {
-          this.dataOverlay.addCell(city, index, 0.88, 0.09, svcColor);
-        }
-      } else if (overlays.logistics && !isWater(city, index)) {
-        let logiColor: number | null = null;
-        const sk = city.services[index];
-        const zn = city.zones[index];
-        if (sk === ServiceKind.Logistics) {
-          logiColor = 0xf2be46;
-        } else if (isSupplyBoosted(city, index)) {
-          logiColor = 0x38c46e;
-        } else if (zn === Zone.Farm || zn === Zone.Mine || zn === Zone.Lumber || sk === ServiceKind.Harbor || sk === ServiceKind.Airport) {
-          logiColor = 0x48a8db;
-        } else if ((zn === Zone.Commercial || zn === Zone.Industrial) && city.levels[index] > 0) {
-          logiColor = 0x62737c;
-        }
-        if (logiColor !== null) {
-          this.dataOverlay.addCell(city, index, 0.88, 0.09, logiColor);
-        }
       }
 
       if (city.levels[index] > 0) {
@@ -2678,18 +2598,22 @@ gl_Position = projectionMatrix * mvPosition;`,
         else this.placeModel(key, hx, hz, airportLit ? (nightWarm ? 0xfff1d2 : 0xffffff) : 0xc8c2bd, index, isWater(city, index) ? BOAT_SEA_Y : this.heightOf(index), facing);
       } else if (!isRoad(city, index) && !isLine(city, index) && !isPipe(city, index) && city.zones[index] === Zone.None && city.services[index] === ServiceKind.None && !isWater(city, index) && !isBeach(city, index)) {
         if (this.clearing.has(index)) {
+          this.takePlantsAway(index);
           this.endStaticCell(index);
           continue;
         }
         const crowded = (tufts >= greenCaps.tufts ? 1 : 0) | (wildBushCount >= greenCaps.bushes ? 2 : 0) | (wildFlowerCount >= greenCaps.flowers ? 4 : 0) | (wildFernCount >= greenCaps.ferns ? 8 : 0);
+        // Only this neighbourhood is painted: what is still right simply stays standing
+        if (this.staticPartial && this.greenery.remembered(index)) continue;
         const kept = this.greenery.recall(index, crowded);
         if (kept) {
+          this.greenery.stands(index, kept);
           // Nothing was built near this meadow since: put the same trees, rocks and flowers back
           for (const item of kept) {
-            if (item.mesh === this.tufts) { if (tufts < greenCaps.tufts) item.copyTo(tufts++); }
-            else if (item.mesh === this.wildBushes) { if (wildBushCount < greenCaps.bushes) item.copyTo(wildBushCount++); }
-            else if (item.mesh === this.wildFlowers) { if (wildFlowerCount < greenCaps.flowers) item.copyTo(wildFlowerCount++); }
-            else if (item.mesh === this.wildFerns) { if (wildFernCount < greenCaps.ferns) item.copyTo(wildFernCount++); }
+            if (item.mesh === this.tufts) { if (tufts < greenCaps.tufts) item.copyTo(tufts++); else item.lastSlot = -1; }
+            else if (item.mesh === this.wildBushes) { if (wildBushCount < greenCaps.bushes) item.copyTo(wildBushCount++); else item.lastSlot = -1; }
+            else if (item.mesh === this.wildFlowers) { if (wildFlowerCount < greenCaps.flowers) item.copyTo(wildFlowerCount++); else item.lastSlot = -1; }
+            else if (item.mesh === this.wildFerns) { if (wildFernCount < greenCaps.ferns) item.copyTo(wildFernCount++); else item.lastSlot = -1; }
             else {
               const slots = this.treeSlots.has(item.key) ? this.treeSlots : this.rockSlots;
               const slot = slots.get(item.key) ?? 0;
@@ -3064,6 +2988,14 @@ gl_Position = projectionMatrix * mvPosition;`,
 
     if (this.staticPartial) {
       this.flushStaticTouched();
+      if (paintCount > 0) {
+        this.soon("outlines", () => this.rebuildBuildingOutlines());
+        this.soon("lights", () => this.paintLocalLights());
+        this.lumber.sync(city);
+        this.buildingAnim.sync(city);
+        this.coast.sync(city);
+      }
+      this.placeAllBadges(city, overlays);
       this.backyardLife.setSpots(this.backyardSpots);
       this.farmWorkers.setSpots(this.farmSpots);
       this.paintPlanes();
@@ -3120,10 +3052,6 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.finish(this.buildings, homes);
     this.finish(this.roofs, roofs);
     this.finish(this.services, plants);
-    this.zones.commit();
-    this.power.commit();
-    this.water.commit();
-    this.dataOverlay.commit();
     this.finish(this.cables, cables);
     this.finish(this.poles, poles);
     this.finish(this.pipeMesh, pipes);
@@ -3151,13 +3079,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     for (const [key, instances] of this.models) this.finish(instances, this.modelSlot.get(key) ?? 0);
     // Each has a mesh of its own, so what is out of sight is not drawn
     for (const key of this.lookedKeys) this.models.get(key)!.computeBoundingSphere();
-    const badges = this.decorations ? helpBadges(city) : { homes: [], workplaces: [] };
-    this.placeBadges(this.idleBadges, this.idleMaterial, overlays.power || overlays.water ? [] : badges.homes, city, 4.8);
-    this.placeBadges(this.jobBadges, this.jobMaterial, overlays.power || overlays.water ? [] : badges.workplaces, city, 4.6);
-    const mixedOut = this.decorations && !overlays.power && !overlays.water;
-    this.placeBadges(this.utilityBadges, this.utilityMaterial, mixedOut ? utilityOutageBadges(city) : [], city, 5.4);
-    this.placeBadges(this.powerOutBadges, this.powerOutMaterial, overlays.power ? powerOutageBadges(city) : [], city, 8.2);
-    this.placeBadges(this.waterOutBadges, this.waterOutMaterial, overlays.water ? waterOutageBadges(city) : [], city, 8.2);
+    this.placeAllBadges(city, overlays);
     this.paintPlanes();
     this.paintBoats();
     this.paintCranes();
@@ -3561,7 +3483,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const tick = this.shown?.tick ?? 0;
     setCalendar(this.shown?.progress?.season, snowyBiome(this.shown?.gen?.biome));
     const climate = viewClimate(tick);
-    this.applyClimate(climate, target);
+    this.applyClimate(climate, target, dt);
     this.updateSeason(dt, tick, climate, target);
     const flashed = this.storm.flash;
     this.storm.update(dt, this.skyExtra === "storm", tick, target, this.camPos);
@@ -3662,6 +3584,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     if (bgStep) this.buildingAnim.paint(this.flightTime, 1 - dayAmt, this.quality.level);
     this.buildFx.update(dt);
+    if (this.viewCamera) this.goods.update(dt, this.viewCamera);
+    this.hires.update(dt);
     // 0.181: keep drifting clouds through golden hour/dusk; hide only in deep night.
     this.atmosphere.clouds.visible = this.quality.clouds && nightAmt < 0.8;
     // Smooth continuous cloud drift across the diorama sky (wraps seamlessly around the island).
@@ -3932,6 +3856,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.quality.shadows) this.refreshShadows(started);
     this.faceSmileys(camera);
     const low = this.quality.level === "low";
+    // A person of twenty pixels needs no fingers, a wheel of five no spokes
+    const perMetre = ((camera as THREE.PerspectiveCamera).projectionMatrix.elements[5]! * this.renderer.domElement.height) / 2 / Math.max(1, camera.position.distanceTo(this.focus));
+    this.farPeople.step(this.peopleByKey.values(), perMetre < 13);
+    this.farWheels.step(this.wheelMeshes(), perMetre < 13);
     this.natureLod?.update(camera, this.renderer.domElement.height, { fullPx: low ? 34 : 26, minPx: low ? 1.3 : 0.7, cells: low ? 4 : 5 }, this.quality.shadows ? 24 : 2);
     if (this.guestLod) {
       this.guests.length = 0;
@@ -3956,7 +3884,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.fog.near = THREE.MathUtils.lerp(this.fog.near, Math.min(this.fog.near, 6), a);
       this.fog.far = THREE.MathUtils.lerp(this.fog.far, Math.min(this.fog.far, Math.max(170, near * 1.7)), a);
     }
-    if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: foggy ? [near < 40 ? 3 : near * 0.6, Math.max(85, near * 2.5)] : [1.8, 7], hazeWorld: foggy, skyHaze: foggy ? 0.88 : this.skyExtra === "storm" ? 0.45 : 0, hazeAmount: (foggy ? 1.15 : 0.42) * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
+    if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: foggy ? [near < 40 ? 3 : near * 0.6, Math.max(85, near * 2.5)] : [1.8, 7], hazeWorld: foggy, skyHaze: foggy ? 0.88 : this.skyExtra === "storm" ? 0.45 * (this.stormState ? Math.min(1, this.stormState.intensity * 1.6) : 1) : 0, hazeAmount: (foggy ? 1.15 : 0.42) * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
       // stylised frame done
     } else if (this.composer && this.renderPass) {
       this.renderPass.camera = camera;
@@ -5402,7 +5330,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     const A = this.point(prevCell);
     const B = this.point(currCell);
     const C = this.point(nextCell);
-    const curb = CELL_SIZE * 0.41;
+    // On a Trampelpfad people walk on the trodden strip itself
+    const curb = this.shown && isDirt(this.shown, currCell) ? 0.55 : CELL_SIZE * 0.41;
     const d1x = B.x - A.x;
     const d1z = B.z - A.z;
     const l1 = Math.hypot(d1x, d1z) || 1;
@@ -5558,7 +5487,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const dx = to.x - from.x;
     const dz = to.z - from.z;
     const len = Math.hypot(dx, dz) || 1;
-    const curb = CELL_SIZE * 0.41;
+    const curb = this.shown && isDirt(this.shown, ped.to) ? 0.55 : CELL_SIZE * 0.41;
     const ox = (-dz / len) * curb * ped.side;
     const oz = (dx / len) * curb * ped.side;
     ped.x = from.x + dx * ped.t + ox;
@@ -6087,9 +6016,59 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.personHeadSlot.set(fallbackPose, slot + 1);
   }
 
-  private applyClimate(climate: Climate, target: THREE.Vector3): void {
+  private lookFade: LookFade | null = null;
+  private lookHour = -99;
+  private lookPlace = "";
+  /** How much rain or snow is in the air, 0..1: it starts and stops gently. */
+  private wet = 0;
+
+  private makeLookFade(): LookFade {
+    const fade = new LookFade();
+    const sky = this.atmosphere.skyMaterial.uniforms;
+    fade.color(sky.uZenith.value as THREE.Color, 0.4);
+    fade.color(sky.uHorizon.value as THREE.Color, 0.35);
+    for (const key of ["uVeil", "uDay", "uHaze", "uGlow", "uGolden", "uTwilight"]) fade.number(sky[key] as { value: number }, "value");
+    const sea = this.seaMaterial.uniforms;
+    fade.number(sea.uShade as { value: number }, "value");
+    for (const key of ["uDeep", "uMid", "uShallow", "uLagoon", "uHorizon"]) fade.color(sea[key]!.value as THREE.Color);
+    fade.color(this.hemi.color);
+    fade.color(this.hemi.groundColor);
+    fade.number(this.hemi, "intensity", 1.65);
+    for (const light of [this.sun, this.fill]) {
+      fade.color(light.color);
+      fade.number(light, "intensity");
+    }
+    fade.color(this.fog.color);
+    const cloud = this.atmosphere.clouds.material as THREE.MeshBasicMaterial;
+    fade.color(cloud.color);
+    fade.number(cloud, "opacity");
+    fade.number(cloud.userData.uSoft as { value: number }, "value");
+    fade.add(() => this.dayExposure, (v) => { this.dayExposure = this.renderer.toneMappingExposure = v; });
+    return fade;
+  }
+
+  private applyClimate(climate: Climate, target: THREE.Vector3, dt: number): void {
+    const before = this.climateStamp;
+    this.paintClimate(climate, target);
+    this.lookFade ??= this.makeLookFade();
+    if (this.climateStamp !== before) {
+      // Weather fades; another city or a jump in time shows at once
+      const place = `${this.shown?.gen?.seed ?? 0}:${this.shown?.gen?.biome ?? ""}`;
+      const hours = Math.abs(climate.hour - this.lookHour);
+      this.lookFade.aim(place !== this.lookPlace || Math.min(hours, 24 - hours) > 0.3);
+      this.lookPlace = place;
+      this.lookHour = climate.hour;
+    }
+    this.lookFade.step(dt, this.stormState?.flash ?? 0);
+    this.wet += Math.max(-dt / 7, Math.min(dt / 9, (this.raining ? 1 : 0) - this.wet));
+    this.rain.visible = this.wet > 0.01;
+    if (!this.rain.visible) this.snowFlakes.visible = this.rainRipples.visible = false;
+  }
+
+  private raining = false;
+
+  private paintClimate(climate: Climate, target: THREE.Vector3): void {
     const stormInt = this.stormState?.intensity ?? 0;
-    const stormFlash = this.stormState?.flash ?? 0;
     const stormRain = this.stormState?.rain ?? 0;
     const lookClimate = stormInt > 0.12 ? withSky(climate, "storm") : this.weatherOverride ? withSky(climate, this.weatherOverride) : climate;
     this.skyExtra = lookClimate.extra;
@@ -6108,7 +6087,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.atmosphere.sky.position.copy(target);
     this.atmosphere.stars.position.copy(target);
     const biome = this.shown?.gen?.biome ?? "temperate";
-    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}:${Math.round(stormInt * 20)}:${Math.round(stormFlash * 15)}:${Math.round(stormRain * 10)}`;
+    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}:${Math.round(stormInt * 20)}:${stormRain > 0.05}`;
     if (stamp === this.climateStamp) return;
     this.climateStamp = stamp;
     const stamped = applyLook(
@@ -6128,7 +6107,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.quality,
       biome,
       stormInt,
-      stormFlash,
     );
     this.nightLit = stamped.nightLit;
     const nightAmt = nightAmount(lookClimate.hour);
@@ -6154,9 +6132,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
     this.dayExposure = this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
-    this.rain.visible = (lookClimate.weather === "rain" && !lookClimate.snowing) || stormRain > 0.05;
-    this.snowFlakes.visible = this.rain.visible;
-    this.rainRipples.visible = this.rain.visible;
+    this.raining = (lookClimate.weather === "rain" && !lookClimate.snowing) || stormRain > 0.05;
     if (this.bloom) {
       const gold = goldenAmount(lookClimate.hour);
       this.bloom.strength = this.nightLit ? 0.17 : gold > 0.4 ? 0.1 : 0.0;
@@ -6612,6 +6588,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   private readonly fallMid = new THREE.Vector3();
   readonly seasonDecor = new SeasonDecor();
   private readonly avenues: AvenueLayer;
+  private readonly dirtPaths = new DirtPathLayer();
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */
@@ -6661,7 +6638,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         d.z = (Math.random() - 0.5) * 92;
       }
       const gh = city ? sampleLiveTerrainHeight(city, target.x + d.x, target.z + d.z) : 0;
-      if (gh >= snowLine) {
+      if (gh >= snowLine || i >= this.wet * this.rainDrops.length) {
         this.dummy.position.set(0, -100, 0);
         this.dummy.scale.set(0, 0, 0);
       } else {
@@ -6691,7 +6668,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         s.z = (Math.random() - 0.5) * 96;
       }
       // 0.209: Snow falls ONLY over real high-elevation terrain above the snowline (never in lowlands).
-      if (gh >= snowLine - 0.35) {
+      if (gh >= snowLine - 0.35 && i < this.wet * this.snowDrops.length) {
         this.dummy.position.set(s.x, Math.max(gh + 0.3, s.y), s.z);
         this.dummy.rotation.set(swayT + s.phase, swayT * 0.7, 0);
         this.dummy.scale.setScalar(s.size);
@@ -6716,6 +6693,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let shown = 0;
     for (let i = 0; i < this.ripplePool.length; i += 1) {
       const r = this.ripplePool[i]!;
+      if (i >= this.wet * this.ripplePool.length) break;
       r.age += dt;
       if (r.age >= r.maxAge || r.y < -10) {
         r.age = 0;
@@ -7092,6 +7070,149 @@ gl_Position = projectionMatrix * mvPosition;`,
     const made = cellToWorld({ width: GRID_SIZE, height: GRID_SIZE }, x, y);
     CELL_POINTS[index] = made;
     return made;
+  }
+
+  /** The coloured squares of the map views. Apart from the buildings, so a view that is switched on (zones are by default) costs no repaint of the island. */
+  private paintOverlays(city: CityState, overlays: Overlays): void {
+    this.zones.reset();
+    this.power.reset();
+    this.water.reset();
+    this.dataOverlay.reset();
+    const serviceSpots: { x: number; y: number; radius: number }[] = [];
+    if (overlays.services) {
+      for (let si = 0; si < city.services.length; si += 1) {
+        const sk = city.services[si];
+        if (sk === ServiceKind.None) continue;
+        const sinfo = serviceInfo(sk);
+        if (!sinfo || sinfo.radius <= 0) continue;
+        const sc = cellCoords(city, si);
+        const effRadius = Math.max(2, Math.round(sinfo.radius * (cellBudget(city, si) / 100)));
+        serviceSpots.push({ x: sc.x, y: sc.y, radius: effRadius });
+      }
+    }
+    const data = overlays.mood || overlays.services || overlays.logistics;
+    const count = overlays.zones || overlays.power || overlays.water || data ? city.width * city.height : 0;
+    for (let index = 0; index < count; index += 1) {
+      if (!data && city.zones[index] === Zone.None && city.levels[index] === 0 && city.services[index] === ServiceKind.None && !isLine(city, index) && !isPipe(city, index)) continue;
+      const x = index % city.width;
+      const y = (index / city.width) | 0;
+      if (isLine(city, index) || isPipe(city, index)) {
+        if (overlays.power) {
+          this.power.addCell(city, index, 0.94, 0.11, (city.utility[index] & POWER_BIT) !== 0 ? 0xffd45a : 0x6a6358);
+        }
+        if (overlays.water) {
+          this.water.addCell(city, index, 0.90, 0.09, (city.utility[index] & WATER_BIT) !== 0 ? 0x4ea6e6 : 0x6a7c86);
+        }
+      }
+      if (overlays.power && (city.levels[index] > 0 || isPlant(city.services[index]) || isCivicSupply(city.services[index]) || ((city.utility[index] & POWER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
+        const live = (city.utility[index] & POWER_BIT) !== 0;
+        this.power.addCell(city, index, 0.86, 0.10, live ? 0xffe08a : 0x8a3d36);
+      }
+      if (overlays.water && (city.levels[index] > 0 || city.services[index] === ServiceKind.Water || isCivicSupply(city.services[index]) || ((city.utility[index] & WATER_BIT) !== 0 && city.zones[index] !== Zone.None && !isRoad(city, index)))) {
+        const live = (city.utility[index] & WATER_BIT) !== 0;
+        this.water.addCell(city, index, 0.80, 0.08, live ? 0x6cbcf0 : 0x4a5a66);
+      }
+
+      if (overlays.zones && city.zones[index] !== Zone.None && !isRoad(city, index)) {
+        const color =
+          city.zones[index] === Zone.Residential ? 0x3f9d55
+          : city.zones[index] === Zone.Commercial ? 0x2f86c6
+          :           city.zones[index] === Zone.Farm
+            ? ((city.skills[index] & 0b1000) !== 0 ? 0x7a9a55 : 0xc4b44a)
+          : city.zones[index] === Zone.Mine
+            ? 0x7a6a5a
+          : city.zones[index] === Zone.Lumber
+            ? 0x6f8a4c
+          : 0xd0892b;
+        this.zones.addCell(city, index, 0.92, 0.06, color);
+      }
+
+      if (overlays.mood && !isWater(city, index)) {
+        let moodColor: number | null = null;
+        if (city.zones[index] === Zone.Residential && city.levels[index] > 0) {
+          const hasP = (city.utility[index] & POWER_BIT) !== 0;
+          const hasW = (city.utility[index] & WATER_BIT) !== 0;
+          let score = 0.45 + (hasP ? 0.16 : -0.22) + (hasW ? 0.16 : -0.22);
+          if (serviceNearby(city, index, ServiceKind.Park)) score += 0.12;
+          if (serviceNearby(city, index, ServiceKind.Clinic)) score += 0.1;
+          if (serviceNearby(city, index, ServiceKind.School)) score += 0.07;
+          score += moodBonus(city, index);
+          moodColor = score >= 0.74 ? 0x45bc68 : score >= 0.48 ? 0xebb944 : 0xdc4f3d;
+        } else if (city.services[index] === ServiceKind.Park || city.services[index] === ServiceKind.Wheel || city.services[index] === ServiceKind.CityHall || city.services[index] === ServiceKind.Tower || isBigTierpark(city, index)) {
+          moodColor = 0x389c78;
+        }
+        if (moodColor !== null) {
+          this.dataOverlay.addCell(city, index, 0.88, 0.09, moodColor);
+        }
+      } else if (overlays.services && !isWater(city, index)) {
+        let svcColor: number | null = null;
+        const sk = city.services[index];
+        const sinfo = sk !== ServiceKind.None ? serviceInfo(sk) : null;
+        if (sinfo && sinfo.radius > 0) {
+          svcColor = 0xf2c249;
+        } else if (!isRoad(city, index)) {
+          let hits = 0;
+          for (const sp of serviceSpots) {
+            if (Math.max(Math.abs(sp.x - x), Math.abs(sp.y - y)) <= sp.radius) hits += 1;
+          }
+          if (hits >= 3) svcColor = 0x2ea866;
+          else if (hits === 2) svcColor = 0x52c484;
+          else if (hits === 1) svcColor = 0x4db5c8;
+          else if (city.levels[index] > 0) svcColor = 0xc95a4c;
+        }
+        if (svcColor !== null) {
+          this.dataOverlay.addCell(city, index, 0.88, 0.09, svcColor);
+        }
+      } else if (overlays.logistics && !isWater(city, index)) {
+        let logiColor: number | null = null;
+        const sk = city.services[index];
+        const zn = city.zones[index];
+        if (sk === ServiceKind.Logistics) {
+          logiColor = 0xf2be46;
+        } else if (isSupplyBoosted(city, index)) {
+          logiColor = 0x38c46e;
+        } else if (zn === Zone.Farm || zn === Zone.Mine || zn === Zone.Lumber || sk === ServiceKind.Harbor || sk === ServiceKind.Airport) {
+          logiColor = 0x48a8db;
+        } else if ((zn === Zone.Commercial || zn === Zone.Industrial) && city.levels[index] > 0) {
+          logiColor = 0x62737c;
+        }
+        if (logiColor !== null) {
+          this.dataOverlay.addCell(city, index, 0.88, 0.09, logiColor);
+        }
+      }
+    }
+    this.zones.commit();
+    this.power.commit();
+    this.water.commit();
+    this.dataOverlay.commit();
+  }
+
+  /** For tests: everything standing on the map, place by place. `fresh` paints the whole island anew first. */
+  census(city: CityState, overlays: Overlays, fresh: boolean): string[] {
+    if (fresh) {
+      this.staticPaintMode = "";
+      this.staticStamp = "";
+      this.sync(city, overlays);
+    }
+    const out: string[] = [];
+    const meshes = new Set(this.staticCellOps.flatMap((ops) => ops.map((op) => this.meshOfStaticOp(op))));
+    for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.tufts, this.wildBushes, this.wildFlowers, this.wildFerns]) meshes.add(mesh);
+    for (const mesh of meshes) {
+      if (!mesh?.visible) continue;
+      const m = mesh.instanceMatrix.array;
+      for (let i = 0; i < mesh.count; i += 1) if (m[i * 16 + 5] !== 0) out.push(`${mesh.id}:${m[i * 16 + 12]!.toFixed(2)}:${m[i * 16 + 13]!.toFixed(2)}:${m[i * 16 + 14]!.toFixed(2)}:${m[i * 16]!.toFixed(2)}`);
+    }
+    return out.sort();
+  }
+
+  private placeAllBadges(city: CityState, overlays: Overlays): void {
+    const badges = this.decorations ? helpBadges(city) : { homes: [], workplaces: [] };
+    this.placeBadges(this.idleBadges, this.idleMaterial, overlays.power || overlays.water ? [] : badges.homes, city, 4.8);
+    this.placeBadges(this.jobBadges, this.jobMaterial, overlays.power || overlays.water ? [] : badges.workplaces, city, 4.6);
+    const mixedOut = this.decorations && !overlays.power && !overlays.water;
+    this.placeBadges(this.utilityBadges, this.utilityMaterial, mixedOut ? utilityOutageBadges(city) : [], city, 5.4);
+    this.placeBadges(this.powerOutBadges, this.powerOutMaterial, overlays.power ? powerOutageBadges(city) : [], city, 8.2);
+    this.placeBadges(this.waterOutBadges, this.waterOutMaterial, overlays.water ? waterOutageBadges(city) : [], city, 8.2);
   }
 
   private placeBadges(pool: THREE.Sprite[], material: THREE.SpriteMaterial, cells: number[], city: CityState, scale = 4.8): void {
@@ -7903,7 +8024,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       const live = this.lastPutSlot;
       const modelOp = this.paintCell >= 0 && !this.replayingStatic ? this.staticCellOps[this.paintCell]!.at(-1) : undefined;
       if (modelOp && modelOp.t === "model") modelOp.slot = live;
-      if (OUTLINE_KEYS.has(key.split("|")[0]!)) this.outlinePlacements.push({ key, x, y, z, scale, rotY });
+      if (OUTLINE_KEYS.has(key.split("|")[0]!)) this.outlinePlacements.push({ key, x, y, z, scale, rotY, cell: this.paintCell });
       if (cell >= 0 && this.births.has(cell)) this.birthSlots.push({ mesh: instances, slot: live, x, y, z, rotY, color, cell, base });
       if (!this.staticPartial) this.modelSlot.set(key, slot + 1);
     } finally {
@@ -8325,7 +8446,7 @@ uniform float uRoadDeckSplit;`)
       glowCompile(shader, this.glow.uniforms, 0.42, 0.022);
     };
     material.customProgramCacheKey = () => "cityline-road-tile";
-    const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge"];
+    const kinds: RoadTileKind[] = ["straight", "bend", "intersection", "crossroad", "end", "bridge", ...PLAZA_KINDS];
     for (const kind of kinds) {
       const geo = externalRoadTile(kind);
       if (!geo) continue;
@@ -8341,11 +8462,13 @@ uniform float uRoadDeckSplit;`)
         // Own program: a shared program would share the uniform and could switch ramps off on the other tiles.
         mat.customProgramCacheKey = () => "cityline-road-tile-bridge";
       }
-      const instances = new THREE.InstancedMesh(geo, mat, CAP);
-      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
-      const ramp = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4);
+      // Squares are rare: no city needs thousands of the same piece
+      const room = kind.startsWith("platz") ? 4096 : CAP;
+      const instances = new THREE.InstancedMesh(geo, mat, room);
+      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(room * 3), 3);
+      const ramp = new THREE.InstancedBufferAttribute(new Float32Array(room * 4), 4);
       geo.setAttribute("aRoadCorner", ramp);
-      const diag = new THREE.InstancedBufferAttribute(new Float32Array(CAP), 1);
+      const diag = new THREE.InstancedBufferAttribute(new Float32Array(room), 1);
       geo.setAttribute("aRoadDiag", diag);
       instances.count = 0;
       instances.frustumCulled = false;
@@ -8544,7 +8667,7 @@ uniform float uRoadDeckSplit;`)
     const ramps = streetCells(city);
     this.clearing = new Set([...fests, ...ramps]);
     const con = city.progress?.construction;
-    const conSig = con ? `${con.totalCompleted}:${con.jobs.map((j) => `${j.houseCell}-${j.upgrade}`).join(",")}` : "";
+    const conSig = con ? `${con.totalCompleted}:${con.jobs.map((j) => `${j.houseCell}-${j.upgrade}-${j.status}-${constructionJobPhase(j)}`).join(",")}` : "";
     const rotMap = city.progress?.buildingRot;
     let rotSig = "";
     if (rotMap) {
@@ -8650,19 +8773,52 @@ uniform float uRoadDeckSplit;`)
     this.oldStaticOps = this.staticPartial ? this.staticCellOps[index] : undefined;
     this.oldOpUsed = this.oldStaticOps ? new Uint8Array(this.oldStaticOps.length) : new Uint8Array(0);
     if (this.staticPartial) {
-      const plants = this.greenery.remembered(index);
-      if (plants) {
-        for (const item of plants) {
-          if (item.lastSlot < 0) continue;
-          this.hideInstance(item.mesh, item.lastSlot);
-        }
+      if (this.greenery.remembered(index) && !this.clearing.has(index)) {
+        // An untouched meadow keeps its plants and its notes
+        this.oldStaticOps = undefined;
+        this.paintCell = -1;
+        this.farmMark = this.farmSpots.length;
+        return;
       }
+      this.takePlantsAway(index);
     }
     this.paintCell = index;
     this.staticCellOps[index] = [];
     this.farmMark = this.farmSpots.length;
     this.yardMark = this.backyardSpots.length;
     this.wheelMark = this.wheelCells.length;
+  }
+
+  private takePlantsAway(index: number): void {
+    const plants = this.greenery.standing(index);
+    if (!plants) return;
+    if (this.staticPartial) for (const item of plants) if (item.lastSlot >= 0) this.hideInstance(item.mesh, item.lastSlot);
+    this.greenery.stands(index, undefined);
+  }
+
+  /** Everything besides the map layers that gives a single cell another look: ramps, parties, turned or redesigned houses, building sites, reshaped ground. */
+  private cellNotes = new Map<number, string>();
+  private paintedDeltas: (Record<string, number> | undefined)[] = [];
+  private paintedDeltaRev = -1;
+  private cellsThatLookNew(city: CityState): number[] {
+    const notes = new Map<number, string>();
+    const add = (cell: number, text: string): void => void notes.set(cell, `${notes.get(cell) ?? ""}${text};`);
+    for (const cell of this.clearing) add(cell, "c");
+    const progress = city.progress;
+    for (const key in progress?.looks ?? {}) add(Number(key), JSON.stringify(progress!.looks![Number(key)]));
+    for (const key in progress?.buildingRot ?? {}) add(Number(key), `r${progress!.buildingRot![Number(key)]}`);
+    for (const key in progress?.construction?.upgrades ?? {}) add(Number(key), `u${progress!.construction!.upgrades[Number(key)]!.join()}`);
+    for (const job of progress?.construction?.jobs ?? []) add(job.houseCell, `j${job.upgrade}${job.status}${constructionJobPhase(job)}`);
+    const cells = changedEntries(this.cellNotes, notes);
+    this.cellNotes = notes;
+    if (this.paintedDeltaRev !== this.builtTerrainRev) {
+      this.paintedDeltaRev = this.builtTerrainRev;
+      const d = city.terrainDeltas;
+      const now = [d?.h, d?.m, d?.s].map((map) => (map ? { ...map } : undefined)) as (Record<string, number> | undefined)[];
+      for (const cell of reshapedCells(city, this.paintedDeltas, now)) cells.push(cell);
+      this.paintedDeltas = now;
+    }
+    return cells;
   }
 
   private endStaticCell(index: number): void {
@@ -8727,9 +8883,18 @@ uniform float uRoadDeckSplit;`)
 
   private flushStaticTouched(): void {
     for (const mesh of this.staticTouched) {
+      mesh.visible = mesh.count > 0;
       uploadUsed(mesh.instanceMatrix, mesh.count);
       if (mesh.instanceColor) uploadUsed(mesh.instanceColor, mesh.count);
     }
+    for (const [kind, tile] of this.roadTiles) {
+      if (!this.staticTouched.has(tile)) continue;
+      const ramp = this.roadTileRamps.get(kind);
+      if (ramp) ramp.needsUpdate = true;
+      const diag = this.roadTileDiags.get(kind);
+      if (diag) diag.needsUpdate = true;
+    }
+    for (const key of this.lookedKeys) if (this.staticTouched.has(this.models.get(key)!)) this.models.get(key)!.computeBoundingSphere();
     this.staticTouched.clear();
   }
 
@@ -8799,6 +8964,10 @@ uniform float uRoadDeckSplit;`)
   }
 
   /** Upload only the live and changed instances; empty-to-empty meshes upload nothing. */
+  private *wheelMeshes(): Iterable<THREE.Mesh> {
+    for (const { wheels } of this.fleetMeshes.values()) if (wheels) yield wheels;
+  }
+
   private finish(mesh: THREE.InstancedMesh, count: number): void {
     mesh.visible = count > 0;
     finishInstances(mesh, count);

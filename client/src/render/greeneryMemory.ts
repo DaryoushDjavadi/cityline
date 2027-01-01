@@ -29,6 +29,10 @@ export class GreeneryMemory {
   private cell = -1;
   private readonly notes: { mesh: THREE.InstancedMesh; slot: number }[] = [];
   private readonly cells: (GreenItem[] | null)[] = [];
+  /** What stands on each cell right now, also after its memory was dropped: needed to take it away again. */
+  private readonly shown: (readonly GreenItem[] | undefined)[] = [];
+  /** The whole memory was dropped in the last `refresh`. */
+  wiped = true;
   private crowds = new Uint8Array(0);
   private crowd = 0;
   private around = "";
@@ -44,10 +48,11 @@ export class GreeneryMemory {
   }
 
   /** Forget everything when `around` (island, snow, pistes, graphics) changed, otherwise the surroundings of changed cells. */
-  refresh(city: CityState, around: string): void {
+  refresh(city: CityState, around: string, also: Iterable<number> = []): void {
     const now = [city.roads, city.zones, city.levels, city.services, city.lines, city.pipes, city.sculpt] as Uint8Array[];
     const count = city.width * city.height;
-    if (around !== this.around || this.layers.length === 0) {
+    this.wiped = around !== this.around || this.layers.length === 0;
+    if (this.wiped) {
       this.around = around;
       this.version += 1;
       this.cells.length = 0;
@@ -58,16 +63,20 @@ export class GreeneryMemory {
       return;
     }
     let changed = false;
+    const forget = (i: number): void => {
+      changed = true;
+      const x = i % city.width;
+      const y = (i - x) / city.width;
+      for (let ny = Math.max(0, y - REACH); ny <= Math.min(city.height - 1, y + REACH); ny += 1)
+        for (let nx = Math.max(0, x - REACH); nx <= Math.min(city.width - 1, x + REACH); nx += 1) this.cells[ny * city.width + nx] = null;
+    };
+    for (const cell of also) forget(cell);
     now.forEach((layer, l) => {
       const before = this.layers[l]!;
       for (let i = 0; i < count; i += 1) {
         if (before[i] === layer[i]) continue;
         before[i] = layer[i]!;
-        changed = true;
-        const x = i % city.width;
-        const y = (i - x) / city.width;
-        for (let ny = Math.max(0, y - REACH); ny <= Math.min(city.height - 1, y + REACH); ny += 1)
-          for (let nx = Math.max(0, x - REACH); nx <= Math.min(city.width - 1, x + REACH); nx += 1) this.cells[ny * city.width + nx] = null;
+        forget(i);
       }
     });
     if (changed) this.version += 1;
@@ -81,6 +90,14 @@ export class GreeneryMemory {
   /** Replay a remembered meadow without the crowding check (static chunk skip). */
   remembered(cell: number): readonly GreenItem[] | null {
     return this.cells[cell] ?? null;
+  }
+
+  standing(cell: number): readonly GreenItem[] | undefined {
+    return this.shown[cell];
+  }
+
+  stands(cell: number, items: readonly GreenItem[] | undefined): void {
+    this.shown[cell] = items;
   }
 
   start(cell: number, crowded: number): void {
@@ -100,7 +117,7 @@ export class GreeneryMemory {
     this.recording = false;
     if (crowded !== this.crowd) return;
     this.crowds[this.cell] = crowded;
-    this.cells[this.cell] = this.notes.map(({ mesh, slot }) => new GreenItem(
+    this.shown[this.cell] = this.cells[this.cell] = this.notes.map(({ mesh, slot }) => new GreenItem(
       mesh,
       this.keys.get(mesh) ?? "",
       (mesh.instanceMatrix.array as Float32Array).slice(slot * 16, slot * 16 + 16),
