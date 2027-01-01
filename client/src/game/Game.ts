@@ -6670,6 +6670,7 @@ export class Game {
       x: clientX,
       y: clientY,
       label: this.cursorLabel(),
+      turns: this.turnsInHand,
       hint,
       kind: this.erasing ? "erase" : this.tool === "line" ? "line" : this.tool === "pipe" ? "pipe" : "build",
     });
@@ -6818,9 +6819,11 @@ export class Game {
         this.rotateCityPreview();
         return;
       }
-      if (event.code === "KeyR" && this.buildsAtOnce && isCityToolRotatable(this.tool)) {
+      // Before the first click: the object at the mouse pointer turns, and the click keeps it
+      if (event.code === "KeyR" && this.turnsInHand) {
         event.preventDefault();
         this.buildTurn = (this.buildTurn + 1) & 3;
+        this.funparkTurn = (this.funparkTurn + 15) % 360;
         playSfx("click");
         this.refreshPreview();
         return;
@@ -8756,6 +8759,11 @@ export class Game {
   private get buildsAtOnce(): boolean {
     const service = SERVICES[this.tool];
     return !buildAsks() && this.ownTool < 0 && isCityConfirmTool(this.tool) && this.tool !== "ski_lift" && !(service && isFunparkService(service));
+  }
+
+  /** The chosen object can be turned with R before it is set down. Lifts and piers get their direction from their two ends. */
+  private get turnsInHand(): boolean {
+    return isCityToolRotatable(this.tool) && this.tool !== "ski_lift" && this.tool !== "pier";
   }
 
   private freeRot(idx: number): number {

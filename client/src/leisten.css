@@ -2096,3 +2096,14 @@ body:has(.hunt-hud:not([hidden])) :is(#rail, #dock, .build-tabs, .build-grids, #
 body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-events: none; }
 
 @media (min-width: 1101px) and (min-height: 521px) { body #demand { top: 112px; max-height: calc(100dvh - 112px - var(--safe-bottom, 84px)); } }
+
+/* Drehen am PC: Die Taste steht dabei. Am Handy bleibt nur das Zeichen. */
+:is(#build-cursor-turn, .bcb-key) kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border-radius: 6px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 14px/1.2 var(--cl-text); text-align: center; }
+#build-cursor #build-cursor-turn { margin-top: 3px; }
+#build-cursor #build-cursor-turn[hidden] { display: none; }
+.build-confirm-bar .bcb-key { display: inline-flex; align-items: center; gap: 7px; }
+.build-confirm-bar .bcb-rotate { width: auto; padding-inline: 14px; gap: 8px; }
+@media (pointer: coarse) {
+  #build-cursor #build-cursor-turn, .build-confirm-bar .bcb-key { display: none; }
+  .build-confirm-bar .bcb-rotate { padding-inline: 0; }
+}
