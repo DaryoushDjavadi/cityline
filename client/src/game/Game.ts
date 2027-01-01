@@ -322,6 +322,7 @@ import {
   REEF_COST,
   pieceSpots,
   overPiece,
+  isPierStreet,
   skateDiff,
   NO_EXT,
   skateArea,
@@ -7342,6 +7343,12 @@ export class Game {
       this.anchor = null;
       return;
     }
+    if (event.button === 0 && !dragged && !this.walk.active && this.tool === "bulldoze" && this.wreckTap(event)) {
+      this.cancelStroke(false);
+      this.building = false;
+      this.anchor = null;
+      return;
+    }
     if (event.button === 0 && !dragged && !this.walk.active && this.tryPickBalloon(event)) {
       this.cancelStroke(false);
       this.building = false;
@@ -8333,6 +8340,39 @@ export class Game {
       },
       close: () => undefined,
     });
+  }
+
+  /** Demolish tool on a free ramp, rail or custom rail: they stand on no cell, so the cells know nothing of them. */
+  private wreckTap(event: PointerEvent): boolean {
+    const rect = this.canvas.getBoundingClientRect();
+    const mouse = event.pointerType === "mouse";
+    const gone = (ok: boolean, text: string): true => {
+      if (ok) {
+        playSfx("demolish");
+        this.flash(text);
+      }
+      return true;
+    };
+    const rail = this.view.boatRoutes.customRails.pick(this.camera.camera, event.clientX, event.clientY, rect, mouse ? 12 : 22);
+    if (rail) return gone(this.applyLocal({ type: "customRail", id: rail.id, rail: null }).ok, "Rail abgerissen.");
+    const street = (this.city.progress?.street ?? []).filter((p) => !isPierStreet(p.k));
+    if (street.length === 0) return false;
+    const spot = this.pickWorldPoint(event.clientX, event.clientY);
+    const far = (p: SkatePiece): number => (spot ? Math.hypot(p.x - spot.x, p.z - spot.z) : 0);
+    let hit = spot ? street.filter((p) => overPiece(p, spot.x, spot.z)).sort((a, b) => far(a) - far(b))[0] : undefined;
+    if (!hit) {
+      // Tapped on the upper part of a high ramp: the ground behind it is somewhere else
+      const at = new THREE.Vector3();
+      let best = mouse ? 14 : 24;
+      for (const p of street) {
+        at.set(p.x, streetY(this.city, p.x, p.z), p.z).project(this.camera.camera);
+        if (at.z > 1) continue;
+        const d = Math.hypot(rect.left + (at.x * 0.5 + 0.5) * rect.width - event.clientX, rect.top + (0.5 - at.y * 0.5) * rect.height - event.clientY);
+        if (d < best) [best, hit] = [d, p];
+      }
+    }
+    if (!hit) return false;
+    return gone(this.applyLocal({ type: "street", gone: [hit], fresh: [] }).ok, `${SKATE_SHAPES[hit.k].name} abgerissen.`);
   }
 
   /** The start buoy or an obstacle was tapped. */
