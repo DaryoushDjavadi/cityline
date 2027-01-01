@@ -1146,6 +1146,7 @@ export class Game {
       this.followTruckId = null;
       this.view.setSelectedTruck(null);
       this.hud.hideInspect();
+      this.view.setSnowCannonRadius(null, null);
     },
   });
 
@@ -2479,6 +2480,11 @@ export class Game {
     });
     // Reloading the page must keep storm damage and the repairs already paid for.
     window.addEventListener("pagehide", () => this.saveStormDamageOnExit());
+    const hideInspect = this.hud.hideInspect.bind(this.hud);
+    this.hud.hideInspect = () => {
+      hideInspect();
+      this.view.setSnowCannonRadius(null, null);
+    };
     this.publish();
     this.bootLookPreview();
     requestAnimationFrame((time) => this.frame(time));
@@ -4755,7 +4761,9 @@ export class Game {
       size: "Piste",
       name: "Sessellift mit Piste",
       confirmLabel: `Bauen · ${cost.toLocaleString("de-DE")} €`,
-      line: "Piste formen, dann bauen. Rechtsklick oder Esc bricht ab.",
+      line: window.matchMedia("(pointer: coarse)").matches
+        ? "Piste formen, dann bauen. ✕ bricht ab."
+        : "Piste formen, dann bauen. Rechtsklick oder Esc bricht ab.",
       tone: this.city.funds >= cost ? "good" : "bad",
       canRotate: false,
     });
@@ -6743,6 +6751,12 @@ export class Game {
     window.addEventListener("keyup", (event) => this.onKey(event, false));
   }
 
+  /** City palette / Auftragstafel / Leitung must not steal I J K L while a ride is on. */
+  private cityShortcutBlocked(): boolean {
+    return this.waterRide.active || this.surfRide.active || this.wakeboardRide.active || this.snowboardRide.active
+      || this.skateRide.active || this.landOn || this.trainRide.active || this.pitbikeRide.active || this.excavatorRide.active;
+  }
+
   private onKey(event: KeyboardEvent, down: boolean): void {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
@@ -6753,7 +6767,7 @@ export class Game {
       if (!event.repeat) this.performUndo();
       return;
     }
-    if (down && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (down && !event.ctrlKey && !event.metaKey && !event.altKey && !this.cityShortcutBlocked()) {
       // Categories 1–6 (slim menu); R T Z U I O picks from the open palette. Also while Zu Fuß.
       const digit = /^Digit([0-9])$/.exec(event.code)?.[1];
       if (digit === "0") {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
-  applyCommand, cleanRunPoints, liftRuns, cellsWith, cityToSave, computeSkiRunRoute, createShowTown, isOnRun, layRuns, pisteNear, pistePoint, runFacts, runPath, sampleGroundHeight,
-  sampleLiveTerrainHeight, parseCommand, saveToCity, ServiceKind, skiRuns, RUN_STEP,
+  applyCommand, cleanRunPoints, cloneRunSnow, liftRuns, cellsWith, cityToSave, computeSkiRunRoute, createShowTown, isOnRun, layRuns, pisteNear, pistePoint, runFacts, runPath, sampleGroundHeight,
+  sampleLiveTerrainHeight, parseCommand, saveToCity, ServiceKind, skiRuns, RUN_STEP, TERRAIN_DELTA_STEP,
 } from "../shared/src/index.ts";
 
 const town = createShowTown("schau-gipfelbach");
@@ -80,6 +80,19 @@ assert.equal(applyCommand(town, { type: "piste", index: cell, points: [0, 0, 0, 
 assert.equal(applyCommand(town, { type: "piste", index: 5, points: before }).ok, false);
 assert.ok(runPath([0, 0, 0, 0, 5, 0]).length > 0);
 
+assert.equal(cleanRunPoints([0, 0, -20, 20, 20, -12])![2], -20);
+assert.equal(cleanRunPoints([0, 0, -35, 20, 20, 0])![2], -20);
+const deepSteps = Math.round(-20 / TERRAIN_DELTA_STEP);
+const copied = cloneRunSnow({ "12": deepSteps, "13": -60 })!;
+assert.equal(copied["12"], deepSteps, "cloneRunSnow keeps -20 m snow");
+assert.equal(copied["13"], -60);
+const carved = [...before];
+carved[i + 2] = -20;
+assert.ok(applyCommand(town, { type: "piste", index: cell, points: carved }).ok);
+const savedDeep = saveToCity(JSON.parse(JSON.stringify(cityToSave(town, "Tief", "tief"))))!;
+const minS = Math.min(...Object.values(savedDeep.terrainDeltas!.s!));
+assert.ok(minS <= Math.round(-10 / TERRAIN_DELTA_STEP), `deep piste survives save (${minS})`);
+
 // An old save without a run gets one
 delete town.progress!.skiLifts![cell]!.run;
 delete town.terrainDeltas!.s;
@@ -89,7 +102,4 @@ assert.ok(run(cell).length >= 6 && Object.keys(town.terrainDeltas!.s!).length > 
 // Without its lift the snow goes as well
 for (const lift of lifts) applyCommand(town, { type: "bulldoze", cells: [lift] });
 assert.equal(town.terrainDeltas?.s, undefined, "no lift, no snow");
-// Deep piste carving (-20 m allowed, clamped cleanly)
-assert.equal(cleanRunPoints([0, 0, -20, 20, 20, -12])![2], -20);
-assert.equal(cleanRunPoints([0, 0, -35, 20, 20, 0])![2], -20);
 console.log("piste-tests ok");
