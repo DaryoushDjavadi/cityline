@@ -193,7 +193,7 @@ export interface CityProgress {
   /** Player hunting: unlocked gear, records/trophies and wildlife stock (hunting.ts). Missing on old saves. */
   hunting?: HuntingSaveState;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
-  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number; nodes?: number[]; runNames?: (string | null)[] }>;
+  skiLifts?: Record<number, { summitCell: number; model?: number; light?: number; run?: number[]; more?: number[][]; name?: string; color?: number; nodes?: number[]; runNames?: (string | null)[]; /** Docked at the intermediate station of another lift (liftBranch.ts). */ branch?: boolean }>;
   /** Tourismuszentrum: trainees, reserve and job postings. Missing on old saves. */
   tourism?: {
     trainees: { home: number; slot: number; role?: "janitor" | "artist" | "mascot" | "ranger"; readyAt?: number }[];
@@ -267,7 +267,7 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
     const rawMore = (v as { more?: unknown }).more;
     const more = Array.isArray(rawMore) ? rawMore.filter(isRun).slice(0, MORE_RUNS).map((it) => [...it]) : [];
     const nodes = cleanLiftNodes((v as { nodes?: unknown }).nodes);
-    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(more.length > 0 ? { more } : {}), ...(nodes && nodes.length > 0 ? { nodes } : {}), ...(Array.isArray((v as { runNames?: unknown }).runNames) && ((v as { runNames: unknown[] }).runNames).some((n) => typeof n === "string" && n.trim().length > 0) ? { runNames: ((v as { runNames: unknown[] }).runNames).slice(0, MORE_RUNS + 1).map((n) => (typeof n === "string" && n.trim() ? n.trim().slice(0, 28) : null)) } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
+    out[idx] = { summitCell: sc, ...(run ? { run } : {}), ...(more.length > 0 ? { more } : {}), ...(nodes && nodes.length > 0 ? { nodes } : {}), ...(Array.isArray((v as { runNames?: unknown }).runNames) && ((v as { runNames: unknown[] }).runNames).some((n) => typeof n === "string" && n.trim().length > 0) ? { runNames: ((v as { runNames: unknown[] }).runNames).slice(0, MORE_RUNS + 1).map((n) => (typeof n === "string" && n.trim() ? n.trim().slice(0, 28) : null)) } : {}), ...(Number.isInteger(model) && model > 0 && model < 16 ? { model } : {}), ...(Number.isInteger(light) && light > 0 && light <= 3 ? { light } : {}), ...(name ? { name } : {}), ...((v as { branch?: unknown }).branch === true ? { branch: true } : {}), ...(Number.isInteger(color) && color > 0 && color < FUNPARK_COLORS.length ? { color } : {}) };
     any = true;
   }
   return any ? out : undefined;

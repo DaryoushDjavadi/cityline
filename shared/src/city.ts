@@ -8,6 +8,7 @@ import { streetProblem } from "./streetPieces.ts";
 import { hasSeaworld, SEAWORLD_SPECIES, speciesCaught } from "./sea.ts";
 import { skateExt, skatePieces, skateparkAnchorOf, skateparkCells } from "./skatepark.ts";
 import { applyPower, isPlant, plantProblem } from "./power.ts";
+import { liftJoint } from "./liftBranch.ts";
 import { LIFT_MODELS, isFunparkService, isLiftSummit, isOnRun, liftEditCost, liftRuns, skiLiftPlacementBlockReason, skiRuns, computeSkiRunRoute, LIFT_LIGHTS, liftLight, liftLightCost, validateSkiLiftRoute, validateSkiLiftSpan } from "./ski.ts";
 import { layRuns, runFitsStations, runSignature, setRun } from "./piste.ts";
 import { closeFest } from "./fests.ts";
@@ -1966,7 +1967,9 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     }
     if (command.kind === ServiceKind.SkiLift && typeof command.summitCell === "number") {
       const prog = ensureProgress(city);
-      (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell, ...(command.liftModel ? { model: command.liftModel } : {}) };
+      (prog.skiLifts ??= {})[index] = { summitCell: command.summitCell, ...(command.liftModel ? { model: command.liftModel } : {}), ...(command.branch ? { branch: true } : {}) };
+      // The mark only stays when there really is an intermediate station beside it
+      if (command.branch && !liftJoint(city, index)) delete prog.skiLifts[index]!.branch;
     }
     return { ok: true, spent, applied: [index], rejected };
   }

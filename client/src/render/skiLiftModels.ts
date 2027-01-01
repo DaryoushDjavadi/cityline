@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, SUMMIT_RESTAURANT, RESTAURANT_LANDING, RESTAURANT_RAMP_HALF, summitRestaurantOf, type SummitRestaurant, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
+import { CELL_SIZE, FUNPARK_COLORS, sampleLiveTerrainHeight, TERRAIN_WATER_LEVEL, SUMMIT_RESTAURANT, RESTAURANT_LANDING, RESTAURANT_RAMP_HALF, summitRestaurantOf, type SummitRestaurant, liftJoint, type LiftJoint, type CityState, type SkiRunRoute } from "../../../shared/src/index.ts";
 import { box, compose, type Part } from "./models.ts";
 import { framedWindow, lantern, shingleRoof, skiRack } from "./houseBits.ts";
 import { STYLE } from "./modelStyle.ts";
@@ -114,6 +114,46 @@ export function midStationParts(model: number): Part[] {
   } else {
     parts.push(...shell(4.0, top + 0.15, 0, 6.6, STYLE.cream, STYLE.teal, STYLE.cream), box(0, top + 0.18, 3.25, 5.6, 0.36, 0.08, STYLE.brick), box(0, top + 0.18, -3.25, 5.6, 0.36, 0.08, STYLE.brick));
   }
+  return parts;
+}
+
+/**
+ * Covered footbridge from an intermediate station to the lift that branches off there, along +z, in world height.
+ * It follows the ground, so whoever changes simply walks across.
+ */
+function walkwayParts(city: CityState, joint: LiftJoint): Part[] {
+  const { mid } = joint;
+  const long = Math.hypot(joint.x - mid.x, joint.z - mid.z);
+  const dx = (joint.x - mid.x) / long;
+  const dz = (joint.z - mid.z) / long;
+  const ground = (z: number): number => sampleLiveTerrainHeight(city, mid.x + dx * z, mid.z + dz * z);
+  const from = 3.3;
+  const to = long - 3.3;
+  const steps = Math.max(2, Math.round((to - from) / 1.6));
+  const gap = (to - from) / steps;
+  // Ends level with both decks, in between never below the snow
+  const height = (i: number): number => {
+    const z = from + i * gap;
+    const t = z / long;
+    return Math.max(ground(z) + 0.24, ground(0) * (1 - t) + ground(long) * t + 0.24);
+  };
+  const parts: Part[] = [];
+  for (let i = 0; i < steps; i += 1) {
+    const a = height(i);
+    const b = height(i + 1);
+    const tilt = -Math.atan2(b - a, gap);
+    const run = Math.hypot(gap, b - a);
+    const y = (a + b) / 2;
+    const z = from + (i + 0.5) * gap;
+    parts.push(box(0, y - 0.06, z, 2.6, 0.14, run + 0.04, i % 2 ? 0xb07a4c : 0xa56f43, { rx: tilt }), box(0, y - 0.9, z, 2.2, 1.6, gap, STYLE.stone));
+    for (const s of [-1, 1]) parts.push(box(s * 1.25, y + 0.95, z, 0.1, 0.1, run, DARK_WOOD, { rx: tilt }), box(s * 1.25, y + 0.5, z, 0.07, 0.07, run, DARK_WOOD, { rx: tilt }));
+    parts.push(box(0, y + 3.02, z, 3.3, 0.14, run + 0.06, STYLE.tile, { rx: tilt }), box(0, y + 3.14, z, 2.8, 0.1, run, SNOW, { rx: tilt }));
+  }
+  for (const i of [0, steps]) for (const s of [-1, 1]) parts.push(post(s * 1.25, from + i * gap, height(i) - 0.2, height(i) + 3, 0.18, DARK_WOOD));
+  // Sign at the start: arrow to the other lift
+  const y = height(0) + 2.55;
+  const z = from - 0.14;
+  parts.push(box(0, y, z, 2.3, 0.62, 0.12, STYLE.teal), box(-0.15, y, z - 0.08, 1.1, 0.14, 0.05, STYLE.white), box(0.42, y + 0.11, z - 0.08, 0.46, 0.13, 0.05, STYLE.white, { rz: -0.75 }), box(0.42, y - 0.11, z - 0.08, 0.46, 0.13, 0.05, STYLE.white, { rz: 0.75 }));
   return parts;
 }
 
@@ -681,6 +721,8 @@ export class RopeLine {
     const raised = restaurant && Math.hypot(restaurant.x - summit.x, restaurant.z - summit.z) < 0.1 ? restaurant : undefined;
     add(painted(stationParts(model, true, !!raised), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
     if (raised) add(painted(raisedRestaurantParts(raised), model, paint), summit.x, summit.y, summit.z, this.summitYaw + Math.PI);
+    const joint = this.city ? liftJoint(this.city, this.route.liftCell) : null;
+    if (joint) add(walkwayParts(this.city, joint), joint.mid.x, 0, joint.mid.z, Math.atan2(joint.x - joint.mid.x, joint.z - joint.mid.z));
     for (const stop of this.stops.slice(1, -1)) {
       if (stop.kind === 1) add(painted(midStationParts(model), model, paint), stop.x, stop.ground, stop.z, stop.yaw);
       else add(towerParts(model, stop.y - stop.ground), stop.x, stop.ground, stop.z, stop.yaw);

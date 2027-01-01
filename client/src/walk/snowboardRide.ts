@@ -42,7 +42,7 @@ import {
   LIFT_DRAG,
   LIFT_TRAM,
   freeLiftSeat,
-  liftChairToJoin,
+  liftChairToJoin, liftLabel, liftTransfers, type LiftTransfer,
   onSameChair,
   type LiftSeat,
   type CityState,
@@ -113,6 +113,8 @@ export interface SnowboardStartOpts {
   run?: number;
   /** Friends sitting on a lift right now. */
   liftSeats?: () => LiftSeat[];
+  /** Get on another lift that starts right here. */
+  onTransfer?: (to: LiftTransfer) => void;
   treat?: SkiTreat | null;
   /** The snowmobile of a friend within reach. */
   towBy?: (x: number, z: number, reach: number) => TowFriend | null;
@@ -406,6 +408,11 @@ export class SnowboardRide {
   private againEl: HTMLElement | null = null;
   private midExitEl: HTMLElement | null = null;
   private midBoardedAt = -1;
+  private transferEl: HTMLElement | null = null;
+  private transferShown = "";
+  /** The chair passes a station where another lift branches off. */
+  private besideDock = false;
+  private transferScan = 0;
   private left: PadStick | null = null;
   private right: PadStick | null = null;
   /** Right stick: only the board. */
@@ -955,6 +962,27 @@ export class SnowboardRide {
       if (Math.abs(mid.along - along) < 14) return mid;
     }
     return null;
+  }
+
+  /** Lifts to change to right here: on the chair while it passes the station, or standing beside it. */
+  private showTransfers(): void {
+    const el = this.transferEl;
+    if (!el || !this.city || !this.route || (this.transferScan += 1) % 10 !== 0) return;
+    const mid = this.midExit();
+    this.besideDock = this.ridingLift && liftTransfers(this.city, this.route.liftCell, this.x, this.z, 24).length > 0;
+    const free = mid !== null || (!this.ridingLift && !this.airborne && this.crashTimer <= 0 && this.sinkTimer <= 0 && !this.tow.on && !this.towAsk && this.speed < 12);
+    const list = free ? liftTransfers(this.city, this.route.liftCell, mid?.x ?? this.x, mid?.z ?? this.z) : [];
+    const key = list.map((to) => to.lift).join();
+    if (key === this.transferShown) return;
+    this.transferShown = key;
+    el.hidden = list.length === 0;
+    el.replaceChildren(...list.map((to) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Umsteigen: " + liftLabel(this.city!, to.lift);
+      button.addEventListener("click", () => this.opts.onTransfer?.(to));
+      return button;
+    }));
   }
 
   /** Step off at the mid station the chair is passing. */
@@ -2773,6 +2801,8 @@ export class SnowboardRide {
         pos.set(this.x - fwdX * 13 + sideX * 9, this.y + 24, this.z - fwdZ * 13 + sideZ * 9);
         look.set(this.x + fwdX * 5, this.y, this.z + fwdZ * 5);
       } else if (view === "hang") this.standOnSlope(pos, look);
+      // Between two stations the roof of the other one would be in the picture: look from the front there
+      else if (this.besideDock) pos.set(this.x + fwdX * 8.5 + sideX * 0.7, this.y + 1.7, this.z + fwdZ * 8.5 + sideZ * 0.7);
       // From the open side, so neither the rope nor the backrest is in the way
       else pos.set(this.x + fwdX * 3.4 + sideX * 7.4, this.y + 2.4, this.z + fwdZ * 3.4 + sideZ * 7.4);
       if (this.lift.id === LIFT_TRAM && view !== "hang") {
@@ -2884,6 +2914,7 @@ export class SnowboardRide {
       '</div>',
       '<button type="button" class="sb-again" data-sb-again hidden>Mit dem Lift hoch <kbd>L</kbd></button>',
       '<button type="button" class="sb-again" data-sb-mid hidden>An Zwischenstation aussteigen <kbd>L</kbd></button>',
+      '<div class="sb-transfer" data-sb-transfer hidden></div>',
       '<button type="button" class="sb-again" data-sb-towpill hidden><span></span> <kbd>H</kbd></button>',
       `<div class="sb-goals" data-sb-goals hidden><b>Wohin?</b>${TOW_GOALS.map(([goal, text], i) => `<button type="button" data-goal="${goal}" aria-pressed="false">${text} <kbd>${i + 1}</kbd></button>`).join("")}</div>`,
       '<div class="sb-nosnow" data-sb-nosnow hidden><i></i><span data-sb-nosnow-text></span><button type="button" data-sb-off>Absteigen <kbd>F</kbd></button></div>',
@@ -2911,6 +2942,8 @@ export class SnowboardRide {
     this.dragMeterEl = el.querySelector("[data-sb-balance]");
     this.againEl = el.querySelector("[data-sb-again]");
     this.midExitEl = el.querySelector("[data-sb-mid]");
+    this.transferEl = el.querySelector("[data-sb-transfer]");
+    this.transferShown = "";
     this.midExitEl?.addEventListener("click", () => this.exitAtMidStation());
     this.againEl?.addEventListener("click", () => this.takeLift());
     this.towBtnEl = el.querySelector("[data-sb-tow]");
@@ -3076,6 +3109,7 @@ export class SnowboardRide {
     }
     if (this.againEl) this.againEl.hidden = !this.canTakeLift || this.towText !== "" || this.towAsk;
     if (this.midExitEl) this.midExitEl.hidden = this.midExit() === null;
+    this.showTransfers();
     if (this.noSnowEl) {
       const low = !this.ridingLift && !this.airborne && !this.grinding && this.sinkTimer <= 0 && this.crashTimer <= 0 && this.snowDepthCm < 15;
       const off = this.canDismount;

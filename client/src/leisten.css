@@ -696,6 +696,9 @@ body:has(#overlay-legend[data-kind="surf"]:not([hidden])) #feed-ticker { visibil
   .bcb-choices button { grid-template-columns: auto 1fr; justify-items: start; column-gap: 6px; padding: 4px 8px; }
   .bcb-choices img { grid-row: span 2; width: 40px; height: 40px; }
   .bcb-choices b, .bcb-choices small { text-align: left; }
+  .bcb-choices button { align-items: center; column-gap: 4px; padding: 4px 3px; min-height: 48px; }
+  .bcb-choices small { display: none; }
+  .bcb-choices img { grid-row: auto; width: 30px; height: 30px; }
 }
 /* On the lift there is nothing to steer */
 body.lift-ride .snowboard-hud :is(.sk-pads, .sk-keys), .snowboard-hud .sb-btn[hidden] { display: none; }
@@ -718,6 +721,11 @@ body.lift-ride .snowboard-hud .sb-callout { position: absolute; left: 0; right: 
   .snowboard-hud .sb-again { bottom: calc(222px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-height: 520px) { .snowboard-hud .sb-lift small { display: none; } }
+.snowboard-hud .sb-transfer { pointer-events: auto; position: absolute; left: 50%; bottom: calc(220px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 2; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(560px, calc(100vw - 24px)); }
+.snowboard-hud .sb-transfer[hidden] { display: none; }
+.snowboard-hud .sb-transfer button { max-width: 100%; min-height: 46px; padding: 8px 16px; border: 0; border-radius: 11px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 3px 0 rgba(48, 35, 45, 0.45); font: 700 16px/1.1 var(--cl-text); cursor: pointer; touch-action: manipulation; }
+@media (max-width: 640px) { .snowboard-hud .sb-transfer { bottom: calc(278px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-height: 520px) and (min-width: 641px) { .snowboard-hud .sb-transfer { left: auto; right: max(14px, env(safe-area-inset-right)); bottom: calc(164px + env(safe-area-inset-bottom, 0px)); transform: none; justify-content: flex-end; width: calc(50vw - 150px); } }
 .snowboard-hud .sb-actions button.sb-btn[data-sb-spot] { background: var(--ls-gelb); color: var(--ls-tinte); }
 .snowboard-hud .sb-goals { pointer-events: auto; position: absolute; left: 50%; bottom: calc(134px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 8px 10px; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 16px/1 var(--cl-text); }
 .snowboard-hud .sb-goals[hidden], .snowboard-hud .sb-goals b[hidden] { display: none; }
@@ -2011,7 +2019,7 @@ body:is(.skate-mode, .wakeboard-mode, .surf-mode, .pitbike-mode, .snowboard-acti
 @media (max-width: 760px) {
   .build-confirm-bar.bcb--city.bcb--piste-draft { left: 12px; right: 12px; width: auto; padding: 8px; gap: 6px; flex-wrap: nowrap; box-sizing: border-box; }
   .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-info { flex: 1 1 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-  .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-size { display: none; }
+  .build-confirm-bar.bcb--city.bcb--piste-draft :is(.bcb-size, .bcb-always) { display: none; }
   .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-line:not(.bad) { display: none; }
   .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-name { font-size: 14px; line-height: 1.2; white-space: normal; }
   .build-confirm-bar.bcb--city.bcb--piste-draft .bcb-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; }

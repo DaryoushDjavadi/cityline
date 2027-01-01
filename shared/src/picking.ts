@@ -5,6 +5,7 @@ import { cellHeight } from "./terrain.ts";
 import { TERRAIN_HEIGHT_MAX, sampleLiveTerrainHeight } from "./terraforming.ts";
 
 const PARK_HALF = (PARK_SIZE * PARK_TILE) / 2;
+import { liftMids } from "./liftBranch.ts";
 import { ServiceKind, Zone, isDeco, type CityState } from "./types.ts";
 
 /** No building is taller than this. */
@@ -373,6 +374,16 @@ export function pickCityRay(
     bestT = t;
     bestIndex = valley;
     ({ x: bestX, y: bestY } = cellCoords(city, valley));
+  }
+  // So are its intermediate stations
+  for (const mid of liftMids(city)) {
+    const base = sampleLiveTerrainHeight(city, mid.x, mid.z);
+    const half = CELL_SIZE * 0.4;
+    const t = intersectRayAabb(origin, dir, { minX: mid.x - half, minY: base, minZ: mid.z - half, maxX: mid.x + half, maxY: base + 6.2, maxZ: mid.z + half });
+    if (t === null || t >= bestT) continue;
+    bestT = t;
+    bestIndex = mid.lift;
+    ({ x: bestX, y: bestY } = cellCoords(city, mid.lift));
   }
 
   if (bestIndex >= 0) {
