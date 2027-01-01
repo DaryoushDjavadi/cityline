@@ -2521,6 +2521,9 @@ export class Game {
         self.view.setStorm(snap);
         return snap;
       },
+      fishCatch() {
+        return self.fishingMode.debugCatch();
+      },
       stopStorm() {
         self.storm.stop();
         self.stormDamage.reset();

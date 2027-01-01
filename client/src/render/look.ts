@@ -551,15 +551,26 @@ export function applyLook(
   fog.color.copy(mixHex(dayFog, NIGHT.fog, nightAmt));
   fog.near = rainy ? 380 : lerp(4200, 1400, nightAmt);
   fog.far = rainy ? 1580 : lerp(9000, 4200, nightAmt);
+  // 0.303.48: heavy storm also darkens and greys the ground-level light and pulls in grey fog.
+  const stormAmt = storm || stormIntensity > 0.02 ? Math.max(storm ? 0.65 : 0, stormIntensity) * (1 - nightAmt) : 0;
+  if (stormAmt > 0) {
+    fog.color.lerp(mixB.set(0x55505e), Math.min(0.75, stormAmt * 0.85));
+    fog.near = lerp(fog.near, 70, Math.min(1, stormAmt));
+    fog.far = lerp(fog.far, 620, Math.min(1, stormAmt));
+  }
 
   const dayHemi = rainy
     ? 0xd2e2f2
     : mixA.set(mood.hemi).lerp(mixB.set(0xffd4aa), dawnAmt * 0.78).lerp(mixB.set(0xffc686), duskAmt * 0.84).getHex();
   hemi.color.copy(mixHex(dayHemi, NIGHT.hemi, nightAmt));
   hemi.groundColor.copy(mixHex(rainy ? 0x4b5e5a : mood.ground, NIGHT.ground, nightAmt));
+  if (stormAmt > 0) {
+    hemi.color.lerp(mixB.set(0x8d8a99), Math.min(0.7, stormAmt * 0.8));
+    hemi.groundColor.lerp(mixB.set(0x3a3842), Math.min(0.6, stormAmt * 0.7));
+  }
   // Crisp cool-slate rain & cool-indigo night ambience so warm windows and street lamps pop.
   // Nacht bewusst hell (Mondlicht): Figuren und Bäume sollen Farbe behalten.
-  hemi.intensity = lerp(rainy ? 1.5 : 1.7 + (1 - goldenAmt) * 0.25, 1.5, nightAmt) * (1 - stormIntensity * 0.34) + lightningFlash * 1.65;
+  hemi.intensity = lerp(rainy ? 1.5 : 1.7 + (1 - goldenAmt) * 0.25, 1.5, nightAmt) * (1 - stormIntensity * 0.34) * (1 - stormAmt * 0.42) + lightningFlash * 1.65;
 
   const sunDay = rainy
     ? 0xc8dcf0
@@ -570,6 +581,10 @@ export function applyLook(
         .getHex();
   sun.color.copy(mixHex(sunDay, NIGHT.moon, nightAmt));
   sun.intensity = lerp(2.5 + mood.sunBoost + elev * 0.7 + goldenAmt * 0.6, 1.3, nightAmt) * (storm ? 0.42 : rainy ? 0.62 : foggy ? 0.55 : cloudy ? 0.8 : 1);
+  if (stormAmt > 0) {
+    sun.intensity *= 1 - stormAmt * 0.45;
+    sun.color.lerp(mixB.set(0xb9bcc8), Math.min(0.7, stormAmt * 0.8));
+  }
   sun.castShadow = quality.shadows && !night;
 
   fill.position.set(target.x - sunDir.x * 80, 36, target.z - sunDir.z * 80);
@@ -581,6 +596,7 @@ export function applyLook(
     : mixA.set(mood.fill).lerp(mixB.set(0x8e9ad6), goldenAmt * 0.68).getHex();
   fill.color.copy(mixHex(dayFill, NIGHT.fill, nightAmt));
   fill.intensity = lerp(rainy ? 0.52 : 0.56 - goldenAmt * 0.06, 0.55, nightAmt);
+  if (stormAmt > 0) fill.intensity *= 1 - stormAmt * 0.4;
 
   seaMaterial.uniforms.uSunDir.value.copy(sunDir);
   seaMaterial.uniforms.uNight.value = nightAmt;
@@ -624,7 +640,7 @@ export function applyLook(
 
   return {
     nightLit: nightAmt > 0.12 || goldenAmt > 0.55 || day < 0.28 || rainy,
-    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.98, nightAmt),
+    exposure: lerp(rainy ? 0.98 : 1.01 + goldenAmt * 0.05, 0.98, nightAmt) * (1 - stormAmt * 0.2),
   };
 }
 
@@ -694,6 +710,7 @@ export const COLOR_GRADE = {
     uContrast: { value: 1.035 },
     uSat: { value: 1.055 },
     uVignette: { value: 0.12 },
+    uStorm: { value: 0 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -708,6 +725,7 @@ export const COLOR_GRADE = {
     uniform float uContrast;
     uniform float uSat;
     uniform float uVignette;
+    uniform float uStorm;
     varying vec2 vUv;
     void main() {
       vec4 src = texture2D(tDiffuse, vUv);
@@ -718,6 +736,13 @@ export const COLOR_GRADE = {
       float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
       color = mix(vec3(luma), color, uSat);
       color = max(vec3(0.0), (color - 0.5) * uContrast + 0.5);
+      // 0.303.48: heavy storm desaturates and darkens the whole frame, also close to the ground.
+      if (uStorm > 0.001) {
+        float sl = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        color = mix(color, vec3(sl), 0.62 * uStorm);
+        color *= 1.0 - 0.3 * uStorm;
+        color = mix(color, color * vec3(0.9, 0.93, 1.0), uStorm);
+      }
       float r = length(vUv - 0.5);
       color *= 1.0 - smoothstep(0.48, 0.98, r) * uVignette;
       gl_FragColor = vec4(color, src.a);

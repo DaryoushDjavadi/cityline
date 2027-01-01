@@ -400,6 +400,15 @@ export class FishingMode {
     this.emit(true);
   }
 
+  /** E2E only: finish the current cast with a catch, so the caught fish can be checked. */
+  debugCatch(): boolean {
+    if (!this.active || this.phase === "caught") return false;
+    if (!this.pendingCatch) this.pendingCatch = rollFishCatch(this.habitat, this.baitId);
+    this.completeCatch();
+    this.emit(true);
+    return true;
+  }
+
   private completeCatch(): void {
     const caught = this.pendingCatch ?? rollFishCatch(this.habitat, this.baitId);
     this.pendingCatch = null;

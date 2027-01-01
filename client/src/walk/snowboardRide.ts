@@ -1228,8 +1228,8 @@ export class SnowboardRide {
       const drag = holder.children[0]!;
       const bar = drag.children[0]!;
       const stem = drag.children[1]!;
-      // In front of the rider's hips, across the body, where both hands can hold it
-      bar.position.set(0, 0.86, 0.3);
+      // 0.303.48: behind the rider under the seat, like a real T-bar pulled between the legs
+      bar.position.set(0, 0.8, -0.24);
       rig.localToWorld(bar.position);
       holder.updateWorldMatrix(true, false);
       holder.worldToLocal(bar.position);

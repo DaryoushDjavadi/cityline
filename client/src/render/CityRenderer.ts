@@ -146,6 +146,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { GlowMap, glowCompile, neonAt, QUARTER_TINTS } from "./nightGlow.ts";
 import { finishInstances, uploadUsed } from "./instanceUpload.ts";
+const STORM_GROUND_FOG = new THREE.Color(0x4a4852);
 import { applyLook, COLOR_GRADE, createAtmosphere, goldenAmount, layoutClouds, nightAmount, nightWindowCompile, poseSun, seaMaterial, type Atmosphere } from "./look.ts";
 import { guardBloom } from "./pixelGuard.ts";
 import { CLEAR, CORNER_SPEED, driveSpeed, HALT, heading, laneLength, waysMeet } from "./carDrive.ts";
@@ -3746,6 +3747,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     const foggy = this.skyExtra === "fog";
     this.fog.near = foggy ? (near < 40 ? 4 : near * 0.55) : Math.max(210, near * 1.48);
     this.fog.far = foggy ? Math.max(100, near * 2.3) : Math.max(780, near * 3.85);
+    // 0.303.48: heavy storm pulls the fog in so the ground looks grey and gloomy even close up.
+    const stormFog = (this.stormState?.intensity ?? 0) * (1 - (this.atmosphere.skyMaterial.uniforms.uNight.value as number));
+    if (!foggy && stormFog > 0.02) {
+      const a = Math.min(1, stormFog);
+      this.fog.near = THREE.MathUtils.lerp(this.fog.near, Math.min(this.fog.near, 6), a);
+      this.fog.far = THREE.MathUtils.lerp(this.fog.far, Math.min(this.fog.far, Math.max(170, near * 1.7)), a);
+    }
     if (this.fx.render(this.scene, camera, { focus: this.focus, sun: this.sun, haze: this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, hazeRange: foggy ? [near < 40 ? 3 : near * 0.6, Math.max(85, near * 2.5)] : [1.8, 7], hazeWorld: foggy, skyHaze: foggy ? 0.88 : this.skyExtra === "storm" ? 0.45 : 0, hazeAmount: (foggy ? 1.15 : 0.42) * (1 - 0.7 * (this.atmosphere.skyMaterial.uniforms.uNight.value as number)) })) {
       // stylised frame done
     } else if (this.composer && this.renderPass) {
@@ -5953,6 +5961,16 @@ gl_Position = projectionMatrix * mvPosition;`,
     const horizonCol = this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color;
     if (horizonCol) this.fog.color.lerp(horizonCol, 0.55);
     this.fog.color.lerp(DAY_HAZE, 0.75 * (this.atmosphere.skyMaterial.uniforms.uDay.value as number));
+    // 0.303.48: heavy storm greys and darkens the ground-level fog (the render pass resets fog distances above).
+    const stormGround = (this.stormState?.intensity ?? 0) * (1 - (this.atmosphere.skyMaterial.uniforms.uNight.value as number));
+    if (stormGround > 0.02) {
+      const a = Math.min(1, stormGround);
+      this.fog.color.lerp(STORM_GROUND_FOG, 0.8 * a);
+    }
+    if (this.composer) {
+      const grade = this.composer.passes.find((p) => (p as ShaderPass).uniforms?.uStorm);
+      if (grade) (grade as ShaderPass).uniforms.uStorm.value = Math.max(0, stormGround);
+    }
     this.paintLocalLights();
   }
 

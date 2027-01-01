@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.48",
+    at: "01. Jan 2027, 08:07 Uhr",
+    title: "Sturm, Gipfelrestaurant & Schlepplift",
+    items: [
+      "Sturm: Am Boden ist es jetzt deutlich dunkler, Licht und Nebel grauer.",
+      "Gipfelrestaurant: Die Decke innen ist hell statt fast schwarz.",
+      "Schlepplift: Der T-Bügel sitzt hinter dem Fahrer statt davor.",
+      "News: Neues Bild mit dem gefangenen Fisch im Spiel.",
+    ],
+  },
+  {
     version: "0.303.47",
     at: "01. Jan 2027, 07:35 Uhr",
     title: "Fangfisch, Sturm & Jagd-Stern",
