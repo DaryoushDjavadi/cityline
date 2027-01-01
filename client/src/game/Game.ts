@@ -5913,7 +5913,7 @@ export class Game {
       wrap.style.cssText = "position:fixed;left:50%;bottom:max(78px,calc(env(safe-area-inset-bottom) + 66px));transform:translateX(-50%);z-index:38;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;max-width:calc(100vw - 24px);";
       const hint = document.createElement("div");
       hint.style.cssText = "background:rgba(42,35,44,0.86);color:#faf6ee;font:600 12px/1.3 system-ui,sans-serif;padding:5px 11px;border-radius:999px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.24);";
-      hint.textContent = "Mit Brett am Pier: Über das Geländer springen (Leertaste / C) für einen Caveman in die Welle!";
+      hint.textContent = window.matchMedia("(pointer: coarse)").matches ? "Mit Brett am Pier: Über das Geländer springen für einen Caveman in die Welle!" : "Mit Brett am Pier: Über das Geländer springen (Leertaste / C) für einen Caveman in die Welle!";
       hint.hidden = true;
       const row = document.createElement("div");
       row.style.cssText = "display:flex;align-items:center;gap:8px;pointer-events:auto;";
@@ -5928,7 +5928,7 @@ export class Game {
       const caveBtn = document.createElement("button");
       caveBtn.type = "button";
       caveBtn.dataset.pierAct = "caveman";
-      caveBtn.textContent = "Caveman! (C)";
+      caveBtn.textContent = window.matchMedia("(pointer: coarse)").matches ? "Caveman!" : "Caveman! (C)";
       caveBtn.style.cssText = "border:0;border-radius:999px;padding:9px 15px;background:#d9482c;color:#faf6ee;font:800 13px/1 system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.3);white-space:nowrap;";
       caveBtn.hidden = true;
       caveBtn.addEventListener("click", (e) => {
@@ -5944,16 +5944,17 @@ export class Game {
       this.pierCavemanBtn = caveBtn;
     }
     const carrying = this.walk.carryingBoard;
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
     this.pierBoardBar.hidden = false;
-    if (this.pierBoardBtn) this.pierBoardBtn.textContent = carrying ? "Brett ablegen (B)" : "Surfbrett unter den Arm (B)";
+    if (this.pierBoardBtn) this.pierBoardBtn.textContent = (carrying ? "Brett ablegen" : "Surfbrett unter den Arm") + (window.matchMedia("(pointer: coarse)").matches ? "" : " (B)");
     if (this.pierCavemanBtn) this.pierCavemanBtn.hidden = !carrying;
     if (this.pierBoardHint) this.pierBoardHint.hidden = !carrying;
     if (carrying && this.pierBoardHint) {
       this.pierBoardHint.textContent = this.pierWaveNear()
-        ? "Welle neben dem Pier: Caveman (C / Leertaste) landet direkt in der Welle!"
-        : "Mit Brett am Pier: Warte auf eine Welle, dann Caveman (C / Leertaste) – der Sprung zielt auf die nächste Welle.";
+        ? (coarse ? "Welle neben dem Pier: Caveman landet direkt in der Welle!" : "Welle neben dem Pier: Caveman (C / Leertaste) landet direkt in der Welle!")
+        : (coarse ? "Mit Brett am Pier: Warte auf eine Welle, dann Caveman – der Sprung zielt auf die nächste Welle." : "Mit Brett am Pier: Warte auf eine Welle, dann Caveman (C / Leertaste) – der Sprung zielt auf die nächste Welle.");
     }
-    if (carrying && this.pierCavemanBtn) this.pierCavemanBtn.textContent = this.pierWaveNear() ? "Caveman in die Welle! (C)" : "Caveman! (C)";
+    if (carrying && this.pierCavemanBtn) this.pierCavemanBtn.textContent = (this.pierWaveNear() ? "Caveman in die Welle!" : "Caveman!") + (window.matchMedia("(pointer: coarse)").matches ? "" : " (C)");
   }
 
   private togglePierBoard(): void {
@@ -5961,7 +5962,7 @@ export class Game {
     const next = !this.walk.carryingBoard;
     this.walk.setCarryBoard(next);
     playSfx("click");
-    if (next) this.flash("Surfbrett unter dem Arm! Spring übers Geländer (Leertaste oder C) für einen Caveman in die Welle.");
+    if (next) this.flash(window.matchMedia("(pointer: coarse)").matches ? "Surfbrett unter dem Arm! Spring übers Geländer für einen Caveman in die Welle." : "Surfbrett unter dem Arm! Spring übers Geländer (Leertaste oder C) für einen Caveman in die Welle.");
     this.updatePierBoardHud(pierDeckY(this.city, this.walk.x, this.walk.z) !== null);
   }
 
@@ -9364,7 +9365,7 @@ export class Game {
           ? (plan.reason ?? "Nur am Wellenstrand baubar.")
           : this.city.funds < plan.cost
             ? `Zu wenig Geld (${plan.cost.toLocaleString("de-DE")} € nötig).`
-            : "Ziehen für Länge · R dreht · Höhe wählen · Stände & Riesenrad inklusive",
+            : `Ziehen für Länge · ${window.matchMedia("(pointer: coarse)").matches ? "↻ dreht" : "R dreht"} · Höhe wählen · Stände & Riesenrad inklusive`,
         tone: ok ? "good" : "bad",
         canRotate: true,
         parts: PIER_HEIGHTS.map((h) => ({ id: h.id, name: h.name + " " + h.y.toFixed(1).replace(".", ",") + " m", active: this.pierDraft!.heightC === h.c })),

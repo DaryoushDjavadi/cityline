@@ -53,3 +53,8 @@ body.replaying :is(.wakeboard-hud, .skate-hud, .snowboard-hud, .pb-hud, #sport-g
   #slow-ride [data-slow="reset"] { grid-column: 1 / -1; }
   #replay-bar .rp-top button { font-size: 14px; padding: 6px 8px; }
 }
+
+/* 0.303.44: Handy hochkant – 1×/Wiederholung über dem Aktionsknopf (Paddel-Boost/Kick-out), nicht darauf */
+@media (max-width: 600px) and (orientation: portrait) {
+  #slow-ride { bottom: calc(372px + env(safe-area-inset-bottom)); }
+}

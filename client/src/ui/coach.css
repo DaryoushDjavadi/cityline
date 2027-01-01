@@ -23,3 +23,6 @@ body[data-cheer] #coach, body:has(#brief:not([hidden])) #coach { visibility: hid
 /* Handy quer: neben der Strom-Marke statt darauf */
 @media (max-height: 520px) and (orientation: landscape) { #topbar > #coach { left: 124px; top: calc(100% + 8px); } }
 @media (min-width: 721px) and (max-height: 520px) { #quest #coach { width: 330px; flex: 0 0 330px; } }
+
+/* 0.303.44: Solange die Bestätigungsleiste (z. B. Pier) offen ist, lugt der gelbe Auftragshinweis nicht darunter hervor */
+body:has(#city-confirm:not([hidden])) #coach { visibility: hidden; }
