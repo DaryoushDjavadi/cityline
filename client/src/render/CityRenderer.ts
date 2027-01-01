@@ -14,6 +14,7 @@ import { CoastDecor, WASH_GLSL } from "./coastDecor.ts";
 import { paintCurrents } from "./currents.ts";
 import { buildBoatGeometry, type BoatKind } from "./boatModels.ts";
 import { GreeneryMemory } from "./greeneryMemory.ts";
+import { growInstances } from "./instanceGrow.ts";
 import { BOAT_SEA_Y, boatAt, laneClear, planHarbor, routeOnWater, type BoatPose, type BoatRoute, type HarborBoat } from "./harborTraffic.ts";
 import { AdaptiveResolution } from "./adaptiveResolution.ts";
 import { RangeArea } from "./rangeArea.ts";
@@ -1043,9 +1044,9 @@ export class CityRenderer {
         depthWrite: false,
       });
 
-    const roadCap = CAP * 6;
-    this.curbs = mesh(new THREE.BoxGeometry(1, 1, 1), lit, roadCap);
-    this.asphalt = mesh(new THREE.BoxGeometry(1, 1, 1), lit, roadCap);
+    // 0.303.46: Bordsteine und Asphalt starten klein und wachsen bei Bedarf (instanceGrow).
+    this.curbs = mesh(new THREE.BoxGeometry(1, 1, 1), lit, 2048);
+    this.asphalt = mesh(new THREE.BoxGeometry(1, 1, 1), lit, 2048);
     this.markings = mesh(
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshBasicMaterial({
@@ -1381,16 +1382,16 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.cornerCurbs = mesh(cornerGeometry(0.04, 0.96, 0.02, 0.1), lit);
     this.corners = mesh(cornerGeometry(0.11, 0.89, 0.1, 0.18), lit);
-    this.cables = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.45 }), CAP * 6);
-    this.poles = mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 6), lit);
-    this.pipeMesh = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }), CAP * 6);
+    this.cables = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.45 }), 512);
+    this.poles = mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 6), lit, 512);
+    this.pipeMesh = mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }), 512);
     this.roofs = mesh(new THREE.ConeGeometry(0.5, 1, 4), lit);
     this.stones = mesh(new THREE.DodecahedronGeometry(0.55, 0), lit);
     this.stones.visible = false;
     const rockMat = seasonCaps(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 }), "rock");
     for (const model of buildRockModels()) {
-      const instances = new THREE.InstancedMesh(model.geometry, rockMat, CAP);
-      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
+      const instances = new THREE.InstancedMesh(model.geometry, rockMat, 256);
+      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(256 * 3), 3);
       instances.count = 0;
       instances.frustumCulled = false;
       this.rockMeshes.set(model.key, instances);
@@ -1474,8 +1475,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     };
     treeMat.customProgramCacheKey = () => "tree-fade-wind-3";
     for (const model of buildTreeModels()) {
-      const instances = new THREE.InstancedMesh(model.geometry, treeMat, CAP);
-      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3);
+      const instances = new THREE.InstancedMesh(model.geometry, treeMat, 256);
+      instances.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(256 * 3), 3);
       instances.count = 0;
       instances.frustumCulled = false;
       this.treeMeshes.set(model.key, instances);
@@ -2123,12 +2124,12 @@ gl_Position = projectionMatrix * mvPosition;`,
           // Follows the terrain triangles through the four shared grid corners: no step at seams on slopes.
           const rCorners = roadCellCorners(city, x, y);
           const bits = (mask & 1 ? 1 : 0) + (mask & 2 ? 1 : 0) + (mask & 4 ? 1 : 0) + (mask & 8 ? 1 : 0);
-          if (bits === 0 && roadEndCaps < this.roadEndCaps.instanceMatrix.count) {
+          if (bits === 0 && (growInstances(this.roadEndCaps, roadEndCaps), roadEndCaps < this.roadEndCaps.instanceMatrix.count)) {
             // Isolated single road cell: clean rounded roundabout / cul-de-sac disc instead of a cut-off stub.
             const cy = roadSurfaceAt(rCorners, 0, 0) - 0.14;
             this.put(this.roadEndCaps, roadEndCaps, world.x, cy, world.z, 1, 1, 1, 0, 0xffffff);
             roadEndCaps += 1;
-            if (curbs < this.curbs.instanceMatrix.count) {
+            if ((growInstances(this.curbs, curbs), curbs < this.curbs.instanceMatrix.count)) {
               this.put(this.curbs, curbs, world.x, cy + 0.02, world.z, 0.001, 0.001, 0.001, 0, 0xd4cec2);
             }
           } else {
@@ -2501,7 +2502,7 @@ gl_Position = projectionMatrix * mvPosition;`,
             else {
               const slots = this.treeSlots.has(item.key) ? this.treeSlots : this.rockSlots;
               const slot = slots.get(item.key) ?? 0;
-              if (slot < CAP) { item.copyTo(slot); slots.set(item.key, slot + 1); }
+              if ((growInstances(item.mesh, slot), true)) { item.copyTo(slot); slots.set(item.key, slot + 1); }
             }
           }
           continue;
@@ -2575,7 +2576,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           const slot = this.treeSlots.get(key) ?? this.treeSlots.get("tree0") ?? 0;
           const tx = world.x + jx;
           const tz = world.z + jz;
-          if (mesh && slot < CAP) {
+          if (mesh && (growInstances(mesh, slot), true)) {
             // Curated diorama foliage tints per biome with regional grove harmony
             const cRoll = scatter(x + 17, y + 29) % 24;
             let treeTint = 0xffffff;
@@ -2806,7 +2807,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           const gy = cityGroundY(city, landX, landZ);
           const palmMesh = this.treeMeshes.get("tree6");
           const palmSlot = this.treeSlots.get("tree6") ?? 0;
-          if (palmMesh && palmSlot < CAP && gy > 0.12) {
+          if (palmMesh && (growInstances(palmMesh, palmSlot), true) && gy > 0.12) {
             const psc = 2.05 + ((h >>> 4) % 4) * 0.24;
             const ptall = 2.4 + ((h >>> 6) % 4) * 0.3;
             this.putEuler(palmMesh, palmSlot, landX, gy - 0.05, landZ, psc, ptall, psc, 0.02, shoreYaw + ((h % 5) - 2) * 0.35, 0.02, 0xf2fad4);
@@ -7075,23 +7076,23 @@ gl_Position = projectionMatrix * mvPosition;`,
         const cx = x + (side.alongX ? segMid : lx);
         const cz = z + (side.alongX ? lz : segMid);
         // Continuous stone parapet curb along the open edge
-        if (curbs < this.curbs.instanceMatrix.count) {
+        if ((growInstances(this.curbs, curbs), curbs < this.curbs.instanceMatrix.count)) {
           this.putEuler(this.curbs, curbs, cx, segY + 0.18, cz, side.alongX ? slopeLen : 0.36, 0.38, side.alongX ? 0.36 : slopeLen, rx, 0, rz, stone);
           curbs += 1;
         }
         // Continuous top steel handrail bar + mid-height safety rail for unmistakable bridge balustrade
-        if (cables < this.cables.instanceMatrix.count) {
+        if ((growInstances(this.cables, cables), cables < this.cables.instanceMatrix.count)) {
           this.putEuler(this.cables, cables, cx, segY + 0.94, cz, side.alongX ? slopeLen : 0.15, 0.12, side.alongX ? 0.15 : slopeLen, rx, 0, rz, iron);
           cables += 1;
         }
-        if (cables < this.cables.instanceMatrix.count) {
+        if ((growInstances(this.cables, cables), cables < this.cables.instanceMatrix.count)) {
           this.putEuler(this.cables, cables, cx, segY + 0.58, cz, side.alongX ? slopeLen : 0.1, 0.08, side.alongX ? 0.1 : slopeLen, rx, 0, rz, 0x4b5560);
           cables += 1;
         }
       }
       // Five slender vertical railing balusters along the span
       for (const offset of [-4.2, -2.1, 0, 2.1, 4.2]) {
-        if (poles >= this.poles.instanceMatrix.count) break;
+        if ((growInstances(this.poles, poles), poles >= this.poles.instanceMatrix.count)) break;
         const px = side.alongX ? offset : lx;
         const pz = side.alongX ? lz : offset;
         const py = roadSurfaceAt(corners, px, pz);
@@ -7099,10 +7100,10 @@ gl_Position = projectionMatrix * mvPosition;`,
         poles += 1;
       }
       // Warm bridge lantern post with dark-iron cap on every 2nd bridge cell
-      if (hasLamp && poles < this.poles.instanceMatrix.count) {
+      if (hasLamp && (growInstances(this.poles, poles), poles < this.poles.instanceMatrix.count)) {
         this.put(this.poles, poles, x + lx, sy + 1.55, z + lz, 0.18, 2.75, 0.18, 0, iron);
         poles += 1;
-        if (curbs < this.curbs.instanceMatrix.count) {
+        if ((growInstances(this.curbs, curbs), curbs < this.curbs.instanceMatrix.count)) {
           this.put(this.curbs, curbs, x + lx, sy + 3.24, z + lz, 0.44, 0.12, 0.44, 0, iron);
           curbs += 1;
         }
@@ -7110,7 +7111,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     // 0.182: Steel edge girders under the deck along both open sides, following the deck slope.
     for (const side of openSides) {
-      if ((mask & side.bit) !== 0 || cables >= this.cables.instanceMatrix.count) continue;
+      if ((mask & side.bit) !== 0 || (growInstances(this.cables, cables), cables >= this.cables.instanceMatrix.count)) continue;
       const gx = side.dx * CELL_SIZE * 0.37;
       const gz = side.dz * CELL_SIZE * 0.37;
       const halfSpan = CELL_SIZE * 0.5;
@@ -7145,19 +7146,19 @@ gl_Position = projectionMatrix * mvPosition;`,
       // Cross wall under the deck end, from below the water line up to the deck underside.
       const bottom = Math.min(BOAT_SEA_Y - 0.9, deckY - 1.2);
       const top = deckY - 0.22;
-      if (curbs < this.curbs.instanceMatrix.count) {
+      if ((growInstances(this.curbs, curbs), curbs < this.curbs.instanceMatrix.count)) {
         this.put(this.curbs, curbs, x + ex, (bottom + top) * 0.5, z + ez, alongX ? 0.9 : 7.6, top - bottom, alongX ? 7.6 : 0.9, 0, 0x9a9286);
         curbs += 1;
       }
       // Two wing walls flanking the approach, outside the parapets.
       for (const sign of [-1, 1]) {
-        if (curbs >= this.curbs.instanceMatrix.count) break;
+        if ((growInstances(this.curbs, curbs), curbs >= this.curbs.instanceMatrix.count)) break;
         const wx = x + ex + (alongX ? -arm.dx * 0.5 : sign * 4.25);
         const wz = z + ez + (alongX ? sign * 4.25 : -arm.dz * 0.5);
         this.put(this.curbs, curbs, wx, deckY - 0.55, wz, alongX ? 1.9 : 0.55, 1.5, alongX ? 0.55 : 1.9, 0, 0xa9a193);
         curbs += 1;
         // Coping stone on top of each wing wall
-        if (curbs < this.curbs.instanceMatrix.count) {
+        if ((growInstances(this.curbs, curbs), curbs < this.curbs.instanceMatrix.count)) {
           this.put(this.curbs, curbs, wx, deckY + 0.26, wz, alongX ? 2.0 : 0.68, 0.14, alongX ? 0.68 : 2.0, 0, 0xc9c0ae);
           curbs += 1;
         }
@@ -7171,7 +7172,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const seen: Array<[number, number]> = [];
     for (const arm of arms) {
       for (const sign of [-1, 1]) {
-        if (curbs >= this.curbs.instanceMatrix.count) break;
+        if ((growInstances(this.curbs, curbs), curbs >= this.curbs.instanceMatrix.count)) break;
         const px = x + arm.dx * along + -arm.dz * lateral * sign;
         const pz = z + arm.dz * along + arm.dx * lateral * sign;
         if (seen.some(([sx, sz]) => Math.hypot(sx - px, sz - pz) < 0.5)) continue;
@@ -7462,13 +7463,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     const pole = this.utilityPole(city, index);
     const poleHeight = pole.top - pole.y;
     // Pole shaft (cylinder geometry is 1 unit tall, centred).
-    if (poles < this.poles.instanceMatrix.count) {
+    if ((growInstances(this.poles, poles), poles < this.poles.instanceMatrix.count)) {
       this.put(this.poles, poles, pole.x, pole.y + poleHeight / 2, pole.z, 0.26, poleHeight, 0.26, 0, 0x6b4a2c);
       poles += 1;
     }
     // Crossarm.
     const armYaw = Math.atan2(pole.armX, pole.armZ);
-    if (cables < this.cables.instanceMatrix.count) {
+    if ((growInstances(this.cables, cables), cables < this.cables.instanceMatrix.count)) {
       this.put(this.cables, cables, pole.x, pole.top - 0.25, pole.z, 0.14, 0.14, 1.5, armYaw, 0x5a3b22);
       cables += 1;
     }
@@ -7532,7 +7533,7 @@ gl_Position = projectionMatrix * mvPosition;`,
           const qz = az + (bz - az) * t;
           const drop = 4 * t * (1 - t) * sag;
           const qy = Math.max(minY, ay + (by - ay) * t - drop);
-          if (cables < this.cables.instanceMatrix.count) {
+          if ((growInstances(this.cables, cables), cables < this.cables.instanceMatrix.count)) {
             cables = this.wirePiece(cables, px, py, pz, qx, qy, qz, wireColor);
           }
           px = qx;
@@ -8150,7 +8151,8 @@ uniform float uRoadDeckSplit;`)
         : `rock${pick % 6}`;
     const mesh = this.rockMeshes.get(key) ?? this.rockMeshes.get("rock0");
     const slot = this.rockSlots.get(key) ?? this.rockSlots.get("rock0") ?? 0;
-    if (!mesh || slot >= CAP) return;
+    if (!mesh) return;
+    growInstances(mesh, slot);
     const s = rubble ? 0.85 + (pick % 4) * 0.18 : 1.05 + (pick % 5) * 0.22;
     if (!this.isDryLandDecor(city, wx, wz)) return;
     this.put(mesh, slot, wx, cityGroundY(city, wx, wz), wz, s, s, s, (pick % 7) * 0.55, tint);
