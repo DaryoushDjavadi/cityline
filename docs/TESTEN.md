@@ -16,7 +16,8 @@ Passt die laufende Sitzung nicht zur Antwort (er will lokal, sie läuft aber in 
 2. **Neueste Version holen.** Fehlt das Repo, herunterladen. Sonst `git status` ansehen, eigene Änderungen sichern (nie verwerfen), dann `git fetch origin main` und einen neuen Zweig von `origin/main` beginnen. Fehlen Node, Git oder die GitHub-Anmeldung, Schritt für Schritt hindurchführen.
 3. `npm install`, `npm run dev`, die angezeigte Adresse in einem sichtbaren Browser mit Grafikkarte öffnen. Versionsnummer nennen und mit der Live-Seite vergleichen.
 4. Der Besitzer spielt und nennt Fehler, oder Claude testet selbst. Erst sammeln, dann in kleinen Paketen beheben.
-5. Lokale Städte liegen nur auf dem Mac. Die echten Städte auf der Live-Seite bleiben unberührt.
+5. Profile und Städte von Bots heißen `Test…`, `Grok…`, `Claude-…` oder `Bot-…`. Normale Spieler sehen sie in der Auswahl nicht (`client/src/game/testNames.ts`). Mit `?e2e=1` oder `?tests=1` in der Adresse stehen sie wieder da. Gelöscht wird nichts.
+6. Lokale Städte liegen nur auf dem Mac. Die echten Städte auf der Live-Seite bleiben unberührt.
 6. **Am Ende:** veröffentlichen nach `CLAUDE.md`, das Baustelle-Issue schließen und sagen, dass andere Bots wieder dürfen.
 
 ## Cloud

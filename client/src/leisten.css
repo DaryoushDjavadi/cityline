@@ -1993,6 +1993,7 @@ body:not(#x) :is(#life-close, #orders-close, #demand-close, #roster-close, #chat
 #notes .note-card li { font-size: 15px; line-height: 1.35; }
 /* Zweizeilige Namen brauchen im Baumenü Luft zum Preis */
 /* PC: Einstellungen breit genug für Titel und ×, die Eilmeldung lässt dem Tempo-Knopf seinen Platz */
+/* Am PC steht rechts nur die Uhr darüber: Das Fenster darf fast die ganze Höhe nutzen */
 @media (min-width: 761px) { body #demand { width: 340px; box-sizing: border-box; } #feed-ticker { left: calc(max(16px, env(safe-area-inset-left)) + 48px); } }
 @media (max-width: 760px) and (min-height: 521px) { #build-grids .build-item { height: 144px; } }
 /* Treppe im eigenen Haus: kurz abblenden */
@@ -2091,3 +2092,5 @@ body:has(.hunt-hud:not([hidden])) :is(#rail, #dock, .build-tabs, .build-grids, #
 /* Beim Einstellen macht die Karte kurz Platz: Man sieht die Leute ins Gebäude fliegen */
 #inspector { transition: opacity 0.18s ease, translate 0.26s ease; }
 body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-events: none; }
+
+@media (min-width: 1101px) and (min-height: 521px) { body #demand { top: 112px; max-height: calc(100dvh - 112px - var(--safe-bottom, 84px)); } }

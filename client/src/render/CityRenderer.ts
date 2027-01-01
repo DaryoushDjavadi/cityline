@@ -28,6 +28,7 @@ import { RunEditLayer } from "./runEditLayer.ts";
 import { SkateparkLayer } from "./skateparkLayer.ts";
 import { PierLayer } from "./pierLayer.ts";
 import { SkiResortLayer } from "./skiResortLayer.ts";
+import { LookFade } from "./lookFade.ts";
 import { PeerFigures } from "./peerFigures.ts";
 import { SeaAnimals } from "./seaAnimals.ts";
 import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
@@ -3482,7 +3483,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const tick = this.shown?.tick ?? 0;
     setCalendar(this.shown?.progress?.season, snowyBiome(this.shown?.gen?.biome));
     const climate = viewClimate(tick);
-    this.applyClimate(climate, target);
+    this.applyClimate(climate, target, dt);
     this.updateSeason(dt, tick, climate, target);
     const flashed = this.storm.flash;
     this.storm.update(dt, this.skyExtra === "storm", tick, target, this.camPos);
@@ -6015,9 +6016,59 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.personHeadSlot.set(fallbackPose, slot + 1);
   }
 
-  private applyClimate(climate: Climate, target: THREE.Vector3): void {
+  private lookFade: LookFade | null = null;
+  private lookHour = -99;
+  private lookPlace = "";
+  /** How much rain or snow is in the air, 0..1: it starts and stops gently. */
+  private wet = 0;
+
+  private makeLookFade(): LookFade {
+    const fade = new LookFade();
+    const sky = this.atmosphere.skyMaterial.uniforms;
+    fade.color(sky.uZenith.value as THREE.Color, 0.4);
+    fade.color(sky.uHorizon.value as THREE.Color, 0.35);
+    for (const key of ["uVeil", "uDay", "uHaze", "uGlow", "uGolden", "uTwilight"]) fade.number(sky[key] as { value: number }, "value");
+    const sea = this.seaMaterial.uniforms;
+    fade.number(sea.uShade as { value: number }, "value");
+    for (const key of ["uDeep", "uMid", "uShallow", "uLagoon", "uHorizon"]) fade.color(sea[key]!.value as THREE.Color);
+    fade.color(this.hemi.color);
+    fade.color(this.hemi.groundColor);
+    fade.number(this.hemi, "intensity", 1.65);
+    for (const light of [this.sun, this.fill]) {
+      fade.color(light.color);
+      fade.number(light, "intensity");
+    }
+    fade.color(this.fog.color);
+    const cloud = this.atmosphere.clouds.material as THREE.MeshBasicMaterial;
+    fade.color(cloud.color);
+    fade.number(cloud, "opacity");
+    fade.number(cloud.userData.uSoft as { value: number }, "value");
+    fade.add(() => this.dayExposure, (v) => { this.dayExposure = this.renderer.toneMappingExposure = v; });
+    return fade;
+  }
+
+  private applyClimate(climate: Climate, target: THREE.Vector3, dt: number): void {
+    const before = this.climateStamp;
+    this.paintClimate(climate, target);
+    this.lookFade ??= this.makeLookFade();
+    if (this.climateStamp !== before) {
+      // Weather fades; another city or a jump in time shows at once
+      const place = `${this.shown?.gen?.seed ?? 0}:${this.shown?.gen?.biome ?? ""}`;
+      const hours = Math.abs(climate.hour - this.lookHour);
+      this.lookFade.aim(place !== this.lookPlace || Math.min(hours, 24 - hours) > 0.3);
+      this.lookPlace = place;
+      this.lookHour = climate.hour;
+    }
+    this.lookFade.step(dt, this.stormState?.flash ?? 0);
+    this.wet += Math.max(-dt / 7, Math.min(dt / 9, (this.raining ? 1 : 0) - this.wet));
+    this.rain.visible = this.wet > 0.01;
+    if (!this.rain.visible) this.snowFlakes.visible = this.rainRipples.visible = false;
+  }
+
+  private raining = false;
+
+  private paintClimate(climate: Climate, target: THREE.Vector3): void {
     const stormInt = this.stormState?.intensity ?? 0;
-    const stormFlash = this.stormState?.flash ?? 0;
     const stormRain = this.stormState?.rain ?? 0;
     const lookClimate = stormInt > 0.12 ? withSky(climate, "storm") : this.weatherOverride ? withSky(climate, this.weatherOverride) : climate;
     this.skyExtra = lookClimate.extra;
@@ -6036,7 +6087,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.atmosphere.sky.position.copy(target);
     this.atmosphere.stars.position.copy(target);
     const biome = this.shown?.gen?.biome ?? "temperate";
-    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}:${Math.round(stormInt * 20)}:${Math.round(stormFlash * 15)}:${Math.round(stormRain * 10)}`;
+    const stamp = `${lookClimate.clock}:${lookClimate.weather}:${lookClimate.extra}:${day.toFixed(2)}:${this.quality.level}:${biome}:${Math.round(stormInt * 20)}:${stormRain > 0.05}`;
     if (stamp === this.climateStamp) return;
     this.climateStamp = stamp;
     const stamped = applyLook(
@@ -6056,7 +6107,6 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.quality,
       biome,
       stormInt,
-      stormFlash,
     );
     this.nightLit = stamped.nightLit;
     const nightAmt = nightAmount(lookClimate.hour);
@@ -6082,9 +6132,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.outlineMat.color.set(0x242840).lerp(this.nightOutlineColor, nightAmt);
     this.dayExposure = this.renderer.toneMappingExposure = stamped.exposure;
     this.scene.background = this.atmosphere.skyMaterial.uniforms.uZenith.value;
-    this.rain.visible = (lookClimate.weather === "rain" && !lookClimate.snowing) || stormRain > 0.05;
-    this.snowFlakes.visible = this.rain.visible;
-    this.rainRipples.visible = this.rain.visible;
+    this.raining = (lookClimate.weather === "rain" && !lookClimate.snowing) || stormRain > 0.05;
     if (this.bloom) {
       const gold = goldenAmount(lookClimate.hour);
       this.bloom.strength = this.nightLit ? 0.17 : gold > 0.4 ? 0.1 : 0.0;
@@ -6590,7 +6638,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         d.z = (Math.random() - 0.5) * 92;
       }
       const gh = city ? sampleLiveTerrainHeight(city, target.x + d.x, target.z + d.z) : 0;
-      if (gh >= snowLine) {
+      if (gh >= snowLine || i >= this.wet * this.rainDrops.length) {
         this.dummy.position.set(0, -100, 0);
         this.dummy.scale.set(0, 0, 0);
       } else {
@@ -6620,7 +6668,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         s.z = (Math.random() - 0.5) * 96;
       }
       // 0.209: Snow falls ONLY over real high-elevation terrain above the snowline (never in lowlands).
-      if (gh >= snowLine - 0.35) {
+      if (gh >= snowLine - 0.35 && i < this.wet * this.snowDrops.length) {
         this.dummy.position.set(s.x, Math.max(gh + 0.3, s.y), s.z);
         this.dummy.rotation.set(swayT + s.phase, swayT * 0.7, 0);
         this.dummy.scale.setScalar(s.size);
@@ -6645,6 +6693,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let shown = 0;
     for (let i = 0; i < this.ripplePool.length; i += 1) {
       const r = this.ripplePool[i]!;
+      if (i >= this.wet * this.ripplePool.length) break;
       r.age += dt;
       if (r.age >= r.maxAge || r.y < -10) {
         r.age = 0;

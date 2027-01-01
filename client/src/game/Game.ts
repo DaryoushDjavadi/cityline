@@ -69,6 +69,7 @@ import { Coach } from "../ui/coach.ts";
 import { COACHED } from "../ui/coachText.ts";
 import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
 import { isOwnPresence, PeerPresence, PEER_HEARTBEAT_MS } from "./peerPresence.ts";
+import { isTestName, showsTests } from "./testNames.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CloudProfile, type CloudStatus } from "./cloudProfile.ts";
 import { CityRenderer, lampHasPower, nameSign } from "../render/CityRenderer.ts";
@@ -12234,7 +12235,7 @@ export class Game {
     try {
       const response = await fetch(apiUrl("/api/profiles"), { cache: "no-store" });
       const list = (await response.json()) as OpenProfile[];
-      if (response.ok && Array.isArray(list)) this.hud.setProfiles(listProfiles(localStorage), this.profileId, list);
+      if (response.ok && Array.isArray(list)) this.hud.setProfiles(listProfiles(localStorage), this.profileId, showsTests() ? list : list.filter((entry) => !isTestName(String((entry.profile as { name?: unknown }).name ?? ""))));
     } catch {
       /* offline: the profiles on this device are there anyway */
     }
@@ -12682,7 +12683,7 @@ export class Game {
     // Full at once with the cities of the last visit; the answer of the server only corrects it
     if (this.lobbyRooms.length === 0) {
       this.lobbyRooms = mergeRoomLists(local, lastLobby());
-      if (this.lobbyRooms.length > 0) this.hud.setRooms(this.lobbyRooms.filter((room) => !this.goneCities.has(room.code)));
+      if (this.lobbyRooms.length > 0) this.hud.setRooms(this.listedRooms());
     }
     let remote: RoomListEntry[] = [];
     let online: OnlinePlayerEntry[] = [];
@@ -12713,7 +12714,7 @@ export class Game {
       this.hud.setHost(isDevServer ? "Der Koop-Server antwortet nicht. Eine lokale Stadt geht trotzdem. Koop braucht den Server auf diesem Rechner, Port 8787." : "Der Koop-Server antwortet gerade nicht. Eine lokale Stadt geht trotzdem.");
     }
     this.lobbyRooms = mergeRoomLists(local, remote).map((room) => ({ ...room, hosts: online.filter((entry) => entry.code === room.code).map((entry) => entry.name) }));
-    const mergedRooms = this.lobbyRooms.filter((room) => !this.goneCities.has(room.code));
+    const mergedRooms = this.listedRooms();
     this.lobbyRoomMeta.clear();
     for (const room of mergedRooms) {
       this.lobbyRoomMeta.set(room.code, { population: room.population, funds: room.funds });
@@ -12732,7 +12733,7 @@ export class Game {
   private async loadLastPlayed(): Promise<void> {
     try {
       const list = (await (await fetch(apiUrl("/api/seen"), { cache: "no-store" })).json()) as LastPlayed[];
-      if (Array.isArray(list)) this.lastPlayed = list;
+      if (Array.isArray(list)) this.lastPlayed = showsTests() ? list : list.filter((entry) => !isTestName(entry.name));
     } catch {
       // Offline, or an older server
     }
@@ -12758,10 +12759,11 @@ export class Game {
       profiles.map((profile) => [profile.name.toLocaleLowerCase("de-DE"), profile] as const),
     );
     rememberPlayers(localStorage, online.map((entry) => entry.name));
-    const seen = listSeenPlayers(localStorage);
+    const shown = (name: string): boolean => showsTests() || name.toLocaleLowerCase("de-DE") === selfKey || !isTestName(name);
+    const seen = listSeenPlayers(localStorage).filter(shown);
     const cards = new Map<string, LobbyPlayerCard>();
 
-    for (const entry of online) {
+    for (const entry of online.filter((who) => shown(who.name))) {
       const key = entry.name.toLocaleLowerCase("de-DE");
       const profile = profileByName.get(key);
       cards.set(key, {
@@ -12803,6 +12805,13 @@ export class Game {
   private lobbyRooms: RoomCard[] = [];
   private readonly goneCities = new Set<string>();
 
+  /** Cities for the lobby: without deleted ones and without those that bots only test with. */
+  private listedRooms(): RoomCard[] {
+    const all = showsTests();
+    const own = all ? null : new Set(listCitySlots(localStorage, this.profileId ?? undefined).map((slot) => slot.id));
+    return this.lobbyRooms.filter((room) => !this.goneCities.has(room.code) && (all || !isTestName(room.name || room.code, own!.has(room.code))));
+  }
+
   /** The city behind the menu is about to be deleted: get out of it first, or the server says it is still in use. */
   private quitCity(code: string): void {
     if (this.activeCityId !== code && !(this.mode === "multi" && this.room === code)) return;
@@ -12836,7 +12845,7 @@ export class Game {
     forgetCoopJoined(code, localStorage);
     this.serverSyncBlocked.delete(code);
     this.goneCities.add(code);
-    this.hud.setRooms(this.lobbyRooms.filter((room) => !this.goneCities.has(room.code)));
+    this.hud.setRooms(this.listedRooms());
     this.hud.setSaveNote(`„${code}“ wird gelöscht …`);
     let result = "offline";
     try {

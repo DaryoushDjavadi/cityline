@@ -454,8 +454,20 @@ export class StormController {
     this.tornadoHitCells.clear();
   }
 
-  /** Advance storm simulation by dt seconds. */
+  /** Advance storm simulation by dt seconds. Sky, rain, wind and waves follow slowly: no phase begins with a jump. */
   step(dt: number, city: CityState | null, damageStore?: StormDamageStore): StormStepEvents {
+    const { intensity, rain, wind, stormWaveBoost } = this;
+    const events = this.advance(dt, city, damageStore);
+    const t = Math.min(0.25, Math.max(0, dt));
+    const ease = (from: number, to: number, up: number, down: number): number => Math.max(from - down * t, Math.min(from + up * t, to));
+    this.intensity = ease(intensity, this.intensity, 0.055, 0.06);
+    this.rain = ease(rain, this.rain, 0.06, 0.07);
+    this.wind = ease(wind, this.wind, 0.13, 0.12);
+    this.stormWaveBoost = ease(stormWaveBoost, this.stormWaveBoost, 0.045, 0.05);
+    return events;
+  }
+
+  private advance(dt: number, city: CityState | null, damageStore?: StormDamageStore): StormStepEvents {
     const events: StormStepEvents = { newStrikes: [], phaseChanged: null, damagedCells: [] };
     const safeDt = Math.min(0.25, Math.max(0, dt));
 

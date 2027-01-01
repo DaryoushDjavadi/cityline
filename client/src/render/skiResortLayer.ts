@@ -14,7 +14,6 @@ import {
   cityBuildingRot,
   cityRotYaw,
   citySnowDepth,
-  climateAt,
   snowSeasonOf,
   computeSkiRunRoute,
   liftRuns,
@@ -28,6 +27,8 @@ import {
   pistePoint,
   padHeight,
   skiSpanRoute,
+  collectFunparkObstacles,
+  isFunparkService,
   isSnowCannonActive,
   localSnowDepthMeters,
   sampleLiveTerrainHeight,
@@ -41,6 +42,7 @@ import { compose, type Part } from "./models.ts";
 import { STYLE } from "./modelStyle.ts";
 import { Sculptor, pillow, strand } from "./figureShapes.ts";
 import { PisteLayer } from "./skiPiste.ts";
+import { GUEST_LOOKS, SkiCrowds, type Guest, type LiftPlace } from "./skiGuests.ts";
 import { PisteLights } from "./pisteLights.ts";
 import { SnowPlumes } from "./snowPlume.ts";
 import { CANNON_MOUTH, PISTE_HALF } from "./skiShapes.ts";
@@ -195,9 +197,11 @@ interface LiftVisual {
 
 /** Distance between two chairs per lift model. */
 const CHAIR_GAP = [20, 24, 32, 14, 0];
-/** Riders per lift at most: they are detailed figures. */
-const MAX_RIDERS = 14;
-const RIDER_LOOKS = 4;
+/** Places per look for guests on chairs and on the snow. */
+const SEAT_ROOM = 96;
+const STAND_ROOM = 128;
+/** Most places a waiting line has. */
+const LINE_MAX = 12;
 
 /** Create a crisp Schwarzwald-style red/white reflective snow-depth pole texture (25 cm bands up to 2.5 m). */
 function makeSnowPoleTexture(): THREE.CanvasTexture | null {
@@ -264,22 +268,29 @@ function makeMeterPlateTexture(label: string): THREE.CanvasTexture | null {
   return tex;
 }
 
+/** The guests of the lifts: the same person waits, sits on the chair and comes down. Every other one is a skier. */
+const GUESTS = [
+  { seed: 2, accent: 0xd9482c, kit: 0 }, { seed: 5, accent: 0x2f9c9c, kit: 2 }, { seed: 16, accent: 0xf5b83a, kit: 0 },
+  { seed: 27, accent: 0x3b6fb6, kit: 3 }, { seed: 13, accent: 0xe9e2d0, kit: 1 }, { seed: 38, accent: 0xd9482c, kit: 2 },
+] as const;
+
 const riderShapes: THREE.BufferGeometry[] = [];
 
-/** Seated guest with goggles and board; the four looks are built once and shared by all lifts. */
+/** Seated guest with goggles and board or skis; the looks are built once and shared by all lifts. */
 function liftRider(look: number): THREE.BufferGeometry {
   riderShapes[look] ??= (() => {
-    const accent = look % 2 === 0 ? 0xd9482c : 0x2f9c9c;
-    const rider = buildAvatarRig(makeWinterAvatarConfig(look * 5 + 1), { articulated: true, detail: 0.35 });
+    const { seed, accent, kit: id } = GUESTS[look]!;
+    const kit = SNOW_KITS[id]!;
+    const rider = buildAvatarRig(makeWinterAvatarConfig(seed), { articulated: true, detail: 0.35 });
     poseSitting(rider, LIFT_SEAT);
     addWinterGearToRig(rider, accent);
     rider.scale.setScalar(0.86);
-    // Every other guest is a skier
-    const board = look < 2 ? buildSnowboard(accent) : buildSkis(SNOW_KITS[2]!, accent);
+    const onBoard = kit.kind === "board";
+    const board = onBoard ? buildSnowboard(accent, kit) : buildSkis(kit, accent);
     for (const [i, ski] of ((board.userData.skis as THREE.Object3D[] | undefined) ?? []).entries()) ski.position.x = (i === 0 ? -1 : 1) * (LIFT_SEAT.foot[0] / 0.74);
     board.scale.setScalar(0.74);
     board.position.set(0, LIFT_BOARD_Y, LIFT_BOARD_Z);
-    board.rotation.y = look < 2 ? Math.PI * 0.5 : 0;
+    board.rotation.y = onBoard ? Math.PI * 0.5 : 0;
     rider.add(board);
     const shape = bakeFigure(rider);
     disposeObject3D(rider);
@@ -290,16 +301,17 @@ function liftRider(look: number): THREE.BufferGeometry {
 
 const pisteShapes: THREE.BufferGeometry[] = [];
 
-/** Snowboarder in riding stance for the groomed run, built once per look. */
+/** Snowboarder or skier in riding stance for the groomed run, built once per look. */
 function pisteRider(look: number): THREE.BufferGeometry {
   pisteShapes[look] ??= (() => {
-    const accent = [0xd9482c, 0x2f9c9c, 0xf5b83a][look % 3]!;
-    const rig = buildAvatarRig(makeWinterAvatarConfig(look * 7 + 2), { articulated: true, detail: 0.35 });
-    const kit = SNOW_KITS[look === 1 ? 2 : 0]!;
+    const { seed, accent, kit: id } = GUESTS[look]!;
+    const rig = buildAvatarRig(makeWinterAvatarConfig(seed), { articulated: true, detail: 0.35 });
+    const kit = SNOW_KITS[id]!;
     const rider = addWinterGearToRig(rig, accent, kit);
     rider.scale.setScalar(SNOW_RIDER_SCALE * 0.9);
     const pose = new RiderAnimator(rig, snowRider(kit));
-    for (let i = 0; i < 40; i += 1) pose.update(1 / 30, { mode: "ride", boardY: 0, lean: look === 1 ? -0.35 : 0.35, roll: 0, speed: 0.6, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: "none", grinding: false });
+    const lean = kit.kind === "board" ? (look % 4 ? -0.35 : 0.35) : 0;
+    for (let i = 0; i < 40; i += 1) pose.update(1 / 30, { mode: "ride", boardY: 0, lean, roll: 0, speed: 0.6, airborne: false, airTime: 0, spinRate: 0, flip: 0, grab: "none", grinding: false });
     const shape = bakeFigure(rider);
     disposeObject3D(rider);
     return shape;
@@ -307,16 +319,14 @@ function pisteRider(look: number): THREE.BufferGeometry {
   return pisteShapes[look]!;
 }
 
-
 const queueShapes: THREE.BufferGeometry[] = [];
 
 /** Skier or snowboarder standing in line, built once per look (resident model with winter gear). */
 function queueGuest(look: number): THREE.BufferGeometry {
   queueShapes[look] ??= (() => {
-    const accent = [0xd9482c, 0x2f9c9c, 0xf5b83a, 0x3b6fb6][look % 4]!;
-    const rig = buildAvatarRig(makeWinterAvatarConfig(look * 11 + 5), { articulated: true, detail: 0.35 });
-    const kit = SNOW_KITS[look % 2 === 0 ? 0 : 2]!;
-    const rider = addWinterGearToRig(rig, accent, kit);
+    const { seed, accent, kit: id } = GUESTS[look]!;
+    const rig = buildAvatarRig(makeWinterAvatarConfig(seed), { articulated: true, detail: 0.35 });
+    const rider = addWinterGearToRig(rig, accent, SNOW_KITS[id]!);
     rider.scale.setScalar(SNOW_RIDER_SCALE * 0.9);
     standOnKit(rig, rider.children.find((c) => c !== rig) ?? null);
     const shape = bakeFigure(rider);
@@ -352,7 +362,11 @@ export class SkiResortLayer {
   private readonly chairMeshes = new Map<number, THREE.InstancedMesh>();
   private riderMeshes: THREE.InstancedMesh[] = [];
   private dragMeshes: THREE.InstancedMesh[] = [];
-  private dragCounts: number[] = [];
+  private readonly crowds: SkiCrowds;
+  private city: CityState | null = null;
+  /** Lift attendants stand still at the boarding point. */
+  private attendants: { look: number; m: THREE.Matrix4 }[] = [];
+  private parkSignature = "";
   private readonly cabinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, color: 0xffffff });
   private readonly riderMatrix = new THREE.Matrix4();
   private readonly chairSpot = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -398,6 +412,7 @@ export class SkiResortLayer {
   private readonly sharedMats: ReadonlySet<THREE.Material>;
 
   constructor() {
+    this.crowds = new SkiCrowds(this.piste, (x, z) => (this.city ? sampleLiveTerrainHeight(this.city, x, z) : 0));
     const poleTex = makeSnowPoleTexture();
     const p1Tex = makeMeterPlateTexture("1m");
     const p2Tex = makeMeterPlateTexture("2m");
@@ -438,6 +453,8 @@ export class SkiResortLayer {
 
   /** Sync placed SkiLifts, SnowCannons, SkiLodges & SkiRentals when city changes. */
   sync(city: CityState): void {
+    this.city = city;
+    let park = "";
     const land = "|" + (city.terrainDeltas?.rev ?? 0);
     let lifts = land;
     let staff = land;
@@ -461,12 +478,13 @@ export class SkiResortLayer {
       } else if (s === ServiceKind.SkiLodge || s === ServiceKind.SkiRental) {
         staffCells.push({ cell: i, kind: s });
         staff += "S" + i + ":" + s + ":" + (cityBuildingRot(city, i) ?? -1);
+      } else if (s !== undefined && isFunparkService(s)) {
+        const tune = city.progress?.funpark?.[i];
+        park += "P" + i + ":" + s + ":" + (cityBuildingRot(city, i) ?? -1) + (tune ? Object.values(tune).join(",") : "");
       }
     }
     let built = 7;
     for (const cell of this.corridor) built = (built * 31 + city.services[cell]! * 7 + city.levels[cell]! * 3 + (city.roads[cell] ? 1 : 0) + (city.zones[cell] ? 2 : 0)) | 0;
-    // Queues follow the hour of the day and the snow, in coarse steps
-    lifts += "Q" + Math.floor(climateAt(city.tick).hour / 2) + ":" + Math.round(citySnowDepth(city) / 20);
     if (lifts + "#" + built !== this.liftSignature) {
       this.clearGroup(this.liftsGroup);
       this.lifts = [];
@@ -484,6 +502,7 @@ export class SkiResortLayer {
       this.cannonSignature = cannons;
       this.placeEmitters(city, activeCells);
     }
+    for (const lift of this.lifts) this.crowds.setWaiting(lift.cell, Math.min(LINE_MAX, liftQueueInfo(city, lift.cell).waiting));
     const poles = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 5) + "|" + snowSeasonOf(city);
     const piste = this.liftSignature + cannons + "|" + Math.round(citySnowDepth(city) / 20) + "|" + snowSeasonOf(city);
     const lit = piste + "|" + this.lifts.map((lift) => liftLight(city, lift.cell)).join("");
@@ -493,7 +512,12 @@ export class SkiResortLayer {
     }
     if (piste !== this.pisteSignature) {
       this.pisteSignature = piste;
-      withStillTerrain(city, () => this.piste.build(city, this.runs, activeSnowCannonSprays(city)));
+      withStillTerrain(city, () => this.piste.build(city, this.runs, activeSnowCannonSprays(city), park ? collectFunparkObstacles(city) : []));
+      this.parkSignature = park + land;
+    }
+    if (park + land !== this.parkSignature) {
+      this.parkSignature = park + land;
+      this.piste.setPark(park ? collectFunparkObstacles(city) : []);
     }
     if (poles !== this.poleSignature) {
       this.poleSignature = poles;
@@ -600,8 +624,8 @@ export class SkiResortLayer {
     this.clearGroup(this.queues);
     this.chairMeshes.clear();
     this.riderMeshes = [];
+    this.dragMeshes = [];
     const used = [0, 0, 0, 0, 0];
-    let riders = 0;
     const corridor = new Set<number>();
     for (const cell of cells) {
       const route = computeSkiRunRoute(city, cell);
@@ -636,7 +660,6 @@ export class SkiResortLayer {
       const chairs = model.id === 4 ? 2 : Math.max(6, Math.round(line.loop / CHAIR_GAP[model.id]!));
       this.lifts.push({ cell, model, line, paint: liftPaint(city, cell), first: used[model.id]!, chairs, run: (cell * 7) % 30 });
       used[model.id]! += chairs;
-      riders += MAX_RIDERS;
       const mark = (wx: number, wz: number): void => {
         const x = Math.floor(wx / CELL_SIZE + city.width / 2);
         const y = Math.floor(wz / CELL_SIZE + city.height / 2);
@@ -690,31 +713,29 @@ export class SkiResortLayer {
       this.chairMeshes.set(id, mesh);
       this.chairGroup.add(mesh);
     });
-    if (riders === 0) return;
-    this.dragMeshes = [];
-    for (let look = 0; look < RIDER_LOOKS; look += 1) {
-      const stand = new THREE.InstancedMesh(queueGuest(look), this.liftMat, riders);
-      stand.frustumCulled = false;
-      stand.count = 0;
+    if (this.lifts.length === 0) return;
+    for (let look = 0; look < GUEST_LOOKS; look += 1) {
+      const stand = new THREE.InstancedMesh(queueGuest(look), this.liftMat, STAND_ROOM);
+      const seat = new THREE.InstancedMesh(liftRider(look), this.liftMat, SEAT_ROOM);
+      for (const mesh of [stand, seat]) {
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+      }
+      stand.castShadow = true;
       this.dragMeshes.push(stand);
-      this.chairGroup.add(stand);
-      const mesh = new THREE.InstancedMesh(liftRider(look), this.liftMat, riders);
-      mesh.frustumCulled = false;
-      mesh.count = 0;
-      this.riderMeshes.push(mesh);
-      this.chairGroup.add(mesh);
+      this.riderMeshes.push(seat);
+      this.chairGroup.add(stand, seat);
     }
   }
 
-
-
   /**
-   * Waiting skiers at every valley station, with barriers, and guests in the summit restaurant of a Pendelbahn.
-   * Built only when the lifts change; the figures are instances of a few baked looks.
+   * Barriers, attendant and the places of the waiting line at every valley station, and guests in the summit
+   * restaurant of a Pendelbahn. Built only when the lifts change; the people in the line come from `SkiCrowds`.
    */
   private buildQueues(city: CityState): void {
     this.clearGroup(this.queues);
-    const guests: { look: number; m: THREE.Matrix4 }[] = [];
+    this.attendants = [];
+    const places: LiftPlace[] = [];
     const diners: { look: number; m: THREE.Matrix4 }[] = [];
     const rails: Part[] = [];
     const dummy = new THREE.Object3D();
@@ -726,7 +747,6 @@ export class SkiResortLayer {
       return dummy.matrix.clone();
     };
     for (const lift of this.lifts) {
-      const info = liftQueueInfo(city, lift.cell);
       const stop = lift.line.stops[0]!;
       const yaw = lift.line.valleyYaw;
       const fx = Math.sin(yaw);
@@ -735,7 +755,7 @@ export class SkiResortLayer {
       const pz = stop.perpZ;
       const tram = lift.model.id === 4;
       const side = tram ? 9.2 : 5.4;
-      const n = Math.min(12, info.waiting);
+      const n = LINE_MAX;
       const rows = tram ? 2 : 1;
       // Line beside the station, running back from the boarding point against the rope
       const at = (back: number, across: number): [number, number, number] => {
@@ -743,14 +763,18 @@ export class SkiResortLayer {
         const z = stop.z + pz * across - fz * back;
         return [x, sampleLiveTerrainHeight(city, x, z), z];
       };
-      for (let i = 0; i < n; i += 1) {
-        const row = i % rows;
-        const k = Math.floor(i / rows);
-        const back = (tram ? -1.5 : 1.2) + k * 1.25 + (i % 3) * 0.12;
-        const across = side + row * 1.5 + ((i * 7) % 3 - 1) * 0.12;
-        const [x, y, z] = at(back, across);
-        guests.push({ look: (i + lift.cell) % 4, m: place(x, y + 0.05, z, yaw + Math.PI + ((i * 5) % 3 - 1) * 0.25) });
-      }
+      const end = lift.line.stops[lift.line.stops.length - 1]!;
+      const offSide = tram ? 9 : 6;
+      places.push({
+        cell: lift.cell, faceYaw: yaw + Math.PI, seats: tram ? 8 : lift.model.id === 3 ? 1 : RIDER_SPOTS[lift.model.id]!.length, carriers: lift.chairs, cabins: tram,
+        off: { x: end.x + end.perpX * offSide, z: end.z + end.perpZ * offSide },
+        slot: (k) => {
+          const row = k % rows;
+          const back = (tram ? -1.5 : 1.2) + Math.floor(k / rows) * 1.25 + (k % 3) * 0.12;
+          const across = side + row * 1.5 + ((k * 7) % 3 - 1) * 0.12;
+          return { x: stop.x + px * across - fx * back, z: stop.z + pz * across - fz * back };
+        },
+      });
       if (n > 0) {
         // Barriers on both sides of the line
         const len = (tram ? -1.5 : 1.2) + Math.ceil(n / rows) * 1.25 + 0.6;
@@ -778,7 +802,7 @@ export class SkiResortLayer {
       // Lift attendant at the boarding point
       {
         const [x, y, z] = at(tram ? -2.5 : 0.2, side - 2.0);
-        guests.push({ look: (lift.cell + 1) % 4, m: place(x, y + 0.05, z, yaw + Math.PI * 0.5) });
+        this.attendants.push({ look: (lift.cell + 1) % GUEST_LOOKS, m: place(x, y + 0.05, z, yaw + Math.PI * 0.5) });
       }
       if (tram) {
         const top = lift.line.stops[lift.line.stops.length - 1]!;
@@ -801,14 +825,7 @@ export class SkiResortLayer {
       mesh.castShadow = true;
       this.queues.add(mesh);
     }
-    for (let look = 0; look < 4; look += 1) {
-      const mine = guests.filter((g) => g.look === look);
-      if (mine.length === 0) continue;
-      const mesh = new THREE.InstancedMesh(queueGuest(look), this.liftMat, mine.length);
-      mine.forEach((g, i) => mesh.setMatrixAt(i, g.m));
-      mesh.castShadow = true;
-      this.queues.add(mesh);
-    }
+    this.crowds.sync(places);
     for (let look = 0; look < 2; look += 1) {
       const mine = diners.filter((g) => g.look === look);
       if (mine.length === 0) continue;
@@ -820,26 +837,39 @@ export class SkiResortLayer {
 
   /** Guests on lifts and runs, for drawing them simpler when they are far away. */
   guests(into: THREE.InstancedMesh[]): void {
-    into.push(...this.riderMeshes, ...this.piste.guests);
+    into.push(...this.riderMeshes, ...this.dragMeshes, ...this.piste.guests);
+  }
+
+  /** World place of a seat on a carrier that hangs at `along` metres. */
+  private seatAt(lift: LiftVisual, along: number, seat: number): { x: number; z: number } {
+    const spot = this.seatSpot;
+    lift.line.place(along, spot);
+    const [x, z] = lift.model.id === 3 ? [0, -0.05] : RIDER_SPOTS[lift.model.id]![seat]!;
+    return { x: spot.x + Math.cos(spot.yaw) * x! + Math.sin(spot.yaw) * z!, z: spot.z - Math.sin(spot.yaw) * x! + Math.cos(spot.yaw) * z! };
+  }
+
+  private put(mesh: THREE.InstancedMesh | undefined, m: THREE.Matrix4): void {
+    if (mesh && mesh.count < mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++, m);
   }
 
   private moveLifts(dt: number): void {
     const spot = this.chairSpot;
     const dummy = this.dummy;
-    const riders = this.riderMeshes.map(() => 0);
-    this.dragCounts = this.dragMeshes.map(() => 0);
+    for (const mesh of this.riderMeshes) mesh.count = 0;
+    for (const mesh of this.dragMeshes) mesh.count = 0;
     for (const lift of this.lifts) {
       const mesh = this.chairMeshes.get(lift.model.id)!;
       if (lift.model.id === 4) {
-        this.moveTram(lift, mesh, dt, riders);
+        this.moveTram(lift, mesh, dt);
         continue;
       }
       const drag = lift.model.id === 3;
       const loop = lift.line.loop;
-      lift.run = (lift.run + lift.model.speed * dt) % loop;
+      const step = lift.model.speed * dt;
+      lift.run = (lift.run + step) % loop;
       const gap = loop / lift.chairs;
       const seats = RIDER_SPOTS[lift.model.id]!;
-      let seated = 0;
+      const fill = this.crowds.isNew(lift.cell);
       for (let i = 0; i < lift.chairs; i += 1) {
         const distance = (lift.run + i * gap) % loop;
         lift.line.place(distance, spot);
@@ -849,42 +879,49 @@ export class SkiResortLayer {
         dummy.scale.setScalar(taken ? 0 : 1);
         dummy.updateMatrix();
         mesh.setMatrixAt(lift.first + i, dummy.matrix);
-        // Guests ride up and get off at the top
-        if (taken || distance > lift.line.length || i % 5 === 3) continue;
-        if (drag) {
-          // Drag lift: riders stand on the snow under the bar, the empty bars go back down
-          if (i % 2 === 1 || seated >= MAX_RIDERS) continue;
-          const along = Math.min(lift.line.length, distance);
-          const ground = lift.line.groundAt(along);
-          const look = i % RIDER_LOOKS;
-          this.riderMatrix.makeRotationY(Math.PI).setPosition(0, ground - spot.y, -0.05).premultiply(dummy.matrix);
-          this.dragMeshes[look]?.setMatrixAt(this.dragCounts[look]!++, this.riderMatrix);
-          seated += 1;
+        // Guests get on in the valley, ride up and get off at the top
+        if (!taken) this.crowds.approach(lift.cell, i, (loop - distance) / lift.model.speed, (s) => this.seatAt(lift, 0, s));
+        if (distance < gap) this.crowds.depart(lift.cell, i);
+        if (fill && distance < lift.line.length && i % 3 !== 1) this.crowds.fill(lift.cell, i);
+        const guests = this.crowds.seated(lift.cell, i);
+        if (guests.length === 0) continue;
+        if (distance >= lift.line.length) {
+          this.crowds.arrive(lift.cell, i, (s) => this.seatAt(lift, lift.line.length, s));
           continue;
         }
-        for (let s = 0; s < seats.length && seated < MAX_RIDERS; s += 1) {
-          if ((i * 3 + s * 5) % 4 === 1) continue;
-          const look = (i + s * 3) % RIDER_LOOKS;
+        if (taken) continue;
+        for (let s = 0; s < guests.length; s += 1) {
+          if (drag) {
+            // Drag lift: riders stand on the snow under the bar, the empty bars go back down
+            const ground = lift.line.groundAt(Math.min(lift.line.length, distance));
+            this.riderMatrix.makeRotationY(Math.PI).setPosition(0, ground - spot.y, -0.05).premultiply(dummy.matrix);
+            this.put(this.dragMeshes[guests[s]!.look], this.riderMatrix);
+            continue;
+          }
           this.riderMatrix.makeTranslation(seats[s]![0], -1.92, seats[s]![1]).premultiply(dummy.matrix);
-          this.riderMeshes[look]!.setMatrixAt(riders[look]!++, this.riderMatrix);
-          seated += 1;
+          this.put(this.riderMeshes[guests[s]!.look], this.riderMatrix);
         }
       }
       mesh.instanceMatrix.needsUpdate = true;
     }
-    this.riderMeshes.forEach((mesh, look) => {
-      mesh.count = riders[look]!;
-      mesh.instanceMatrix.needsUpdate = true;
-    });
-    this.dragMeshes.forEach((mesh, look) => {
-      mesh.count = this.dragCounts[look]!;
-      mesh.instanceMatrix.needsUpdate = true;
-    });
+    this.crowds.update(dt);
+    for (const { look, m } of this.attendants) this.put(this.dragMeshes[look], m);
+    this.crowds.standing(this.drawGuest);
+    for (const mesh of this.riderMeshes) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.dragMeshes) mesh.instanceMatrix.needsUpdate = true;
     dummy.rotation.set(0, 0, 0, "XYZ");
   }
 
+  private readonly seatSpot = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly guestScale = new THREE.Vector3();
+  private readonly drawGuest = (guest: Guest): void => {
+    if (guest.size <= 0) return;
+    this.riderMatrix.makeRotationY(guest.yaw).scale(this.guestScale.setScalar(guest.size)).setPosition(guest.x, guest.y + 0.05, guest.z);
+    this.put(this.dragMeshes[guest.look], this.riderMatrix);
+  };
+
   /** Pendelbahn: two big cabins shuttle, one up while the other comes down, with a short stop at the stations. */
-  private moveTram(lift: LiftVisual, mesh: THREE.InstancedMesh, dt: number, riders: number[]): void {
+  private moveTram(lift: LiftVisual, mesh: THREE.InstancedMesh, dt: number): void {
     const spot = this.chairSpot;
     const dummy = this.dummy;
     const length = lift.line.length;
@@ -892,16 +929,11 @@ export class SkiResortLayer {
     const stop = 9;
     const half = travel + stop;
     lift.run = (lift.run + dt) % (2 * half);
-    const phase = (t: number): number => {
-      const u = ((t % (2 * half)) + 2 * half) % (2 * half);
-      if (u < travel) return u / travel;
-      if (u < half) return 1;
-      if (u < half + travel) return 1 - (u - half) / travel;
-      return 0;
-    };
     for (let i = 0; i < 2; i += 1) {
       const side = i === 0 ? 1 : -1;
-      const f = phase(lift.run + (i === 0 ? 0 : half));
+      // Up, stop at the top, down, stop in the valley
+      const u = (lift.run + i * half) % (2 * half);
+      const f = u < travel ? u / travel : u < half ? 1 : u < half + travel ? 1 - (u - half) / travel : 0;
       const eased = f * f * (3 - 2 * f);
       lift.line.shuttle(eased * length, side, spot);
       dummy.position.set(spot.x, spot.y, spot.z);
@@ -910,9 +942,12 @@ export class SkiResortLayer {
       dummy.scale.setScalar(taken ? 0 : 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(lift.first + i, dummy.matrix);
+      // Everybody goes in during the stop in the valley and comes out at the top
+      if (u > half + travel + 2) this.crowds.approach(lift.cell, i, Math.min(3, 2 * half - u), () => ({ x: spot.x, z: spot.z }));
+      if (u < travel) this.crowds.depart(lift.cell, i);
+      else if (u < half) this.crowds.arrive(lift.cell, i, (s) => ({ x: spot.x + Math.cos(spot.yaw) * (s - 3.5) * 0.7, z: spot.z - Math.sin(spot.yaw) * (s - 3.5) * 0.7 }));
     }
     mesh.instanceMatrix.needsUpdate = true;
-    void riders;
   }
 
   /** Rope and model of the lift with this valley station. */
@@ -1006,7 +1041,7 @@ export class SkiResortLayer {
   }
 
   private disposeObject(obj: THREE.Object3D): void {
-    disposeObject3D(obj, new Set([...this.sharedGeos, ...riderShapes]), this.sharedMats);
+    disposeObject3D(obj, new Set([...this.sharedGeos, ...riderShapes, ...queueShapes]), this.sharedMats);
     obj.traverse((node) => (node as THREE.InstancedMesh).isInstancedMesh && (node as THREE.InstancedMesh).dispose());
   }
 
