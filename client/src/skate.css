@@ -156,6 +156,13 @@ body:is(.skate-mode, .skate-build) :is(#topbar, #rail, #dock, #demand, #zoom-rai
   .run-build .sk-piece-acts { grid-column: 1 / -1; }
   .run-build .sk-piece-name span { display: none; }
 }
+/* Lift ausbauen: Knöpfe in einer Reihe, damit die Stationen sichtbar bleiben */
+@media (min-width: 561px) {
+  .lift-build .sk-piece { grid-template-columns: minmax(120px, 1fr) auto; }
+  .lift-build .sk-piece-acts { grid-column: auto; display: flex; }
+  .lift-build .sk-piece-acts .sk-tool { padding: 0 13px; white-space: nowrap; }
+}
+@media (max-width: 560px) { .lift-build .sk-build-title b { font-size: 16px; } }
 
 /* Parkour zu Fuß: Sprung-Stick rechts, Trickzeile oben */
 .walk-tricks { display: none; position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(108px + env(safe-area-inset-bottom)); width: 112px; height: 112px; }

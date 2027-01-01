@@ -376,7 +376,7 @@ export interface InspectView {
   cityPolitics?: InspectCityPolitics | null;
   /** 0.207: Ski Resort snowboarding entry & snow depth readout. */
   pisteInfo?: { liftCell: number; runIndex: number; pisteName: string; liftName: string };
-  skiResort?: { queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean }; light?: LiftLightView; style?: LiftStyleView; /** Has an intermediate station. */ mid?: boolean; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
+  skiResort?: { queue?: { model: number; name: string; waiting: number; wait: string; restaurant?: boolean }; light?: LiftLightView; style?: LiftStyleView; cell: number; runs?: number; snowDepthCm: number; system: SnowSystemView; bar?: { treat: SkiTreat | null }; rental?: boolean } | null;
   /** 0.207: Snow Cannon mode toggle (Auto / Ein / Aus). */
   snowCannon?: { cell: number; mode: SnowCannonMode; active: boolean; snowDepthCm: number; system: SnowSystemView } | null;
   /** Kicker, rail, box or pipe of the snow park. */
@@ -462,9 +462,7 @@ export interface HudControls {
   onLiftLight?: (cell: number) => void;
   onShapeRun?: (cell: number, run?: number) => void;
   onPisteFunpark?: (cell: number, run: number, action: "roll" | "remove") => void;
-  onEditLift?: (cell: number) => void;
-  /** New lift from the intermediate station of this one. */
-  onBranchLift?: (cell: number) => void;
+  onEditLift?: (cell: number, mode?: "station" | "summit") => void;
   onLiftStyle?: (cell: number, style: { name?: string; color?: number; runIndex?: number; runName?: string }) => void;
   onOpenLift?: (cell: number) => void;
   onFunpark?: { preview: (tune: FunparkTune) => void; save: (tune: FunparkTune | null) => void; snap: () => void };
@@ -2476,7 +2474,8 @@ export function createHud(events: HudControls): Hud {
             if (runs <= MORE_RUNS) add("Neue Piste", () => events.onShapeRun?.(sr.cell, runs));
             add(runs > 1 ? "Pisten formen" : "Piste formen", () => events.onShapeRun?.(sr.cell));
             add("Lift bearbeiten", () => events.onEditLift?.(sr.cell));
-            if (sr.mid) add("Lift ab Zwischenstation", () => events.onBranchLift?.(sr.cell));
+            add("Station dazu", () => events.onEditLift?.(sr.cell, "station"));
+            add("Weiterer Gipfel", () => events.onEditLift?.(sr.cell, "summit"));
           }
           if (sr.light) logiNodes.push(liftLightPanel(sr.light, () => events.onLiftLight?.(sr.cell)));
           if (sr.system.total > 0) logiNodes.push(snowSystemPanel(sr.system, null, () => {}, (mode) => events.onAllSnowCannons?.(mode)));

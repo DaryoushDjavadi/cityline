@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.74",
+    at: "01. Jan 2027, 21:08 Uhr",
+    title: "Lifte leichter ausbauen",
+    items: [
+      "Auf der Karte eines Lifts stehen jetzt „Station dazu“ und „Weiterer Gipfel“.",
+      "Station dazu: Gelbe Plus-Zeichen zeigen alle Stellen, an denen eine Zwischenstation passt. Ein Tipp genügt.",
+      "Weiterer Gipfel: Du verlängerst den Lift oder startest unterwegs einen zweiten. Der alte Gipfel wird beim Verlängern zur Zwischenstation, und die neue Strecke bekommt gleich Pfosten.",
+      "Geht ein Ziel nicht, steht der Grund da und du tippst einfach woanders hin.",
+      "Die Griffe der Stationen sind größer und am Handy leichter zu treffen.",
+    ],
+  },
+  {
     version: "0.303.73",
     at: "01. Jan 2027, 21:01 Uhr",
     title: "Lifte zweigen ab",
