@@ -186,6 +186,7 @@ import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { NatureLod } from "./natureLod.ts";
+import { FarShapes } from "./farShapes.ts";
 import { gfxProfile, loadGfxPreset, type GfxPreset, type GfxProfile } from "./quality.ts";
 import {
   compose,
@@ -774,6 +775,8 @@ export class CityRenderer {
   private readonly roofs: THREE.InstancedMesh;
   private readonly treeMeshes = new Map<string, THREE.InstancedMesh>();
   private natureLod: NatureLod | null = null;
+  private readonly farPeople = new FarShapes(15);
+  private readonly farWheels = new FarShapes(26);
   /** People on lifts, runs and jetskis: about 15,000 triangles each up close, a tenth of that from afar. */
   private guestLod: NatureLod | null = null;
   private readonly guests: THREE.InstancedMesh[] = [];
@@ -1547,6 +1550,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
+    for (const [mesh, finer] of this.coast.plenty()) this.natureLod.add(mesh, finer);
     this.rebuildComposer();
     this.applyShadowFlags();
     this.idleMaterial = new THREE.SpriteMaterial({ map: personBadge(), transparent: true, depthWrite: false });
@@ -3868,6 +3872,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     if (this.quality.shadows) this.refreshShadows(started);
     this.faceSmileys(camera);
     const low = this.quality.level === "low";
+    // A person of twenty pixels needs no fingers, a wheel of five no spokes
+    const perMetre = ((camera as THREE.PerspectiveCamera).projectionMatrix.elements[5]! * this.renderer.domElement.height) / 2 / Math.max(1, camera.position.distanceTo(this.focus));
+    this.farPeople.step(this.peopleByKey.values(), perMetre < 13);
+    this.farWheels.step(this.wheelMeshes(), perMetre < 13);
     this.natureLod?.update(camera, this.renderer.domElement.height, { fullPx: low ? 34 : 26, minPx: low ? 1.3 : 0.7, cells: low ? 4 : 5 }, this.quality.shadows ? 24 : 2);
     if (this.guestLod) {
       this.guests.length = 0;
@@ -8920,6 +8928,10 @@ uniform float uRoadDeckSplit;`)
   }
 
   /** Upload only the live and changed instances; empty-to-empty meshes upload nothing. */
+  private *wheelMeshes(): Iterable<THREE.Mesh> {
+    for (const { wheels } of this.fleetMeshes.values()) if (wheels) yield wheels;
+  }
+
   private finish(mesh: THREE.InstancedMesh, count: number): void {
     mesh.visible = count > 0;
     finishInstances(mesh, count);

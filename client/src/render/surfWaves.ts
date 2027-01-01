@@ -1362,15 +1362,15 @@ export function waveIndices(step = 1): THREE.BufferAttribute {
 
 /** One break: three wave meshes, the reef with its foam carpet, and two buoys. */
 /** Normals of the wave grid straight from the neighbours: same result as computeVertexNormals, several times faster. */
-function gridNormals(P: Float32Array, N: Float32Array): void {
+function gridNormals(P: Float32Array, N: Float32Array, step = 1): void {
   const row = SEG_CROSS + 1;
-  for (let a = 0; a <= SEG_ALONG; a += 1) {
-    const back = a > 0 ? -row * 3 : 0;
-    const next = a < SEG_ALONG ? row * 3 : 0;
-    for (let c = 0; c < row; c += 1) {
+  for (let a = 0; a <= SEG_ALONG; a += step) {
+    const back = a > 0 ? -row * 3 * step : 0;
+    const next = a < SEG_ALONG ? row * 3 * step : 0;
+    for (let c = 0; c < row; c += step) {
       const i = (a * row + c) * 3;
-      const l = c > 0 ? i - 3 : i;
-      const r = c < SEG_CROSS ? i + 3 : i;
+      const l = c > 0 ? i - 3 * step : i;
+      const r = c < SEG_CROSS ? i + 3 * step : i;
       const ax = P[i + next]! - P[i + back]!;
       const ay = P[i + next + 1]! - P[i + back + 1]!;
       const az = P[i + next + 2]! - P[i + back + 2]!;
@@ -1399,6 +1399,8 @@ export class SurfSpotView {
   private shelf: Float32Array | null = null;
   private readonly col = makeWaveColumn();
   private debt = 0;
+  /** From afar only every second corner is drawn, so only those are worked out. */
+  private step = 1;
   private spitIn = 0;
 
   constructor(readonly sim: SurfWaveSim, waveMat: THREE.Material, reefMat: THREE.Material | null, indices = waveIndices()) {
@@ -1503,7 +1505,8 @@ export class SurfSpotView {
   }
 
   /** Which corners of the wave grid are drawn. */
-  detail(indices: THREE.BufferAttribute): void {
+  detail(indices: THREE.BufferAttribute, step = 1): void {
+    this.step = step;
     for (const wave of this.waves) if (wave.mesh.geometry.index !== indices) wave.mesh.geometry.setIndex(indices);
   }
 
@@ -1531,8 +1534,8 @@ export class SurfSpotView {
     const waveAlpha = wave.fade;
     // Deterministic draw order by wave progress so overlapping transparent slots never flip frame-to-frame
     view.mesh.renderOrder = 4 + Math.round(clamp01((wave.progress + 0.5) / 2) * 3);
-    let v = 0;
-    for (let ia = 0; ia <= SEG_ALONG; ia += 1) {
+    const step = this.step;
+    for (let ia = 0; ia <= SEG_ALONG; ia += step) {
       const t = (ia / SEG_ALONG) * 2 - 1;
       const u = t < 0
         ? focus - (focus + 1) * Math.pow(-t, 1.55)
@@ -1544,7 +1547,8 @@ export class SurfSpotView {
       // Fresh whitewater is dense, older foam behind the bore softly tears open
       const old = smootherstep(((wave.peelAlong - along) * spot.peelDir - 38) / 85);
       const dense = (1 - 0.45 * old) * (0.92 + 0.08 * Math.sin(along * 0.24 + sim.time * 0.6));
-      for (let ic = 0; ic <= SEG_CROSS; ic += 1) {
+      for (let ic = 0; ic <= SEG_CROSS; ic += step) {
+        const v = ia * (SEG_CROSS + 1) + ic;
         const row = ROWS[ic]!;
         const s = ic / SEG_CROSS;
         const y = alive ? mixPoints(col.y, row) : 0;
@@ -1574,14 +1578,13 @@ export class SurfSpotView {
         // Flat skirts fade cleanly to 0 alpha (no coplanar z-fighting with reef or other wave slots)
         const liftAlpha = clamp01(Math.abs(y) * 2.2);
         A[v] = alive ? edge * waveAlpha * clamp01(Math.max(liftAlpha, D[p3]!, D[p3 + 1]! * 0.85)) : 0;
-        v += 1;
       }
     }
     view.pos.needsUpdate = true;
     view.alpha.needsUpdate = true;
     view.data.needsUpdate = true;
     view.flow.needsUpdate = true;
-    gridNormals(P, view.normal.array as Float32Array);
+    gridNormals(P, view.normal.array as Float32Array, step);
     view.normal.needsUpdate = true;
   }
 
@@ -1922,7 +1925,7 @@ export class SurfWavesLayer {
       view.group.visible = seen || this.frustum.intersectsSphere(this.wide);
       // Hysteresis prevents LOD index flipping at the boundary; full rate up to 380 m avoids 3-frame stutter
       if (dist < 220) view.detail(this.indices);
-      else if (dist > 250) view.detail(this.farIndices);
+      else if (dist > 250) view.detail(this.farIndices, 2);
       const turn = dist < 380 || (this.frame + i) % 3 === 0;
       if (seen && turn) view.update(dt * (dist < 380 ? 1 : 3), dist < 420, this.drops, this.mist);
     });
