@@ -1,8 +1,9 @@
 /** Lifts that branch off at an intermediate station: place, mark, saving, changing over, tearing down. npx tsx scripts/lift-branch-tests.ts */
 import {
   applyCommand, branchDock, cellCoords, cellToWorld, cityToSave, computeSkiRunRoute, createCity, distanceToLiftLine, isSkiLiftStationFree, liftBranches, liftJoint, liftMids,
-  liftTransfers, midStationNear, orderSkiLiftStations, parseCommand, pickCityRay, reliefPlan, saveToCity, ServiceKind, suggestSkiLiftPartner, validateSkiLiftSpan, type Command,
+  liftEditCost, liftTransfers, midStationNear, skiSpanRoute, validateSkiLiftRoute, orderSkiLiftStations, parseCommand, pickCityRay, reliefPlan, saveToCity, ServiceKind, suggestSkiLiftPartner, validateSkiLiftSpan, type Command,
 } from "../shared/src/index.ts";
+import { LiftBuilder } from "../client/src/ui/liftBuilder.ts";
 import { RopeLine } from "../client/src/render/skiLiftModels.ts";
 
 let checks = 0;
@@ -12,6 +13,7 @@ const ok = (yes: unknown, what: string): void => {
 };
 let built = 0;
 let second = 0;
+let longer = 0;
 for (const seed of [77, 3]) {
   const city = createCity(undefined, undefined, { v: 3, biome: "alpine", seed });
   city.funds = 5_000_000;
@@ -26,6 +28,30 @@ for (const seed of [77, 3]) {
     const { valley, summit } = orderSkiLiftStations(city, start, partner);
     if (!run({ type: "service", index: valley, kind: ServiceKind.SkiLift, summitCell: summit }).ok) continue;
     const auto = new RopeLine(city, computeSkiRunRoute(city, valley)).toNodes();
+    // The editor only offers places that really work, and towers follow when the lift goes on to another summit
+    const flat = (nodes: Array<{ x: number; z: number; type: number }> | null): number[] | null => nodes?.flatMap((n) => [n.x, n.z, n.type]) ?? null;
+    const towers = (from: number, to: number) => { const n = new RopeLine(city, skiSpanRoute(city, from, to)).toNodes(); return Array.from({ length: n.length / 3 }, (_, k) => ({ x: n[k * 3]!, z: n[k * 3 + 1]!, type: 0 })); };
+    const check = (draft: { summitCell: number; nodes: never }) => { const v = validateSkiLiftRoute(city, valley, draft.summitCell, flat(draft.nodes), valley); return { ...v, cost: v.ok ? liftEditCost(city, valley, draft.summitCell, flat(draft.nodes), valley) : 0 }; };
+    const editor = new LiftBuilder() as unknown as { host: unknown; draft: { summitCell: number; nodes: Array<{ x: number; z: number; type: number }> | null }; seededNodes: unknown; chosen: unknown; findPlaces(): Array<{ draft: { summitCell: number; nodes: Array<{ type: number }> }; index: number }>; extendTo(cell: number): void };
+    editor.host = { valleyCell: valley, cellWorld: spot, towers, validate: check };
+    editor.draft = { summitCell: summit, nodes: null };
+    editor.seededNodes = towers(valley, summit);
+    for (const place of editor.findPlaces()) {
+      ok(place.draft.nodes[place.index]!.type === 1, "a marked place becomes a station");
+      ok(check(place.draft as never).ok, "a station fits at every marked place");
+    }
+    const top = cellCoords(city, summit);
+    for (let turn = 0; turn < 24 && editor.draft.summitCell === summit; turn += 1) {
+      const x = top.x + Math.round(Math.cos(turn * 0.26) * 12);
+      const y = top.y + Math.round(Math.sin(turn * 0.26) * 12);
+      if (x < 0 || y < 0 || x >= city.width || y >= city.height) continue;
+      editor.extendTo(y * city.width + x);
+    }
+    if (editor.draft.summitCell !== summit) {
+      longer += 1;
+      ok(check(editor.draft as never).ok && editor.draft.nodes!.some((n) => n.type === 1 && Math.hypot(n.x - spot(summit).x, n.z - spot(summit).z) < 0.1), "the old summit becomes a station");
+      ok(editor.draft.nodes!.at(-1)!.type === 0, "the new part gets towers");
+    }
     // The first tower that may become an intermediate station
     let edited = false;
     for (let i = 3; i < auto.length && !edited; i += 3) edited = run({ type: "liftEdit", index: valley, summitCell: summit, nodes: auto.map((n, k) => (k === i + 2 ? 1 : n)) }).ok;
@@ -73,4 +99,5 @@ for (const seed of [77, 3]) {
   if (!midStationNear(city, pair.summit, 80) && !midStationNear(city, pair.valley, 80) && run({ type: "service", index: pair.valley, kind: ServiceKind.SkiLift, summitCell: pair.summit, branch: true }).ok) ok(!city.progress!.skiLifts![pair.valley]!.branch, "no branch without an intermediate station");
 }
 ok(built >= 4 && second >= 1, `branches were built (${built}, second ones ${second})`);
+ok(longer >= 2, `lifts were extended (${longer})`);
 console.log(`lift-branch-tests: ${checks} checks ok, ${built} branches`);

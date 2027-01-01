@@ -1119,8 +1119,7 @@ export class Game {
     },
     onShapeRun: (cell, run) => this.shapeRun(cell, run),
     onPisteFunpark: (cell, run, action) => this.pisteFunpark(cell, run, action),
-    onEditLift: (cell) => this.editLift(cell),
-    onBranchLift: (cell) => this.branchFromLift(cell),
+    onEditLift: (cell, mode) => this.editLift(cell, mode),
     onOpenLift: (cell) => this.showCell(cellCoords(this.city, cell)),
     onLiftStyle: (cell, style) => {
       const keepPiste = this.selected >= 0 && document.querySelector('input[aria-label="Pistenname"]') !== null;
@@ -4973,7 +4972,7 @@ export class Game {
   }
 
   /** Editor for the run of one lift: points on the slope, seen from the valley. */
-  private editLift(cell: number): void {
+  private editLift(cell: number, mode: "" | "station" | "summit" = ""): void {
     const entry = this.city.progress?.skiLifts?.[cell];
     if (!entry) return;
     const route = computeSkiRunRoute(this.city, cell);
@@ -5028,7 +5027,7 @@ export class Game {
           const sWorld = cellToWorld(this.city, sw.x, sw.y);
           const vw = cellCoords(this.city, draft.valleyCell ?? cell);
           const vWorld = cellToWorld(this.city, vw.x, vw.y);
-          const list = draft.nodes ?? seededAuto;
+          const list = draft.nodes ?? [];
           return [
             onScreen(vWorld.x, vWorld.z),
             ...list.map((n) => onScreen(n.x, n.z)),
@@ -5075,8 +5074,28 @@ export class Game {
           const shown = this.city.services[valleyNow] === ServiceKind.SkiLift ? valleyNow : cell;
           this.showCell(cellCoords(this.city, shown));
         },
+        towers: (from, to) => {
+          const flat = new RopeLine(this.city, skiSpanRoute(this.city, from, to), model.id).toNodes();
+          return Array.from({ length: flat.length / 3 }, (_, k) => ({ x: flat[k * 3]!, z: flat[k * 3 + 1]!, type: 0 as const }));
+        },
+        branch: (draft, changed, station) => {
+          const at = draft.valleyCell ?? cell;
+          if (changed) {
+            const res = this.applyLocal({ type: "liftEdit", index: cell, summitCell: draft.summitCell, nodes: toFlat(draft.nodes), ...(at !== cell ? { valleyCell: at } : {}) });
+            if (!res.ok) {
+              if (res.reason) this.flash(res.reason);
+              return;
+            }
+          }
+          const mid = liftMids(this.city, at).find((m) => Math.hypot(m.x - station.x, m.z - station.z) < 2);
+          this.liftBuilder.close(false);
+          if (mid) this.startLiftBranch(mid);
+          if (this.liftBranch) this.camera.focusNear(station.x, station.z, 130);
+          else this.showCell(cellCoords(this.city, at));
+        },
         flash: (msg) => this.flash(msg),
       },
+      mode,
     );
     const summitAt = cellCoords(this.city, entry.summitCell);
     const summit = cellToWorld(this.city, summitAt.x, summitAt.y);
@@ -9434,17 +9453,6 @@ export class Game {
     this.showLift(goal);
   }
 
-  /** "Lift von hier" on the card of a lift. */
-  private branchFromLift(lift: number): void {
-    const mids = liftMids(this.city, lift);
-    const mid = mids.find((at) => liftBranches(this.city, lift, at.cell).length < LIFT_BRANCHES && branchDock(this.city, at, -1, this.liftModel) !== null) ?? mids[0];
-    if (!mid) return;
-    this.focus = null;
-    this.hud.hideInspect();
-    this.startLiftBranch(mid);
-    if (this.liftBranch) this.camera.focusNear(mid.x, mid.z, 130);
-  }
-
   private plotInSight = -1;
 
   /** Upright phone: the bar may not cover the plot the player just chose. */
@@ -13412,7 +13420,7 @@ export class Game {
         })(),
         families: [],
         hires: [],
-        skiResort: { cell: index, ...(liftMids(this.city, index).length > 0 ? { mid: true } : {}), runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
+        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,
