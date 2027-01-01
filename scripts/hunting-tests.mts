@@ -22,6 +22,7 @@ import {
   cellToWorld,
   foodProduction,
   isWater,
+  Zone,
   type CityState,
 } from "../shared/src/index.ts";
 import {
@@ -36,6 +37,7 @@ import {
   HUNTING_SCOPE_BY_ID,
   HUNTING_LURE_BY_ID,
   HUNTING_CAMO_BY_ID,
+  dailyForesterJobs,
 } from "../client/src/walk/huntingStore.ts";
 import {
   HuntingSim,
@@ -366,6 +368,54 @@ function forestCity(): CityState {
   for (let i = 0; i < 30; i += 1) dogSim.updateDog(0.1, city, sw.x, sw.z, 0);
   assert("dog tracks nearest deer", dogSim.dog.targetKind === "deer" && dogSim.dog.targetDistM <= 25);
   assert("dog moved closer to deer", Math.hypot(dogSim.dog.x - stag.x, dogSim.dog.z - stag.z) < 18);
+}
+
+
+// 11. Phase 2d: Daily Forester Jobs, Legendary White Stag, Crop-Damage Boar Raid
+{
+  // Legendary White Stag in species catalog with high reward
+  const ws = HUNTING_SPECIES_BY_KIND.white_stag;
+  assert("white_stag species defined with high Taler reward", ws && ws.coins >= 150 && ws.points >= 800);
+
+  // Daily Forester Jobs deterministic & advance/complete cleanly
+  const jobsA = dailyForesterJobs("2027-01-01");
+  const jobsB = dailyForesterJobs("2027-01-01");
+  assert("3 deterministic daily forester jobs", jobsA.length === 3 && jobsA[0]!.id === jobsB[0]!.id);
+  const jStore = new InMemoryHuntingStore();
+  jStore.resetForCity("forester-test");
+  const initialJobs = jStore.getForesterJobs("2027-01-01");
+  assert("store returns 3 forester jobs", initialJobs.length === 3);
+  // Complete all jobs by simulating matching catches
+  let doneCount = 0;
+  for (let i = 0; i < 4; i += 1) {
+    doneCount += jStore.advanceForesterJobs({ kind: "deer", sneaking: true, distanceM: 60, period: "night" }, "2027-01-01").length;
+    doneCount += jStore.advanceForesterJobs({ kind: "duck", sneaking: true, distanceM: 30, period: "day" }, "2027-01-01").length;
+    doneCount += jStore.advanceForesterJobs({ kind: "boar", sneaking: false, distanceM: 30, period: "night" }, "2027-01-01").length;
+    doneCount += jStore.advanceForesterJobs({ kind: "fox", sneaking: false, distanceM: 30, period: "day" }, "2027-01-01").length;
+  }
+  assert("all 3 daily forester jobs complete once", doneCount === 3);
+
+  // Crop-damage wild boar raid on Farm cell + clearing by driving off / shooting
+  const city = createCity(GRID_SIZE, GRID_SIZE, { seed: 109 });
+  let farmIdx = -1;
+  for (let i = 0; i < city.zones.length; i += 1) {
+    if (!isWater(city, i)) {
+      city.zones[i] = Zone.Farm;
+      city.levels[i] = 1;
+      farmIdx = i;
+      break;
+    }
+  }
+  assert("placed test Farm cell", farmIdx >= 0);
+  const raidSim = new HuntingSim(new InMemoryHuntingStore());
+  assert("triggerBoarRaid spawns 3 raiding boars", raidSim.triggerBoarRaid(city) && raidSim.boarRaid.active && raidSim.boarRaid.boarIds.length === 3);
+  // Drive all raiding boars away (> 26 m from farm) -> event clears!
+  for (const id of raidSim.boarRaid.boarIds) {
+    const a = raidSim.animals.find((x) => x.id === id)!;
+    a.x = raidSim.boarRaid.farmX + 40;
+  }
+  const ev = raidSim.stepBoarRaid(0.1, city, false);
+  assert("driving off all raiding boars clears crop-damage event", ev === "cleared" && !raidSim.boarRaid.active);
 }
 
 console.log("hunting-tests passed (" + passed + " checks)");

@@ -16,6 +16,7 @@ import {
   type HuntingGearId,
   type HuntingLureId,
   type HuntingScopeId,
+  type ForesterJobState,
   type HuntingRecord,
   type HuntingWeaponId,
 } from "../walk/huntingStore.ts";
@@ -50,6 +51,9 @@ export interface HuntingShopSnapshot {
   records: Partial<Record<string, HuntingRecord>>;
   totalCaught: number;
   hasButcher: boolean;
+  jobs: readonly ForesterJobState[];
+  boarRaidActive: boolean;
+  boarRaidLeft: number;
 }
 
 export interface HuntingUiHooks {
@@ -340,6 +344,44 @@ export class HuntingUi {
         (snap.hasButcher ? " · Metzgerei aktiv (Wild → Nahrung)" : " · Tipp: Bau eine Metzgerei für Nahrung");
       this.shopListEl.append(summary);
 
+      // Daily Forester Jobs card
+      if (snap.jobs.length > 0) {
+        const jobHead = document.createElement("div");
+        jobHead.className = "hunt-shop-meta";
+        jobHead.style.padding = "4px 4px 2px";
+        jobHead.textContent = "Förster-Tagesaufträge";
+        this.shopListEl.append(jobHead);
+        for (const j of snap.jobs) {
+          const jRow = document.createElement("div");
+          jRow.className = "hunt-shop-item" + (j.done ? " equipped" : "");
+          jRow.innerHTML =
+            '<div class="hunt-shop-info">' +
+            '<div class="hunt-shop-name">' +
+            j.def.title +
+            (j.done ? ' <span class="hunt-badge new">Erledigt</span>' : "") +
+            "</div>" +
+            '<div class="hunt-shop-meta">Fortschritt: ' +
+            j.progress +
+            "/" +
+            j.def.target +
+            " · Belohnung: +" +
+            j.def.rewardCoins +
+            " Taler</div>" +
+            "</div>";
+          this.shopListEl.append(jRow);
+        }
+      }
+
+      if (snap.boarRaidActive) {
+        const raidRow = document.createElement("div");
+        raidRow.className = "hunt-shop-item equipped";
+        raidRow.innerHTML =
+          '<div class="hunt-shop-info"><div class="hunt-shop-name">Flurschaden-Alarm! <span class="hunt-badge">Aktiv</span></div><div class="hunt-shop-desc">Noch ' +
+          snap.boarRaidLeft +
+          " Wildschwein(e) auf den Feldern — vertreib sie für +90 Taler!</div></div>";
+        this.shopListEl.append(raidRow);
+      }
+
       for (const sp of HUNTING_SPECIES) {
         const rec = snap.records[sp.kind];
         const row = document.createElement("div");
@@ -528,6 +570,7 @@ export class HuntingUi {
   showCatchCard(entry: HuntingCatch, totalOfSpecies: number): void {
     const badges: string[] = [];
     if (entry.isNewSpecies) badges.push('<span class="hunt-badge new">Neue Art!</span>');
+    if (entry.kind === "white_stag") badges.push('<span class="hunt-badge">Legendär · Gold-Trophäe!</span>');
     if (entry.isNewRecord) badges.push('<span class="hunt-badge">Rekord!</span>');
     const bonus = entry.bonusCoins ?? 0;
     const bonusHtml =

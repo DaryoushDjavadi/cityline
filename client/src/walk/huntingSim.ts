@@ -10,6 +10,7 @@
 import {
   CELL_SIZE,
   ServiceKind,
+  Zone,
   cellIndex,
   cellToWorld,
   cityGroundY,
@@ -329,6 +330,16 @@ export function findNearbyHuntingStand(
   return best ? { cell: best.cell, x: best.x, z: best.z, deckY: best.deckY } : null;
 }
 
+
+export interface BoarRaidState {
+  active: boolean;
+  farmX: number;
+  farmZ: number;
+  boarIds: number[];
+  remaining: number;
+  rewardCoins: number;
+}
+
 export class HuntingSim {
   readonly animals: HuntingAnimal[] = [];
   readonly dog: HuntingDogState = { active: false, x: 0, y: 0, z: 0, yaw: 0, phase: 0, mode: "follow", targetKind: null, targetDistM: 0, targetDirDeg: 0 };
@@ -341,6 +352,9 @@ export class HuntingSim {
   private rngState = 0x9e3779b9;
   private lure: { x: number; z: number; radius: number; remaining: number; kinds?: readonly HuntingAnimalKind[] } | null = null;
   private lureCooldown = 0;
+  readonly boarRaid: BoarRaidState = { active: false, farmX: 0, farmZ: 0, boarIds: [], remaining: 0, rewardCoins: 90 };
+  private raidCooldown = 210;
+  whiteStagSighting: { x: number; z: number } | null = null;
 
   constructor(readonly store: HuntingStore) {}
 
@@ -447,6 +461,7 @@ export class HuntingSim {
       const cell = worldToCell(city, x, z);
       if (!cell || isWater(city, cellIndex(city, cell.x, cell.y))) continue;
       const y = cityGroundY(city, x, z);
+      if (spec.kind === "white_stag") this.whiteStagSighting = { x, z };
       this.animals.push({
         id: this.nextId++,
         kind: spec.kind,
@@ -878,6 +893,66 @@ export class HuntingSim {
       this.dog.phase += clampedDt * 3.5;
     }
     this.dog.y = cityGroundY(city, this.dog.x, this.dog.z);
+  }
+
+
+  /** Start a wild-boar crop-damage event on a city Farm cell (returns true if started). */
+  triggerBoarRaid(city: CityState): boolean {
+    if (this.boarRaid.active) return false;
+    const farmCells: number[] = [];
+    for (let i = 0; i < city.zones.length; i += 1) {
+      if (city.zones[i] === Zone.Farm && city.levels[i] > 0) farmCells.push(i);
+    }
+    if (farmCells.length === 0) return false;
+    const chosen = farmCells[Math.floor(this.rand() * farmCells.length)]!;
+    const cx = chosen % city.width;
+    const cy = Math.floor(chosen / city.width);
+    const w = cellToWorld(city, cx, cy);
+    const ids: number[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const ang = (i / 3) * Math.PI * 2 + 0.3;
+      const b = this.spawnAt(city, "boar", w.x + Math.cos(ang) * 4.5, w.z + Math.sin(ang) * 4.5, ang);
+      ids.push(b.id);
+    }
+    this.boarRaid.active = true;
+    this.boarRaid.farmX = w.x;
+    this.boarRaid.farmZ = w.z;
+    this.boarRaid.boarIds = ids;
+    this.boarRaid.remaining = 120;
+    this.raidCooldown = 360;
+    return true;
+  }
+
+  /** Step an active boar crop-damage raid; returns "cleared" when all raiding boars are driven off or shot, "expired" on timeout, or null. */
+  stepBoarRaid(dt: number, city: CityState, allowAutoStart = true): "started" | "cleared" | "expired" | null {
+    const clampedDt = Math.min(0.1, Math.max(0, dt));
+    if (!this.boarRaid.active) {
+      if (!allowAutoStart) return null;
+      this.raidCooldown -= clampedDt;
+      if (this.raidCooldown <= 0) {
+        this.raidCooldown = 240;
+        if (this.triggerBoarRaid(city)) return "started";
+      }
+      return null;
+    }
+    this.boarRaid.remaining -= clampedDt;
+    // Filter out boars that were shot (fallen/removed) or driven > 26 m away from the farm
+    this.boarRaid.boarIds = this.boarRaid.boarIds.filter((id) => {
+      const a = this.animals.find((x) => x.id === id);
+      if (!a || a.state === "fallen") return false;
+      const distFromFarm = Math.hypot(a.x - this.boarRaid.farmX, a.z - this.boarRaid.farmZ);
+      return distFromFarm <= 26;
+    });
+    if (this.boarRaid.boarIds.length === 0) {
+      this.boarRaid.active = false;
+      return "cleared";
+    }
+    if (this.boarRaid.remaining <= 0) {
+      this.boarRaid.active = false;
+      this.boarRaid.boarIds = [];
+      return "expired";
+    }
+    return null;
   }
 
   /** Helper for tests & screenshots: spawn a specific animal at an exact world point. */

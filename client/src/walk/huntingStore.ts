@@ -13,7 +13,8 @@ export type HuntingAnimalKind =
   | "duck"
   | "pheasant"
   | "bear"
-  | "wolf";
+  | "wolf"
+  | "white_stag";
 
 export type ActiveTimePref = "any" | "dusk" | "night";
 
@@ -235,6 +236,29 @@ export const HUNTING_SPECIES: readonly HuntingSpeciesDef[] = [
     hitRadius: 0.88,
     hitHeight: 0.72,
     weight: 10,
+  },
+  {
+    kind: "white_stag",
+    name: "Weißer Hirsch",
+    plural: "Weiße Hirsche",
+    minWeightKg: 190,
+    maxWeightKg: 265,
+    minSizeCm: 155,
+    maxSizeCm: 188,
+    coins: 180,
+    points: 950,
+    hearRadius: 28,
+    smellRadius: 42,
+    walkSpeed: 2.4,
+    fleeSpeed: 10.6,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "dusk",
+    packMin: 1,
+    packMax: 1,
+    hitRadius: 1.1,
+    hitHeight: 1.15,
+    weight: 0.85,
   },
 ];
 
@@ -508,6 +532,49 @@ export const HUNTING_CAMO_BY_ID: Record<HuntingCamoId, HuntingCamoDef> = Object.
 
 const STARTER_GEAR: readonly HuntingGearId[] = ["rifle_basic", "scope_4x", "lure_none", "camo_none"];
 
+
+export interface ForesterJobDef {
+  readonly id: string;
+  readonly title: string;
+  readonly target: number;
+  readonly rewardCoins: number;
+  readonly match: (ctx: { kind: HuntingAnimalKind; sneaking: boolean; distanceM: number; period: "day" | "dusk" | "night" }) => boolean;
+}
+
+export interface ForesterJobState {
+  readonly def: ForesterJobDef;
+  progress: number;
+  done: boolean;
+}
+
+export const FORESTER_JOB_POOL: readonly ForesterJobDef[] = [
+  { id: "deer_2", title: "2 Hirsche im Wald erlegen", target: 2, rewardCoins: 85, match: (c) => c.kind === "deer" || c.kind === "white_stag" },
+  { id: "sneak_1", title: "1 Wildtier im Schleichen treffen", target: 1, rewardCoins: 75, match: (c) => c.sneaking },
+  { id: "birds_2", title: "2 Wildenten oder Fasane erlegen", target: 2, rewardCoins: 80, match: (c) => c.kind === "duck" || c.kind === "pheasant" },
+  { id: "far_1", title: "1 Weitschuss ab 45 m landen", target: 1, rewardCoins: 95, match: (c) => c.distanceM >= 45 },
+  { id: "boar_2", title: "2 Wildschweine erlegen", target: 2, rewardCoins: 90, match: (c) => c.kind === "boar" },
+  { id: "fox_hare_2", title: "2 Füchse oder Feldhasen erlegen", target: 2, rewardCoins: 70, match: (c) => c.kind === "fox" || c.kind === "hare" },
+  { id: "night_1", title: "Nachts 1 Wildschwein oder Wolf treffen", target: 1, rewardCoins: 110, match: (c) => c.period === "night" && (c.kind === "boar" || c.kind === "wolf") },
+];
+
+/** Deterministically pick 3 daily forester jobs for a YYYY-MM-DD key. */
+export function dailyForesterJobs(dayKey: string): readonly ForesterJobDef[] {
+  let h = 2166136261;
+  for (let i = 0; i < dayKey.length; i += 1) {
+    h ^= dayKey.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const picked: ForesterJobDef[] = [];
+  const used = new Set<number>();
+  for (let k = 0; k < 3; k += 1) {
+    let idx = (h + k * 7) % FORESTER_JOB_POOL.length;
+    while (used.has(idx)) idx = (idx + 1) % FORESTER_JOB_POOL.length;
+    used.add(idx);
+    picked.push(FORESTER_JOB_POOL[idx]!);
+  }
+  return picked;
+}
+
 export interface HuntingRecord {
   count: number;
   maxWeightKg: number;
@@ -558,6 +625,8 @@ export interface HuntingStore {
   setLureId(id: HuntingLureId): boolean;
   getCamoId(): HuntingCamoId;
   setCamoId(id: HuntingCamoId): boolean;
+  getForesterJobs(dayKey?: string): readonly ForesterJobState[];
+  advanceForesterJobs(ctx: { kind: HuntingAnimalKind; sneaking: boolean; distanceM: number; period: "day" | "dusk" | "night" }, dayKey?: string): ForesterJobDef[];
 }
 
 interface CityHuntMemory {
@@ -570,6 +639,8 @@ interface CityHuntMemory {
   scopeId: HuntingScopeId;
   lureId: HuntingLureId;
   camoId: HuntingCamoId;
+  jobDay: string;
+  jobs: ForesterJobState[];
 }
 
 export class InMemoryHuntingStore implements HuntingStore {
@@ -589,6 +660,8 @@ export class InMemoryHuntingStore implements HuntingStore {
         scopeId: "scope_4x",
         lureId: "lure_none",
         camoId: "camo_none",
+        jobDay: "",
+        jobs: [],
       };
       this.byCity.set(this.currentKey, m);
     }
@@ -733,5 +806,38 @@ export class InMemoryHuntingStore implements HuntingStore {
     if (!m.ownedGear.has(id)) return false;
     m.camoId = id;
     return true;
+  }
+
+  private ensureJobs(dayKey?: string): ForesterJobState[] {
+    const key = dayKey || new Date().toISOString().slice(0, 10);
+    const m = this.mem();
+    if (m.jobDay !== key || m.jobs.length === 0) {
+      m.jobDay = key;
+      m.jobs = dailyForesterJobs(key).map((def) => ({ def, progress: 0, done: false }));
+    }
+    return m.jobs;
+  }
+
+  getForesterJobs(dayKey?: string): readonly ForesterJobState[] {
+    return this.ensureJobs(dayKey);
+  }
+
+  advanceForesterJobs(
+    ctx: { kind: HuntingAnimalKind; sneaking: boolean; distanceM: number; period: "day" | "dusk" | "night" },
+    dayKey?: string,
+  ): ForesterJobDef[] {
+    const jobs = this.ensureJobs(dayKey);
+    const completed: ForesterJobDef[] = [];
+    for (const j of jobs) {
+      if (j.done) continue;
+      if (j.def.match(ctx)) {
+        j.progress = Math.min(j.def.target, j.progress + 1);
+        if (j.progress >= j.def.target) {
+          j.done = true;
+          completed.push(j.def);
+        }
+      }
+    }
+    return completed;
   }
 }

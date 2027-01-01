@@ -1646,6 +1646,9 @@ export class Game {
       records: this.huntingStore.getRecords(),
       totalCaught: this.huntingStore.getTotalCaught(),
       hasButcher: this.city.services.includes(ServiceKind.Butcher),
+      jobs: this.huntingStore.getForesterJobs(),
+      boarRaidActive: this.huntingSim.boarRaid.active,
+      boarRaidLeft: this.huntingSim.boarRaid.boarIds.length,
     }),
     onAimDelta: (dx, dy) => this.walk.nudgeLook(dx, dy),
   });
@@ -3418,6 +3421,7 @@ export class Game {
       huntOpenShop: (open = true, tab?: "weapons" | "scopes" | "stealth" | "records") => (open ? self.huntingUi.openShop(tab) : self.huntingUi.closeShop()),
       huntDog: (on?: boolean) => self.toggleHuntDog(on),
       huntStand: () => self.toggleHuntStand(),
+      huntBoarRaid: () => self.huntingSim.triggerBoarRaid(self.city),
       huntSpawn: (kind: HuntingAnimalKind, x: number, z: number, yaw = 0) => self.huntingSim.spawnAt(self.city, kind, x, z, yaw),
       huntTeleportForest: () => {
         const a = self.huntingSim.nearestForestAnchor(self.walk.active ? self.walk.x : self.camera.target.x, self.walk.active ? self.walk.z : self.camera.target.z);
@@ -5708,6 +5712,16 @@ export class Game {
     const period = timePeriodOf(cityHourOf(this.city, devTune().hour));
     if (period === "night" && (res.animal.kind === "boar" || res.animal.kind === "wolf")) sportGoals.hit("night_catch");
     sportGoals.points(this.huntingStore.getTotalPoints());
+    const finishedJobs = this.huntingStore.advanceForesterJobs({
+      kind: res.animal.kind,
+      sneaking: this.huntSneaking,
+      distanceM: res.distanceM,
+      period,
+    });
+    for (const job of finishedJobs) {
+      wallet.earn("goal", job.rewardCoins);
+      this.huntingUi.showAlert("Förster-Auftrag erledigt: " + job.title + " (+" + job.rewardCoins + " Taler)", 3600);
+    }
     const goalBonusCoins = Math.max(0, wallet.coins - coinsBeforeGoals);
 
     const catchEntry: HuntingCatch = {
@@ -5782,6 +5796,23 @@ export class Game {
       this.huntingUi.showAlert(msg, 3400);
     }
 
+    if (this.huntingSim.whiteStagSighting) {
+      this.huntingSim.whiteStagSighting = null;
+      const sightMsg = "Sichtung im Wald: Der Legendäre Weiße Hirsch! (Gold-Trophäe & 180 Taler)";
+      if (inWalk && this.huntActive) this.huntingUi.showAlert(sightMsg, 4200);
+      else this.flash(sightMsg);
+    }
+    const raidEv = this.huntingSim.stepBoarRaid(dt, this.city, true);
+    if (raidEv === "started") {
+      const warn = "Flurschaden-Warnung! Wildschweine verwüsten die Felder — vertreib sie beim Jagen (+90 Taler)!";
+      if (inWalk && this.huntActive) this.huntingUi.showAlert(warn, 4500);
+      else this.flash(warn);
+    } else if (raidEv === "cleared") {
+      wallet.earn("goal", this.huntingSim.boarRaid.rewardCoins);
+      const okMsg = "Felder gerettet! Wildschweine vertrieben (+90 Taler vom Förster).";
+      if (inWalk && this.huntActive) this.huntingUi.showAlert(okMsg, 4000);
+      else this.flash(okMsg);
+    }
     if (inWalk && this.huntActive) {
       this.huntingSim.updateDog(dt, this.city, this.walk.x, this.walk.z, this.walk.yaw);
     }
