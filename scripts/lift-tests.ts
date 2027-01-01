@@ -7,7 +7,7 @@ import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, li
 import { cityToSave, saveToCity } from "../shared/src/save.ts";
 import { pisteDownYaw, pistePoint } from "../shared/src/piste.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
-import { sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
+import { TERRAIN_SUB_DIV, sampleLiveTerrainHeight } from "../shared/src/terraforming.ts";
 import { ServiceKind } from "../shared/src/types.ts";
 import { pickCityRay } from "../shared/src/picking.ts";
 import { passGate, planSnowGates } from "../client/src/walk/snowTerrain.ts";
@@ -27,7 +27,7 @@ ok(seasonSnowKeep(city) === 1, "it is winter");
 city.snowDepth = 100;
 const cover = (city.terrainDeltas ??= { h: {}, rev: 0 });
 cover.s ??= {};
-for (let i = 0; i < (city.width * 2 + 1) * (city.height * 2 + 1); i += 1) cover.s[i] = Math.max(cover.s[i] ?? 0, 6);
+for (let i = 0; i < (city.width * TERRAIN_SUB_DIV + 1) * (city.height * TERRAIN_SUB_DIV + 1); i += 1) cover.s[i] = Math.max(cover.s[i] ?? 0, 6);
 const heightOf = (cell: number) => {
   const c = cellCoords(city, cell);
   const w = cellToWorld(city, c.x, c.y);
