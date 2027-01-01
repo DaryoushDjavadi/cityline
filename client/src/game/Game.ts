@@ -1041,6 +1041,8 @@ export class Game {
     onBudget: (value) => this.setBudget(value),
     onGift: () => this.giveScholarship(),
     onRotate: () => this.rotateInspectedBuilding(),
+    canBuildAgain: () => this.inspectedTool() !== null,
+    onBuildAgain: () => this.buildAgain(),
     onLook: () => {
       if (this.focus !== "cell") return;
       if (this.city.services[this.selected] === ServiceKind.CityHall) this.atelier.show("flag");
@@ -9608,6 +9610,36 @@ export class Game {
       if (this.city.zones[other] === this.city.zones[cell] && this.city.zones[other] !== Zone.None && canLook(this.city, other)) list.push({ cell: other, far: Math.hypot(dx, dy) });
     }
     return list.sort((a, b) => a.far - b.far).slice(0, LOOK_CELLS_MAX).map((entry) => entry.cell);
+  }
+
+  /** The build tool that makes what is inspected right now. */
+  private inspectedTool(): ToolId | null {
+    const cell = this.selected;
+    if (this.focus !== "cell" || cell < 0) return null;
+    const service = this.city.services[cell];
+    if (service) return (Object.keys(SERVICES) as ToolId[]).find((tool) => SERVICES[tool] === service) ?? null;
+    const level = this.city.levels[cell]!;
+    if (level > 0) {
+      const kinds = Object.values(BUILDINGS).filter((kind) => kind.zone === this.city.zones[cell]).sort((a, b) => b.level - a.level);
+      return (kinds.find((kind) => kind.level <= level) ?? kinds.at(-1))?.id ?? null;
+    }
+    if (isRoad(this.city, cell)) return isDirt(this.city, cell) ? "dirt" : isAvenue(this.city, cell) ? "avenue" : "road";
+    return null;
+  }
+
+  /** Straight into build mode with the same object, turned the same way. */
+  private buildAgain(): void {
+    const tool = this.inspectedTool();
+    if (!tool) return;
+    const turn = this.city.progress?.buildingRot?.[this.selected] ?? 0;
+    playSfx("click");
+    this.focus = null;
+    this.selected = -1;
+    this.view.setSnowCannonRadius(null, null);
+    this.hud.hideInspect();
+    this.hud.setMenuOpen(true);
+    this.setTool(tool);
+    this.cityPlacement.setTool(isCityToolRotatable(tool), turn);
   }
 
   /** 0.198 / 0.200: Rotate the currently inspected city building 90° clockwise and close the inspector overlay. */
