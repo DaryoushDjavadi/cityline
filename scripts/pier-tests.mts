@@ -267,4 +267,40 @@ assert.ok(ceiling !== null && ceiling < PIER_DECK_Y - 0.5, "wave ceiling stays b
   }
 }
 
+
+// 0.303.43: Pier kostet Geld, Abriss gibt die Hälfte zurück, verworfene Teile bleiben erkennbar.
+{
+  const c = createCity();
+  c.funds = 100_000;
+  const before = c.funds;
+  const built = applyCommand(c, { type: "street", gone: [], fresh: longPlan.pieces });
+  assert.ok(built.ok, "pier build ok");
+  assert.equal(before - c.funds, longPlan.cost, "pier costs its planned price");
+  assert.equal(built.spent, longPlan.cost, "spent equals pier price");
+  const stored = c.progress?.street?.length ?? 0;
+  assert.equal(stored, longPlan.pieces.length, "all pier pieces stored");
+  const paid = c.funds;
+  applyCommand(c, { type: "street", gone: longPlan.pieces, fresh: [] });
+  assert.equal(c.funds - paid, Math.round(longPlan.cost / 2), "bulldozing a pier refunds half");
+  assert.equal(c.progress?.street?.length ?? 0, 0, "pier removed");
+
+  // Zu wenig Geld: nichts wird gebaut.
+  const poor = createCity();
+  poor.funds = 10;
+  const denied = applyCommand(poor, { type: "street", gone: [], fresh: longPlan.pieces });
+  assert.equal(denied.ok, false, "pier rejected without funds");
+  assert.equal(poor.progress?.street?.length ?? 0, 0, "no pier without funds");
+
+  // Teile abseits des Wellenstrands werden verworfen, der Befehl meldet trotzdem ok:
+  // der Client muss das an den fehlenden Teilen erkennen und einen Fehler zeigen.
+  const far = createCity();
+  far.funds = 100_000;
+  const inlandPieces: SkatePiece[] = longPlan.pieces.map((p) => ({ ...p, x: 0, z: 0 }));
+  const dropped = applyCommand(far, { type: "street", gone: [], fresh: inlandPieces });
+  const keptKeys = new Set((far.progress?.street ?? []).map((p) => `${p.k},${p.x},${p.z}`));
+  const placed = inlandPieces.filter((p) => keptKeys.has(`${p.k},${p.x},${p.z}`)).length;
+  assert.ok(placed < inlandPieces.length, "rejected pier pieces are detectable: " + dropped.ok);
+  assert.equal(far.funds, 100_000, "rejected pier pieces cost nothing");
+}
+
 console.log("pier-tests ok", { lengthMetres: longPlan.lengthMetres, cost: longPlan.cost, pylons: pylons.length, income: pierIncome(city), tourists: pierTourists(city) });
