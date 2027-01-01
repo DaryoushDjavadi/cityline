@@ -1209,7 +1209,7 @@ export class WakeboardRide {
     }
     // The push: the rider runs up to the carrier, afterwards the rope pays out again
     const tow = this.tow!;
-    tow.boost += (this.whip * 0.42 - tow.boost) * Math.min(1, dt * 5);
+    tow.boost += (this.whip * 0.28 - tow.boost) * Math.min(1, dt * 5);
     let take = (this.whip - 0.45) * 7;
     this.whip = Math.max(0, this.whip - dt * 0.45);
     const side = Math.sign(this.ropeAngle);

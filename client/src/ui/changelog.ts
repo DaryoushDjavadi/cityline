@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.80",
-    at: "02. Jan 2027, 00:20 Uhr",
+    at: "02. Jan 2027, 01:05 Uhr",
     title: "Wakeboard-Anlage",
     items: [
       "Neu unter Wakeboard: die Wakeboard-Anlage. Setz 3 bis 8 Masten aufs Wasser und zieh sie, wohin du willst. Hindernisse dürfen auf die Strecke.",
