@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.66",
+    at: "01. Jan 2027, 17:20 Uhr",
+    title: "Große Asphaltflächen",
+    items: [
+      "Straßen direkt nebeneinander sind jetzt eine durchgehende Asphaltfläche, ohne helle Platten dazwischen.",
+      "Am Hang wächst kein Gras mehr durch die Straße.",
+    ],
+  },
+  {
     version: "0.303.65",
     at: "01. Jan 2027, 16:50 Uhr",
     title: "Freie Sicht beim Surfen",
