@@ -932,7 +932,9 @@ export function attachCityServer(io: Server): {
       emitState(joined.room);
       broadcastLocks(joined.room);
       const seaSave = command.type === "sea" && result.ok && command.sea.op !== "move" && command.sea.op !== "home" && command.sea.op !== "dive";
-      if (result.applied.length > 0 || seaSave) {
+      // Rails, ramps and routes may lie on open water: no cell is touched, but the change has to stay
+      const freeSave = result.ok && (command.type === "customRail" || command.type === "street" || command.type === "route");
+      if (result.applied.length > 0 || seaSave || freeSave) {
         if (joined.room.level) syncLevel(joined.room);
         else {
           joined.room.pristine = false;

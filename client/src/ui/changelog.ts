@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.70",
+    at: "01. Jan 2027, 21:00 Uhr",
+    title: "Rampen und Rails abreißen",
+    items: ["„Abriss“ wählen und antippen: Das geht jetzt auch bei Skate-Rampen, Rails, Dirt-Hügeln, Wakeboard-Hindernissen und Custom Rails.", "Gelöschte Custom Rails kommen nicht mehr zurück."],
+  },
+  {
     version: "0.303.69",
     at: "01. Jan 2027, 19:30 Uhr",
     title: "Nochmal bauen",
