@@ -89,6 +89,8 @@ export interface ParkState {
    * Missing entries (old saves) face their first neighbouring path, as before.
    */
   rot?: Record<number, number>;
+  /** The lanterns and bushes that stand by themselves are taken away on these tiles. */
+  bare?: number[];
 }
 
 export interface ParkHabitatRef {
@@ -291,6 +293,10 @@ export function cleanPark(raw: unknown): ParkState | undefined {
       if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3) rot[tile] = value;
     }
     if (Object.keys(rot).length > 0) park.rot = rot;
+  }
+  if (Array.isArray(r.bare)) {
+    const bare = [...new Set(r.bare as unknown[])].filter((tile): tile is number => typeof tile === "number" && Number.isInteger(tile) && tile >= 0 && tile < PARK_TILES);
+    if (bare.length > 0) park.bare = bare;
   }
   return park;
 }

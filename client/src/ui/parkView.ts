@@ -1973,7 +1973,7 @@ export class ParkView {
         this.drag = null;
         if (event.type === "pointerup") {
           if (this.placeable()) this.setPending(drag.start, drag.tile);
-          else this.commitDrag(drag.start, drag.tile);
+          else if (drag.start !== drag.tile || !this.clearLantern(event.clientX, event.clientY, event.pointerType === "mouse" ? 14 : 24)) this.commitDrag(drag.start, drag.tile);
         }
         this.preview();
         return;
@@ -2260,6 +2260,20 @@ export class ParkView {
     }
   }
 
+  /** Demolition on a lantern takes only the lantern, the path below stays. */
+  private clearLantern(clientX: number, clientY: number, reach: number): boolean {
+    const tile = this.tool === "clear" ? this.scene?.pickLantern(clientX, clientY, reach) ?? -1 : -1;
+    if (tile < 0) return false;
+    this.takeLanterns([tile]);
+    return true;
+  }
+
+  private takeLanterns(cells: number[]): void {
+    this.hooks.command({ op: "plamp", cells });
+    this.hooks.offerUndo(cells.length === 1 ? "Laterne" : `${cells.length} Laternen`, { op: "plamp", cells, on: true }, 0);
+    this.hooks.sound("demolish");
+  }
+
   private commitDrag(start: number, end: number): void {
     const tool = this.tool;
     if (!tool || tool === "coaster" || tool === "rafting" || tool === "pitbike" || tool === "rotate" || isFlat(tool) || isAct(tool) || bpOf(tool) || pbBpOf(tool)) return;
@@ -2272,6 +2286,11 @@ export class ParkView {
         this.hooks.sound("demolish");
         return;
       }
+      const lamps = this.scene?.lanternsOn(cells) ?? [];
+      const grid = this.grid();
+      if (lamps.length > 0) this.takeLanterns(lamps);
+      // Meadow with nothing but lanterns is done
+      if (lamps.length > 0 && !cells.some((tile) => grid?.[tile] !== TILE.grass && grid?.[tile] !== TILE.entrance)) return;
       this.hooks.command({ op: "pclear", cells });
       this.hooks.sound("demolish");
       return;
@@ -3531,7 +3550,7 @@ export class ParkView {
         !pbBpOf(this.tool) &&
         !isHabitat(this.tool);
       if (stroke) {
-        this.commitDrag(tile, tile);
+        if (!this.clearLantern(clientX, clientY, 24)) this.commitDrag(tile, tile);
         return false;
       }
       this.click(clientX, clientY);
@@ -4200,7 +4219,7 @@ export class ParkView {
     else if (build) text = build.tool === "remove" ? "Entfernen: Gegenstand im Gehege antippen." : build.tool ? `${ITEM_INFO[build.tool].name}: freies Feld im Gehege ${coarse ? "antippen" : "anklicken"}${coarse ? "." : " · R dreht · Esc beendet."}` : "Bau-Modus: Gegenstand im Panel wählen.";
     else if (isAct(tool)) text = `${ACT_INFO[tool.slice(4) as ActKind].name}: ${coarse ? "Wegfeld antippen" : "ein Wegfeld anklicken"}, am besten an einer Schlange oder am Stand. Wirkt im Umkreis von 4 Feldern. ${euro.format(ACT_INFO[tool.slice(4) as ActKind].cost)} €. Mit Abriss wieder entlassen.`;
     else if (tool === "rotate") text = `Drehen: Stand, Bank, Toilette, Mülleimer, Beet oder Fahrgeschäft ${coarse ? "antippen" : "anklicken"} – jedes Mal eine Vierteldrehung.`;
-    else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen. Ein Künstler oder Maskottchen wird per Antippen entlassen.";
+    else if (tool === "clear") text = "Abriss: tippen oder eine Fläche ziehen. Der Eingang bleibt stehen. Laternen einzeln antippen. Ein Künstler oder Maskottchen wird per Antippen entlassen.";
     else if (tool === "path") text = `Weg: ziehen legt eine Strecke (${PARK_INFO.path.cost} € pro Feld${this.wide ? ", zwei Felder breit" : ""}). Besucher laufen nur auf Wegen.`;
     else if (tool === "entrance") text = "Eingang: ein Feld am Rand des Parks wählen.";
     else if (isHabitat(tool)) text = `${HABITAT_INFO[tool].name}: 5 × 5 Felder, direkt an einen Weg setzen. ${euro.format(HABITAT_COST[tool])} €.`;

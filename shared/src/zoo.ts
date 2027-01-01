@@ -1338,6 +1338,8 @@ export type ZooOp =
   | { op: "pmove"; from: number; to: number; rot?: number }
   /** Tierpark: remove whatever stands on these tiles (not the entrance). */
   | { op: "pclear"; cells: number[] }
+  /** Tierpark: take the lanterns away that stand on or beside these tiles by themselves, `on` puts them back. */
+  | { op: "plamp"; cells: number[]; on?: boolean }
   /** Roller coaster: new station (3 tiles from `tile` in `dir`), pieces, undo, auto-close, delete. */
   | { op: "cstation"; tile: number; dir: number; kind?: CoasterKind }
   | { op: "fplace"; kind: FlatKind; tile: number; rot?: number }
@@ -1420,6 +1422,17 @@ export function applyZoo(city: CityState, op: ZooOp): ApplyResult {
   const zoo = ensureZoo(city);
   if (!zoo) return fail("zoo_off");
   syncPark(city, zoo);
+  if (op.op === "plamp") {
+    const park = zoo.park;
+    if (!park || zoo.gate < 0) return fail("park_none");
+    const bare = new Set(park.bare ?? []);
+    const before = bare.size;
+    for (const tile of op.cells) if (op.on) bare.delete(tile); else bare.add(tile);
+    if (bare.size === before) return fail("park_nothing");
+    if (bare.size > 0) park.bare = [...bare];
+    else delete park.bare;
+    return done();
+  }
   if (op.op === "pbuild" || op.op === "pclear" || op.op === "prot" || op.op === "pmove") {
     // Trees, flower beds and habitats beside a track count for its thrill: tested coasters are rated again
     const before = trackScenery(zoo);
@@ -1649,6 +1662,12 @@ function applyPark(city: CityState, zoo: ZooState, op: Extract<ZooOp, { op: "pbu
 
 /** Forget the stored facing of tiles that were cleared or rebuilt. */
 function dropRot(park: ParkState, tiles: Iterable<number>): void {
+  if (park.bare) {
+    const changed = new Set(tiles);
+    tiles = changed;
+    park.bare = park.bare.filter((tile) => !changed.has(tile));
+    if (park.bare.length === 0) delete park.bare;
+  }
   if (!park.rot) return;
   for (const tile of tiles) delete park.rot[tile];
   if (Object.keys(park.rot).length === 0) delete park.rot;
@@ -2339,11 +2358,13 @@ export function parseZooOp(raw: unknown): ZooOp | null {
         ? { op: "pmove", from: r.from as number, to: r.to as number, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) }
         : null;
     case "pbuild":
+    case "plamp":
     case "pclear": {
       if (!Array.isArray(r.cells) || r.cells.length === 0 || r.cells.length > MAX_PARK_CELLS) return null;
       if (!r.cells.every((tile) => int(tile, 0, PARK_TILES - 1))) return null;
       const cells = r.cells as number[];
       if (r.op === "pclear") return { op: "pclear", cells };
+      if (r.op === "plamp") return { op: "plamp", cells, ...(r.on === true ? { on: true } : {}) };
       const kind = r.kind as ParkBuild;
       if (!PARK_OBJECTS.includes(kind as ParkObject) && !HABITAT_TYPES.includes(kind as HabitatType)) return null;
       return { op: "pbuild", kind, cells, ...(int(r.rot, 0, 3) ? { rot: r.rot as number } : {}) };

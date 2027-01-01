@@ -164,6 +164,7 @@ const NEIGHBOURS = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 const SEAT_SIDE = [0, -0.4, 0.4, 0];
 
 /** World centre of a tile. */
+const tileAtWorld = (x: number, z: number): number => parkIndex(Math.floor((x + PARK_HALF) / PARK_TILE), Math.floor((z + PARK_HALF) / PARK_TILE));
 export function tileWorld(tile: number): { x: number; z: number } {
   const { x, y } = parkXY(tile);
   return { x: (x + 0.5) * PARK_TILE - PARK_HALF, z: (y + 0.5) * PARK_TILE - PARK_HALF };
@@ -839,6 +840,10 @@ export class ParkScene {
   private readonly recentRiders = new Set<number>();
   private readonly entranceFlags: THREE.InstancedMesh;
   private readonly tallLanterns: { x: number; z: number }[] = [];
+  /** Every lantern that stands there by itself, with the tile it is remembered by. */
+  private lampSpots: { x: number; z: number; tile: number }[] = [];
+  /** Tiles whose lantern or bush somebody took away. */
+  private bare = new Set<number>();
   private entranceFlagAnchors: { x: number; y: number; z: number; phase: number; color: number }[] = [];
   private readonly avoidGrid = new Map<number, number[]>();
 
@@ -931,7 +936,7 @@ export class ParkScene {
     const rides = parkRides(zoo);
     const rideKey = rides.map((r) => `${r.id}:${r.track.map((t) => t.tile).join(".")}:${r.state}:${r.price}:${r.photo ?? 0}:${r.cars ?? 4}:${r.excitement}:${(r.queue ?? []).join(".")}`).join(",");
     this.parkState = park;
-    const key = `${park.tiles}|${park.entrance}|${park.rot ? JSON.stringify(park.rot) : ""}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
+    const key = `${park.tiles}|${park.entrance}|${park.rot ? JSON.stringify(park.rot) : ""}|${park.bare?.join(".") ?? ""}|${zoo.habitats.map((h) => `${h.cell}:${h.type}`).join(",")}|${rideKey}`;
     if (key !== this.layoutKey) {
       this.layoutKey = key;
       this.grid = occupancy(park, zoo.habitats, rides);
@@ -1154,8 +1159,9 @@ export class ParkScene {
       this.parkBushes.setMatrixAt(bushN++, this.dummy.matrix);
     };
     this.tallLanterns.length = 0;
+    this.bare = new Set(this.parkState?.bare ?? []);
     const putLantern = (wx: number, wz: number, rot: number) => {
-      if (lanternN >= lanternCap) return;
+      if (lanternN >= lanternCap || this.bare.has(tileAtWorld(wx, wz))) return;
       this.dummy.position.set(wx, 0, wz);
       this.dummy.rotation.set(0, rot, 0);
       this.dummy.scale.setScalar(0.95);
@@ -1181,7 +1187,7 @@ export class ParkScene {
 
     // Pathside lanterns & flowering bushes on adjacent empty grass tiles (never blocking paths!)
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
-      if (this.grid[tile] !== TILE.grass || used.has(tile)) continue;
+      if (this.grid[tile] !== TILE.grass || used.has(tile) || this.bare.has(tile)) continue;
       const { x, y } = parkXY(tile);
       if (x < 1 || y < 1 || x >= PARK_SIZE - 1 || y >= PARK_SIZE - 1) continue;
       let pathAdj = 0;
@@ -1258,6 +1264,7 @@ export class ParkScene {
   /** 0.137: where lanterns, stall lights and ride bulbs go (from the occupancy grid). */
   private lightLayout(entrance: number): ParkLightLayout {
     const fountain = this.fountain?.visible ? { x: this.fountain.position.x, z: this.fountain.position.z } : null;
+    this.lampSpots = this.tallLanterns.map((spot) => ({ ...spot, tile: tileAtWorld(spot.x, spot.z) }));
     const layout: ParkLightLayout = { lanterns: [], tall: this.tallLanterns, stalls: [], entrance: null, rides: [], flats: this.flats.flatSpots(), stations: this.coasters.stationSpots(), fountain };
     for (let tile = 0; tile < PARK_TILES; tile += 1) {
       const code = this.grid[tile];
@@ -1271,7 +1278,7 @@ export class ParkScene {
         if ((x + y) % 2 === 0) layout.rides.push({ x: at.x, z: at.z });
         continue;
       }
-      if (code !== TILE.path || (x * 7 + y * 3) % 4 !== 0) continue;
+      if (code !== TILE.path || (x * 7 + y * 3) % 4 !== 0 || this.bare.has(tile)) continue;
       // Lantern on the path edge (next to grass or a building), never in the middle of the way.
       for (const [dx, dy] of NEIGHBOURS) {
         const nx = x + dx;
@@ -1279,6 +1286,7 @@ export class ParkScene {
         if (nx < 0 || ny < 0 || nx >= PARK_SIZE || ny >= PARK_SIZE) continue;
         if (walkable(this.grid[parkIndex(nx, ny)])) continue;
         layout.lanterns.push({ x: at.x + dx * (PARK_TILE / 2 - 0.25), z: at.z + dy * (PARK_TILE / 2 - 0.25) });
+        this.lampSpots.push({ ...layout.lanterns.at(-1)!, tile });
         break;
       }
     }
@@ -1492,6 +1500,30 @@ export class ParkScene {
     const off = spotOffset(x, y);
     const p = this.project(at.x + off.x, 0.05, at.z + off.z);
     return { x: p.x, y: p.y };
+  }
+
+  /** The tile of the lantern under a screen point, or −1. `reach` in pixels beside the pole. */
+  pickLantern(clientX: number, clientY: number, reach: number): number {
+    const rect = this.canvas.getBoundingClientRect();
+    const [sx, sy] = [clientX - rect.left, clientY - rect.top];
+    let best = -1;
+    let bestD = reach;
+    for (const spot of this.lampSpots) {
+      const foot = this.project(spot.x, 0, spot.z);
+      const top = this.project(spot.x, 2.7, spot.z);
+      if (foot.behind || top.behind) continue;
+      const [lx, ly] = [top.x - foot.x, top.y - foot.y];
+      const t = Math.max(0, Math.min(1, ((sx - foot.x) * lx + (sy - foot.y) * ly) / Math.max(1, lx * lx + ly * ly)));
+      const d = Math.hypot(sx - foot.x - lx * t, sy - foot.y - ly * t);
+      if (d < bestD) [best, bestD] = [spot.tile, d];
+    }
+    return best;
+  }
+
+  /** Of these tiles the meadow ones with a lantern of their own. */
+  lanternsOn(tiles: readonly number[]): number[] {
+    const own = new Set(this.lampSpots.map((spot) => spot.tile));
+    return tiles.filter((tile) => own.has(tile) && this.grid[tile] !== TILE.path);
   }
 
   /** Nearest animal to a screen point (within ~30 px of its body), or −1. */
