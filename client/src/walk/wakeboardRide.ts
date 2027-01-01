@@ -24,6 +24,7 @@ import { buildBinding, buildLifeVest } from "../render/riderGear.ts";
 import { RiderAnimator } from "../render/riderRig.ts";
 import type { WakeBoatPose, WakePosePayload, WakeRiderPose, WakeRole } from "../../../shared/src/index.ts";
 import { PlayerBoatController, RemoteBoatController, WakeRiderBrain, wrapAngle } from "./wakeboardDrive.ts";
+import { BoatFloat } from "./boatFloat.ts";
 import { BoardTrail, WakeTrail } from "./wakeTrail.ts";
 import { PowderCloud } from "./powder.ts";
 import { softDotTexture } from "../render/softDot.ts";
@@ -249,9 +250,7 @@ export class WakeboardRide {
   private swellVy = 0;
   private climb = 0;
   private waveJump = false;
-  private boatSwell = 0;
-  private boatVy = 0;
-  private boatTilt = 0;
+  private readonly hull = new BoatFloat();
   /** Seconds until the board reaches the lip of the wake, if it keeps going. */
   private lipIn = 99;
   private riderRig: WakeboardRiderRig | null = null;
@@ -427,7 +426,8 @@ export class WakeboardRide {
 
     this.wakeTrail = new WakeTrail();
     this.wakeTrail.swell = host.swell ?? null;
-    this.swellY = this.swellVy = this.climb = this.boatSwell = this.boatVy = this.boatTilt = 0;
+    this.swellY = this.swellVy = this.climb = 0;
+    this.hull.reset();
     this.waveJump = false;
     this.wakeTrail.reset(boat);
     host.scene.add(this.wakeTrail.mesh);
@@ -1057,7 +1057,7 @@ export class WakeboardRide {
     this.floatBoat(boat, clampedDt);
     this.boatRig.root.position.set(boat.x, boat.y, boat.z);
     this.boatRig.root.rotation.set(0, boat.yaw, 0);
-    this.boatRig.hull.rotation.set(-boat.pitch - this.boatTilt, 0, boat.roll);
+    this.boatRig.hull.rotation.set(-boat.pitch - this.hull.tilt, 0, boat.roll);
     this.boatRig.propeller.rotation.z += clampedDt * 22;
     this.wakeTrail.update(boat, clampedDt, this.elapsed);
     this.course?.update(clampedDt, boat.x, boat.z, [boat]);
@@ -1068,7 +1068,7 @@ export class WakeboardRide {
       const side = (Math.random() - 0.5) * 1.4;
       this.spawnParticle(
         boat.x - sinY * 2.7 + cosY * side,
-        WAKE_WATER_Y + 0.14 + this.boatSwell,
+        WAKE_WATER_Y + 0.14 + this.hull.lift,
         boat.z - cosY * 2.7 - sinY * side,
         -sinY * 3.5 + cosY * side * 1.8,
         1.2 + Math.random() * 1.5,
@@ -1096,31 +1096,14 @@ export class WakeboardRide {
     return this.host?.swell?.(x, z) ?? 0;
   }
 
-  /** The hull rides up the waves, tips over the crest and flies a little when the wave drops away under it. */
+  /** The boat lies on the waves and splashes when it drops off one. */
   private floatBoat(boat: WakeBoatState, dt: number): void {
-    const fx = Math.sin(boat.yaw) * 2.1;
-    const fz = Math.cos(boat.yaw) * 2.1;
-    const bow = this.swellAt(boat.x + fx, boat.z + fz);
-    const stern = this.swellAt(boat.x - fx, boat.z - fz);
-    const water = Math.max((bow + stern) / 2, this.swellAt(boat.x, boat.z) * 0.85);
-    const free = this.boatSwell + this.boatVy * dt;
-    if (free > water + 0.05) {
-      this.boatSwell = free;
-      this.boatVy -= 15.8 * dt;
-    } else {
-      if (this.boatVy < -5) {
-        this.boatRig?.crew.react("cheer", 1.2);
-        for (let i = 0; i < 14; i += 1) this.spawnParticle(boat.x + (Math.random() - 0.5) * 2.4, WAKE_WATER_Y + water + 0.2, boat.z + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 7, 2.5 + Math.random() * 2.5, (Math.random() - 0.5) * 7, 0.6, 1);
-      }
-      const y = this.boatSwell + (water - this.boatSwell) * Math.min(1, dt * 16);
-      // Only part of the push up is left when the crest lets go
-      this.boatVy = Math.max(-9, Math.min(6, ((y - this.boatSwell) / dt) * 0.6));
-      this.boatSwell = y;
+    if (this.hull.step(boat.x, boat.z, boat.yaw, dt, (x, z) => this.swellAt(x, z))) {
+      this.boatRig?.crew.react("cheer", 1.2);
+      for (let i = 0; i < 14; i += 1) this.spawnParticle(boat.x + (Math.random() - 0.5) * 2.4, WAKE_WATER_Y + this.hull.lift + 0.2, boat.z + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 7, 2.5 + Math.random() * 2.5, (Math.random() - 0.5) * 7, 0.6, 1);
     }
-    const tilt = Math.max(-0.5, Math.min(0.55, Math.atan2(bow - stern, 4.2)));
-    this.boatTilt += ((this.boatSwell > water + 0.3 ? 0.08 : tilt) - this.boatTilt) * Math.min(1, dt * 8);
-    boat.y += this.boatSwell;
-    boat.towerWorld.y += this.boatSwell;
+    boat.y += this.hull.lift;
+    boat.towerWorld.y += this.hull.lift;
   }
 
   /** Off a surf wave: the climb up the face becomes height. */
@@ -1312,7 +1295,8 @@ export class WakeboardRide {
         }
       }
 
-      if (this.riderY <= surfaceY && this.riderVy <= Math.max(0, this.swellVy)) {
+      // A wave is solid from every side: on the way up, too, nobody flies through it
+      if (this.riderY <= surfaceY && (this.riderVy <= Math.max(0, this.swellVy) || (swell > 0.6 && this.riderY < surfaceY - 0.3))) {
         this.riderY = surfaceY;
         const impact = Math.min(1, -this.riderVy / 11);
         this.riderVy = 0;
@@ -1606,7 +1590,7 @@ export class WakeboardRide {
   private wantedCamera(boat: { x: number; y: number; z: number; yaw: number }): { pos: THREE.Vector3; look: THREE.Vector3 } {
     const view = this.computeCameraTargets(boat);
     if (this.camMode === "1p") return view;
-    const lift = this.crew.role === "driver" ? this.boatSwell : 0;
+    const lift = this.crew.role === "driver" ? this.hull.lift : 0;
     view.pos.y += lift * 0.7;
     view.look.y += lift * 0.7;
     if (this.crew.role === "driver") this.camPivot.set(boat.x, WAKE_WATER_Y + 1.2, boat.z);

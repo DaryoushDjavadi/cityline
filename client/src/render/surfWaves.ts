@@ -1777,22 +1777,21 @@ export class SurfWavesLayer {
 
   /** How much the breaking waves lift something that floats here. */
   liftAt(x: number, z: number): number {
-    for (const sim of this.sims) {
-      if (sim.calm || Math.hypot(sim.spot.originX - x, sim.spot.originZ - z) > sim.spot.zoneLength * 0.6) continue;
-      return Math.max(0, sim.heightAt(x, z) - SURF_WATER_Y);
-    }
-    return 0;
+    return Math.max(0, this.swellAt(x, z));
   }
 
   /** Height of the breaking waves here, over the whole length of the break and down into the trough; 0 on open sea. */
   swellAt(x: number, z: number): number {
+    let best = 0;
     for (const sim of this.sims) {
       if (sim.calm) continue;
       const { spot } = sim;
-      if (Math.abs(sim.worldToLocal(x, z).along) > spot.zoneLength * 0.5 * REACH || Math.hypot(spot.originX - x, spot.originZ - z) > spot.zoneLength + spot.zoneDepth) continue;
-      return sim.heightAt(x, z) - SURF_WATER_Y;
+      if (Math.hypot(spot.originX - x, spot.originZ - z) > spot.zoneLength + spot.zoneDepth || Math.abs(sim.worldToLocal(x, z).along) > spot.zoneLength * 0.5 * REACH) continue;
+      const here = sim.heightAt(x, z) - SURF_WATER_Y;
+      // Where two breaks meet the higher water counts
+      if (Math.abs(here) > Math.abs(best)) best = here;
     }
-    return 0;
+    return best;
   }
 
   /** Closest break to a place on the map. */

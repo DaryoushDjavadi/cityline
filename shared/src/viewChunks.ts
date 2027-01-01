@@ -1,4 +1,4 @@
-import { TERRAIN_CHUNK_TILES, chunkGridSize } from "./terraforming.ts";
+import { TERRAIN_CHUNK_TILES, TERRAIN_SUB_DIV, chunkGridSize } from "./terraforming.ts";
 import type { CityState } from "./types.ts";
 
 /** Same 16×16 tiles as terrain chunks: one house click dirties 1–4 of these, not the whole island. */
@@ -16,8 +16,11 @@ export function copyStaticLayers(city: CityState): Uint8Array[] {
   );
 }
 
-/** Chunk indices that differ (plus a 1-cell halo so roads see new neighbours). `"all"` = first paint or a global layer. */
-export function dirtyViewChunks(city: CityState, prev: Uint8Array[] | null, halo = 1): number[] | "all" {
+/**
+ * Chunk indices that differ (plus a 1-cell halo so roads see new neighbours). `"all"` = first paint or a global layer.
+ * `also`: cells that look different for another reason (skate ramps, turned or repainted houses, reshaped ground).
+ */
+export function dirtyViewChunks(city: CityState, prev: Uint8Array[] | null, halo = 1, also: Iterable<number> = []): number[] | "all" {
   const count = city.width * city.height;
   if (!prev || prev.length !== 9 || prev[0]!.length !== count) return "all";
   const { chunksX, chunksY } = chunkGridSize(city);
@@ -25,15 +28,7 @@ export function dirtyViewChunks(city: CityState, prev: Uint8Array[] | null, halo
   const dirty = new Uint8Array(nChunks);
   const layers: StaticLayer[] = [city.roads, city.zones, city.levels, city.utility, city.services, city.lines, city.pipes, city.skills, city.terrain];
   let any = false;
-  for (let index = 0; index < count; index += 1) {
-    let changed = false;
-    for (let li = 0; li < 9; li += 1) {
-      if (layers[li]![index] !== prev[li]![index]) {
-        changed = true;
-        break;
-      }
-    }
-    if (!changed) continue;
+  const mark = (index: number): void => {
     any = true;
     const x = index % city.width;
     const y = (index / city.width) | 0;
@@ -45,7 +40,17 @@ export function dirtyViewChunks(city: CityState, prev: Uint8Array[] | null, halo
         dirty[viewChunkId(nx, ny, chunksX)] = 1;
       }
     }
+  };
+  for (let index = 0; index < count; index += 1) {
+    for (let li = 0; li < 9; li += 1) {
+      if (layers[li]![index] === prev[li]![index]) continue;
+      // Power and water reach whole districts at once, but only a building shows whether it has them
+      if (li === 3 && city.levels[index] === 0 && city.services[index] === 0) continue;
+      mark(index);
+      break;
+    }
   }
+  for (const index of also) if (index >= 0 && index < count) mark(index);
   if (!any) return [];
   const ids: number[] = [];
   for (let id = 0; id < nChunks; id += 1) if (dirty[id]) ids.push(id);
@@ -71,6 +76,35 @@ export function viewChunkCells(width: number, height: number, chunkIds: readonly
     for (let y = y0; y < y1; y += 1) {
       for (let x = x0; x < x1; x += 1) out.push(y * width + x);
     }
+  }
+  return out;
+}
+
+/** Cells with another entry than before (a turned house, a new ramp, a finished pool). */
+export function changedEntries(before: ReadonlyMap<number, string>, now: ReadonlyMap<number, string>): number[] {
+  const out: number[] = [];
+  for (const [cell, text] of now) if (before.get(cell) !== text) out.push(cell);
+  for (const cell of before.keys()) if (!now.has(cell)) out.push(cell);
+  return out;
+}
+
+type DeltaMap = Readonly<Record<string, number>>;
+
+/** Tiles whose ground was reshaped, painted or snowed in by hand since `before`. */
+export function reshapedCells(city: CityState, before: readonly (DeltaMap | undefined)[], now: readonly (DeltaMap | undefined)[]): Set<number> {
+  const cols = city.width * TERRAIN_SUB_DIV + 1;
+  const out = new Set<number>();
+  const mark = (key: string): void => {
+    const i = Number(key);
+    const x = Math.min(city.width - 1, Math.floor((i % cols) / TERRAIN_SUB_DIV));
+    const y = Math.min(city.height - 1, Math.floor(Math.floor(i / cols) / TERRAIN_SUB_DIV));
+    out.add(y * city.width + x);
+  };
+  for (let l = 0; l < now.length; l += 1) {
+    const a = before[l] ?? {};
+    const b = now[l] ?? {};
+    for (const key in b) if (a[key] !== b[key]) mark(key);
+    for (const key in a) if (!(key in b)) mark(key);
   }
   return out;
 }

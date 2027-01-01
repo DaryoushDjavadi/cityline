@@ -87,6 +87,7 @@ export class WaterPeopleLayer {
   playerWakes = false;
   /** Where people are, for the jetskis that cruise around. */
   readonly places: { x: number; z: number }[] = [];
+  private surf: SurfWavesLayer | null = null;
   private key = "";
   private loopKey = "";
   private loop: { x: number; z: number }[] = [];
@@ -116,6 +117,7 @@ export class WaterPeopleLayer {
 
   /** Who is out there. A bigger town has more of them. */
   sync(city: CityState, surf: SurfWavesLayer, people: number): void {
+    this.surf = surf;
     const breaks = surf.sims.filter((sim) => !sim.calm);
     const size = people < 20 ? 0 : people < 150 ? 1 : people < 600 ? 2 : 3;
     const land = `${city.gen?.seed ?? 0}:${city.width}x${city.height}`;
@@ -136,7 +138,7 @@ export class WaterPeopleLayer {
       if (way !== this.loopKey) this.loop = route ? routeLoop(route) : findOpenWaterLoop(city, -1);
       this.loopKey = way;
       if (this.wake) this.group.remove(this.wake.trail.mesh);
-      this.wake = new WakeCrew(this.loop);
+      this.wake = new WakeCrew(this.loop, (x, z) => this.surf?.swellAt(x, z) ?? 0);
       this.wake.trail.mesh.visible = false;
       this.group.add(this.wake.trail.mesh);
     } else if (this.wake) {
@@ -308,7 +310,7 @@ export class WaterPeopleLayer {
     }
     const b = wake.state;
     this.boat.position.set(b.x, b.y, b.z);
-    this.boat.rotation.set(-b.pitch, b.yaw, b.roll);
+    this.boat.rotation.set(-b.pitch - wake.hull.tilt, b.yaw, b.roll);
     this.places.push(b, wake.rider);
     const r = wake.rider;
     if (r.splash > 0 && away < 260) this.splash(r.x, r.y, r.z, r.splash);

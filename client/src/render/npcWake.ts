@@ -1,5 +1,6 @@
 /** A boat out for a ride with a wakeboarder behind it: carves over the wake, jumps, falls and is picked up again. */
 import { AutoLoopBoatController, WAKE_WATER_Y, type WakeBoatState } from "../walk/wakeboardBoat.ts";
+import { BoatFloat, type Swell } from "../walk/boatFloat.ts";
 import { WakeTrail, wakeCrestOffset } from "../walk/wakeTrail.ts";
 
 const ROPE = 13.5;
@@ -9,6 +10,8 @@ const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > 
 export class WakeCrew {
   readonly boat: AutoLoopBoatController;
   readonly trail = new WakeTrail();
+  /** How the boat lies on the surf waves. */
+  readonly hull = new BoatFloat();
   readonly rider = { x: 0, y: WAKE_WATER_Y, z: 0, yaw: 0, lean: 0, vy: 0, air: false, airTime: 0, spin: 0, spinRate: 0, flip: 0, grab: false, down: false, stand: 1, splash: 0 };
   private time = 0;
   private lateral = 0;
@@ -21,8 +24,9 @@ export class WakeCrew {
     return this.dice / 4294967296;
   };
 
-  constructor(loop: { x: number; z: number }[]) {
+  constructor(loop: { x: number; z: number }[], private readonly swell: Swell = () => 0) {
     this.boat = new AutoLoopBoatController(loop, 13.5);
+    this.trail.swell = swell;
     this.trail.reset(this.boat.state);
   }
 
@@ -33,6 +37,9 @@ export class WakeCrew {
   step(dt: number): void {
     this.time += dt;
     const boat = this.boat.step(dt, this.time);
+    this.hull.step(boat.x, boat.z, boat.yaw, dt, this.swell);
+    boat.y += this.hull.lift;
+    boat.towerWorld.y += this.hull.lift;
     this.trail.update(boat, dt, this.time);
     const r = this.rider;
     r.splash = 0;
@@ -50,7 +57,7 @@ export class WakeCrew {
     if (r.down) {
       this.left -= dt;
       r.stand = Math.max(0, r.stand - dt * 2);
-      r.y = WAKE_WATER_Y - 0.3 + Math.sin(this.time * 1.6) * 0.05;
+      r.y = WAKE_WATER_Y + this.swell(r.x, r.z) - 0.3 + Math.sin(this.time * 1.6) * 0.05;
       // The boat comes round again and takes them along
       if (this.left <= 0 && Math.hypot(cx - r.x, cz - r.z) < 8 && Math.abs((r.x - cx) * Math.sin(a.yaw) + (r.z - cz) * Math.cos(a.yaw)) < 0.6) {
         r.down = false;
@@ -69,7 +76,7 @@ export class WakeCrew {
     r.z = cz - Math.sin(a.yaw) * this.lateral;
     r.yaw = a.yaw + clamp(Math.cos(swing) * 0.5, -0.6, 0.6);
     const wake = this.trail.sampleAt(r.x, r.z, boat);
-    const water = WAKE_WATER_Y + wake.height;
+    const water = WAKE_WATER_Y + wake.height + this.swell(r.x, r.z);
     const outside = Math.abs(wake.lateralOffset) > wake.crestOffset ? 1 : 0;
     if (r.air) {
       r.airTime += dt;
@@ -77,7 +84,7 @@ export class WakeCrew {
       r.y += r.vy * dt;
       r.spin += r.spinRate * dt;
       if (this.trick === 1) r.flip = Math.min(1, r.airTime / 0.85);
-      if (r.y <= water && r.vy < 0) {
+      if (r.y <= water && (r.vy < 0 || r.y < water - 0.3)) {
         r.air = false;
         r.y = water;
         r.spin = 0;
@@ -92,7 +99,7 @@ export class WakeCrew {
         }
       }
     } else {
-      r.y += (water - r.y) * (1 - Math.exp(-dt * 16));
+      r.y = Math.max(water - 0.1, r.y + (water - r.y) * (1 - Math.exp(-dt * 16)));
       if (outside !== this.side && r.stand > 0.95 && this.roll() < 0.62) {
         // Over the lip: the wake throws the rider up
         r.air = true;

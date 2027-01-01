@@ -3583,6 +3583,9 @@ export class Game {
           hint: self.cursorHint(),
         };
       },
+      census(fresh = false) {
+        return self.view.census(self.city, self.overlays, fresh);
+      },
       commitStroke() {
         if (!self.building && self.stroke.length === 0) return { ok: false };
         self.building = false;
