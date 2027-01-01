@@ -31,6 +31,7 @@
 body.replaying :is(.wakeboard-hud, .skate-hud, .snowboard-hud, .pb-hud, #sport-goals, #trick-list, .mate-arrow, .cl-note, #topbar, #dock) { visibility: hidden; }
 
 #slow-ride { position: fixed; right: max(10px, env(safe-area-inset-right)); top: 38%; z-index: 120; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+/* 0.303.55: Ereignis-Chip sitzt oberhalb (top: calc(38% - 64px)), nicht auf 1×/Wiederholung */
 #slow-ride[hidden] { display: none; }
 #slow-ride .sr-btn { min-width: 48px; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); box-shadow: 0 3px 0 rgba(91, 76, 88, 0.35); touch-action: manipulation; cursor: pointer; }
 #slow-ride .sr-btn.on { background: var(--ls-gelb); }
@@ -57,4 +58,5 @@ body.replaying :is(.wakeboard-hud, .skate-hud, .snowboard-hud, .pb-hud, #sport-g
 /* 0.303.44: Handy hochkant – 1×/Wiederholung über dem Aktionsknopf (Paddel-Boost/Kick-out), nicht darauf */
 @media (max-width: 600px) and (orientation: portrait) {
   #slow-ride { bottom: calc(372px + env(safe-area-inset-bottom)); }
+  body:has(#song-chip) #slow-ride { bottom: calc(430px + env(safe-area-inset-bottom)); }
 }

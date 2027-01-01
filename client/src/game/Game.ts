@@ -5914,7 +5914,10 @@ export class Game {
     if (!this.pierBoardBar) {
       const wrap = document.createElement("div");
       wrap.id = "pier-board-bar";
-      wrap.style.cssText = "position:fixed;left:50%;bottom:max(78px,calc(env(safe-area-inset-bottom) + 66px));transform:translateX(-50%);z-index:38;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;max-width:calc(100vw - 24px);";
+      const coarseBar = window.matchMedia("(pointer: coarse)").matches;
+      wrap.style.cssText = coarseBar
+        ? "position:fixed;left:50%;bottom:max(230px,calc(env(safe-area-inset-bottom) + 220px));transform:translateX(-50%);z-index:38;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;max-width:calc(100vw - 24px);"
+        : "position:fixed;left:50%;bottom:max(78px,calc(env(safe-area-inset-bottom) + 66px));transform:translateX(-50%);z-index:38;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;max-width:calc(100vw - 24px);";
       const hint = document.createElement("div");
       hint.style.cssText = "background:rgba(42,35,44,0.86);color:#faf6ee;font:600 12px/1.3 system-ui,sans-serif;padding:5px 11px;border-radius:999px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,0.24);";
       hint.textContent = window.matchMedia("(pointer: coarse)").matches ? "Mit Brett am Pier: Über das Geländer springen für einen Caveman in die Welle!" : "Mit Brett am Pier: Über das Geländer springen (Leertaste / C) für einen Caveman in die Welle!";
