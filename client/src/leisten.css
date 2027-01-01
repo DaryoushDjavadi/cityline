@@ -2074,3 +2074,11 @@ body.lift-ride.drag-ride .snowboard-hud .sk-right { visibility: hidden; }
 @media (max-width: 600px) and (orientation: portrait) {
   .surf-hud .wb-callout { top: calc(env(safe-area-inset-top, 0px) + 166px) !important; }
 }
+
+/* 0.303.45: Handy hochkant zu Fuß – Taler-Anzeige unter die runden Knöpfe, damit sie nicht dahinter verschwindet; Minikarte rückt nach */
+@media (max-width: 420px) and (orientation: portrait) {
+  body[data-walk="on"]:not([data-park="on"]) #mark-coins { position: fixed; left: max(10px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 52px); }
+  body[data-walk="on"]:not([data-park="on"]) #mini-map { top: calc(max(12px, env(safe-area-inset-top)) + 112px); }
+}
+/* 0.303.45: Beim Jagen keinen Lauf-/Skate-Hinweis einblenden */
+body:has(.hunt-hud:not([hidden])) .walk-note { display: none !important; }

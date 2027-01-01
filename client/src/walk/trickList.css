@@ -44,3 +44,9 @@ body:has(#sport-goals) #coin-note { bottom: auto; top: calc(env(safe-area-inset-
 @media (max-width: 600px) and (orientation: portrait) {
   body.surf-mode:has(#sport-goals) #coin-note { top: calc(env(safe-area-inset-top) + 214px); }
 }
+
+/* 0.303.45: Im Jagdladen liegt die Taler-Meldung nicht über dem Titel, sondern unter dem Laden */
+body:has(.hunt-shop-backdrop:not([hidden])) #coin-note#coin-note { top: auto; bottom: calc(env(safe-area-inset-bottom) + 8px); }
+
+/* 0.303.45: Solange der Jagdladen offen ist, sind Abriss/Bauen verdeckt – ausblenden, damit die Taler-Meldung unten frei liegt */
+body:has(.hunt-shop-backdrop:not([hidden])) .dock-controls { visibility: hidden; }
