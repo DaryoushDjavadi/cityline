@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.58",
+    at: "01. Jan 2027, 13:05 Uhr",
+    title: "Lift-Kamera, Boje, Surf-HUD",
+    items: [
+      "Lift bearbeiten: Kamera zeigt Tal, Pfosten und Gipfel.",
+      "Wellen-Helfer: Boje setzen trifft Wasser, öffnet keinen Inspektor.",
+      "Delfin-Knopf und Wellen-Helfer überlappen nicht mehr.",
+      "Strom-Übersicht liegt über Suchen, Netz-Knopf bleibt sichtbar.",
+    ],
+  },
+  {
     version: "0.303.57",
     at: "01. Jan 2027, 12:50 Uhr",
     title: "Baukarte, Sticks, Banner",

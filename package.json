@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-    "version": "0.303.57",
+    "version": "0.303.58",
   "private": true,
   "workspaces": [
     "client",
@@ -118,7 +118,8 @@
     "peer-presence-tests": "tsx scripts/peer-presence-tests.ts",
     "ride-hud-tests": "tsx scripts/ride-hud-tests.ts",
     "touch-hint-tests": "tsx scripts/touch-hint-tests.ts",
-    "hud-hyphen-tests": "tsx scripts/hud-hyphen-tests.ts"
+    "hud-hyphen-tests": "tsx scripts/hud-hyphen-tests.ts",
+    "lift-hud-tests": "tsx scripts/lift-hud-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

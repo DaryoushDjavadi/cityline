@@ -1869,19 +1869,22 @@ export class Game {
     this.canvas.addEventListener("pointerdown", (ev) => {
       if (!this.view.surfWaves.debug.config.placeBuoy || ev.button !== 0) { buoyDown = null; return; }
       buoyDown = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
-    });
+    }, { capture: true });
     this.canvas.addEventListener("pointerup", (ev) => {
       if (!buoyDown || buoyDown.id !== ev.pointerId || !this.view.surfWaves.debug.config.placeBuoy) return;
       const moved = Math.hypot(ev.clientX - buoyDown.x, ev.clientY - buoyDown.y);
       buoyDown = null;
       if (moved > 12) return;
-      const pt = this.pickWorldPoint(ev.clientX, ev.clientY);
+      const pt = this.pickWorldPoint(ev.clientX, ev.clientY, true);
       if (!pt) return;
+      ev.stopPropagation();
+      ev.stopImmediatePropagation();
       const count = this.view.surfWaves.debug.addCustomBuoy(pt.x, pt.z);
+      this.hud.hideInspect();
       paintWaveDebugUi();
       paintDevMenu();
       this.flash(`Boje #${count} gesetzt.`);
-    });
+    }, { capture: true });
     mountDevMenu({
       stats: () => this.devStats(),
       money: () => this.devMoney(),
@@ -5026,6 +5029,19 @@ export class Game {
         flash: (msg) => this.flash(msg),
       },
     );
+    const summitAt = cellCoords(this.city, entry.summitCell);
+    const summit = cellToWorld(this.city, summitAt.x, summitAt.y);
+    const shown = existingNodes ?? seededAuto;
+    const corners = [
+      new THREE.Vector3(valley.x, sampleLiveTerrainHeight(this.city, valley.x, valley.z) + 3.2, valley.z),
+      ...shown.map((n) => new THREE.Vector3(n.x, sampleLiveTerrainHeight(this.city, n.x, n.z) + 3.2, n.z)),
+      new THREE.Vector3(summit.x, sampleLiveTerrainHeight(this.city, summit.x, summit.z) + 3.2, summit.z),
+    ];
+    const lowBar = document.querySelector<HTMLElement>(".sk-build-low");
+    const low = lowBar?.getBoundingClientRect();
+    this.camera.azimuth = route.upYaw + Math.PI;
+    this.camera.polar = 0.75;
+    if (low) this.camera.frame(corners, { left: -0.85, right: 0.85, bottom: 1.08 - (low.top / window.innerHeight) * 2, top: 0.62 }, 90, 0.75);
   }
 
   private shapeRun(cell: number, run = 0): void {
@@ -5311,7 +5327,7 @@ export class Game {
     bar.style.bottom = bottomPx + "px";
   }
 
-  private pickWorldPoint(clientX: number, clientY: number): { x: number; z: number } | null {
+  private pickWorldPoint(clientX: number, clientY: number, water = false): { x: number; z: number } | null {
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -5323,6 +5339,11 @@ export class Game {
       { x: ray.direction.x, y: ray.direction.y, z: ray.direction.z },
     );
     if (hit) return { x: hit.point.x, z: hit.point.z };
+    if (water) {
+      const sea = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SURF_WATER_Y);
+      const wet = ray.intersectPlane(sea, this.hit);
+      if (wet) return { x: wet.x, z: wet.z };
+    }
     const pt = ray.intersectPlane(this.ground, this.hit);
     return pt ? { x: pt.x, z: pt.z } : null;
   }
