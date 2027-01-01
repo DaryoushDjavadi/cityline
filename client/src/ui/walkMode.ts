@@ -128,7 +128,8 @@ export class WalkMode {
   /** When the player got the mouse back with Esc: that same press must not end the walk as well. */
   private freedAt = -1e9;
   private canvas: HTMLCanvasElement | null = null;
-  private third = localStorage.getItem(CAM_KEY) === "3p";
+  /** Default 3P so the first walk is not a pale first-person fog; stored "1p" stays 1P. */
+  private third = localStorage.getItem(CAM_KEY) !== "1p";
   private camBack = 4.2;
   private body: WalkBody | null = null;
   private boardCarry = false;

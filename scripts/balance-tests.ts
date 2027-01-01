@@ -38,7 +38,9 @@ assert.equal(applyCommand(city, { type: "service", index: cellIndex(city, sx, ro
 assert.equal(applyCommand(city, { type: "service", index: cellIndex(city, sx + 1, roadY - 1), kind: ServiceKind.Water }).ok, true);
 assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 2, roadY - 1)], kind: "lumber" }).ok, true);
 assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 3, roadY - 1)], kind: "farm" }).ok, true);
-assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 4, roadY - 1)], kind: "mine" }).ok, true);
+const mineCell = cellIndex(city, sx + 4, roadY - 1);
+assert.equal(applyCommand(city, { type: "build", cells: [mineCell], kind: "mine" }).ok, true);
+assert.equal(applyCommand(city, { type: "mine", index: mineCell, action: "furnace" }).ok, true);
 assert.equal(applyCommand(city, { type: "service", index: depot, kind: ServiceKind.Logistics }).ok, true);
 assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 6, roadY - 1)], kind: "factory" }).ok, true);
 assert.equal(applyCommand(city, { type: "build", cells: [cellIndex(city, sx + 7, roadY - 1)], kind: "shop" }).ok, true);
