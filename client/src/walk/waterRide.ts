@@ -18,6 +18,7 @@ import { rideButtonInner, setRideButton } from "./rideButtons.ts";
 import { RideViews } from "./rideViews.ts";
 import { SkateCombo } from "./skateCombo.ts";
 import { sportGoals } from "./sportGoals.ts";
+import { waterTrickGoal } from "./waterTrickGoal.ts";
 import { WakeCourse, planWakeCourse, type WakeContact } from "./wakeCourse.ts";
 import { findOpenWaterLoop } from "./wakeboardBoat.ts";
 import { WATER_KINDS, WaterBody, windCourse, wrapTurn, type WaterEvent, type WaterInput, type WaterKind, type WaterWorld } from "./waterPhysics.ts";
@@ -324,15 +325,7 @@ export class WaterRide {
     } else if (e.type === "trick") {
       this.combo.add(e.name, e.points);
       sportGoals.tried(e.name);
-      sportGoals.hit(
-        /flip/.test(e.name) ? "flip"
-          : /^d+$/.test(e.name) ? "spin"
-          : /prung|Kicker|Nollie/.test(e.name) ? "jump"
-          : /Grind|slide|press|50-50/i.test(e.name) ? "slide"
-          : e.name === "Wellenritt" ? "wave"
-          : /^(Wende|Halse)$/.test(e.name) ? "tack"
-          : "grab",
-      );
+      sportGoals.hit(waterTrickGoal(e.name));
       if (/prung|Kicker/.test(e.name)) sportGoals.hit("height", b.peak);
     } else if (e.type === "land") this.buzz(e.clean ? 15 : 35);
     else if (e.type === "bail") {

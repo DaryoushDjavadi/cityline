@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.54",
+    at: "01. Jan 2027, 12:01 Uhr",
+    title: "Wassersport: Spins zählen",
+    items: [
+      "360/720 auf dem Wasser zählen wieder als Spin-Ziel, nicht als Grab.",
+    ],
+  },
+  {
     version: "0.303.53",
     at: "01. Jan 2027, 11:55 Uhr",
     title: "Neuigkeiten kürzer",

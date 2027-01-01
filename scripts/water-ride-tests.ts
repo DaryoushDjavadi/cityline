@@ -1,5 +1,6 @@
 /** Jetski, dolphin, kite and sailing boat: speed, wind, jumps, falls, shores. */
 import { WATER_KINDS, WaterBody, windCourse, type WaterEvent, type WaterInput, type WaterKind, type WaterWorld } from "../client/src/walk/waterPhysics.ts";
+import { waterTrickGoal } from "../client/src/walk/waterTrickGoal.ts";
 
 let bad = 0;
 let good = 0;
@@ -251,6 +252,12 @@ import { wakeContact, type WakeObstacle } from "../client/src/walk/wakeCourse.ts
     if (jumped && b.grinding) caughtRail = true;
   }
   check(caughtRail, "Ollie auf ein Rail landet direkt im Grind");
+}
+
+{
+  check(waterTrickGoal("360") === "spin" && waterTrickGoal("720") === "spin", "Drehung 360/720 zählt als spin");
+  check(waterTrickGoal("Backflip") === "flip", "Flip zählt als flip");
+  check(waterTrickGoal("ddd") === "grab" && waterTrickGoal("Wende") === "tack", "kein falsches spin auf Buchstaben");
 }
 
 console.log(`water-ride-tests: ${good} ok, ${bad} Fehler`);
