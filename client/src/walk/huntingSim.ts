@@ -691,6 +691,55 @@ export class HuntingSim {
     return attackEvent;
   }
 
+
+  /** Coop sync: apply a partner's kill to the nearest matching animal so both players see it fall. */
+  applyRemoteKill(kind: string, x: number, z: number): boolean {
+    let best: HuntingAnimal | null = null;
+    let bestD = 18;
+    for (const a of this.animals) {
+      if (a.state === "fallen" || a.kind !== kind) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = a;
+      }
+    }
+    if (best) {
+      best.state = "fallen";
+      best.fallProgress = 0;
+      best.speed = 0;
+    }
+    this.applyRemoteSpook(x, z, 52);
+    return best !== null;
+  }
+
+  /** Coop sync: a partner fired a loud shot at (x, z) — spook nearby animals. */
+  applyRemoteSpook(x: number, z: number, radius = 58): void {
+    const r = Math.max(5, Math.min(120, radius));
+    for (const a of this.animals) {
+      if (a.state === "fallen") continue;
+      if (Math.hypot(a.x - x, a.z - z) <= r) {
+        this.setFleeFrom(a, x, z, 5 + this.rand() * 3);
+      }
+    }
+  }
+
+  /** Coop sync: a partner activated a lure at (x, z) — draw nearby non-hostile animals. */
+  applyRemoteLure(x: number, z: number, radius = 55): void {
+    const r = Math.max(8, Math.min(120, radius));
+    for (const a of this.animals) {
+      if (a.state === "fallen" || a.state === "flee" || a.state === "chase") continue;
+      if (HUNTING_SPECIES_BY_KIND[a.kind].hostile) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      if (d <= r && d > 8) {
+        a.state = "walk";
+        a.stateTimer = Math.max(a.stateTimer, 5);
+        a.tx = x + (a.x - x) * (7 / d);
+        a.tz = z + (a.z - z) * (7 / d);
+      }
+    }
+  }
+
   /** Helper for tests & screenshots: spawn a specific animal at an exact world point. */
   spawnAt(city: CityState, kind: HuntingAnimalKind, x: number, z: number, yaw = 0): HuntingAnimal {
     this.ensureAnchors(city);

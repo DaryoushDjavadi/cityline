@@ -13,6 +13,10 @@
 import {
   GRID_SIZE,
   createCity,
+  applyCommand,
+  parseCommand,
+  cleanHunting,
+  cleanHuntingCoopMessage,
   type CityState,
 } from "../shared/src/index.ts";
 import {
@@ -261,6 +265,47 @@ function forestCity(): CityState {
   assert("lure attracts deer closer", lRes.ok && lRes.attracted === 1 && d1.state === "walk" && d1.tz < 20);
   const lRes2 = lureSim.activateLure(0, 0, HUNTING_LURE_BY_ID.lure_deer);
   assert("lure enforces cooldown", !lRes2.ok && lRes2.cooldownLeft > 0);
+}
+
+
+// 9. Phase 2b: Optional save field (progress.hunting) & Coop animal sync
+{
+  const city = createCity(GRID_SIZE, GRID_SIZE, { seed: 77 });
+  assert("new city has no progress.hunting", city.progress?.hunting === undefined);
+
+  const buyCmd = parseCommand({ type: "hunting", op: "buy", gear: "bow" });
+  assert("parseCommand accepts valid hunting buy", buyCmd !== null);
+  assert("parseCommand rejects unknown gear", parseCommand({ type: "hunting", op: "buy", gear: "laser" }) === null);
+  const buyRes = applyCommand(city, buyCmd!);
+  assert("applyCommand hunting buy succeeds", buyRes.ok && city.progress?.hunting?.weapon === "bow");
+
+  const catchCmd = parseCommand({ type: "hunting", op: "catch", kind: "deer", kg: 164.2, cm: 146, points: 245, stock: 0.915 });
+  assert("parseCommand accepts valid hunting catch", catchCmd !== null);
+  const catchRes = applyCommand(city, catchCmd!);
+  assert("applyCommand hunting catch persists record", catchRes.ok && city.progress?.hunting?.records.deer?.maxKg === 164.2);
+
+  // Hydrate fresh InMemoryHuntingStore from saved city.progress.hunting
+  const restored = new InMemoryHuntingStore();
+  restored.resetForCity("reload-check");
+  restored.loadFromSave(city.progress?.hunting);
+  assert("restored store owns & equips bow", restored.ownsGear("bow") && restored.getWeaponId() === "bow");
+  assert("restored store preserves deer record", restored.getRecord("deer")?.maxWeightKg === 164.2);
+  assert("restored store preserves stock", Math.abs(restored.getStock() - 0.915) < 0.002);
+
+  // Empty/default hunting state cleans to undefined (no save bloat)
+  assert("default hunting state cleans to undefined", cleanHunting({ gear: ["rifle_basic"], total: 0, stock: 1 }) === undefined);
+
+  // Coop sync message validation & remote kill/spook
+  const killMsg = cleanHuntingCoopMessage({ op: "kill", kind: "deer", x: 12.34, z: -8.9 });
+  assert("valid coop kill message sanitized", killMsg !== null && killMsg.op === "kill" && killMsg.kind === "deer");
+  assert("invalid coop species rejected", cleanHuntingCoopMessage({ op: "kill", kind: "unicorn", x: 0, z: 0 }) === null);
+
+  const coopSim = new HuntingSim(new InMemoryHuntingStore());
+  const stag = coopSim.spawnAt(city, "deer", 12, -9, 0);
+  const buddy = coopSim.spawnAt(city, "fox", 25, -9, 0);
+  const killed = coopSim.applyRemoteKill("deer", 12.3, -8.9);
+  assert("coop remote kill fells matching stag", killed && stag.state === "fallen");
+  assert("coop remote kill spooks nearby fox", buddy.state === "flee");
 }
 
 console.log("hunting-tests passed (" + passed + " checks)");

@@ -219,6 +219,7 @@ import {
   WATER_BIT,
   Zone,
   applyCommand,
+  cleanHuntingCoopMessage,
   asUint8Array,
   canLook,
   canRotateCityCell,
@@ -5546,12 +5547,13 @@ export class Game {
       return { ok: false, reason: "Nicht genug Taler (" + def.price + " benötigt)." };
     }
     this.huntingStore.unlockGear(id);
-    this.equipHuntGear(id);
+    this.equipHuntGear(id, false);
+    this.applyLocal({ type: "hunting", op: "buy", gear: id });
     playSfx("cash");
     return { ok: true };
   }
 
-  private equipHuntGear(id: HuntingGearId): boolean {
+  private equipHuntGear(id: HuntingGearId, persist = true): boolean {
     const def = HUNTING_GEAR_BY_ID[id];
     if (!def || !this.huntingStore.ownsGear(id)) return false;
     let ok = false;
@@ -5560,6 +5562,7 @@ export class Game {
     else if (def.category === "lure") ok = this.huntingStore.setLureId(def.id);
     else if (def.category === "camo") ok = this.huntingStore.setCamoId(def.id);
     if (ok) {
+      if (persist) this.applyLocal({ type: "hunting", op: "equip", gear: id });
       playSfx("click");
       this.syncHuntWalkState();
     }
@@ -5604,6 +5607,9 @@ export class Game {
       }
       return;
     }
+    if (this.mode === "multi") {
+      this.socket?.emit("hunt", { op: "lure", x: this.walk.x, z: this.walk.z, radius: lure.radius });
+    }
     playSfx("click");
     const msg =
       res.attracted > 0
@@ -5626,11 +5632,28 @@ export class Game {
     const dir = new THREE.Vector3();
     cam.getWorldDirection(dir);
     const res = this.huntingSim.fireShot(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, weapon, this.huntSneaking);
-    if (!res.hit) return { hit: false };
+    if (!res.hit) {
+      if (this.mode === "multi" && weapon.noiseRadius >= 20) {
+        this.socket?.emit("hunt", { op: "spook", x: origin.x, z: origin.z, radius: weapon.noiseRadius });
+      }
+      return { hit: false };
+    }
 
     playSfx("land");
     const spec = HUNTING_SPECIES_BY_KIND[res.animal.kind];
     const { isNewSpecies, isNewRecord } = this.huntingStore.recordCatch(res.animal.kind, res.weightKg, res.sizeCm, res.points);
+    this.applyLocal({
+      type: "hunting",
+      op: "catch",
+      kind: res.animal.kind,
+      kg: res.weightKg,
+      cm: res.sizeCm,
+      points: res.points,
+      stock: this.huntingStore.getStock(),
+    });
+    if (this.mode === "multi") {
+      this.socket?.emit("hunt", { op: "kill", kind: res.animal.kind, x: res.animal.x, z: res.animal.z });
+    }
     const earnedCatch = wallet.earn("ride", res.coins);
     const coinsBeforeGoals = wallet.coins;
     sportGoals.hit("catch");
@@ -6205,6 +6228,7 @@ export class Game {
     afterLoadCity(this.city);
     this.lastPublish = null; // Same city object, other island
     this.restoreStormDamage();
+      this.restoreHuntingProgress();
   }
 
   private restoreStormDamage(): void {
@@ -6246,9 +6270,35 @@ export class Game {
 
   private stormProgressSentAt = 0;
 
+  private restoreHuntingProgress(): void {
+    const key = this.activeCityId || "default";
+    this.huntingStore.resetForCity(key);
+    this.huntingStore.loadFromSave(this.city.progress?.hunting);
+  }
+
+  private receiveHuntCoop(payload: unknown): void {
+    const msg = cleanHuntingCoopMessage(payload);
+    if (!msg) return;
+    const who = typeof (payload as { name?: unknown } | null)?.name === "string"
+      ? (payload as { name: string }).name
+      : "Mitspieler";
+    if (msg.op === "kill" && msg.kind) {
+      this.huntingSim.applyRemoteKill(msg.kind, msg.x, msg.z);
+      if (this.huntActive && msg.kind in HUNTING_SPECIES_BY_KIND) {
+        const sp = HUNTING_SPECIES_BY_KIND[msg.kind as HuntingAnimalKind];
+        this.huntingUi.showAlert(who + " hat " + sp.name + " erlegt!", 2400);
+      }
+    } else if (msg.op === "spook") {
+      this.huntingSim.applyRemoteSpook(msg.x, msg.z, msg.radius);
+    } else if (msg.op === "lure") {
+      this.huntingSim.applyRemoteLure(msg.x, msg.z, msg.radius);
+    }
+  }
+
   private receiveStormDamage(): void {
     if (this.stormNetLoading || !this.cityReady) {
       this.restoreStormDamage();
+      this.restoreHuntingProgress();
       return;
     }
     const incoming = this.city.progress?.stormDamage ?? [];
@@ -9542,6 +9592,7 @@ export class Game {
       }
       writeCity(this.city, cells, payload.meta);
       this.receiveStormDamage();
+      this.restoreHuntingProgress();
       this.cityReady = true;
       applyRoomClock(payload.clock);
       if (payload.level) this.applyLevelSync(payload.level);
@@ -9573,6 +9624,12 @@ export class Game {
       if (typeof id === "string" && this.hidesRemotePresence(id)) return;
       if (typeof id === "string") this.notePeerActivity(id);
       this.receiveDive(payload);
+    });
+    socket.on("hunt", (payload: unknown) => {
+      const id = (payload as { playerId?: unknown } | null)?.playerId;
+      if (typeof id === "string" && this.hidesRemotePresence(id)) return;
+      if (typeof id === "string") this.notePeerActivity(id);
+      this.receiveHuntCoop(payload);
     });
     socket.on("update", updateComing);
     socket.on("brawlState", (payload: unknown) => {

@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.40",
+    at: "01. Jan 2027, 01:50 Uhr",
+    title: "Jagen: Speichern & Koop-Abgleich",
+    items: [
+      "Neues optionales Speicherfeld: gekaufte Jagd-Ausrüstung, Rekorde & Wildbestand bleiben nach dem Neuladen erhalten.",
+      "Koop-Jagen: Abschüsse, Schuss-Aufscheuchen und Lockrufe werden jetzt über den Server zwischen Mitspielern abgeglichen.",
+    ],
+  },
+  {
     version: "0.303.39",
     at: "01. Jan 2027, 01:30 Uhr",
     title: "Jagen: Jagdladen & Bonus-Anzeige",

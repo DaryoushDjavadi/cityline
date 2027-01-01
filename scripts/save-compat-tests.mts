@@ -220,6 +220,41 @@ function assertSimHealthy(city: CityState, label: string): void {
   console.log("✓ Era 6: progress.stormDamage round-trip & sanitization");
 }
 
+// 6b. Era 7: progress.hunting (owned gear, equipped items, records/trophies, stock + invalid entries pruned)
+{
+  const base = makeBaseCity(108);
+  const p = ensureProgress(base);
+  p.hunting = {
+    gear: ["rifle_basic", "bow", "scope_4x", "scope_8x", "lure_none", "lure_deer", "camo_none", "camo_forest"],
+    weapon: "bow",
+    scope: "scope_8x",
+    lure: "lure_deer",
+    camo: "camo_forest",
+    records: {
+      deer: { count: 3, maxKg: 172.5, maxCm: 148, lastTick: 240 },
+      duck: { count: 2, maxKg: 1.7, maxCm: 52 },
+    },
+    total: 5,
+    points: 1120,
+    stock: 0.745,
+  };
+  const raw = cityToSave(base, "Hunting-Test");
+  // Inject invalid gear & species to verify strict sanitization
+  const rawHunt = (raw.meta.progress as { hunting?: Record<string, unknown> }).hunting!;
+  (rawHunt.gear as string[]).push("railgun_9000");
+  (rawHunt.records as Record<string, unknown>)["dragon"] = { count: 9, maxKg: 999, maxCm: 500 };
+  const loaded = roundTripRaw(raw);
+  assert.ok(loaded.progress?.hunting, "progress.hunting preserved");
+  assert.equal(loaded.progress?.hunting?.weapon, "bow");
+  assert.equal(loaded.progress?.hunting?.scope, "scope_8x");
+  assert.equal(loaded.progress?.hunting?.records.deer?.maxKg, 172.5);
+  assert.equal((loaded.progress?.hunting?.records as Record<string, unknown>)["dragon"], undefined, "unknown species pruned");
+  assert.ok(!loaded.progress?.hunting?.gear.includes("railgun_9000" as never), "unknown gear pruned");
+  assert.equal(loaded.progress?.hunting?.stock, 0.745);
+  assertSimHealthy(loaded, "era7-hunting");
+  console.log("✓ Era 7: progress.hunting round-trip & sanitization");
+}
+
 // 7. Legacy v1 save (64x64) cleanly returns null without throwing
 {
   const base = makeBaseCity(107);
@@ -236,10 +271,10 @@ function assertSimHealthy(city: CityState, label: string): void {
   const flStart = roomsSrc.indexOf("function filterLocked(");
   assert.ok(flStart > 0, "filterLocked exists in server/src/rooms.ts");
   const flBody = roomsSrc.slice(flStart, flStart + 2500);
-  for (const cmdType of ['"street"', '"customRail"', '"fishing"', '"stormDamage"', '"liftEdit"', '"bond"']) {
+  for (const cmdType of ['"street"', '"customRail"', '"fishing"', '"stormDamage"', '"hunting"', '"liftEdit"', '"bond"']) {
     assert.ok(flBody.includes(cmdType), "filterLocked handles " + cmdType);
   }
   console.log("✓ server/src/rooms.ts filterLocked covers street, customRail, fishing, stormDamage, liftEdit, bond");
 }
 
-console.log("save-compat-tests: ALL 8 ERAS PASSED");
+console.log("save-compat-tests: ALL 9 ERAS PASSED");
