@@ -5,7 +5,7 @@
 import { CELL_SIZE, cellIndex, cellToWorld, inBounds, worldToCell } from "./grid.ts";
 import { isBridge, isLine, isPipe, isRoad, isWater } from "./city.ts";
 import { isBeach, vegetationRoll, vertexHeight } from "./terrain.ts";
-import { sampleLiveTerrainHeight } from "./terraforming.ts";
+import { hasTerrainEdits, sampleLiveTerrainHeight } from "./terraforming.ts";
 import { PARK_SIZE, PARK_TILE, walkable } from "./park.ts";
 import { onSlab, siteHeight, skateparkAnchorOf, skateSite } from "./skatepark.ts";
 import { pierDeckY } from "./pier.ts";
@@ -128,11 +128,6 @@ function walkBridgeDeck(city: CityState, index: number): number {
 }
 
 /** Asked for every step of every walker: must not list all dug spots of the island. */
-function hasEntries(map: object): boolean {
-  for (const key in map) return key !== undefined;
-  return false;
-}
-
 /** 0.143: walking surface at a grid corner — same rule as the road mesh (terrain unless only bridge decks meet). */
 function walkCorner(city: CityState, vx: number, vy: number): number {
   let land = false;
@@ -170,7 +165,7 @@ export function cityGroundY(city: CityState, wx: number, wz: number): number {
     const slab = skateGround(city, cellIndex(city, x0, y0), wx, wz);
     if (slab !== null) return slab;
   }
-  if (city.terrainDeltas && (city.terrainDeltas.s || hasEntries(city.terrainDeltas.h))) {
+  if (hasTerrainEdits(city)) {
     const onBridge = inBounds(city, x0, y0) && isBridge(city, cellIndex(city, x0, y0));
     if (!onBridge) return sampleLiveTerrainHeight(city, wx, wz);
   }

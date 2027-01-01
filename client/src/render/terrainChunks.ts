@@ -145,6 +145,8 @@ export class TerrainChunkManager {
   private lastDeltaH = new Map<string, number>();
   private lastDeltaM = new Map<string, number>();
   private lastSnow: Record<string, number> = {};
+  /** Built during a brush stroke, before the edits were noted down again. */
+  private readonly strokeChunks = new Set<number>();
   private receiveShadow = true;
   private readonly contourUniforms = {
     uContourEnabled: { value: 0.0 },
@@ -235,6 +237,7 @@ export class TerrainChunkManager {
   }
 
   private snapshotDeltas(city: CityState): void {
+    this.strokeChunks.clear();
     this.lastDeltaH.clear();
     this.lastDeltaM.clear();
     this.lastSnow = city.terrainDeltas?.s ?? {};
@@ -249,7 +252,7 @@ export class TerrainChunkManager {
   }
 
   private collectDirtyDeltaChunks(city: CityState): number[] {
-    const dirty = new Set<number>();
+    const dirty = new Set<number>(this.strokeChunks);
     const sCols = city.width * TERRAIN_SUB_DIV + 1;
     const { chunksX, chunksY } = chunkGridSize(city);
     const markSubVertex = (keyStr: string) => {
@@ -399,7 +402,8 @@ export class TerrainChunkManager {
       }
     }
     this.lastDeltaRev = city.terrainDeltas?.rev ?? 0;
-    this.snapshotDeltas(city);
+    // Noting down every edit of the island takes long: once after the stroke is enough (syncDeltas)
+    for (const idx of seen) this.strokeChunks.add(idx);
   }
 
   /** Called every render sync: if terrainDeltas.rev changed externally (e.g. multiplayer), refresh ONLY affected chunks. */
@@ -407,7 +411,10 @@ export class TerrainChunkManager {
     const rev = city.terrainDeltas?.rev ?? 0;
     const cannons = activeSnowCannonSignature(city);
     const snowSig = String(Math.round(citySnowDepth(city) / 5)) + ":" + cannons + ":" + snowSeasonOf(city);
-    if (rev === this.lastDeltaRev && snowSig === this.lastSnowSignature) return;
+    if (rev === this.lastDeltaRev && snowSig === this.lastSnowSignature) {
+      if (this.strokeChunks.size > 0) this.snapshotDeltas(city);
+      return;
+    }
     if (!this.baseCache || this.baseCache.width !== city.width || this.baseCache.height !== city.height) {
       this.rebuildAll(city);
       return;
