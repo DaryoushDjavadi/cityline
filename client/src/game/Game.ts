@@ -2501,6 +2501,7 @@ export class Game {
   /** Browser-test helper: project buildable cells so Playwright can click the real canvas. */
   private attachE2e(): void {
     const self = this;
+    (window as unknown as { __g: unknown }).__g = self;
     (window as unknown as { __citylineE2E: unknown }).__citylineE2E = {
       stormState() {
         return self.storm.snapshot();

@@ -201,6 +201,9 @@ const WAKE_BOARD_HALF = 0.86;
 const CHAIN_TIME = 7;
 const CHAIN_KEY = "cityline-wakekette";
 
+/** Rise of the water over 1.2 m that no board climbs any more (about 63 degrees). */
+const WALL = 2.4;
+
 export class WakeboardRide {
   private host: WakeboardRideHost | null = null;
   private boatController: WakeBoatController | null = null;
@@ -1219,6 +1222,14 @@ export class WakeboardRide {
         }
         if (Math.random() < 0.5) this.spawnParticle(this.riderX, this.riderY + 0.1, this.riderZ, (Math.random() - 0.5) * 2, 1.2 + Math.random(), (Math.random() - 0.5) * 2, 0.3, 0.5);
       } else this.angVel *= Math.exp(-clampedDt * 6);
+    } else if (!this.airborne && !this.wipedOut && boat.speed > 6 && this.swellAt(this.riderX + Math.sin(boat.yaw) * 1.2, this.riderZ + Math.cos(boat.yaw) * 1.2) - swell > WALL) {
+      // A standing wall of water is no ramp
+      this.wipedOut = true;
+      this.wipeoutTimer = 1.7;
+      this.airCombo = 0;
+      this.chain.reset();
+      sportGoals.failed();
+      this.showCallout("ZU STEIL! WIPEOUT!");
     } else if (!this.airborne && !this.wipedOut && this.jumpCooldown <= 0 && swell > 0.6 && this.swellVy < this.climb * 0.3 && (this.climb > 3.4 || (this.climb > 1.2 && (this.loadTimer > 0 || this.wantSpin)))) {
       // Over the crest
       this.waveTakeOff(this.loadTimer > 0 || this.wantSpin);

@@ -724,7 +724,8 @@ export class SurfWaveSim {
     const ahead = (along - w.peelAlong) * spot.peelDir;
     // Smooth C1 blend across the breaking point (eliminates the seam/jump at ahead = 0)
     const ride = this.pierSpan ? w.ride : clamp01((along * spot.peelDir + spot.zoneLength * 0.36) / (spot.zoneLength * 0.76));
-    const secRide = lerp(ride, lerp(w.ride, ride, 0.58), smoothstep((ahead + 3) / 10));
+    // The tube belongs to the breaking point and runs along the wave with it; only the whitewater far behind keeps what the reef made of it
+    const secRide = lerp(ride, lerp(w.ride, ride, 0.5), smoothstep((ahead + 62) / 46));
     const sec = sectionAt(spot.style, secRide);
     const { phase, peak } = w.mood;
     const lump = w.mood.lump * this.tune.rough;
@@ -756,12 +757,55 @@ export class SurfWaveSim {
       out.broken *= inside;
       out.lip *= inside;
     }
+    this.enliven(out, w, along, near, tubeH);
     // Open-sea swell is wide and round, the reef pushes it together smoothly
     const broad = lean * (1 + 1.1 * (1 - smootherstep((w.progress + 0.24) / 0.42)) + 0.7 * (1 - inside));
     // Soft organic foam tongues strictly in broken whitewater
     const tongues = out.broken * out.broken * (0.16 * Math.sin(along * 0.16 + phase + this.time * 0.55) + 0.09 * Math.sin(along * 0.34 - this.time * 0.85 + phase * 2));
     for (let k = 0; k < CP; k += 1) out.z[k] = out.z[k]! * (k > 0 && k < 6 ? broad * (1 + tongues) : broad);
     return true;
+  }
+
+  /**
+   * Water is never cast in one piece: slow folds run along the face with the breaking point, the lip has an uneven edge,
+   * and the tube is wide at its mouth, breathes, and narrows towards the foam ball. All from the shared clock, so friends see the same.
+   */
+  private enliven(out: WaveColumn, w: SurfWaveInstance, along: number, near: number, tubeH: number): void {
+    const whole = 1 - out.broken;
+    if (whole <= 0.01) return;
+    const { phase, lump } = w.mood;
+    const run = near * 0.21 + this.time * 0.85 + phase;
+    const standing = smootherstep((24 - near) / 20) * whole;
+    const fold = out.width * (0.1 + 0.07 * lump) * standing;
+    for (let k = 3; k <= 7; k += 1) {
+      const mask = k === 3 || k === 7 ? 0.5 : 1;
+      out.z[k] = out.z[k]! + fold * mask * Math.sin(run + k * 0.8);
+      out.y[k] = out.y[k]! + out.height * 0.012 * mask * standing * Math.sin(run * 1.37 - k * 0.9);
+    }
+    if (out.thrown <= 0.02) return;
+    const q = clamp01(-near / Math.max(6, tubeLength(tubeH)));
+    const open = out.thrown;
+    const breath = 0.09 * Math.sin(near * 0.13 - this.time * 1.15 + phase * 2);
+    const wide = (0.3 * (1 - q) * (1 - q) - 0.62 * q * q + breath) * open;
+    // Back wall and ceiling draw together, the tip stays on the water
+    out.z[5] = out.z[5]! + out.width * wide;
+    out.z[6] = out.z[6]! + out.width * wide * 0.7;
+    for (const k of [7, 8, 11, 12]) out.y[k] = out.y[k]! * (1 + (k > 8 ? 0.7 : 1) * 0.16 * wide);
+    const edge = 0.2 * Math.sin(along * 0.31 + phase + this.time * 0.4) + 0.12 * Math.sin(along * 0.73 - this.time * 0.9 + phase * 2);
+    out.z[8] = out.z[8]! + out.width * edge * open * 0.5;
+    out.z[9] = out.z[9]! + out.width * edge * open;
+    out.z[10] = out.z[10]! + out.width * edge * open * 0.9;
+    // The thrown sheet is thin: its underside must never show through the top
+    const gap = out.height * 0.07 * smoothstep(open / 0.25);
+    for (let k = 7; k <= 8; k += 1) {
+      for (let j = 10; j <= 12; j += 1) {
+        const from = out.z[j]!;
+        const to = out.z[j + 1]!;
+        if (out.z[k]! < from || out.z[k]! >= to) continue;
+        out.y[k] = Math.min(out.y[k]!, lerp(out.y[j]!, out.y[j + 1]!, (out.z[k]! - from) / Math.max(1e-6, to - from)) - gap);
+        break;
+      }
+    }
   }
 
   /** Crest position across the zone at `along`. */
@@ -1022,8 +1066,11 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         vec2 wp = vWaveWorld.xz;
         float rip = wNoise(wp * 0.55 + vec2(uWaveTime * 0.5, -uWaveTime * 0.35));
         // Water is drawn up the face: long streaks from the trough to the lip
-        float streak = wNoise(vec2(vFlow.x * 1.5, vFlow.y * 0.42 - uWaveTime * 1.5));
-        float fine = wNoise(vec2(vFlow.x * 4.2, vFlow.y * 0.9 - uWaveTime * 2.4));
+        // The lines bend, part and close again instead of standing like a comb
+        float sway = wNoise(vec2(vFlow.x * 0.16 - uWaveTime * 0.22, vFlow.y * 0.2 + uWaveTime * 0.3)) - 0.5;
+        float lineX = vFlow.x + sway * (1.2 + vFlow.y * 0.22);
+        float streak = wNoise(vec2(lineX * 1.5, vFlow.y * 0.42 - uWaveTime * 1.5));
+        float fine = wNoise(vec2(lineX * 4.2, vFlow.y * 0.9 - uWaveTime * 2.4));
         vec3 deepCol = mix(uWaveDeep, uWaveMid, 0.62 + rip * 0.3) * 1.12;
         // Over the reef the light sand shines through the low parts of the wave
         deepCol = mix(deepCol, uWaveLagoon * vec3(0.3, 0.72, 0.78), smoothstep(0.1, 0.9, vFlow.z) * (1.0 - 0.45 * smoothstep(0.1, 0.8, wRise)) * 0.85);
@@ -1041,6 +1088,9 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         glow = max(glow, smoothstep(0.04, 0.5, wLip) * 0.8);
         vec3 waterCol = mix(deepCol, glowCol, clamp(glow, 0.0, 0.92));
         waterCol *= 0.9 + 0.2 * streak;
+        // Thin foam threads are pulled up a steep face
+        float thread = smoothstep(0.8, 0.98, 1.0 - abs(wNoise(vec2(lineX * 0.85, vFlow.y * 0.16 - uWaveTime * 0.55)) - 0.5) * 2.0);
+        waterCol = mix(waterCol, vec3(0.78, 0.92, 0.95) * mix(1.0, 0.4, uWaveNight), thread * smoothstep(0.3, 0.7, steepness) * smoothstep(0.12, 0.4, wRise) * (0.16 + 0.2 * fine));
         // Same colours as the sea around it: grey-green Atlantic in the north
         float north = 1.0 - smoothstep(-0.95, 0.55, wp.y / uSeaHalf);
         float grey = dot(waterCol, vec3(0.3, 0.5, 0.2));
@@ -1080,7 +1130,7 @@ function makeWaveMaterial(wu: WaveUniforms): THREE.MeshStandardMaterial {
         outgoingLight = mix(outgoingLight, foamLit, totalFoam * 0.78);
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => "cityline-surf-wave-v6";
+  mat.customProgramCacheKey = () => "cityline-surf-wave-v7";
   return mat;
 }
 
@@ -1552,6 +1602,12 @@ export class SurfSpotView {
         const at = put(Math.random() * 9 - 2, -0.3);
         drops.emit(at.x, SURF_WATER_Y + H * 1.02, at.z, -spot.shoreDirX * (1.5 + Math.random() * 2) + r(0.5), 0.9 + Math.random() * 1.4, -spot.shoreDirZ * (1.5 + Math.random() * 2) + r(0.5), 0.6 + Math.random() * 0.4);
       }
+      // The crest feathers in gusts just before it throws
+      const gust = smoothstep(Math.sin(sim.time * 1.3 + w.mood.phase) * 0.5 + 0.35);
+      for (let i = some(0.5 * gust * long); i > 0; i -= 1) {
+        const at = put(3 + Math.random() * 9, 0.1);
+        mist.emit(at.x, SURF_WATER_Y + H * 1.03, at.z, -spot.shoreDirX * (2.4 + Math.random() * 2) + r(0.4), 0.7 + Math.random() * 0.8, -spot.shoreDirZ * (2.4 + Math.random() * 2) + r(0.4), 0.45 + Math.random() * 0.35);
+      }
       // Lip hits the trough
       const boom = (0.6 + sec.hollow * 2.2) * long;
       for (let i = some(boom); i > 0; i -= 1) {
@@ -1572,9 +1628,12 @@ export class SurfSpotView {
         this.spitIn -= dt;
         if (this.spitIn < 0) {
           if (this.spitIn < -0.35) this.spitIn = 2.2 + Math.random() * 1.6;
-          const at = put(-2.5, -2.2 + r(0.5));
-          const push = 11 * spot.peelDir;
-          mist.emit(at.x, SURF_WATER_Y + H * 0.42 + r(0.3), at.z, spot.alongDirX * push + r(1) + spot.shoreDirX * 2, 0.4 + Math.random() * 0.6, spot.alongDirZ * push + r(1) + spot.shoreDirZ * 2, 0.7);
+          // The blast runs along the tube and out of its mouth, together with the breaking point
+          for (let i = some(1.8 * long); i > 0; i -= 1) {
+            const at = put(-1 - Math.random() * 5, -2.2 + r(0.7));
+            const push = (w.peelSpeed * spot.peelDir + 9 + Math.random() * 5) * spot.peelDir;
+            mist.emit(at.x, SURF_WATER_Y + H * (0.3 + Math.random() * 0.25), at.z, spot.alongDirX * push + r(1) + spot.shoreDirX * w.travelSpeed, 0.4 + Math.random() * 0.8, spot.alongDirZ * push + r(1) + spot.shoreDirZ * w.travelSpeed, 0.6 + Math.random() * 0.4);
+          }
         }
       }
     }
