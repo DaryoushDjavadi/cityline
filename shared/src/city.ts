@@ -1,7 +1,7 @@
 import { REEF_COST, reefKind, withReef } from "./reefs.ts";
 import { applyStormDamageChanges } from "./storm.ts";
 import { findSurfSpots } from "./surf.ts";
-import { applyTerrainBrush } from "./terraforming.ts";
+import { applyTerrainBrush, subVertexSnow, TERRAIN_SUB_DIV } from "./terraforming.ts";
 import { cleanFunparkTune } from "./funparkTune.ts";
 import { cleanSkatePieces, mergeSkate, mergeSkateExt, skateArea, skateChangeCost, skateDiff, STREET_MAX, type SkateExt } from "./skatePieces.ts";
 import { streetProblem } from "./streetPieces.ts";
@@ -1203,6 +1203,20 @@ function setFunparkTune(city: CityState, index: number, raw: unknown): void {
   }
 }
 
+const PLOT_COMMANDS: ReadonlySet<Command["type"]> = new Set(["road", "dirt", "avenue", "build", "zone", "service", "home", "bulldoze", "move"]);
+
+/** Does piled up snow of a run lie on or beside one of these cells? */
+function nearRunSnow(city: CityState, cells: readonly number[]): boolean {
+  if (!city.terrainDeltas?.s) return false;
+  return cells.some((cell) => {
+    const x = (cell % city.width) * TERRAIN_SUB_DIV;
+    const y = Math.floor(cell / city.width) * TERRAIN_SUB_DIV;
+    for (let sy = Math.max(0, y - 1); sy <= y + TERRAIN_SUB_DIV + 1; sy += 1)
+      for (let sx = Math.max(0, x - 1); sx <= x + TERRAIN_SUB_DIV + 1; sx += 1) if (subVertexSnow(city, sx, sy) !== 0) return true;
+    return false;
+  });
+}
+
 export function applyCommand(city: CityState, command: Command): ApplyResult {
   const runs = runSignature(city);
   const result = carryOut(city, command);
@@ -1211,7 +1225,7 @@ export function applyCommand(city: CityState, command: Command): ApplyResult {
   if (result.ok && runSignature(city) !== runs) {
     layRuns(city);
     clearRuns(city);
-  }
+  } else if (result.ok && PLOT_COMMANDS.has(command.type) && nearRunSnow(city, result.applied)) layRuns(city); // Streets and houses are cleared
   return result;
 }
 

@@ -289,6 +289,31 @@ export function stepSnowDepth(city: CityState, weatherOverride?: WeatherKind): n
   return clamped;
 }
 
+/** Less snow than this and skis scrape over grass. */
+const TRACK_SNOW = 0.05;
+
+/** Can guests be pulled up here? A Schlepplift drags them over the ground, so its whole track needs snow. Other lifts always run. */
+export function liftTrackOpen(city: CityState, cell: number, route: Pick<SkiRunRoute, "valley" | "summit" | "nodes"> = computeSkiRunRoute(city, cell)): boolean {
+  if (liftModelOf(city, cell).id !== LIFT_DRAG) return true;
+  const sprays = activeSnowCannonSprays(city);
+  const ends = [route.valley, route.summit];
+  let bare = 0;
+  for (const seg of liftLineSegments(route)) {
+    const length = Math.hypot(seg.x1 - seg.x0, seg.z1 - seg.z0);
+    const steps = Math.max(1, Math.ceil(length / 3));
+    for (let i = 0; i < steps; i += 1) {
+      const x = seg.x0 + ((seg.x1 - seg.x0) * i) / steps;
+      const z = seg.z0 + ((seg.z1 - seg.z0) * i) / steps;
+      // The stations themselves are swept clean
+      if (ends.some((end) => Math.hypot(end.x - x, end.z - z) < 7)) continue;
+      bare = localSnowDepthMeters(city, x, z, undefined, sprays) < TRACK_SNOW ? bare + 1 : 0;
+      // One thin spot is skied over, a stretch of grass is not
+      if (bare >= 2) return false;
+    }
+  }
+  return true;
+}
+
 /** Raw (pre-snow/synergy) income contribution of one ski lift, derived from model, pistes (up to 4), span, gain, mid stations & night lights. */
 function skiLiftBaseIncome(city: CityState, cell: number, night: boolean): number {
   const model = liftModelOf(city, cell);
@@ -296,6 +321,7 @@ function skiLiftBaseIncome(city: CityState, cell: number, night: boolean): numbe
   const extraRuns = Math.min(3, span?.more?.length ?? 0);
   const pisteMul = 1 + extraRuns * 0.28;
   const route = computeSkiRunRoute(city, cell);
+  if (!liftTrackOpen(city, cell, route)) return 0;
   const gain = Math.max(0, route.summit.y - route.valley.y);
   const sizeMul = 1 + Math.min(0.45, (route.length / 600) * 0.25 + (gain / 120) * 0.2);
   const midCount = liftMidStationCells(city, cell).length;
@@ -1258,6 +1284,8 @@ export interface LiftQueueInfo {
   seconds?: number;
   /** Share of the lift that is used, 0..1. */
   load: number;
+  /** A Schlepplift without snow on its track takes nobody. */
+  closed?: boolean;
 }
 
 /**
@@ -1267,6 +1295,7 @@ export interface LiftQueueInfo {
 export function liftQueueInfo(city: CityState, cell: number): LiftQueueInfo {
   const model = liftModelOf(city, cell);
   const route = computeSkiRunRoute(city, cell);
+  if (!liftTrackOpen(city, cell, route)) return { waiting: 0, minutes: 0, seconds: 0, load: 0, closed: true };
   const length = Math.max(1, route.length);
   const extraRuns = Math.min(3, city.progress?.skiLifts?.[cell]?.more?.length ?? 0);
   const snow = citySnowDepth(city);

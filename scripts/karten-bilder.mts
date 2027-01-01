@@ -27,6 +27,8 @@ tools.push(...SPECIES.map((species) => `tier_${species.id}`), ...ITEM_KINDS.map(
 tools.push(...DIRT_KINDS.map((kind) => `skate_${kind}`), ...SKATE_KINDS.map((kind) => `skate_${kind}`));
 /** Hindernisse und Strecke fürs Wakeboard. */
 tools.push("wake_route", "wake_custom_rail", ...WAKE_KINDS.map((kind) => `wake_${kind}`));
+/** Rad im Werkzeug „Landschaft“. */
+tools.push("tf_land", "tf_raise", ...["peak", "ridge", "terrace", "smooth", "lower", "flatten", "waterpit", "paint", "clear", "grow", "mat_1", "mat_2", "mat_3", "mat_4", "size_small", "size_medium", "size_large", "size_mountain", "size_giant"].map((id) => `tf_${id}`));
 /** Auswahl-Rad beim langen Drücken. */
 tools.push(...["walk", "skate", "pitbike", "snow", "ski", "surf", "wake", "dive", "jetski", "kite", "sail", "boat", "car", "bmx", "sled", "more", "signal", "search", "race", "place", "photo", "tour", "friend", "fest", "calls", "digger"].map((kind) => `rad_${kind}`));
 /** Karte der Einsätze. */
@@ -109,6 +111,11 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     tf_ridge: (g) => { land(g); for (const [z, h] of [[-3.2, 5.6], [0, 4.4], [3.2, 5]]) { round(g, 0, 2 + h / 2, z, 0, 3, h, ROCK, 5); round(g, 0, 2 + h * 0.86, z, 0, 0.9, h * 0.3, WHITE, 5); } },
     tf_terrace: (g) => { land(g); for (const [i, w] of [8.4, 6, 3.6].entries()) { box(g, 0, 2.9 + i * 1.9, (w - 8.4) / 2, 9.2, 1.9, w, EARTH); box(g, 0, 3.8 + i * 1.9, (w - 8.4) / 2, 9.4, 0.4, w + 0.2, GRASS); } },
     tf_smooth: (g) => { land(g); const hill = new T.Mesh(new T.SphereGeometry(4.3, 24, 12), mat(GRASS)); hill.scale.y = 0.62; hill.position.y = 1.9; g.add(hill); },
+    tf_clear: (g) => { land(g); round(g, -1.6, 3, -0.6, 1.5, 1.9, 2, WOOD, 9); round(g, -1.6, 4.05, -0.6, 1.3, 1.3, 0.12, SAND, 9); const log = round(g, 1.9, 2.9, 2, 0.8, 0.8, 5, WOOD, 9); log.rotation.z = Math.PI / 2; log.rotation.y = 0.6; box(g, -0.4, 5.6, -0.6, 0.45, 4.4, 0.45, EARTH, -0.5); box(g, -1.5, 7.1, -0.6, 1.9, 1.5, 0.5, RED, -0.5); },
+    tf_grow: (g) => { land(g); for (const [x, z, k] of [[-2, -1.4, 1.25], [2.2, 0.2, 1], [-0.6, 2.8, 0.7]]) { round(g, x, 2 + k, z, 0.3 * k, 0.4 * k, 2 * k, WOOD); round(g, x, 2 + 3.2 * k, z, 0, 1.9 * k, 3.6 * k, 0x5c8a45, 7); } round(g, 2.8, 2.5, 3.2, 0.5, 0.9, 1, ROCK, 6); },
+    tf_land: (g) => { land(g); round(g, -1.6, 4.4, -1.6, 0, 3.1, 5.2, ROCK, 7); round(g, -1.6, 6.2, -1.6, 0, 1.05, 1.7, WHITE, 7); box(g, 2.3, 2.1, 2.4, 3.6, 0.2, 3.4, SEA); for (const [x, z] of [[2.8, -2.6], [-3.2, 2.8]]) { round(g, x, 2.8, z, 0.2, 0.28, 1.6, WOOD); round(g, x, 4.6, z, 0, 1.2, 2.6, 0x5c8a45, 7); } },
+    ...Object.fromEntries([GRASS, EARTH, SAND, ROCK].map((c, i) => [`tf_mat_${i + 1}`, (g: any) => land(g, c)])),
+    ...Object.fromEntries([["small", 0.9], ["medium", 1.6], ["large", 2.4], ["mountain", 3.3], ["giant", 4.3]].map(([id, r]: any) => [`tf_size_${id}`, (g: any) => { land(g); round(g, 0, 2.3, 0, r, r, 0.5, YELLOW, 24); }])),
     bulldoze: (g) => { box(g, 0, 0.2, 0, 9, 0.4, 9, CREAM); for (const x of [-1.8, 1.8]) box(g, x, 1.2, -0.8, 1.2, 1.7, 5.4, PLUM); box(g, 0, 2.7, -1, 3.2, 1.7, 4.6, YELLOW); box(g, 0, 4.4, -1.6, 2.6, 1.9, 2.4, YELLOW); box(g, 0, 4.5, -0.35, 2.1, 1.3, 0.1, 0x9ad1e6); box(g, 0, 1.6, 3, 6, 2.4, 0.5, RED); for (const x of [-1.8, 1.8]) box(g, x, 1.5, 1.8, 0.4, 0.4, 2.4, PLUM); },
   };
 

@@ -31,6 +31,8 @@ import {
   snowVisualLiftAt,
   subVertexDelta,
   subVertexSnow,
+  groundSubVertexHeight,
+  hasTerrainEdits,
   TERRAIN_HEIGHT_MAX,
   TERRAIN_HEIGHT_MIN,
   type BiomeId,
@@ -109,6 +111,8 @@ const BRUSH_COLORS: Record<TerrainBrushMode, number> = {
   ridge: 0xc9b6ff,
   terrace: 0xf0a04b,
   smooth: 0x9be0c8,
+  clear: 0xff7a4d,
+  grow: 0x7ed957,
 };
 
 /**
@@ -710,12 +714,29 @@ function buildChunkGeometry(
     return isRoad(city, cell) && !isBridge(city, cell) ? Math.min(soft, cellTriangleHeight([h00, h10, h11, h01], fx, fy)) : soft;
   };
 
+  const edited = hasTerrainEdits(city);
+  /** Reshaped ground between the corners of a street must not come up through the asphalt. */
+  const underRoad = (sx: number, sy: number, h: number): number => {
+    if (!edited || (sx % subDiv === 0 && sy % subDiv === 0)) return h;
+    let low = h;
+    for (let y = Math.max(0, Math.ceil(sy / subDiv) - 1); y <= sy / subDiv && y < city.height; y += 1) {
+      for (let x = Math.max(0, Math.ceil(sx / subDiv) - 1); x <= sx / subDiv && x < city.width; x += 1) {
+        const cell = y * city.width + x;
+        if (!isRoad(city, cell) || isBridge(city, cell)) continue;
+        const corner = (cx: number, cy: number): number => groundSubVertexHeight(city, cx * subDiv, cy * subDiv);
+        low = Math.min(low, cellTriangleHeight([corner(x, y), corner(x + 1, y), corner(x + 1, y + 1), corner(x, y + 1)], sx / subDiv - x, sy / subDiv - y));
+      }
+    }
+    return low;
+  };
+
   const liveHAt = (sx: number, sy: number): number => {
     const csx = Math.max(0, Math.min(maxSx, sx));
     const csy = Math.max(0, Math.min(maxSy, sy));
     const bh = baseHAt(csx, csy);
     const d = subVertexDelta(city, csx, csy) + subVertexSnow(city, csx, csy);
-    const baseH = d === 0 ? bh : Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, bh + d));
+    const shaped = d === 0 ? bh : Math.max(TERRAIN_HEIGHT_MIN, Math.min(TERRAIN_HEIGHT_MAX, bh + d));
+    const baseH = underRoad(csx, csy, shaped);
     if (baseH > 0.35) {
       const wx = (csx / subDiv - city.width / 2) * CELL_SIZE;
       const wz = (csy / subDiv - city.height / 2) * CELL_SIZE;

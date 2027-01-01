@@ -477,7 +477,6 @@ body[data-menu="closed"] #rail { display: none; }
 .build-item-label { flex: 1; display: grid; place-items: center; font: 700 14px/1.08 var(--cl-text); overflow-wrap: break-word; hyphens: manual; }
 /* 0.303.49: „Pier am Wellenstrand“ bricht nur am Leerzeichen um */
 .build-item-label { max-width: 100%; }
-.build-item-label { font-size: 13px; }
 .build-item-cost { display: flex; flex-direction: column; align-items: center; gap: 1px; font-style: normal; line-height: 1.05; }
 .build-item-cost b { font-size: 14px; font-weight: 700; color: #a83a20; font-variant-numeric: tabular-nums; }
 .build-item-cost small, .build-item-cost span { font-size: 14px; font-weight: 500; color: var(--ls-tinte-2); }
@@ -578,9 +577,10 @@ body[data-demand="closed"] #demand { display: none; }
   #dock #toggle-rail { box-shadow: none; }
   #tool-karte img { width: 36px; height: 36px; margin: -6px 0 -3px; }
   #dock .overlay-picker { position: fixed; left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; min-width: 0; }
-  .build-tabs { gap: 3px; padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left)); }
-  .build-tab { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; }
-  .build-tab.active { flex: 0 0 auto; height: 48px; padding: 0 11px; }
+  .build-tabs { gap: 2px; padding: 0 max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); }
+  .build-tab { flex: 1 1 0; min-width: 44px; height: 44px; padding: 0 2px; }
+  .build-tab.active { flex: 0 1 auto; height: 48px; padding: 0 10px; min-width: 44px; }
+  .build-tab.active .tab-glyph { display: none; }
   .build-tab:not(.active) .tab-label { display: none; }
   .build-grids { padding: 9px max(8px, env(safe-area-inset-right)) 9px max(8px, env(safe-area-inset-left)); border-radius: 0; box-shadow: none; max-height: min(44dvh, 300px); }
   .build-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 7px; }
@@ -594,7 +594,7 @@ body[data-demand="closed"] #demand { display: none; }
   .marke b { font-size: 17px; }
   .marke { padding-right: 10px; }
   .muenze { width: 40px; height: 44px; border-radius: 22px; }
-  .build-tab.active { padding: 0 8px; }
+  .build-tab.active { padding: 0 6px; }
 }
 /* Querformat am Handy: Reiter links neben den Karten, damit die Stadt sichtbar bleibt */
 @media (max-height: 520px) {
@@ -604,9 +604,9 @@ body[data-demand="closed"] #demand { display: none; }
   .build-grids:has(.build-subs:not([hidden])) { max-height: 176px; }
   .build-subs:not([hidden]) ~ .build-grid .build-item { height: 116px; }
   .build-subs:not([hidden]) ~ .build-grid .build-item-bild { width: 56px; height: 56px; }
-  .build-tab { height: 38px; }
-  .build-tab.active { height: 42px; }
-  @media (min-width: 1000px) { .build-tab:not(.active) .tab-label { display: inline; font-size: 13px; } }
+  .build-tab { min-width: 44px; height: 44px; }
+  .build-tab.active { height: 46px; }
+  @media (min-width: 1000px) { .build-tab:not(.active) .tab-label { display: inline; font-size: 14px; } }
   #dock .hud-btn { flex-direction: row; height: 44px; gap: 7px; }
   #city-stats, .top-actions { top: 56px; max-height: calc(100dvh - 72px); }
   #quest { flex: 0 1 230px; min-width: 0; }
@@ -631,8 +631,9 @@ body[data-demand="closed"] #demand { display: none; }
 .cbb-fmode { min-height: 36px; padding: 6px 12px; border-radius: 8px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 14px; }
 .cbb-fmode.active { background: var(--ls-gelb); color: var(--ls-tinte); }
 #tf-brush-bar { padding: 7px 10px; }
-#tf-brush-bar .tf-lbl { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ls-tinte-2); }
-#tf-brush-bar .tf-chip { min-height: 38px; padding: 4px 11px; border: 0; border-radius: 8px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 14px; }
+#tf-brush-bar .tf-pick { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 3px 14px 3px 6px; border: 0; border-radius: 8px; background: var(--ls-rot); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+#tf-brush-bar .tf-pick img { width: 34px; height: 34px; }
+#tf-brush-bar .tf-chip { min-height: 44px; min-width: 44px; padding: 4px 11px; border: 0; border-radius: 8px; background: var(--ls-karte-2); color: var(--ls-tinte); font-size: 14px; }
 #tf-brush-bar .tf-chip[aria-pressed="true"] { background: var(--ls-gelb); color: var(--ls-tinte); }
 .city-undo-pill { bottom: var(--bottom-ui, 90px); min-height: 44px; font-size: 14px; }
 body[data-park="on"] .city-undo-pill { z-index: 80; bottom: var(--park-undo, 230px); }
@@ -907,8 +908,8 @@ body[data-walk="on"][data-menu="closed"]:not([data-park="on"]) #dock .dock-contr
 body[data-walk="on"]:not([data-park="on"]) #dock .hud-btn { flex-direction: column; width: 78px; height: 56px; gap: 3px; border-radius: 12px; box-shadow: 0 4px 0 var(--ls-pflaume-tief); }
 body[data-walk="on"]:not([data-park="on"]) #dock #toggle-rail { box-shadow: 0 4px 0 var(--ls-rot-tief); }
 body[data-walk="on"]:not([data-park="on"]) .build-tabs { gap: 3px; padding: 0 12px; }
-body[data-walk="on"]:not([data-park="on"]) .build-tab { flex: 0 1 auto; min-width: 42px; height: 36px; padding: 0 11px; }
-body[data-walk="on"]:not([data-park="on"]) .build-tab.active { height: 40px; }
+body[data-walk="on"]:not([data-park="on"]) .build-tab { flex: 0 1 auto; min-width: 44px; height: 44px; padding: 0 11px; }
+body[data-walk="on"]:not([data-park="on"]) .build-tab.active { height: 46px; }
 body[data-walk="on"]:not([data-park="on"]) .build-tab:not(.active) .tab-label { display: none; }
 body[data-walk="on"]:not([data-park="on"]) .build-grids { padding: 9px; border-radius: 14px; box-shadow: 0 5px 0 var(--ls-rot-tief); max-height: none; overflow: hidden; }
 body[data-walk="on"]:not([data-park="on"]) .build-grid:not([hidden]) { display: flex; flex-flow: row nowrap; justify-content: safe center; gap: 7px; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-snap-type: x proximity; }
@@ -975,8 +976,8 @@ body[data-walk="on"]:not([data-park="on"]) #map-fold { top: calc(max(12px, env(s
   body[data-walk="on"]:not([data-park="on"]) #dock .dock-controls { order: 1; grid-template-columns: 78px 78px; margin-right: 12px; }
   body[data-walk="on"][data-menu="closed"]:not([data-park="on"]) #dock .dock-controls { margin-right: 0; }
   body[data-walk="on"]:not([data-park="on"]) .build-tabs, body[data-walk="on"][data-park="on"] #park-view .pk-tabs { padding: 0 6px; }
-  body[data-walk="on"]:not([data-park="on"]) .build-tab:not(.active), body[data-walk="on"][data-park="on"] #park-view .pk-tab:not(.open) { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 2px; }
-  body[data-walk="on"]:not([data-park="on"]) .build-tab.active, body[data-walk="on"][data-park="on"] #park-view .pk-tab.open { height: 44px; }
+  body[data-walk="on"]:not([data-park="on"]) .build-tab:not(.active), body[data-walk="on"][data-park="on"] #park-view .pk-tab:not(.open) { flex: 1 1 0; min-width: 44px; height: 44px; padding: 0 2px; }
+  body[data-walk="on"]:not([data-park="on"]) .build-tab.active, body[data-walk="on"][data-park="on"] #park-view .pk-tab.open { height: 46px; }
   body[data-walk="on"]:not([data-park="on"]) .build-grids { border-radius: 0; box-shadow: none; padding: 9px 8px calc(9px + env(safe-area-inset-bottom)); }
   body[data-walk="on"][data-park="on"] #park-view .pk-build:not(.folded) { left: 0; bottom: 0; transform: none; width: 100vw; }
   body[data-walk="on"][data-park="on"] #park-view .pk-build:not(.folded) .pk-tray { border-radius: 0; box-shadow: none; padding: 9px 8px calc(9px + env(safe-area-inset-bottom)); }
@@ -1281,7 +1282,10 @@ body[data-walk="on"] .walk-hud.swim .walk-note { left: auto; right: max(12px, en
 /* Die Stadt bleibt hell: das gewählte Gebäude soll man sehen und das nächste gleich antippen können. */
 body[data-inspect="on"]:not([data-life="on"], [data-demand="open"], [data-brief="open"], [data-roster="on"], [data-chat="on"])::before,
 body[data-inspect="on"]:not([data-life="on"], [data-demand="open"], [data-brief="open"], [data-roster="on"], [data-chat="on"])::after { display: none; }
-body:has(:is(#inspector, #orders, #park-gate):not([hidden])) #zoom-rail { display: none; }
+body:has(:is(#orders, #park-gate):not([hidden])) #zoom-rail { display: none; }
+@media (max-width: 1100px), (max-height: 520px) { body:has(#inspector:not([hidden])) #zoom-rail { display: none; } }
+/* Am PC rücken die Kameraknöpfe neben das Gebäudefenster */
+@media (min-width: 1101px) and (min-height: 521px) { body:has(#inspector:not([hidden])) #zoom-rail { right: calc(max(14px, env(safe-area-inset-right)) + 332px); } }
 #insp-mark, #inspector[data-kind] #insp-mark { border: 0; background: var(--ls-pflaume); color: #fff; }
 #inspector[data-kind="home"] #insp-mark { background: var(--ls-rot); }
 #inspector:is([data-kind="water"], [data-kind="harbor"], [data-kind="work"]) #insp-mark { background: #2a7f86; }

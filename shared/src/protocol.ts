@@ -415,7 +415,7 @@ export function parseCommand(raw: unknown): Command | null {
   if (command.type === "terraform") {
     const rawTf = raw as { tx?: unknown; tz?: unknown; radius?: unknown; mode?: unknown; strength?: unknown; targetY?: unknown; material?: unknown };
     const mode = rawTf.mode;
-    if (mode !== "raise" && mode !== "lower" && mode !== "flatten" && mode !== "waterpit" && mode !== "paint" && mode !== "peak" && mode !== "ridge" && mode !== "terrace" && mode !== "smooth") return null;
+    if (mode !== "raise" && mode !== "lower" && mode !== "flatten" && mode !== "waterpit" && mode !== "paint" && mode !== "peak" && mode !== "ridge" && mode !== "terrace" && mode !== "smooth" && mode !== "clear" && mode !== "grow") return null;
     if (typeof rawTf.tx !== "number" || !Number.isFinite(rawTf.tx)) return null;
     if (typeof rawTf.tz !== "number" || !Number.isFinite(rawTf.tz)) return null;
     if (typeof rawTf.radius !== "number" || !Number.isFinite(rawTf.radius)) return null;

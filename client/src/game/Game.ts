@@ -55,8 +55,9 @@ import { cleanMineMessage, type MineMessage } from "../../../shared/src/mine.ts"
 import { setNetLost } from "../ui/netBanner.ts";
 import { showArrival, endArrival } from "../ui/arrival.ts";
 import { REACTIONS, showCoopChip, slotColor } from "../ui/coopFx.ts";
-import { BUILD_MENU } from "../ui/buildMenu.ts";
+import { BUILD_MENU, LAND_TOOLS } from "../ui/buildMenu.ts";
 import { keepLobby, lastLobby } from "../ui/cityThumb.ts";
+import { BASE_URL } from "../base.ts";
 import { ActionWheel, type WheelItem } from "../ui/actionWheel.ts";
 import { SearchBox } from "../ui/searchBox.ts";
 import { buildHits, helpHits, personHits, placeHits, type SearchHit } from "./searchIndex.ts";
@@ -268,6 +269,7 @@ import {
   darkBuilding,
   type GoalStep,
   brushCells,
+  cellsUnderBrush,
   buildMeta,
   buildingInfo,
   adjacentToOcean,
@@ -981,7 +983,7 @@ export class Game {
   private readonly ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly hit = new THREE.Vector3();
   private readonly hud = createHud({
-    onTool: (tool) => this.setTool(tool),
+    onTool: (tool) => this.setTool(tool === "tf_raise" ? this.lastBrush : tool),
     onGoalStep: (step) => this.goalStep(step),
     onOverlay: (overlay, enabled) => {
       if (enabled && (overlay === "mood" || overlay === "services" || overlay === "logistics")) {
@@ -1505,6 +1507,8 @@ export class Game {
   private tfBrushSize: TerrainBrushSize = "medium";
   private tfMaterial: TerrainMaterialId = 2;
   private tfDragging = false;
+  /** The card "Landschaft" goes on with this one. */
+  private lastBrush: ToolId = "tf_raise";
   private tfFlattenY: number | undefined = undefined;
   private tfLastAt = 0;
   private tfBar: HTMLDivElement | null = null;
@@ -5330,6 +5334,8 @@ export class Game {
     if (tool === "tf_ridge") return "ridge";
     if (tool === "tf_terrace") return "terrace";
     if (tool === "tf_smooth") return "smooth";
+    if (tool === "tf_clear") return "clear";
+    if (tool === "tf_grow") return "grow";
     return null;
   }
 
@@ -5345,44 +5351,70 @@ export class Game {
     const bar = document.createElement("div");
     bar.id = "tf-brush-bar";
     bar.hidden = true;
+    const chips = (kind: string, list: readonly (readonly [string | number, string])[]): string => list.map(([id, label]) => `<button type="button" class="tf-chip" data-tf-${kind}="${id}">${label}</button>`).join("");
     bar.innerHTML = `
-      <div class="tf-group" role="group" aria-label="Pinselgröße">
-        <span class="tf-lbl">Pinsel</span>
-        <button type="button" class="tf-chip" data-tf-size="small" aria-pressed="false">Klein</button>
-        <button type="button" class="tf-chip" data-tf-size="medium" aria-pressed="true">Mittel</button>
-        <button type="button" class="tf-chip" data-tf-size="large" aria-pressed="false">Groß</button>
-        <button type="button" class="tf-chip" data-tf-size="mountain" aria-pressed="false">Berg</button>
-        <button type="button" class="tf-chip" data-tf-size="giant" aria-pressed="false">Riesig</button>
-      </div>
-      <div class="tf-group tf-mat-group" role="group" aria-label="Bodenschicht" hidden>
-        <span class="tf-lbl">Boden</span>
-        <button type="button" class="tf-chip" data-tf-mat="1" aria-pressed="false">Gras</button>
-        <button type="button" class="tf-chip" data-tf-mat="2" aria-pressed="true">Erde</button>
-        <button type="button" class="tf-chip" data-tf-mat="3" aria-pressed="false">Sand</button>
-        <button type="button" class="tf-chip" data-tf-mat="4" aria-pressed="false">Fels</button>
-      </div>
+      <button type="button" class="tf-pick" aria-haspopup="menu"><img alt="" width="34" height="34" draggable="false"><b></b></button>
+      <div class="tf-group" role="group" aria-label="Pinselgröße">${chips("size", BRUSH_SIZES)}</div>
+      <div class="tf-group tf-mat-group" role="group" aria-label="Bodenschicht" hidden>${chips("mat", SOILS)}</div>
     `;
     bar.addEventListener("click", (ev) => {
-      const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button.tf-chip");
+      const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("button");
       if (!btn) return;
-      const sz = btn.dataset.tfSize as TerrainBrushSize | undefined;
-      if (sz) {
-        this.tfBrushSize = sz;
-        for (const el of bar.querySelectorAll<HTMLButtonElement>("[data-tf-size]")) {
-          el.setAttribute("aria-pressed", String(el.dataset.tfSize === sz));
-        }
+      if (btn.classList.contains("tf-pick")) {
+        const r = btn.getBoundingClientRect();
+        return this.openLandWheel(r.left + r.width / 2, r.top);
       }
-      const mat = btn.dataset.tfMat;
-      if (mat) {
-        this.tfMaterial = Number(mat) as TerrainMaterialId;
-        for (const el of bar.querySelectorAll<HTMLButtonElement>("[data-tf-mat]")) {
-          el.setAttribute("aria-pressed", String(el.dataset.tfMat === mat));
-        }
-      }
+      if (btn.dataset.tfSize) this.tfBrushSize = btn.dataset.tfSize as TerrainBrushSize;
+      if (btn.dataset.tfMat) this.tfMaterial = Number(btn.dataset.tfMat) as TerrainMaterialId;
+      this.paintTerraformBar();
     });
     document.body.append(bar);
     this.tfBar = bar;
+    this.paintTerraformBar();
     window.addEventListener("resize", () => this.positionTerraformBar());
+    // The build menu folds away in its own time, the bar follows it
+    const follow = new ResizeObserver(() => this.positionTerraformBar());
+    for (const id of ["#rail", "#dock", "#city-confirm"]) {
+      const el = document.querySelector(id);
+      if (el) follow.observe(el);
+    }
+  }
+
+  private paintTerraformBar(): void {
+    const bar = this.tfBar;
+    if (!bar) return;
+    const own = LAND_TOOLS.find((item) => item.tool === this.tool) ?? LAND_TOOLS[0]!;
+    const pick = bar.querySelector<HTMLElement>(".tf-pick")!;
+    pick.querySelector("img")!.src = `${BASE_URL}karten/${own.tool}.webp`;
+    pick.querySelector("b")!.textContent = own.label;
+    pick.setAttribute("aria-label", `Werkzeug: ${own.label}, wechseln`);
+    bar.querySelector<HTMLElement>(".tf-mat-group")!.hidden = this.tool !== "tf_paint";
+    for (const el of bar.querySelectorAll<HTMLButtonElement>(".tf-chip")) el.setAttribute("aria-pressed", String(el.dataset.tfSize === this.tfBrushSize || el.dataset.tfMat === String(this.tfMaterial)));
+  }
+
+  /** All terrain work in one wheel: right click, or the button beside the brush sizes. */
+  private openLandWheel(x: number, y: number): void {
+    const brush = (tool: ToolId): WheelItem => {
+      const item = LAND_TOOLS.find((entry) => entry.tool === tool)!;
+      return { id: tool, label: item.label, image: tool, note: item.name === item.label ? undefined : item.name, onPick: () => this.setTool(tool) };
+    };
+    const group = (id: string, label: string, image: string, tools: readonly ToolId[]): WheelItem => {
+      const items = tools.map(brush);
+      return { id, label, image, note: items.map((item) => item.label).join(", "), items };
+    };
+    this.wheel.show(x, y, {
+      title: "Landschaft",
+      note: BRUSH_NAMES[this.terraformModeOf(this.tool) ?? "raise"],
+      items: [
+        group("up", "Hoch", "tf_raise", ["tf_raise", "tf_peak", "tf_ridge"]),
+        group("flat", "Glatt", "tf_smooth", ["tf_smooth", "tf_flatten", "tf_terrace"]),
+        { ...brush("tf_clear"), note: "Bäume, Steine, Gestrüpp weg" },
+        { ...brush("tf_grow"), note: "Wieder wachsen lassen" },
+        { id: "soil", label: "Boden", image: "tf_paint", note: SOILS.map(([, label]) => label).join(", "), items: SOILS.map(([mat, label]) => ({ id: `mat${mat}`, label, image: `tf_mat_${mat}`, onPick: () => { this.tfMaterial = mat; this.setTool("tf_paint"); } })) },
+        { id: "size", label: "Größe", image: "tf_size_large", note: BRUSH_SIZES.find(([id]) => id === this.tfBrushSize)![1], items: BRUSH_SIZES.map(([size, label]) => ({ id: size, label, image: `tf_size_${size}`, onPick: () => { this.tfBrushSize = size; this.paintTerraformBar(); } })) },
+        group("down", "Runter", "tf_lower", ["tf_lower", "tf_waterpit"]),
+      ],
+    });
   }
 
   /** 0.208: Place #tf-brush-bar cleanly above #city-build-banner, #city-confirm, #rail, and #dock with zero overlap. */
@@ -5447,6 +5479,7 @@ export class Game {
     material: TerrainMaterialId = this.tfMaterial,
   ): ReturnType<typeof applyCommand> {
     const { tx, tz } = worldToTileFloat(this.city, wx, wz);
+    if (mode === "clear") this.view.clearPlants(cellsUnderBrush(this.city, tx, tz, radius));
     return this.applyLocal(
       {
         type: "terraform",
@@ -6468,9 +6501,9 @@ export class Game {
     const tfMode = this.terraformModeOf(tool);
     if (this.tfBar) {
       this.tfBar.hidden = !tfMode;
-      const matGroup = this.tfBar.querySelector<HTMLElement>(".tf-mat-group");
-      if (matGroup) matGroup.hidden = tfMode !== "paint";
       if (tfMode) {
+        this.lastBrush = tool;
+        this.paintTerraformBar();
         this.positionTerraformBar();
         requestAnimationFrame(() => this.positionTerraformBar());
       }
@@ -7596,6 +7629,8 @@ export class Game {
         ) {
           if (this.cityPlacement.hasPending) {
             this.cancelCityConfirm();
+          } else if (this.terraformModeOf(this.tool)) {
+            this.openLandWheel(event.clientX, event.clientY);
           } else if (this.tool !== "inspect") {
             if (this.building) this.cancelStroke(true);
             this.setTool("inspect");
@@ -8806,7 +8841,7 @@ export class Game {
     return [
       ...places,
       ...placeHits(this.city, tools, this.camera.target),
-      ...buildHits(BUILD_MENU, (item) => this.hud.toolLock(item.tool)),
+      ...buildHits([...BUILD_MENU, { id: "terrain", label: "Gelände", icon: "terrain", blurb: "", items: LAND_TOOLS }], (item) => this.hud.toolLock(item.tool)),
       ...mates,
       ...this.searchActions().map(({ title, also, note }, i): SearchHit => ({ id: `a${i}`, kind: "action", title, also, note })),
       ...helpHits(),
@@ -13496,7 +13531,7 @@ export class Game {
         })(),
         families: [],
         hires: [],
-        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
+        skiResort: { cell: index, runs: sk === ServiceKind.SkiLift ? liftRuns(this.city, index).length : 0, snowDepthCm: snowCm, system: this.snowSystem(), ...(sk === ServiceKind.SkiLift ? { queue: (() => { const q = liftQueueInfo(this.city, index); const m = liftModelOf(this.city, index); return { model: m.id, name: m.name, waiting: q.waiting, wait: liftWaitText(q), closed: q.closed, restaurant: m.id === LIFT_TRAM }; })(), style: liftStyleView(this.city, index), light: { cell: index, level: liftLight(this.city, index), cost: liftLightCost(this.city, index, liftLight(this.city, index) + 1), funds: this.city.funds } } : {}), ...(sk === ServiceKind.SkiLodge ? { bar: { treat: this.skiTreat } } : {}), ...(sk === ServiceKind.SkiRental ? { rental: true } : {}) },
         note: service?.blurb ?? null,
         budget: null,
         gift: null,
@@ -17032,7 +17067,7 @@ export class Game {
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       if (command.type !== "terraform" && command.type !== "look") refreshUtilities(this.city);
-      if (command.type === "terraform") {
+      if (command.type === "terraform" && command.mode !== "clear" && command.mode !== "grow") {
         this.dirtyGround(result.applied);
       }
       if (command.type === "fill") this.wheel.hide();
@@ -17078,7 +17113,9 @@ export class Game {
 
 const FUN_KEY = "cityline-fun";
 /** The terrain brushes as the build menu calls them. */
-const BRUSH_NAMES: Record<TerrainBrushMode, string> = { raise: "Erde anheben", peak: "Bergspitze", ridge: "Berggrat", terrace: "Terrassen", smooth: "Gelände glätten", lower: "Erde graben", flatten: "Gelände planieren", waterpit: "Wassergrube", paint: "Boden malen" };
+const BRUSH_NAMES: Record<TerrainBrushMode, string> = { raise: "Erde anheben", peak: "Bergspitze", ridge: "Berggrat", terrace: "Terrassen", smooth: "Gelände glätten", lower: "Erde graben", flatten: "Gelände planieren", waterpit: "Wassergrube", paint: "Boden malen", clear: "Roden", grow: "Bewachsen lassen" };
+const BRUSH_SIZES: readonly (readonly [TerrainBrushSize, string])[] = [["small", "Klein"], ["medium", "Mittel"], ["large", "Groß"], ["mountain", "Berg"], ["giant", "Riesig"]];
+const SOILS: readonly (readonly [TerrainMaterialId, string])[] = [[1, "Gras"], [2, "Erde"], [3, "Sand"], [4, "Fels"]];
 const MAP_END = "Hier endet die Karte. Bis zu ihrem Rand kannst du überall Land aufschütten.";
 const MARK_SPORTS: Record<string, string> = { skate: "Skate", snow: "Schnee", wake: "Wakeboard", surf: "Surfen", bike: "Pitbike", water: "Wasser", bmx: "BMX", drive: "Auto" };
 
