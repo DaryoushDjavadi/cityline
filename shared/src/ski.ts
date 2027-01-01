@@ -487,6 +487,19 @@ export function liftOfMidStation(city: CityState, cell: number, ignoreLiftCell =
   return -1;
 }
 
+/** Right beside an intermediate station: a new lift from here would look like a second rope out of that station. */
+export function besideMidStation(city: CityState, cell: number): boolean {
+  const at = cellCoords(city, cell);
+  for (const key in city.progress?.skiLifts) {
+    if (city.services[Number(key)] !== ServiceKind.SkiLift) continue;
+    for (const mid of liftMidStationCells(city, Number(key))) {
+      const { x, y } = cellCoords(city, mid);
+      if (Math.max(Math.abs(x - at.x), Math.abs(y - at.y)) <= 1) return true;
+    }
+  }
+  return false;
+}
+
 /** A summit (or mid) station stands on this cell although no building is stored there. */
 export function isLiftSummit(city: CityState, cell: number, ignoreLiftCell = -1): boolean {
   const lifts = city.progress?.skiLifts;

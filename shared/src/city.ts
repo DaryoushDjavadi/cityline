@@ -49,6 +49,7 @@ import { applyHuntingBuy, applyHuntingCatch, applyHuntingEquip } from "./hunting
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 import { changeCustomRails } from "./customRails.ts";
+import { changeFences } from "./fences.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
@@ -1074,10 +1075,20 @@ export function cityBuildingRot(city: CityState, index: number): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3 ? value : null;
 }
 
+/** Turn of a car park so that its entrance (east side of the model) opens onto a street. The turn the player chose counts while it leads to one. */
+export function parkingRot(city: CityState, index: number, wish = cityBuildingRot(city, index)): number {
+  const { x, y } = cellCoords(city, index);
+  const sides = [[1, 0], [0, -1], [-1, 0], [0, 1]] as const;
+  const open = sides.map(([dx, dy]) => inBounds(city, x + dx, y + dy) && isRoad(city, cellIndex(city, x + dx, y + dy)) && !isDirt(city, cellIndex(city, x + dx, y + dy)));
+  if (wish !== null && open[wish]) return wish;
+  return open.includes(true) ? open.indexOf(true) : wish ?? 0;
+}
+
 /** 0.198: Default auto-facing (0–3) for a city building before explicit rotation. */
 export function defaultCityBuildingRot(city: CityState, index: number): number {
   const service = city.services[index];
   if (service !== ServiceKind.None) {
+    if (service === ServiceKind.Parking) return parkingRot(city, index, null);
     if (service === ServiceKind.Tierpark && !isBigTierpark(city, index)) {
       const { x, y } = cellCoords(city, index);
       for (const [dx, dy, rot] of [[0, 1, 0], [0, -1, 2], [1, 0, 1], [-1, 0, 3]] as const) {
@@ -1820,6 +1831,19 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     else delete progress.customRails;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "fence") {
+    const { next, spent: price, changed } = changeFences(city, command.set);
+    if (changed === 0) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    if (price > 0 && !pay(price)) return { ok: false, reason: "funds", spent: 0, applied: [], rejected: [] };
+    if (price < 0) city.funds -= price;
+    city.funds -= spent;
+    const progress = ensureProgress(city);
+    if (next) progress.fences = next;
+    else delete progress.fences;
+    city.revision += 1;
+    return { ok: true, spent, applied: [], rejected: [] };
   }
 
   if (command.type === "strip") {

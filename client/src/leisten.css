@@ -637,7 +637,7 @@ body[data-demand="closed"] #demand { display: none; }
 .city-undo-pill { bottom: var(--bottom-ui, 90px); min-height: 44px; font-size: 14px; }
 body[data-park="on"] .city-undo-pill { z-index: 80; bottom: var(--park-undo, 230px); }
 /* Left of the zoom buttons */
-@media (min-width: 1000px) { body[data-park="on"] .city-undo-pill { right: 84px; } }
+@media (min-width: 1000px) { .city-undo-pill, body[data-park="on"] .city-undo-pill { right: 84px; } }
 .bcb-always { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--ls-tinte-2); font: 600 14px/1 var(--cl-text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .city-undo-pill b { color: var(--ls-rot-tief); }
 .city-undo-pill span { color: var(--ls-tinte-2); }
@@ -2096,3 +2096,27 @@ body:has(.hunt-hud:not([hidden])) :is(#rail, #dock, .build-tabs, .build-grids, #
 body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-events: none; }
 
 @media (min-width: 1101px) and (min-height: 521px) { body #demand { top: 112px; max-height: calc(100dvh - 112px - var(--safe-bottom, 84px)); } }
+
+/* Drehen am PC: Die Taste steht dabei. Am Handy bleibt nur das Zeichen. */
+:is(#build-cursor-turn, .bcb-key) kbd { display: inline-block; min-width: 22px; padding: 2px 6px; border-radius: 6px; background: var(--ls-gelb); color: var(--ls-tinte); font: 700 14px/1.2 var(--cl-text); text-align: center; }
+#build-cursor #build-cursor-turn { margin-top: 3px; }
+#build-cursor #build-cursor-turn[hidden] { display: none; }
+.build-confirm-bar .bcb-key { display: inline-flex; align-items: center; gap: 7px; }
+.build-confirm-bar .bcb-rotate { width: auto; padding-inline: 14px; gap: 8px; }
+@media (pointer: coarse) {
+  #build-cursor #build-cursor-turn, .build-confirm-bar .bcb-key { display: none; }
+  .build-confirm-bar .bcb-rotate { padding-inline: 0; }
+}
+/* Season under the clock, PC only */
+.dial-season { display: none; }
+@media (min-width: 1000px) and (min-height: 560px) and (pointer: fine) {
+  .dial-season { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: grid; gap: 4px; min-width: 84px; padding: 5px 10px 7px; border-radius: 10px; background: #fbf4e6; color: #3b3140; box-shadow: 0 2px 0 #cdbf9f, 0 4px 10px rgb(40 25 45 / 0.25); text-align: center; }
+  .dial-season b { font-size: 14px; line-height: 1.15; white-space: nowrap; }
+  .dial-season i { display: block; height: 6px; border-radius: 3px; background: #e0d4bb; overflow: hidden; }
+  .dial-season i[hidden] { display: none; }
+  .dial-season u { display: block; height: 100%; border-radius: 3px; background: #6f9f4a; }
+  .dial-season[data-season="summer"] u { background: #efb43c; }
+  .dial-season[data-season="autumn"] u { background: #c8632f; }
+  .dial-season[data-season="winter"] u { background: #4d8fc0; }
+  #event-card { top: 142px; }
+}

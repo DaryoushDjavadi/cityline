@@ -23,6 +23,8 @@ export type Cue =
   | "pickaxe" | "pickaxeHeavy" | "mineYield"
   /** 0.188: Parachute landing thud, underwater harpoon shot & tactile upgrade confirmation. */
   | "land" | "harpoon" | "upgrade"
+  /** Hunting: rifle and shotgun. */
+  | "gunshot" | "gunshotWide"
   /** Skateboard: tail on the ground, four wheels coming down. */
   | "skatePop" | "skateLand"
   /** 0.192: Walkable underground mine fuse hiss, dynamite rock blast, vein discovery chime & stone footstep. */

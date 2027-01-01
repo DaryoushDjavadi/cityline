@@ -203,6 +203,14 @@ export class WalkBody {
   /** Sneaking crouch posture for quiet forest stalking. */
   sneaking = false;
   private rifleMesh: THREE.Group | null = null;
+  /** 1 right after a shot, then back to 0: the gun jumps back. */
+  kick = 0;
+
+  /** Front end of the barrel in the world. */
+  muzzle(out: THREE.Vector3): THREE.Vector3 | null {
+    return this.rifleMesh?.visible ? this.rifleMesh.localToWorld(out.set(0, 0.03, 0.78)) : null;
+  }
+
   private back = 0.4;
   /** The camera turns around this point above the feet. */
   head = 1.8;
@@ -288,7 +296,9 @@ export class WalkBody {
         this.rifleMesh = r;
       }
       this.rifleMesh.visible = true;
-      this.rifleMesh.rotation.x = -Math.max(-0.55, Math.min(0.55, pitch));
+      this.kick = Math.max(0, this.kick - dt * 6);
+      this.rifleMesh.rotation.x = -Math.max(-0.55, Math.min(0.55, pitch)) - this.kick * 0.22;
+      this.rifleMesh.position.z = 0.34 - this.kick * 0.15;
       const joints = this.rig.userData as Record<string, THREE.Object3D | undefined>;
       joints.rightArm?.rotation.set(-1.15 - pitch * 0.45, 0, 0.14);
       joints.rightElbow?.rotation.set(-0.65, 0, -0.18);

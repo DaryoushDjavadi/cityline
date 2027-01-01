@@ -86,6 +86,16 @@ await anna.send({ op: "fplace", kind: "carousel", tile: flat });
 const built = anna.meta().funds;
 await ben.send({ op: "pclear", cells: [flat] }, true);
 assert.equal(ben.meta().funds, built + Math.round(FLAT_INFO.carousel.cost / 2), "somebody else's ride: the usual half");
+// Lanterns stand by themselves: taken away, put back, and forgotten where something else is built
+const lamps = [parkIndex(5, 5), parkIndex(6, 5)];
+await anna.send({ op: "plamp", cells: lamps });
+assert.deepEqual(park().park!.bare, lamps);
+for (let i = 0; i < 40 && !ben.meta().progress?.zoo?.park?.bare; i += 1) await new Promise((next) => setTimeout(next, 25));
+assert.deepEqual(ben.meta().progress!.zoo!.park!.bare, lamps, "the friend sees it too");
+await anna.send({ op: "plamp", cells: [lamps[0]!], on: true });
+assert.deepEqual(park().park!.bare, [lamps[1]]);
+await anna.send({ op: "pbuild", kind: "tree", cells: [lamps[1]!] });
+assert.equal(park().park!.bare, undefined);
 console.log("park-undo-tests: ok");
 rmSync(dir, { recursive: true, force: true });
 process.exit(0);

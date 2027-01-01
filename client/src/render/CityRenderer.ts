@@ -2,6 +2,8 @@ import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { DirtPathLayer } from "./dirtPathLayer.ts";
+import { ParkingGates } from "./parkingGates.ts";
+import { FenceLayer } from "./fenceLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
 import { tornadoCarPose, type DamagedBuilding, type LightningStrike, type StormRepairWorker, type StormSnapshot } from "../../../shared/src/index.ts";
@@ -59,6 +61,7 @@ import {
   cellToWorld,
   cityBuildingRot,
   cityRotYaw,
+  parkingRot,
   inBounds,
   cellIndex,
   cityNoticeSpot,
@@ -183,6 +186,7 @@ import { civilianLook, civilianVariantFor, seedForName, type CrowdLook } from ".
 import { UPGRADE_SPOTS, computeSitePlacement, computeSiteWorkers, gardenPlan, homeShift, type GardenItem } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
 import { HuntingLayer } from "./huntingLayer.ts";
+import { ShotEffect } from "./shotEffect.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
@@ -709,6 +713,7 @@ export class CityRenderer {
   private stormWindClock = 0;
   private readonly wildlife = new WildlifeLayer();
   readonly hunting = new HuntingLayer();
+  readonly shot = new ShotEffect();
   private readonly farmWorkers = new FarmWorkerLayer();
   private readonly incidents = new CityIncidentLayer();
   private activeParkPoliceCalls = 0;
@@ -1094,7 +1099,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.hunting.group, this.farmWorkers.group, this.incidents.group, this.stormFx.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.hunting.group, this.shot.group, this.farmWorkers.group, this.incidents.group, this.stormFx.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;
@@ -1551,7 +1556,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
-    this.scene.add(this.avenues.group, this.dirtPaths.group);
+    this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh, this.fences.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
@@ -2019,6 +2024,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncFlights(city);
     this.syncNoticeBoard(city);
     this.rebuildGround(city);
+    this.fences.sync(city, `${built}:${this.groundStamp}`);
     this.syncBoats(city);
     const stamp = this.staticSignature(city, overlays);
     this.syncAmbient(city, stamp);
@@ -2582,7 +2588,7 @@ gl_Position = projectionMatrix * mvPosition;`,
         const lotSide = lot || service === ServiceKind.Seaworld ? tierparkRoadSide(city, index) : null;
         const dir = service === ServiceKind.Harbor ? waterDir(city, x, y) : null;
         const storedServiceRot = (!dir && !lot && !bigAir && service !== ServiceKind.Seaworld) ? cityBuildingRot(city, index) : null;
-        const facing = storedServiceRot !== null ? cityRotYaw(storedServiceRot) : dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
+        const facing = service === ServiceKind.Parking ? cityRotYaw(parkingRot(city, index)) : storedServiceRot !== null ? cityRotYaw(storedServiceRot) : dir ? Math.atan2(dir.dx, dir.dy) : lotSide ? Math.atan2(lotSide.dx, lotSide.dy) : service === ServiceKind.Tierpark ? roadFacing(city, x, y) : 0;
         // Old saves keep a one-cell park or airport: compact models that fit strictly inside 1×1.
         const key =
           service === ServiceKind.Tierpark && !lot ? "tierparkSmall"
@@ -4877,12 +4883,13 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   /** 0.137: Parkplatz lots of the shown city (bays survive re-syncs). */
   private syncParking(city: CityState): void {
-    const lots: { index: number; x: number; y: number; z: number }[] = [];
+    const lots: { index: number; x: number; y: number; z: number; yaw: number }[] = [];
     for (let index = 0; index < city.services.length; index += 1) {
       if (city.services[index] !== ServiceKind.Parking) continue;
       const world = this.point(index);
-      lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z });
+      lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z, yaw: cityRotYaw(parkingRot(city, index)) });
     }
+    this.parkingGates.sync(city, lots);
     this.parking.setLots(lots);
   }
 
@@ -6589,6 +6596,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   readonly seasonDecor = new SeasonDecor();
   private readonly avenues: AvenueLayer;
   private readonly dirtPaths = new DirtPathLayer();
+  private readonly parkingGates = new ParkingGates();
+  readonly fences = new FenceLayer();
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */
@@ -8044,10 +8053,15 @@ gl_Position = projectionMatrix * mvPosition;`,
       for (const mesh of [...this.funpark.meshes, ...this.skiResort.stationWalls]) this.solids.push({ mesh, building: true });
       this.solids.push(...this.coast.solids, { mesh: this.backyardTrees, trunk: true });
       for (const mesh of this.treeMeshes.values()) this.solids.push({ mesh, round: 0.5 });
+      this.fixedSolids = this.solids.length;
     }
+    // Fences come and go by kind
+    this.solids.length = this.fixedSolids;
+    this.solids.push(...this.fences.solids);
     return this.solids;
   }
   private readonly solids: SolidMesh[] = [];
+  private fixedSolids = 0;
   /** Graffiti on the walls. */
   readonly wallTags = new WallTags();
 
@@ -8709,8 +8723,8 @@ uniform float uRoadDeckSplit;`)
   readonly runEdit = new RunEditLayer();
 
   /** Free ramps while somebody builds; null shows the saved ones again. */
-  showStreetDraft(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null): void {
-    if (this.skateparks.holdStreet(city, pieces, hand)) this.renderer.shadowMap.needsUpdate = true;
+  showStreetDraft(city: CityState, pieces: readonly SkatePiece[] | null, hand: SkatePiece | null, blocked = false): void {
+    if (this.skateparks.holdStreet(city, pieces, hand, blocked)) this.renderer.shadowMap.needsUpdate = true;
     this.boatRoutes.draftStreet(city, pieces);
   }
 

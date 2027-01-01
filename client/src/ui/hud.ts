@@ -149,6 +149,7 @@ export type ToolId =
   | `reef_${number}`
   | "wake_route"
   | "wake_custom_rail"
+  | `fence_${string}`
   | WakeStreetKind
   | "seaworld"
   | "pier"
@@ -564,7 +565,7 @@ export interface Hud {
   setPeerCursors: (cursors: { id: string; name: string; doing?: string; x: number; y: number }[]) => void;
   /** Compact coop strip: what partners are doing (Autoscooter-Menü, …). */
   setPeerDoing: (lines: { name: string; doing: string }[]) => void;
-  setBuildCursor: (view: { x: number; y: number; label: string; hint?: string; kind?: "build" | "orbit" | "line" | "pipe" | "erase" } | null) => void;
+  setBuildCursor: (view: { x: number; y: number; label: string; hint?: string; turns?: boolean; kind?: "build" | "orbit" | "line" | "pipe" | "erase" } | null) => void;
   pulseFunds: (tone?: "good" | "bad") => void;
   setInspecting: (open: boolean) => void;
   showNameGate: (open: boolean, preset?: string) => void;
@@ -615,6 +616,7 @@ export function createHud(events: HudControls): Hud {
   const peerDoing = required("#peer-doing");
   const buildCursor = required("#build-cursor");
   const buildCursorTool = required("#build-cursor-tool");
+  const buildCursorTurn = required("#build-cursor-turn");
   const funds = required<HTMLElement>("#funds");
   let fundsPulseTimer = 0;
   const clock = required("#clock");
@@ -1474,6 +1476,7 @@ export function createHud(events: HudControls): Hud {
       weatherLabel.textContent = climate.weatherLabel;
       seasonLabel.textContent = `${info.name}, ${climate.tempC}°`;
       seasonLabel.title = `${info.note}${season.left === null ? "" : ` Noch ${Math.max(1, Math.round(season.left / 120))} Minuten.`}`;
+      werte.setSeason(season.id, info.name, season.left === null ? null : season.part, seasonLabel.title);
       vibeLabel.textContent = climate.vibeLabel;
       vibeLabel.dataset.rush = climate.rushHour ? "on" : "off";
       funds.textContent = `${compactMoney(meta.stats.funds)} €`;
@@ -2103,6 +2106,7 @@ export function createHud(events: HudControls): Hud {
       buildCursor.dataset.kind = view.kind ?? "build";
       buildCursorTool.textContent = view.label;
       buildCursorHint.textContent = view.hint ?? (matchMedia("(pointer: coarse)").matches ? "Ziehen baut" : "Doppelklick beendet");
+      buildCursorTurn.hidden = !view.turns;
       buildCursor.style.setProperty("--bx", `${Math.round(view.x)}px`);
       buildCursor.style.setProperty("--by", `${Math.round(view.y)}px`);
     },

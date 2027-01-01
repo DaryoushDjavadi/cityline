@@ -238,8 +238,8 @@ function flatTestCity() {
     extra.every((tool) => skateShare.has(tool)),
     `unexpected duplicate tools: ${[...new Set(extra.filter((tool) => !skateShare.has(tool)))].join(", ")}`,
   );
-  assert.equal(unique.size, 120, "city tools plus board pieces that belong on several sport tabs");
-  for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "dirt", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise"]) {
+  assert.equal(unique.size, 130, "city tools plus board pieces that belong on several sport tabs");
+  for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "dirt", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise", "fence_holz", "fence_burg", "fence_tor"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
   }
   console.log("PASS 7: 7-category city build menu (60/60 items intact)");

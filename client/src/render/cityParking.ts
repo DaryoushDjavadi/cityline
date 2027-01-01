@@ -13,6 +13,8 @@ export interface ParkingLot {
   x: number;
   y: number;
   z: number;
+  /** Turn of the whole lot around its middle. */
+  yaw: number;
   bays: (string | null)[];
 }
 
@@ -87,7 +89,7 @@ export class CityParking {
 
   constructor(private readonly scene: THREE.Scene) {}
 
-  setLots(lots: { index: number; x: number; y: number; z: number }[]): void {
+  setLots(lots: { index: number; x: number; y: number; z: number; yaw: number }[]): void {
     const old = new Map(this.lots.map((lot) => [lot.index, lot]));
     this.lots = lots.map((lot) => {
       const prev = old.get(lot.index);
@@ -185,7 +187,8 @@ export class CityParking {
     const lot = this.lots.find((entry) => entry.index === car.lot);
     const bay = PARKING_BAYS[car.bay];
     if (!lot || !bay) return null;
-    return { x: lot.x + bay.x, y: lot.y, z: lot.z + bay.z, rot: bay.rot };
+    const [sin, cos] = [Math.sin(lot.yaw), Math.cos(lot.yaw)];
+    return { x: lot.x + bay.x * cos + bay.z * sin, y: lot.y, z: lot.z + bay.z * cos - bay.x * sin, rot: bay.rot + lot.yaw };
   }
 
   /**

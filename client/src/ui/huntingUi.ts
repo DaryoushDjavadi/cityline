@@ -94,6 +94,7 @@ export class HuntingUi {
   private readonly alertEl: HTMLDivElement;
   private readonly cardEl: HTMLDivElement;
   private readonly flashEl: HTMLDivElement;
+  private readonly crossEl: HTMLDivElement;
   private readonly aimStickEl: HTMLDivElement;
   private readonly aimKnobEl: HTMLDivElement;
   private readonly shopBackdropEl: HTMLDivElement;
@@ -117,7 +118,7 @@ export class HuntingUi {
     this.root.hidden = true;
     this.root.innerHTML = [
       '<div class="hunt-scope" hidden><div class="hunt-scope-ring"><span class="hunt-scope-zoom">4×</span></div></div>',
-      '<div class="hunt-crosshair"><span class="hunt-crosshair-dot"></span></div>',
+      '<div class="hunt-crosshair"><span class="hunt-crosshair-dot"></span><i class="hunt-hitmark"></i></div>',
       '<div class="hunt-flash"></div>',
       '<div class="hunt-pill" aria-live="polite">',
       '  <span class="hunt-pill-item"><span class="hunt-wind-arrow">↑</span><span class="hunt-wind-text">Wind</span></span>',
@@ -128,7 +129,7 @@ export class HuntingUi {
       "</div>",
       '<div class="hunt-alert" hidden></div>',
       '<div class="hunt-catch-card" hidden></div>',
-      '<div class="hunt-hint">L-Klick: Schuss · Q/R-Klick: Optik · C: Schleichen · L: Locken · H: Hund · E: Hochsitz · 1-4: Waffe · J: Wegstecken</div>',
+      '<div class="hunt-hint"><b>Linke Maustaste: Schießen</b> · Rechte Maustaste oder Q: Zielfernrohr · C: Schleichen · L: Locken · H: Hund · E: Hochsitz · 1-4: Waffe · J: Wegstecken</div>',
       '<div class="hunt-controls">',
       '  <div class="hunt-btn-row hunt-btn-row-sub">',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-weapon" title="Waffe wechseln (1-4)">Gewehr</button>',
@@ -189,6 +190,7 @@ export class HuntingUi {
     this.alertEl = this.root.querySelector(".hunt-alert")!;
     this.cardEl = this.root.querySelector(".hunt-catch-card")!;
     this.flashEl = this.root.querySelector(".hunt-flash")!;
+    this.crossEl = this.root.querySelector(".hunt-crosshair")!;
     this.aimStickEl = this.root.querySelector(".hunt-aim-stick")!;
     this.aimKnobEl = this.root.querySelector(".hunt-aim-knob")!;
     this.shopBackdropEl = this.root.querySelector(".hunt-shop-backdrop")!;
@@ -556,6 +558,14 @@ export class HuntingUi {
     this.flashEl.classList.add("on");
     if (this.flashTimer) clearTimeout(this.flashTimer);
     this.flashTimer = setTimeout(() => this.flashEl.classList.remove("on"), 120);
+  }
+
+  /** The crosshair jumps apart with every shot; a hit shows four strokes. */
+  pulseCross(hit: boolean): void {
+    for (const name of ["fired", "hit"]) this.crossEl.classList.remove(name);
+    void this.crossEl.offsetWidth; // Start the animation again
+    this.crossEl.classList.add("fired");
+    this.crossEl.classList.toggle("hit", hit);
   }
 
   showAlert(text: string, ms = 3200): void {

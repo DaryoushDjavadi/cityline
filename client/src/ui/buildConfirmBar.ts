@@ -220,7 +220,7 @@ export function mountBuildConfirmBar(
       return;
     }
     const rotBtn = view.canRotate
-      ? '<button type="button" class="bcb-btn bcb-rotate" data-bcb="rotate" aria-label="Drehen" title="Um 90° drehen (R)">' + ICON_ROTATE + '</button>'
+      ? '<button type="button" class="bcb-btn bcb-rotate" data-bcb="rotate" aria-label="Drehen" title="Um 90° drehen (R)">' + ICON_ROTATE + '<span class="bcb-key">Drehen <kbd>R</kbd></span></button>'
       : "";
     const html =
       '<div class="bcb-info">'
