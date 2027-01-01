@@ -1191,6 +1191,8 @@ export class Game {
   private wakeBoat: WakeBoatPose | null = null;
   private wakeHarbor = -1;
   private canvasSize: CanvasSize | null = null;
+  /** Height of the picture on the page. */
+  private get tall(): number { return this.canvasSize?.height || this.canvas.clientHeight; }
   private readonly surfRide = new SurfRide();
   private nearAnimal: AnimalPlace | null = null;
   private readonly animalPhoto = new AnimalPhoto(() => { if (this.nearAnimal) this.shootAnimal(this.nearAnimal); });
@@ -3938,19 +3940,19 @@ export class Game {
     this.placeSigns.labels = !this.photo.active && this.looksFromAbove && !this.camera.walking;
     this.stepArrows();
     this.placeSigns.show(this.city.progress?.places);
-    this.placeSigns.update(this.camera.camera, this.canvas.clientHeight);
+    this.placeSigns.update(this.camera.camera, this.tall);
     this.homeSigns.labels = this.placeSigns.labels;
     this.homeSigns.show(this.homePlaces());
-    this.homeSigns.update(this.camera.camera, this.canvas.clientHeight);
+    this.homeSigns.update(this.camera.camera, this.tall);
     if (this.view.trains.driven.size > 0) this.checkTrainDrivers();
-    this.seaLayer.sight.tall = this.canvas.clientHeight;
+    this.seaLayer.sight.tall = this.tall;
     this.seaLayer.sight.on = !this.walk.active && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.surfRide.active && !this.waterRide.active && !this.landOn && !this.trainRide.active && !this.snowboardRide.active && !this.skateRide.active && !this.pitbikeRide.active;
     this.seaLayer.update(this.city, dt, this.seaPanel.selected, this.seaDivers(), this.view.currentNight(), this.view.gfxLevel().level === "low");
       this.updatePendingAutoDive();
     this.seaPanel.refresh(this.city, this.myName(), (owner) => this.foreignBoat(owner));
     if (this.radar?.active) {
       if (this.seaPanel.selected < 0) this.radar.stop();
-      this.radar.update(dt, this.canvas.clientHeight, this.camera.camera.fov);
+      this.radar.update(dt, this.tall, this.camera.camera.fov);
       if (!this.radar.active) delete document.body.dataset.sonar;
     }
     this.stepVoyage();
@@ -7957,7 +7959,7 @@ export class Game {
     }
     const duty = this.duty.target ?? this.landRide.station;
     if (duty) mates.push({ id: `duty:${duty.name}`, name: duty.name, color: "#d9482c", x: duty.x, y: cityGroundY(this.city, duty.x, duty.z) + 3.4, z: duty.z, pin: true });
-    this.mateArrows.update(mates, this.camera.camera, this.canvas.clientWidth, this.canvas.clientHeight);
+    this.mateArrows.update(mates, this.camera.camera, this.canvasSize?.width || this.canvas.clientWidth, this.tall);
   }
 
   /** Beside the friend on foot, or above them with the map. */

@@ -1392,15 +1392,14 @@ const WINDING = -1;
 
 export class SurfSpotView {
   readonly group = new THREE.Group();
-  private readonly waves: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; alpha: THREE.BufferAttribute; normal: THREE.BufferAttribute; data: THREE.BufferAttribute; flow: THREE.BufferAttribute }[] = [];
+  private readonly waves: { mesh: THREE.Mesh; pos: THREE.BufferAttribute; alpha: THREE.BufferAttribute; normal: THREE.BufferAttribute; data: THREE.BufferAttribute; flow: THREE.BufferAttribute; /** 2 = far away: only every second corner is worked out and drawn. */ step: number }[] = [];
   private reefFoam: THREE.BufferAttribute | null = null;
   private readonly reefGrid: { along: number; depth: number }[] = [];
   private readonly buoys: THREE.Group[] = [];
   private shelf: Float32Array | null = null;
   private readonly col = makeWaveColumn();
   private debt = 0;
-  /** From afar only every second corner is drawn, so only those are worked out. */
-  private step = 1;
+  private round = 0;
   private spitIn = 0;
 
   constructor(readonly sim: SurfWaveSim, waveMat: THREE.Material, reefMat: THREE.Material | null, indices = waveIndices()) {
@@ -1423,7 +1422,7 @@ export class SurfSpotView {
       mesh.receiveShadow = true;
       mesh.renderOrder = 4;
       this.group.add(mesh);
-      this.waves.push({ mesh, pos, alpha, normal, data, flow });
+      this.waves.push({ mesh, pos, alpha, normal, data, flow, step: 1 });
     }
 
     if (!reefMat) return;
@@ -1479,6 +1478,7 @@ export class SurfSpotView {
   update(dt: number, detail: boolean, drops: PointPool, mist: PointPool): void {
     this.debt += dt;
     if (this.group.visible) {
+      this.round += 1;
       for (let i = 0; i < WAVE_SLOTS; i += 1) this.shapeWave(i);
       if (detail && dt > 0) this.emitWater(dt, drops, mist);
       this.placeBuoys();
@@ -1505,9 +1505,19 @@ export class SurfSpotView {
   }
 
   /** Which corners of the wave grid are drawn. */
-  detail(indices: THREE.BufferAttribute, step = 1): void {
-    this.step = step;
-    for (const wave of this.waves) if (wave.mesh.geometry.index !== indices) wave.mesh.geometry.setIndex(indices);
+  detail(fine: THREE.BufferAttribute, coarse: THREE.BufferAttribute, camera: THREE.Vector3): void {
+    const { zoneLength } = this.sim.spot;
+    const at = this.sim.worldToLocal(camera.x, camera.z);
+    const along = clamp(at.along, -zoneLength / 2, zoneLength / 2);
+    this.waves.forEach((wave, i) => {
+      const state = this.sim.waves[i]!;
+      const far = state.active ? Math.hypot(at.depth - this.sim.crestDepth(state, along), at.along - along, camera.y) : Infinity;
+      // Two limits, so that a wave at the border does not flip to and fro
+      if (far < 85) wave.step = 1;
+      else if (far > 100) wave.step = 2;
+      const indices = wave.step === 1 ? fine : coarse;
+      if (wave.mesh.geometry.index !== indices) wave.mesh.geometry.setIndex(indices);
+    });
   }
 
   /** Hide waves and buoys while the break rests. */
@@ -1534,7 +1544,7 @@ export class SurfSpotView {
     const waveAlpha = wave.fade;
     // Deterministic draw order by wave progress so overlapping transparent slots never flip frame-to-frame
     view.mesh.renderOrder = 4 + Math.round(clamp01((wave.progress + 0.5) / 2) * 3);
-    const step = this.step;
+    const step = view.step;
     for (let ia = 0; ia <= SEG_ALONG; ia += step) {
       const t = (ia / SEG_ALONG) * 2 - 1;
       const u = t < 0
@@ -1547,6 +1557,7 @@ export class SurfSpotView {
       // Fresh whitewater is dense, older foam behind the bore softly tears open
       const old = smootherstep(((wave.peelAlong - along) * spot.peelDir - 38) / 85);
       const dense = (1 - 0.45 * old) * (0.92 + 0.08 * Math.sin(along * 0.24 + sim.time * 0.6));
+      const ground = (ia / step + this.round) % 3 === 0;
       for (let ic = 0; ic <= SEG_CROSS; ic += step) {
         const v = ia * (SEG_CROSS + 1) + ic;
         const row = ROWS[ic]!;
@@ -1574,7 +1585,8 @@ export class SurfSpotView {
         D[p3 + 2] = alive ? clamp01(y / Math.max(0.8, wave.peakHeight)) : 0;
         F[p3] = along;
         F[p3 + 1] = s * 16;
-        F[p3 + 2] = this.shelfOver(along, depth);
+        // The reef below hardly changes from frame to frame: a third of the slices each time
+        if (ground) F[p3 + 2] = this.shelfOver(along, depth);
         // Flat skirts fade cleanly to 0 alpha (no coplanar z-fighting with reef or other wave slots)
         const liftAlpha = clamp01(Math.abs(y) * 2.2);
         A[v] = alive ? edge * waveAlpha * clamp01(Math.max(liftAlpha, D[p3]!, D[p3 + 1]! * 0.85)) : 0;
@@ -1923,9 +1935,8 @@ export class SurfWavesLayer {
       const seen = this.frustum.intersectsSphere(this.sphere);
       this.wide.center.copy(this.sphere.center);
       view.group.visible = seen || this.frustum.intersectsSphere(this.wide);
-      // Hysteresis prevents LOD index flipping at the boundary; full rate up to 380 m avoids 3-frame stutter
-      if (dist < 220) view.detail(this.indices);
-      else if (dist > 250) view.detail(this.farIndices, 2);
+      if (seen) view.detail(this.indices, this.farIndices, cam.position);
+      // Full rate up to 380 m avoids 3-frame stutter
       const turn = dist < 380 || (this.frame + i) % 3 === 0;
       if (seen && turn) view.update(dt * (dist < 380 ? 1 : 3), dist < 420, this.drops, this.mist);
     });

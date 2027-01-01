@@ -314,9 +314,11 @@ export class MiniMap {
   }
 
   /** Once per picture. `on`: the player walks or rides. */
+  private wide = 0;
   step(on: boolean): void {
     if (on !== this.shown) {
       this.shown = on;
+      this.wide = 0;
       if (!on) this.big.close();
       this.root.hidden = !on;
       this.fold.hidden = !on || this.small;
@@ -327,7 +329,9 @@ export class MiniMap {
     const city = this.hooks.city();
     if (!me || !city) return;
     this.refresh(false);
-    const size = Math.round(this.root.clientWidth * Math.min(2, devicePixelRatio));
+    // Asking for the size lays out the whole page again: now and then is enough
+    if (this.wide < 8 || this.frame % 90 < 2) this.wide = this.root.clientWidth;
+    const size = Math.round(this.wide * Math.min(2, devicePixelRatio));
     if (size < 8) return;
     if (this.disc.width !== size) this.disc.width = this.disc.height = size;
     const g = this.disc.getContext("2d")!;

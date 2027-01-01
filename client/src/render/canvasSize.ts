@@ -4,11 +4,15 @@
  */
 export class CanvasSize {
   private dirty = false;
-  private width = 0;
-  private height = 0;
+  private told = false;
+  /** Last measured size. Asking the page itself makes it lay out everything again, far too slow for every frame. */
+  width = 0;
+  height = 0;
   private observer: ResizeObserver | null = null;
 
   constructor(private readonly canvas: HTMLElement) {
+    this.width = canvas.clientWidth;
+    this.height = canvas.clientHeight;
     if (typeof ResizeObserver !== "undefined") {
       this.observer = new ResizeObserver(() => { this.dirty = true; });
       this.observer.observe(canvas);
@@ -25,7 +29,8 @@ export class CanvasSize {
     this.dirty = false;
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
-    if (width < 1 || height < 1 || (width === this.width && height === this.height)) return null;
+    if (width < 1 || height < 1 || (this.told && width === this.width && height === this.height)) return null;
+    this.told = true;
     this.width = width;
     this.height = height;
     return { width, height };
