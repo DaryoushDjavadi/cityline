@@ -159,7 +159,7 @@ const service = (tool: ToolId, kind: number, label: string, needs: string[], blu
  * 1. Stadt (Wohnen, Bildung, Gesundheit, Sicherheit, Baufirma, Rathaus)
  * 2. Wirtschaft (Gewerbe, Industrie, Rohstoffe)
  * 3. Versorgung (Kraftwerk, Wasserwerk, Leitung, Laterne)
- * 4. Verkehr (Straße, Parkplatz, Spedition, Hafen, Flughafen)
+ * 4. Verkehr (Straße, Parkplatz, Spedition, Hafen, Flughafen, Pier, Zäune & Mauern)
  * 5. Freizeit (Park, Erlebnispark, Tourismus, Wahrzeichen, Gelände & Abriss)
  */
 const CUSTOM_RAIL_ITEM: BuildItem = {
@@ -233,6 +233,7 @@ export const BUILD_MENU: BuildCategory[] = [
       building("lumber", "Holzfäller", "Rohstoffe", "Liefert Holz für Gebäude & Fabriken. Mit Sägewerk +15 % für nahe Fabriken.", ["Straße daneben", "Bäume in der Nähe = mehr Ertrag", "Kein Holz nötig"]),
       building("farm", "Bauernhof", "Rohstoffe", "Liefert Lebensmittel für die Stadt & Gewerbe (+18 % per LKW).", ["Straße daneben", "Arbeiter", "Strom & Wasser = mehr Ertrag"]),
       building("mine", "Bergwerk", "Rohstoffe", "Fördert Erz & schmilzt Stahl für Fabriken, Achterbahnen & Export.", ["Straße daneben", "Arbeiter", "Ofen zum Einschmelzen"]),
+      service("butcher", ServiceKind.Butcher, "Metzgerei", ["Am besten an einer Straße", "Liefert Stadt-Nahrung"], "Verarbeitet Wildfleisch aus der Jagd direkt zu Nahrung für deine Stadt.", "Wirtschaft"),
     ],
   },
   {
@@ -257,7 +258,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "transport",
     label: "Verkehr",
     icon: "road",
-    blurb: "Straßen, Parkplätze, Spedition, Hafen und Flughafen.",
+    blurb: "Straßen, Parkplätze, Spedition, Hafen, Flughafen und Pier, darunter Zäune und Mauern.",
     items: [
       { tool: "road", label: "Straße", name: "Straße", cost: COST.road, per: "pro Feld", group: "Straße", blurb: "Gerade oder mit einer rechtwinkligen Ecke ziehen. Über Wasser wird die Straße zur Brücke.", needs: ["Freies Land oder Wasser"] },
       { tool: "dirt", label: "Trampelpfad", name: "Trampelpfad", cost: COST.dirt, per: "pro Feld", group: "Straße", blurb: "Schmaler Erdweg für Felder, Waldrand und Dorf. Nur zu Fuß, keine Autos. Später zur Straße ausbauen, du zahlst nur den Unterschied.", needs: ["Freies Land"] },
@@ -268,6 +269,9 @@ export const BUILD_MENU: BuildCategory[] = [
       service("logistics", ServiceKind.Logistics, "Spedition", ["Straße direkt daneben", "Fahrer im Infofenster einstellen"], undefined, "Logistik"),
       { ...service("harbor", ServiceKind.Harbor, "Hafen", ["Meeresküste", "Straße, Strom, Wasser"], "Direkt an die Meeresküste. Export-Ziel für Speditionen & Handel.", "Handel"), fromRank: 2 },
       { ...service("airport", ServiceKind.Airport, "Flughafen", ["Viel freie Fläche", "Straße, Strom, Wasser"], "Schneller Handel & Export-Ziel für Speditionen.", "Handel"), fromRank: 3 },
+      { tool: "pier", label: "Pier", name: "Pier am Wellenstrand", cost: 1960, per: "je Länge", group: "Wege", blurb: "Holzsteg am Wellenstrand: Länge frei ziehen, mit Anglern, Bänken, Ständen & Riesenrad. Wellen laufen durch.", needs: ["Wellenstrand", "Länge ziehen"] },
+      ...FENCE_KINDS.map((kind): BuildItem => ({ tool: `fence_${kind.id}`, label: kind.name, name: kind.name, cost: kind.cost, per: "pro Stück", group: kind.wall ? "Mauern" : "Zäune", blurb: `${kind.blurb} Ziehen wie eine Straße, auch am Gehweg entlang und um Häuser herum.`, needs: ["Land", "nicht auf der Straße"] })),
+      { tool: "fence_tor", label: "Tor", name: "Tor", cost: FENCE_GATE_COST, group: "Zäune", blurb: "Einen fertigen Zaun oder eine Mauer antippen: Dort kommt ein offenes Tor hinein. Noch einmal antippen macht es wieder zu.", needs: ["Zaun oder Mauer"] },
     ],
   },
   {
@@ -279,10 +283,8 @@ export const BUILD_MENU: BuildCategory[] = [
       service("park", ServiceKind.Park, "Park", ["Straße direkt daneben"], undefined, "Freizeit"),
       { ...service("tierpark", ServiceKind.Tierpark, "Erlebnispark", ["3×3 Felder", "Straße an einer Seite", "Einmal pro Stadt"], undefined, "Freizeit"), fromRank: 2 },
       service("seaworld", ServiceKind.Seaworld, "Meereswelt", ["4 Fischarten gefangen", "3×3 Felder", "Straße an einer Seite"], undefined, "Freizeit"),
-      { tool: "pier", label: "Pier", name: "Pier am Wellenstrand", cost: 1960, per: "je Länge", group: "Freizeit", blurb: "Holzsteg am Wellenstrand: Länge frei ziehen, mit Anglern, Bänken, Ständen & Riesenrad. Wellen laufen durch.", needs: ["Wellenstrand", "Länge ziehen"] },
       service("tackle_shop", ServiceKind.TackleShop, "Angelladen", ["Freies Land oder Strand", "Keine Straße nötig"], "Fachgeschäft für bessere Angelköder (Taler) & Fangliste.", "Freizeit"),
     service("hunting_stand", ServiceKind.HuntingStand, "Hochsitz", ["Freies Land / Waldrand", "Keine Straße nötig"], "Zu Fuß besteigbar (E): bessere Übersicht & −55 % Witterung beim Jagen.", "Freizeit"),
-    service("butcher", ServiceKind.Butcher, "Metzgerei", ["Am besten an einer Straße", "Liefert Stadt-Nahrung"], "Verarbeitet Wildfleisch aus der Jagd direkt zu Nahrung für deine Stadt.", "Wirtschaft"),
       service("dike", ServiceKind.Dike, "Deich", ["Küste, Flussufer oder freies Land", "Keine Straße nötig"], "Schutzwall gegen Sturmflut und Hochwasser (4 Felder Schutzradius).", "Schutz"),
       service("lightning_rod", ServiceKind.LightningRod, "Blitzableiter", ["Freies Land", "Keine Straße nötig"], "Fängt Blitze im Umkreis von 6 Feldern ab und schützt Gebäude.", "Schutz"),
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },
@@ -300,7 +302,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "terrain",
     label: "Gelände",
     icon: "terrain",
-    blurb: "Hügel formen, Gruben ausheben, glätten, Wasser aufschütten, Boden bemalen, abreißen, Zäune und Mauern ziehen.",
+    blurb: "Hügel formen, Gruben ausheben, glätten, Wasser aufschütten, Boden bemalen und abreißen.",
     items: [
       { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung. Macht auch im Meer neues Land.", needs: ["Land oder Wasser"] },
       { tool: "tf_peak", label: "Spitze", name: "Bergspitze", cost: 0, group: "Terraforming", blurb: "Zieht einen spitzen Gipfel mit steilen Flanken hoch. Mit großem Pinsel beginnen, mit kleinem die Spitze formen.", needs: ["Freies Land"] },
@@ -315,8 +317,6 @@ export const BUILD_MENU: BuildCategory[] = [
       { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
       { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
       { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
-      ...FENCE_KINDS.map((kind): BuildItem => ({ tool: `fence_${kind.id}`, label: kind.name, name: kind.name, cost: kind.cost, per: "pro Stück", group: kind.wall ? "Mauern" : "Zäune", blurb: `${kind.blurb} Ziehen wie eine Straße, auch am Gehweg entlang und um Häuser herum.`, needs: ["Land", "nicht auf der Straße"] })),
-      { tool: "fence_tor", label: "Tor", name: "Tor", cost: FENCE_GATE_COST, group: "Zäune", blurb: "Einen fertigen Zaun oder eine Mauer antippen: Dort kommt ein offenes Tor hinein. Noch einmal antippen macht es wieder zu.", needs: ["Zaun oder Mauer"] },
     ],
   },
   {

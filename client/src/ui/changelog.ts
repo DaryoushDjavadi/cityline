@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.78",
+    at: "01. Jan 2027, 23:29 Uhr",
+    title: "Baumenü sortiert",
+    items: [
+      "Der Pier steht jetzt unter „Verkehr“. Ganz unten in derselben Kategorie findest du alle Zäune, Mauern und das Tor.",
+      "Die Metzgerei steht jetzt unter „Wirtschaft“.",
+    ],
+  },
+  {
     version: "0.303.77",
     at: "01. Jan 2027, 22:50 Uhr",
     title: "Richtige Uhrzeiten",
