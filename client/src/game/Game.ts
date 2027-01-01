@@ -123,8 +123,8 @@ import {
   type HuntingCatch,
   type HuntingGearId,
 } from "../walk/huntingStore.ts";
-import { HuntingSim, cityHourOf, findNearbyHuntingStand, timePeriodOf } from "../walk/huntingSim.ts";
-import { HuntingUi } from "../ui/huntingUi.ts";
+import { HuntingSim, cityHourOf, findNearbyHuntingStand, timePeriodOf, type HuntingAnimal } from "../walk/huntingSim.ts";
+import { HuntingUi, type HuntingTrack } from "../ui/huntingUi.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { glide } from "../walk/glide.ts";
 import { PitbikeRide } from "../walk/pitbikeRide.ts";
@@ -1671,6 +1671,7 @@ export class Game {
       boarRaidLeft: this.huntingSim.boarRaid.boarIds.length,
     }),
     onAimDelta: (dx, dy) => this.walk.nudgeLook(dx, dy),
+    onAimDrag: (dx, dy) => this.walk.dragLook(dx, dy),
   });
   private pendingFishSpot: { origin: FishingOrigin; targetX: number; targetZ: number; depth: number } | null = null;
   private readonly fishingUi = new FishingUi({
@@ -3815,6 +3816,7 @@ export class Game {
     } else if (this.landGuest.active) {
       // The camera follows once the friends are drawn
     } else {
+      if (this.huntActive) this.huntingUi.stepAimStick(ride, this.huntScoped, HUNTING_SCOPE_BY_ID[this.huntingStore.getScopeId()].lookSens);
       this.walk.update(ride);
       if (this.walk.active) {
         const onPierNow = pierDeckY(this.city, this.walk.x, this.walk.z) !== null;
@@ -5947,7 +5949,6 @@ export class Game {
     this.view.hunting.paintDog(this.huntingSim.dog);
 
     if (inWalk && this.huntActive) {
-      this.huntingUi.stepAimStick(dt, this.huntScoped, scope.lookSens);
       const windAng = windDirAt(this.city.tick);
       const relWindDeg = ((windAng - this.walk.yaw) * 180) / Math.PI;
       const noiseLevel: "quiet" | "mid" | "loud" =
@@ -5968,14 +5969,47 @@ export class Game {
         lureCooldownSec: this.huntingSim.getLureCooldown(),
         chasingPredator: chaser ? HUNTING_SPECIES_BY_KIND[chaser.kind].name : null,
         dogActive: this.huntingSim.dog.active,
-        dogStatus: this.huntingSim.dog.active && this.huntingSim.dog.targetKind
-          ? "Hund: " + HUNTING_SPECIES_BY_KIND[this.huntingSim.dog.targetKind].name + " " + this.huntingSim.dog.targetDistM + "m" + (this.huntingSim.dog.mode === "point" ? " !" : "")
-          : null,
+        track: this.huntTrack(weapon.maxRange),
         nearStand: findNearbyHuntingStand(this.city, this.walk.x, this.walk.z) !== null,
         onStand: this.huntStandDeck !== null,
       });
     }
   }
+
+  private huntTrackId = -1;
+  private readonly huntTrackAt = new THREE.Vector3();
+
+  /** The nearest animal for the sign on the screen. The dog smells farther and knows what it is. */
+  private huntTrack(range: number): HuntingTrack | null {
+    const dog = this.huntingSim.dog.active;
+    let best: HuntingAnimal | null = null;
+    let bestD = dog ? 120 : 60;
+    for (const a of this.huntingSim.animals) {
+      if (a.state === "fallen") continue;
+      // The one shown stays shown until another is clearly closer
+      const d = Math.hypot(a.x - this.walk.x, a.z - this.walk.z) * (a.id === this.huntTrackId ? 0.8 : 1);
+      if (d >= bestD) continue;
+      best = a;
+      bestD = d;
+    }
+    this.huntTrackId = best?.id ?? -1;
+    if (!best) return null;
+    const distM = Math.round(Math.hypot(best.x - this.walk.x, best.z - this.walk.z));
+    const way = Math.atan2(this.walk.x - best.x, this.walk.z - best.z) - this.walk.yaw;
+    const turn = -Math.atan2(Math.sin(way), Math.cos(way));
+    const cam = this.camera.camera;
+    cam.updateMatrixWorld();
+    const p = this.huntTrackAt.set(best.x, best.y + 2.2, best.z).project(cam);
+    const seen = Math.abs(turn) < 1.4 && p.z < 1 && Math.abs(p.x) < 0.96 && Math.abs(p.y) < 1;
+    return {
+      name: dog ? HUNTING_SPECIES_BY_KIND[best.kind].name : null,
+      distM,
+      at: seen ? { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight - 10 } : null,
+      turn,
+      inRange: distM <= range,
+    };
+  }
+
   private lookForFinds(): void {
     const now = performance.now();
     if (now < this.findsAt || !this.activeCityId || this.city.progress?.off) return;

@@ -239,8 +239,8 @@
 
 .hunt-aim-stick {
   position: relative;
-  width: 96px;
-  height: 96px;
+  width: 124px;
+  height: 124px;
   border-radius: 50%;
   background: rgba(91, 76, 88, 0.52);
   border: 2px solid rgba(246, 235, 217, 0.55);
@@ -251,8 +251,8 @@
 }
 
 .hunt-aim-knob {
-  width: 38px;
-  height: 38px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: #f6ebd9;
   border: 2px solid #5b4c58;
@@ -404,13 +404,6 @@
 }
 
 @media (max-width: 640px) {
-  /* Ziel-Stick über die Knopfreihe, sonst verdecken Abriss/Bauen ihn am Handy. */
-  .hunt-aim-stick {
-    order: -1;
-  }
-  .hunt-controls {
-    bottom: max(118px, env(safe-area-inset-bottom, 0px) + 112px);
-  }
   .hunt-hint {
     display: none;
   }
@@ -419,6 +412,45 @@
     font-size: 14px;
     gap: 7px;
     padding: 5px 10px;
+  }
+}
+
+.hunt-btn[hidden] {
+  display: none;
+}
+
+.hunt-btn-bag {
+  display: none;
+}
+
+/* Handy und Tablet: unten rechts Zielen und Schuss, darüber die zwei Haltungen, der Rest steckt in der Tasche */
+@media (pointer: coarse), (max-width: 899px) {
+  .hunt-btn-bag {
+    display: block;
+  }
+  .hunt-btn-fire {
+    min-width: 76px;
+    min-height: 76px;
+    padding: 0;
+    touch-action: none;
+  }
+  .hunt-aim-row {
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .hunt-btn-row-sub {
+    display: none;
+  }
+  .hunt-hud.bag-open .hunt-btn-row-sub {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 8px;
+    border-radius: 16px;
+    background: rgba(91, 76, 88, 0.94);
+    border: 2px solid rgba(246, 235, 217, 0.45);
+  }
+  .hunt-hint {
+    display: none;
   }
 }
 
@@ -690,8 +722,62 @@
   font-weight: 800;
   text-align: center;
 }
-.hunt-dog-pill {
-  color: #f5b83a;
+/* Wegweiser zum nächsten Tier */
+.hunt-track {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 12px;
+  background: #f6ebd9;
+  border: 2px solid #5b4c58;
+  color: #3d313b;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(35, 25, 38, 0.35);
+}
+
+.hunt-track[hidden] {
+  display: none;
+}
+
+/* In Schussweite */
+.hunt-track.near {
+  background: #f5b83a;
+}
+
+.hunt-track i {
+  flex: none;
+  border: 7px solid transparent;
+}
+
+.hunt-track[data-side="left"] i {
+  border-right: 11px solid #d9482c;
+  border-left: 0;
+}
+
+.hunt-track[data-side="right"] i {
+  order: 3;
+  border-left: 11px solid #d9482c;
+  border-right: 0;
+}
+
+.hunt-track.loose i {
+  visibility: hidden;
+}
+
+.hunt-track[data-side="on"] i {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-left: -8px;
+  border: 8px solid transparent;
+  border-top-color: #5b4c58;
+  border-bottom: 0;
 }
 
 .hunt-crosshair.fired { animation: hunt-kick 0.26s ease-out; }
