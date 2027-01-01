@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.69",
+    at: "01. Jan 2027, 19:30 Uhr",
+    title: "Nochmal bauen",
+    items: ["Gebäude oder Straße antippen und „Nochmal bauen“ wählen: Du bist sofort im Baumodus und setzt das Gleiche noch einmal."],
+  },
+  {
     version: "0.303.68",
     at: "01. Jan 2027, 18:15 Uhr",
     title: "Strom auf einen Blick, volle Lifte",

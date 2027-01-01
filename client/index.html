@@ -595,7 +595,13 @@
         </div>
         <button id="insp-close" type="button" aria-label="Schließen">×</button>
       </header>
-      <button id="insp-look" type="button" hidden>Gestalten</button>
+      <div class="insp-top">
+        <button id="insp-look" type="button" hidden>Gestalten</button>
+        <button id="insp-again" type="button" hidden>
+          <svg class="insp-btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Nochmal bauen</span>
+        </button>
+      </div>
       <div id="insp-stats" class="insp-stats"></div>
       <div id="insp-families" class="insp-families"></div>
       <div id="insp-trade" class="insp-trade" hidden></div>

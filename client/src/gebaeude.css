@@ -52,6 +52,11 @@
 /* Ränder: alles bündig mit den Wertfeldern */
 #insp-logistics:not(:empty) { padding: 0 14px; }
 #inspector .insp-actions { display: grid; gap: 10px; }
+#inspector[data-kind] .insp-top { order: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 14px; margin-top: 12px; }
+#inspector[data-kind] .insp-top:not(:has(> button:not([hidden]))) { display: none; }
+#inspector .insp-top #insp-look { margin: 0; }
+#inspector #insp-again { display: inline-flex; align-items: center; gap: 7px; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-petrol); color: #fff; box-shadow: 0 3px 0 #1f6d6d; font: 700 16px/1 var(--cl-text); cursor: pointer; }
+#inspector #insp-again[hidden] { display: none; }
 #inspector #insp-rotate { justify-self: start; min-height: 46px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--ls-karte-3); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--ls-kante); font: 700 16px/1 var(--cl-text); }
 
 /* Hafen und Flughafen: erst was man tun kann, dann die Zahlen */
