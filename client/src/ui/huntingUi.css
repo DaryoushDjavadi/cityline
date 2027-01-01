@@ -401,8 +401,11 @@
 
 @media (max-width: 640px) {
   /* Ziel-Stick über die Knopfreihe, sonst verdecken Abriss/Bauen ihn am Handy. */
+  .hunt-aim-stick {
+    order: -1;
+  }
   .hunt-controls {
-    flex-direction: column-reverse;
+    bottom: max(118px, env(safe-area-inset-bottom, 0px) + 112px);
   }
   .hunt-hint {
     display: none;
