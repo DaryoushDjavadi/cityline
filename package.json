@@ -1,6 +1,6 @@
 {
   "name": "cityline",
-  "version": "0.303.50",
+  "version": "0.303.51",
   "private": true,
   "workspaces": [
     "client",
@@ -112,7 +112,8 @@
     "wildlife-tests": "tsx scripts/wildlife-tests.ts",
     "brawl-tests": "tsx scripts/brawl-tests.ts",
     "mine-tests": "tsx scripts/mine-explore-tests.ts",
-    "release-0197-tests": "tsx scripts/release-0197-tests.ts"
+    "release-0197-tests": "tsx scripts/release-0197-tests.ts",
+    "join-profile-tests": "tsx scripts/join-profile-tests.mts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

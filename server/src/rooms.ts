@@ -12,7 +12,7 @@ import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
 import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFighterB, snapshotBrawl, stepBrawlMatch, type BrawlMatchState } from "../../shared/src/brawl.ts";
-import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
+import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanProfileId, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { cleanDevTune, isPlainTune, type DevTune } from "../../shared/src/devTune.ts";
 import { STREET_CELL, cleanSkateDraft } from "../../shared/src/skatePieces.ts";
 import { cleanWoo } from "../../shared/src/couples.ts";
@@ -43,13 +43,11 @@ interface Connection {
   end: () => void;
 }
 
-function sameProfileName(a: string, b: string): boolean {
-  return a.toLocaleLowerCase("de-DE") === b.toLocaleLowerCase("de-DE");
-}
-
 interface Player {
   id: string;
   clientId: string;
+  /** Cloud / local profile id; same person on two devices. Never a display name. */
+  profileId?: string;
   name: string;
   socket: Socket;
   slot: number;
@@ -312,7 +310,7 @@ export function attachCityServer(io: Server): {
 
     on("join", (payload: unknown) => {
       if (joined) return;
-      const body = payload as { room?: unknown; name?: unknown; level?: unknown; clientId?: unknown; patches?: unknown };
+      const body = payload as { room?: unknown; name?: unknown; level?: unknown; clientId?: unknown; profileId?: unknown; patches?: unknown };
       const wanted = Number(body?.level);
       const tagged = cleanRoom(body?.room);
       const fromLevel = Number.isInteger(wanted) ? levelRoomCode(wanted, tagged ?? "") : null;
@@ -334,25 +332,24 @@ export function attachCityServer(io: Server): {
       const room = existing ?? createRoom(code);
       const clientId = cleanClientId(body?.clientId) ?? socket.id;
       const name = cleanName(body?.name);
-      // Joining carries no verified profile id; the profile name identifies the player, as in /api/players.
-      const same = (entry: Player): boolean => entry.clientId === clientId || sameProfileName(entry.name, name);
+      const profileId = cleanProfileId(body?.profileId);
+      const same = (entry: Player): boolean => entry.clientId === clientId || (!!profileId && entry.profileId === profileId);
       pruneStale();
       if (!room.players.some(same) && room.players.length >= MAX_PLAYERS) {
         socket.emit("joinError", { reason: "room_full" });
         return;
       }
-      // The same client keeps its seat (seatPlayer below). Other sessions of this profile are removed,
-      // and so are this player's connections to cities they have left.
+      // Same clientId or same profile id replaces the old seat — never the display name alone.
       for (const other of rooms.values()) {
         for (const entry of [...other.players]) {
           if (other === room) {
-            if (entry.clientId !== clientId && sameProfileName(entry.name, name)) removeConnection(entry.socket, true);
+            if (entry.clientId !== clientId && same(entry)) removeConnection(entry.socket, true);
           } else if (same(entry)) {
             removeConnection(entry.socket, true);
           }
         }
       }
-      const seated = seatPlayer(room, socket, name, clientId, (oldSocket) => {
+      const seated = seatPlayer(room, socket, name, clientId, profileId, (oldSocket) => {
         const old = connections.get(oldSocket);
         if (old) {
           old.retired = true;
@@ -1168,13 +1165,15 @@ function seedInfo(room: Room): { substance: number; seedable: boolean } {
 }
 
 /** Place or replace a seat. Same clientId reclaims the old socket so a refresh is not room_full. */
-function seatPlayer(room: Room, socket: Socket, name: string, clientId: string, onReplaced: (oldSocket: Socket) => void): Player | null {
-  const previous = room.players.find((entry) => entry.clientId === clientId);
+function seatPlayer(room: Room, socket: Socket, name: string, clientId: string, profileId: string | null, onReplaced: (oldSocket: Socket) => void): Player | null {
+  const previous = room.players.find((entry) => entry.clientId === clientId || (!!profileId && entry.profileId === profileId));
   if (previous) {
     const oldSocket = previous.socket;
     previous.socket = socket;
     previous.name = name;
+    previous.clientId = clientId;
     previous.id = clientId;
+    if (profileId) previous.profileId = profileId;
     if (oldSocket !== socket) {
       oldSocket.emit("replaced");
       onReplaced(oldSocket);
@@ -1186,6 +1185,7 @@ function seatPlayer(room: Room, socket: Socket, name: string, clientId: string, 
   const player: Player = {
     id: clientId,
     clientId,
+    ...(profileId ? { profileId } : {}),
     name,
     socket,
     slot: [0, 1, 2, 3, 4, 5, 6, 7].find((slot) => room.players.every((entry) => entry.slot !== slot)) ?? room.players.length,

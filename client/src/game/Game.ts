@@ -9612,6 +9612,7 @@ export class Game {
         name: this.joinIntent.name,
         level: this.joinIntent.level,
         clientId: this.clientId,
+        profileId: this.profileId ?? undefined,
         patches: true,
         avatar: this.ownAvatar(),
       });
@@ -9638,6 +9639,7 @@ export class Game {
               name: this.joinIntent.name,
               level: this.joinIntent.level,
               clientId: this.clientId,
+              profileId: this.profileId ?? undefined,
               patches: true,
               avatar: this.ownAvatar(),
             });
