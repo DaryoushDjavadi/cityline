@@ -15,6 +15,11 @@
   #topbar #bell { order: 1; flex: none; }
   #dial, #top-menu, #topbar #bell { width: 44px; height: 44px; margin: 0; }
 
+  /* Zu Fuß bleibt nur der Taler übrig: kein leerer Streifen hinter den runden Knöpfen, Meldungen unter der kleinen Karte */
+  body[data-walk="on"]:not([data-park="on"]) #topbar .marken { background: none; box-shadow: none; }
+  body[data-walk="on"]:not([data-park="on"]) #topbar .marken #mark-coins { padding: 0 11px 0 8px; border: 0; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
+  body[data-walk="on"] #life-toast { top: calc(max(12px, env(safe-area-inset-top)) + 214px); }
+
   /* Zeile 2: Strom, Warnung und der Auftrag */
   #topbar #mark-power { order: 1; height: 44px; margin: 0; padding: 0 9px 0 5px; gap: 3px; border-radius: 14px; box-shadow: 0 3px 0 rgba(56, 45, 54, 0.28); }
   #topbar #power-need { display: none; }
@@ -64,4 +69,9 @@
   #topbar .marken .marke { padding: 0 3px; gap: 3px; }
   #topbar .marken .marke b, #topbar .marken #mark-coins { font-size: 15px; }
   #topbar .marken .muenze { width: 22px; height: 22px; }
+}
+/* Park: das Geld passt ganz in die obere Zeile */
+@media (max-width: 420px) {
+  #park-view .pk-chips .pk-wx { display: none; }
+  #park-view .pk-chips .zi-chip { padding: 0 6px; }
 }
