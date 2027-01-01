@@ -655,7 +655,7 @@ import { CrewLayer } from "../render/crewLayer.ts";
 import { loadSticks, stickSize } from "../ui/stickLook.ts";
 import { StickSheet } from "../ui/stickSettings.ts";
 import { mountDevMenu, openDevMenu, paintDevMenu } from "../ui/devMenu.ts";
-import { mountWaveDebugUi, paintWaveDebugUi, setWaveDebugSurfMode, updateWaveDebugReadout } from "../ui/waveDebugUi.ts";
+import { mountWaveDebugUi, paintWaveDebugUi, updateWaveDebugReadout } from "../ui/waveDebugUi.ts";
 import type { WaveDebugConfig } from "../render/waveDebug.ts";
 
 const AUTO_SAVE_MS = (() => {
@@ -3768,7 +3768,6 @@ export class Game {
       this.surfRide.step(dt * (this.replay.active ? 0.0004 : this.slowRide.factor));
     }
     if (this.waterRide.active) this.waterRide.step(ride);
-    setWaveDebugSurfMode(this.surfRide.active || this.waterRide.active);
     if (this.view.surfWaves.debug.anyActive) updateWaveDebugReadout();
     this.view.trains.now = Date.now() / 1000;
     if (this.trainRide.active) this.trainRide.step(dt);

@@ -7,6 +7,12 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.65",
+    at: "01. Jan 2027, 16:50 Uhr",
+    title: "Freie Sicht beim Surfen",
+    items: ["Der Knopf „Wellen-Helfer“ ist beim Surfen und auf dem Wasser weg. Du findest ihn nur noch im Dev-Menü."],
+  },
+  {
     version: "0.303.64",
     at: "01. Jan 2027, 16:45 Uhr",
     title: "Pistenleben, Plätze und viele Fehler weniger",
