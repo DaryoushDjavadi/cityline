@@ -425,6 +425,8 @@ class Engine {
       case "mineYield": this.chime(now, [1046, 1318, 1568], 0.048); break;
       case "land": this.parachuteLand(now); break;
       case "harpoon": this.harpoonShot(now); break;
+      case "gunshot": this.gunshot(now, false); break;
+      case "gunshotWide": this.gunshot(now, true); break;
       case "upgrade": this.upgradeSnap(now); break;
       case "mineFuse": this.mineFuse(now); break;
       case "mineBlast": this.mineBlast(now); break;
@@ -2136,6 +2138,41 @@ class Engine {
     src.connect(hp).connect(crackle).connect(this.fxBus);
     src.start(at);
     src.stop(at + 1.2);
+  }
+
+  /** Hunting rifle: sharp crack, short thump, and the echo that rolls back from the forest. */
+  private gunshot(at: number, wide: boolean): void {
+    const ctx = this.ctx;
+    const burst = (from: number, long: number, loud: number, type: BiquadFilterType, high: number, low: number): void => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.setValueAtTime(high, from);
+      filter.frequency.exponentialRampToValueAtTime(low, from + long);
+      const amp = ctx.createGain();
+      amp.gain.setValueAtTime(0.0001, from);
+      amp.gain.exponentialRampToValueAtTime(loud, from + 0.003);
+      amp.gain.exponentialRampToValueAtTime(0.0001, from + long);
+      src.connect(filter).connect(amp).connect(this.fxBus);
+      src.start(from, this.rand());
+      src.stop(from + long + 0.02);
+    };
+    burst(at, 0.05, 0.26, "highpass", 2600, 1400);
+    burst(at, wide ? 0.42 : 0.3, wide ? 0.34 : 0.28, "lowpass", wide ? 2600 : 3800, 180);
+    burst(at + 0.24, 0.7, 0.055, "lowpass", 900, 160);
+    burst(at + 0.52, 0.9, 0.028, "lowpass", 600, 120);
+    const thump = ctx.createOscillator();
+    thump.frequency.setValueAtTime(wide ? 130 : 165, at);
+    thump.frequency.exponentialRampToValueAtTime(38, at + 0.16);
+    const body = ctx.createGain();
+    body.gain.setValueAtTime(0.0001, at);
+    body.gain.exponentialRampToValueAtTime(0.3, at + 0.004);
+    body.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+    thump.connect(body).connect(this.fxBus);
+    thump.start(at);
+    thump.stop(at + 0.22);
   }
 
   private mineBlast(at: number): void {

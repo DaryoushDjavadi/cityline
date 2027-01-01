@@ -5718,14 +5718,16 @@ export class Game {
     const weapon = HUNTING_WEAPON_BY_ID[this.huntingStore.getWeaponId()];
     this.huntShotCooldown = weapon.cooldownSec;
     this.huntShotJustFired = true;
-    this.huntingUi.pulseFlash();
-    playSfx("whoosh");
+    const bow = weapon.id === "bow";
+    if (!bow) this.huntingUi.pulseFlash();
+    playSfx(bow ? "harpoon" : weapon.id === "shotgun" ? "gunshotWide" : "gunshot");
 
     const cam = this.camera.camera;
     const origin = cam.position;
     const dir = new THREE.Vector3();
     cam.getWorldDirection(dir);
     const res = this.huntingSim.fireShot(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, weapon, this.huntSneaking);
+    this.showShot(origin, dir, res.hit ? res.animal : null, weapon.maxRange, bow);
     if (!res.hit) {
       if (this.mode === "multi" && weapon.noiseRadius >= 20) {
         this.socket?.emit("hunt", { op: "spook", x: origin.x, z: origin.z, radius: weapon.noiseRadius });
@@ -5789,7 +5791,25 @@ export class Game {
     return { hit: true, kind: res.animal.kind, coins: catchEntry.coins, bonusCoins: goalBonusCoins };
   }
 
+  private showShot(origin: THREE.Vector3, dir: THREE.Vector3, animal: { kind: HuntingAnimalKind; x: number; y: number; z: number } | null, range: number, bow: boolean): void {
+    const end = new THREE.Vector3();
+    let lands = true;
+    if (animal) end.set(animal.x, animal.y + HUNTING_SPECIES_BY_KIND[animal.kind].hitHeight, animal.z);
+    else {
+      const ground = pickCityTerrainRay(this.city, origin, dir);
+      const far = ground ? Math.hypot(ground.point.x - origin.x, ground.point.y - origin.y, ground.point.z - origin.z) : Infinity;
+      lands = far <= range;
+      end.copy(origin).addScaledVector(dir, Math.min(far, range));
+    }
+    // Through the scope the barrel lies just below the picture
+    const from = this.walk.muzzle(new THREE.Vector3()) ?? origin.clone().addScaledVector(dir, 1.6).add(new THREE.Vector3(0, -0.28, 0));
+    this.view.shot.fire(from, end, lands, bow);
+    this.walk.recoil(bow ? 0.25 : this.huntScoped ? 0.5 : 1);
+    this.huntingUi.pulseCross(animal !== null);
+  }
+
   private stepHunting(dt: number): void {
+    this.view.shot.update(dt);
     if (this.huntShotCooldown > 0) this.huntShotCooldown = Math.max(0, this.huntShotCooldown - dt);
     const inWalk = this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active;
     const focusX = inWalk ? this.walk.x : this.camera.target.x;

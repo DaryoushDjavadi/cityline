@@ -286,6 +286,7 @@ export class WalkMode {
   private huntScoped = false;
   private huntSneak = false;
   private huntScopeSens = 0.42;
+  private kick = 0;
   private lastSpeed = 0;
 
   /** Current horizontal movement speed (m/s) for wildlife hearing checks. */
@@ -313,6 +314,17 @@ export class WalkMode {
       this.body.scoped = this.huntScoped;
       this.body.sneaking = this.huntSneak;
     }
+  }
+
+  /** The gun kicks: the view jumps up and comes back down. */
+  recoil(strength: number): void {
+    this.kick = Math.min(0.06, this.kick + 0.03 * strength);
+    if (this.body) this.body.kick = 1;
+  }
+
+  /** Where the barrel ends, or null when the own figure is not shown. */
+  muzzle(out: Vector3): Vector3 | null {
+    return this.body && !this.huntScoped ? this.body.muzzle(out) : null;
   }
 
   /** Smooth aim delta from touch aim stick (radians). */
@@ -712,6 +724,13 @@ export class WalkMode {
       return;
     }
     if (event.button > 0 && event.pointerType === "mouse") return;
+    if (this.huntOn && event.pointerType === "mouse") {
+      // At once and while the mouse moves: whoever follows an animal never holds it still
+      event.preventDefault();
+      this.host.onHuntFire?.();
+      if (this.locked) return;
+      this.lock();
+    }
     this.looks.set(event.pointerId, { x: event.clientX, y: event.clientY, sx: event.clientX, sy: event.clientY, t: performance.now(), moved: false, type: event.pointerType });
     try {
       this.canvas?.setPointerCapture(event.pointerId);
@@ -750,11 +769,7 @@ export class WalkMode {
       x = rect.left + rect.width / 2;
       y = rect.top + rect.height / 2;
     }
-    if (this.huntOn && look.type === "mouse") {
-      if (!this.locked) this.lock();
-      else this.host.onHuntFire?.();
-      return;
-    }
+    if (this.huntOn && look.type === "mouse") return; // The shot went off on the way down
     const opened = this.host.pick(x, y, this.locked);
     if (opened) this.releaseLock();
     else if (look.type === "mouse" && !this.locked) this.lock();
@@ -910,20 +925,21 @@ export class WalkMode {
     }
     const strength = eyeStrength() === "ruhig" ? 0 : eyeStrength() === "sanft" ? 0.6 : 1;
     this.bobAmp += ((moving ? (go.run ? 0.085 : 0.045) * strength : 0) - this.bobAmp) * Math.min(1, dt * 10);
+    this.kick = this.kick < 0.0004 ? 0 : this.kick * Math.exp(-dt * 11);
     const facing = this.wayFacing();
     if (this.body) {
       const move = p.mode === "ground" ? null : { mode: p.mode, flip: p.flip, spin: p.spin, time: p.time, vy: p.vy, side: p.side, quick: p.quick, facing };
       this.body.update(dt * slow, this.x, this.y - host.eye, this.z, this.yaw, this.pitch, this.camBack, (x, z, y) => p.solid(x, z, y), host.groundY, move);
       if (this.huntScoped) {
-        host.pose(this.x, this.y, this.z, this.yaw, this.pitch);
+        host.pose(this.x, this.y, this.z, this.yaw, this.pitch + this.kick);
       } else {
         const eye = this.body.eye;
-        host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch);
+        host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch + this.kick);
       }
       return;
     }
     // Through the eyes: steps, breath of the run, and the whole turn of a flip
-    host.pose(this.x + Math.cos(this.yaw) * Math.sin(this.bobPhase / 2) * this.bobAmp * 0.5, this.y + Math.abs(Math.sin(this.bobPhase / 2)) * this.bobAmp, this.z - Math.sin(this.yaw) * Math.sin(this.bobPhase / 2) * this.bobAmp * 0.5, this.yaw, this.pitch);
+    host.pose(this.x + Math.cos(this.yaw) * Math.sin(this.bobPhase / 2) * this.bobAmp * 0.5, this.y + Math.abs(Math.sin(this.bobPhase / 2)) * this.bobAmp, this.z - Math.sin(this.yaw) * Math.sin(this.bobPhase / 2) * this.bobAmp * 0.5, this.yaw, this.pitch + this.kick);
     const camera = host.camera?.();
     if (!camera) return;
     const flip = p.mode === "roll" ? Math.min(1, p.time / 0.45) * Math.PI * 2 : p.mode === "crash" ? -Math.min(1, p.time / 0.2) * 1.1 : p.flip;

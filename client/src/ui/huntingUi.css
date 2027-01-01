@@ -693,3 +693,13 @@
 .hunt-dog-pill {
   color: #f5b83a;
 }
+
+.hunt-crosshair.fired { animation: hunt-kick 0.26s ease-out; }
+@keyframes hunt-kick { 0% { transform: translate(-50%, -50%) scale(1); } 20% { transform: translate(-50%, -50%) scale(1.75); } 100% { transform: translate(-50%, -50%) scale(1); } }
+.hunt-hitmark { position: absolute; inset: -6px; opacity: 0; background:
+  linear-gradient(45deg, transparent calc(50% - 1.5px), #f5b83a calc(50% - 1.5px) calc(50% + 1.5px), transparent calc(50% + 1.5px)),
+  linear-gradient(-45deg, transparent calc(50% - 1.5px), #f5b83a calc(50% - 1.5px) calc(50% + 1.5px), transparent calc(50% + 1.5px));
+  -webkit-mask: radial-gradient(circle, transparent 9px, #000 10px); mask: radial-gradient(circle, transparent 9px, #000 10px); }
+.hunt-crosshair.hit .hunt-hitmark { animation: hunt-hitmark 0.5s ease-out; }
+@keyframes hunt-hitmark { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.hunt-hud.scoped .hunt-crosshair.hit { opacity: 1; }
