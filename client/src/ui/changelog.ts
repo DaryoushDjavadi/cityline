@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.46",
+    at: "01. Jan 2027, 06:47 Uhr",
+    title: "Weniger Speicher",
+    items: [
+      "Bäume, Felsen, Bordsteine, Straßen und Leitungen belegen nur noch den Speicher, den die Stadt wirklich braucht.",
+    ],
+  },
+  {
     version: "0.303.45",
     at: "01. Jan 2027, 05:40 Uhr",
     title: "Taler-Anzeige & Jagd-Hinweise",
