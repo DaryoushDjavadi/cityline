@@ -18,6 +18,7 @@ export const INTRO: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.48", shot: "fangfisch-sturm", title: "Dunklerer Sturm & helles Gipfelrestaurant", text: "Bei schwerem Sturm ist es jetzt auch am Boden deutlich dunkler und grauer. Im Gipfelrestaurant ist die Decke hell, und am Schlepplift sitzt der T-Bügel hinter dem Fahrer. Das Bild zeigt den gefangenen Fisch im Spiel." },
   { version: "0.303.47", shot: "fangfisch-sturm", title: "Schönerer Fangfisch & dunklerer Sturm", text: "Der gefangene Fisch ist jetzt ein Low-Poly-Fisch mit Schwanzflosse. Beim Sturm ist der Himmel von oben dunkler und der Regen deutlicher, und der Sternzähler beim Jagen zeigt jetzt /9." },
   { version: "0.303.45", shot: "zufuss", title: "Taler-Anzeige am Handy frei sichtbar", text: "Zu Fuß am Handy sitzt die Taler-Anzeige jetzt unter den runden Knöpfen statt dahinter. Beim Jagen stört kein Lauf-Hinweis mehr, und im Jagdladen bleibt der Titel frei von Taler-Meldungen." },
   { version: "0.303.44", shot: "wellen-helfer", title: "Aufgeräumtes Surf-HUD am Handy", text: "Beim Surfen am Handy liegen Zeitlupe, gelbe Banner und Taler-Meldungen jetzt frei neben den Knöpfen. Das Griffpolster auf dem Surfbrett ist pflaumenfarben, und Hinweise nennen am Handy keine PC-Tasten mehr." },
