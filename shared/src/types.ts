@@ -119,6 +119,10 @@ export const ServiceKind = {
   Dike: 59,
   /** Blitzableiter: intercepts & safely grounds lightning strikes. */
   LightningRod: 60,
+  /** Hochsitz: climbable wooden hunting stand for elevated view & reduced scent. */
+  HuntingStand: 61,
+  /** Metzgerei: turns hunted game meat into city food supply (Nahrung). */
+  Butcher: 62,
 } as const;
 
 export type ServiceId = (typeof ServiceKind)[keyof typeof ServiceKind];

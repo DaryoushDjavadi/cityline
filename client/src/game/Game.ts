@@ -123,7 +123,7 @@ import {
   type HuntingCatch,
   type HuntingGearId,
 } from "../walk/huntingStore.ts";
-import { HuntingSim, cityHourOf, timePeriodOf } from "../walk/huntingSim.ts";
+import { HuntingSim, cityHourOf, findNearbyHuntingStand, timePeriodOf } from "../walk/huntingSim.ts";
 import { HuntingUi } from "../ui/huntingUi.ts";
 import { PlaneFlight, type PlaneKind } from "../walk/planeFlight.ts";
 import { glide } from "../walk/glide.ts";
@@ -760,6 +760,8 @@ const SERVICES: Partial<Record<ToolId, ServiceId>> = {
   ski_lodge: ServiceKind.SkiLodge,
   ski_rental: ServiceKind.SkiRental,
   tackle_shop: ServiceKind.TackleShop,
+  hunting_stand: ServiceKind.HuntingStand,
+  butcher: ServiceKind.Butcher,
   dike: ServiceKind.Dike,
   lightning_rod: ServiceKind.LightningRod,
   snow_cannon: ServiceKind.SnowCannon,
@@ -1623,12 +1625,15 @@ export class Game {
   private huntSneaking = false;
   private huntShotCooldown = 0;
   private huntShotJustFired = false;
+  private huntStandDeck: { cell: number; x: number; z: number; deckY: number } | null = null;
   private readonly huntingUi = new HuntingUi({
     onFire: () => this.fireHuntingShot(),
     onToggleScope: () => this.toggleHuntScope(),
     onToggleSneak: () => this.toggleHuntSneak(),
     onCycleWeapon: () => this.cycleHuntWeapon(),
     onUseLure: () => this.useHuntLure(),
+    onToggleDog: () => this.toggleHuntDog(),
+    onToggleStand: () => { this.toggleHuntStand(); },
     onBuyGear: (id) => this.buyHuntGear(id),
     onEquipGear: (id) => this.equipHuntGear(id),
     getShopSnapshot: () => ({
@@ -1638,6 +1643,9 @@ export class Game {
       scopeId: this.huntingStore.getScopeId(),
       lureId: this.huntingStore.getLureId(),
       camoId: this.huntingStore.getCamoId(),
+      records: this.huntingStore.getRecords(),
+      totalCaught: this.huntingStore.getTotalCaught(),
+      hasButcher: this.city.services.includes(ServiceKind.Butcher),
     }),
     onAimDelta: (dx, dy) => this.walk.nudgeLook(dx, dy),
   });
@@ -2055,7 +2063,7 @@ export class Game {
       speed: CITY_WALK_SPEED,
       canvas: () => this.canvas,
       blocked: (x, z) => cityBlocked(this.city, x, z),
-      groundY: (x, z) => streetY(this.city, x, z),
+      groundY: (x, z) => (this.huntStandDeck ? this.huntStandDeck.deckY : streetY(this.city, x, z)),
       footing: (x, z) => this.footing(x, z),
       pose: (x, y, z, yaw, pitch) => {
         this.view.setWalking(true);
@@ -2093,6 +2101,8 @@ export class Game {
       onHuntScope: () => this.toggleHuntScope(),
       onHuntSneak: () => this.toggleHuntSneak(),
       onHuntLure: () => this.useHuntLure(),
+      onHuntDog: () => this.toggleHuntDog(),
+      onHuntStand: () => this.toggleHuntStand(),
       onHuntWeaponSlot: (slot) => this.selectHuntWeaponSlot(slot),
       onCallSkateboard: () => this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI),
       onOffer: () => this.takeOffer(),
@@ -3405,7 +3415,9 @@ export class Game {
       huntBuyGear: (id: HuntingGearId) => self.buyHuntGear(id),
       huntEquipGear: (id: HuntingGearId) => self.equipHuntGear(id),
       huntUseLure: () => self.useHuntLure(),
-      huntOpenShop: (open = true) => (open ? self.huntingUi.openShop() : self.huntingUi.closeShop()),
+      huntOpenShop: (open = true, tab?: "weapons" | "scopes" | "stealth" | "records") => (open ? self.huntingUi.openShop(tab) : self.huntingUi.closeShop()),
+      huntDog: (on?: boolean) => self.toggleHuntDog(on),
+      huntStand: () => self.toggleHuntStand(),
       huntSpawn: (kind: HuntingAnimalKind, x: number, z: number, yaw = 0) => self.huntingSim.spawnAt(self.city, kind, x, z, yaw),
       huntTeleportForest: () => {
         const a = self.huntingSim.nearestForestAnchor(self.walk.active ? self.walk.x : self.camera.target.x, self.walk.active ? self.walk.z : self.camera.target.z);
@@ -5513,6 +5525,8 @@ export class Game {
     if (!on) {
       this.huntScoped = false;
       this.huntSneaking = false;
+      this.huntStandDeck = null;
+      this.huntingSim.setDogActive(false);
       this.huntingUi.hide();
       sportGoals.end();
     } else {
@@ -5591,6 +5605,37 @@ export class Game {
     }
     this.equipHuntGear(def.id);
     this.huntingUi.showAlert("Waffe: " + def.name, 1500);
+  }
+
+  private toggleHuntDog(force?: boolean): void {
+    if (!this.walk.active || !this.huntActive) return;
+    const next = force === undefined ? !this.huntingSim.dog.active : force;
+    this.huntingSim.setDogActive(next, this.walk.x, this.walk.z, this.city);
+    playSfx("click");
+    this.huntingUi.showAlert(next ? "Jagdhund gerufen — spürt Wild in der Nähe auf!" : "Jagdhund zurückgerufen.", 2200);
+  }
+
+  private toggleHuntStand(): boolean {
+    if (!this.walk.active) return false;
+    if (this.huntStandDeck) {
+      const s = this.huntStandDeck;
+      this.huntStandDeck = null;
+      this.walk.x = s.x;
+      this.walk.z = s.z + 2.4;
+      this.walk.y = streetY(this.city, this.walk.x, this.walk.z) + WALK_EYE;
+      playSfx("click");
+      if (this.huntActive) this.huntingUi.showAlert("Vom Hochsitz abgestiegen.", 1600);
+      return true;
+    }
+    const near = findNearbyHuntingStand(this.city, this.walk.x, this.walk.z);
+    if (!near) return false;
+    this.huntStandDeck = near;
+    this.walk.x = near.x;
+    this.walk.z = near.z;
+    this.walk.y = near.deckY + WALK_EYE;
+    playSfx("click");
+    if (this.huntActive) this.huntingUi.showAlert("Auf dem Hochsitz! Bessere Sicht & −55 % Witterung (E: Absteigen).", 2600);
+    return true;
   }
 
   private useHuntLure(): void {
@@ -5673,6 +5718,7 @@ export class Game {
       distanceM: res.distanceM,
       coins: earnedCatch > 0 ? earnedCatch : res.coins,
       bonusCoins: goalBonusCoins,
+      meatFood: this.city.services.includes(ServiceKind.Butcher) ? Math.max(1, Math.min(8, Math.round(res.weightKg / 22))) : 0,
       points: res.points,
       isNewSpecies,
       isNewRecord,
@@ -5689,6 +5735,19 @@ export class Game {
     const focusX = inWalk ? this.walk.x : this.camera.target.x;
     const focusZ = inWalk ? this.walk.z : this.camera.target.z;
     const hunterSpeed = inWalk ? this.walk.currentSpeed : 0;
+    if (this.huntStandDeck) {
+      if (!inWalk || this.city.services[this.huntStandDeck.cell] !== ServiceKind.HuntingStand) {
+        this.huntStandDeck = null;
+      } else {
+        const dx = this.walk.x - this.huntStandDeck.x;
+        const dz = this.walk.z - this.huntStandDeck.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.1) {
+          this.walk.x = this.huntStandDeck.x + (dx / d) * 1.1;
+          this.walk.z = this.huntStandDeck.z + (dz / d) * 1.1;
+        }
+      }
+    }
     const weapon = HUNTING_WEAPON_BY_ID[this.huntingStore.getWeaponId()];
     const scope = HUNTING_SCOPE_BY_ID[this.huntingStore.getScopeId()];
     const camo = HUNTING_CAMO_BY_ID[this.huntingStore.getCamoId()];
@@ -5708,6 +5767,7 @@ export class Game {
         shotFired: this.huntShotJustFired,
         shotNoiseRadius: weapon.noiseRadius,
         camoFactor: camo.senseMult,
+        onStand: this.huntStandDeck !== null,
       },
       devTune().hour,
     );
@@ -5722,7 +5782,11 @@ export class Game {
       this.huntingUi.showAlert(msg, 3400);
     }
 
+    if (inWalk && this.huntActive) {
+      this.huntingSim.updateDog(dt, this.city, this.walk.x, this.walk.z, this.walk.yaw);
+    }
     this.view.hunting.paint(this.huntingSim.animals, this.camera.camera.position, inWalk ? 1.0 : 1.35);
+    this.view.hunting.paintDog(this.huntingSim.dog);
 
     if (inWalk && this.huntActive) {
       this.huntingUi.stepAimStick(dt, this.huntScoped, scope.lookSens);
@@ -5745,6 +5809,12 @@ export class Game {
         lureActive: this.huntingSim.isLureActive(),
         lureCooldownSec: this.huntingSim.getLureCooldown(),
         chasingPredator: chaser ? HUNTING_SPECIES_BY_KIND[chaser.kind].name : null,
+        dogActive: this.huntingSim.dog.active,
+        dogStatus: this.huntingSim.dog.active && this.huntingSim.dog.targetKind
+          ? "Hund: " + HUNTING_SPECIES_BY_KIND[this.huntingSim.dog.targetKind].name + " " + this.huntingSim.dog.targetDistM + "m" + (this.huntingSim.dog.mode === "point" ? " !" : "")
+          : null,
+        nearStand: findNearbyHuntingStand(this.city, this.walk.x, this.walk.z) !== null,
+        onStand: this.huntStandDeck !== null,
       });
     }
   }
@@ -14883,7 +14953,7 @@ export class Game {
         home = this.ownHomes.find((one) => one.kind === home!.kind) ?? home;
       }
     }
-    this.ensureHome().enter(home, mine, mayFurnish(home, this.profileId, this.myName()), this.cupsOf(home));
+    this.ensureHome().enter(home, mine, mayFurnish(home, this.profileId, this.myName()), this.cupsOf(home), this.city.progress?.hunting?.records);
     const shown = home;
     void this.races.refresh().then(() => {
       if (this.homeView?.active && this.homeView.home.cell === shown.cell) this.homeView.cups(this.cupsOf(shown));

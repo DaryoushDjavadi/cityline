@@ -17,6 +17,11 @@ import {
   parseCommand,
   cleanHunting,
   cleanHuntingCoopMessage,
+  ServiceKind,
+  cellIndex,
+  cellToWorld,
+  foodProduction,
+  isWater,
   type CityState,
 } from "../shared/src/index.ts";
 import {
@@ -39,6 +44,7 @@ import {
   senseHunter,
   stepWildlifeRegrowth,
   timePeriodOf,
+  findNearbyHuntingStand,
 } from "../client/src/walk/huntingSim.ts";
 
 let passed = 0;
@@ -306,6 +312,60 @@ function forestCity(): CityState {
   const killed = coopSim.applyRemoteKill("deer", 12.3, -8.9);
   assert("coop remote kill fells matching stag", killed && stag.state === "fallen");
   assert("coop remote kill spooks nearby fox", buddy.state === "flee");
+}
+
+
+// 10. Phase 2c: Hochsitz (placeable, climbable, -55% scent), Metzgerei (game meat -> food), Hunting Dog
+{
+  const city = createCity(GRID_SIZE, GRID_SIZE, { seed: 91 });
+  // Find a free land cell
+  let landCell = -1;
+  let landX = 0;
+  let landY = 0;
+  for (let y = 10; y < city.height - 10 && landCell < 0; y += 1) {
+    for (let x = 10; x < city.width - 10 && landCell < 0; x += 1) {
+      const idx = cellIndex(city, x, y);
+      if (!isWater(city, idx) && city.levels[idx] === 0 && city.services[idx] === 0) {
+        landCell = idx;
+        landX = x;
+        landY = y;
+      }
+    }
+  }
+  assert("found free land cell for Hochsitz", landCell >= 0);
+
+  // Place Hochsitz without road
+  const standCmd = parseCommand({ type: "service", index: landCell, kind: ServiceKind.HuntingStand });
+  assert("parseCommand accepts HuntingStand", standCmd !== null);
+  const standRes = applyCommand(city, standCmd!);
+  assert("HuntingStand places on free land without road", standRes.ok && city.services[landCell] === ServiceKind.HuntingStand);
+  const sw = cellToWorld(city, landX, landY);
+  const near = findNearbyHuntingStand(city, sw.x + 1.5, sw.z + 1.5);
+  assert("findNearbyHuntingStand detects stand & elevated deckY", near !== null && near.cell === landCell && near.deckY > 3);
+
+  // Hochsitz reduces animal sensing radius by 55%
+  const deerSpec = HUNTING_SPECIES_BY_KIND.deer;
+  const sGround = senseHunter(0, 16, deerSpec, { active: true, x: 0, y: 0, z: 0, speed: 3, sneaking: false, onStand: false }, 0, 1, 1.0);
+  const sStand = senseHunter(0, 16, deerSpec, { active: true, x: 0, y: 0, z: 0, speed: 3, sneaking: false, onStand: true }, 0, 1, 1.0);
+  assert("ground hunter detected at 16 m", sGround.detected);
+  assert("hunter on Hochsitz not heard at 16 m", !sStand.heard);
+
+  // Metzgerei boosts steady foodProduction and turns game meat into city.food
+  const baseFoodProd = foodProduction(city);
+  const butcherCell = cellIndex(city, landX + 2, landY);
+  city.services[butcherCell] = ServiceKind.Butcher;
+  assert("Metzgerei adds +3 steady foodProduction", foodProduction(city) === baseFoodProd + 3);
+  const foodBefore = city.food;
+  const meatCatch = applyCommand(city, { type: "hunting", op: "catch", kind: "deer", kg: 132, cm: 140, points: 220, stock: 0.9 });
+  assert("Metzgerei converts deer meat into city.food", meatCatch.ok && city.food > foodBefore);
+
+  // Hunting dog tracks & points toward nearest active animal
+  const dogSim = new HuntingSim(new InMemoryHuntingStore());
+  const stag = dogSim.spawnAt(city, "deer", sw.x, sw.z - 22, 0);
+  dogSim.setDogActive(true, sw.x, sw.z, city);
+  for (let i = 0; i < 30; i += 1) dogSim.updateDog(0.1, city, sw.x, sw.z, 0);
+  assert("dog tracks nearest deer", dogSim.dog.targetKind === "deer" && dogSim.dog.targetDistM <= 25);
+  assert("dog moved closer to deer", Math.hypot(dogSim.dog.x - stag.x, dogSim.dog.z - stag.z) < 18);
 }
 
 console.log("hunting-tests passed (" + passed + " checks)");

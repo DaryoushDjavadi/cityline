@@ -59,6 +59,8 @@ export interface WalkHost {
   onHuntSneak?: () => void;
   onHuntLure?: () => void;
   onHuntWeaponSlot?: (slot: number) => void;
+  onHuntDog?: () => void;
+  onHuntStand?: () => boolean;
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */

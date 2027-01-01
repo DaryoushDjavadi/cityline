@@ -276,6 +276,8 @@ export const BUILD_MENU: BuildCategory[] = [
       service("seaworld", ServiceKind.Seaworld, "Meereswelt", ["4 Fischarten gefangen", "3×3 Felder", "Straße an einer Seite"], undefined, "Freizeit"),
       { tool: "pier", label: "Pier", name: "Pier am Wellenstrand", cost: 1960, per: "je Länge", group: "Freizeit", blurb: "Holzsteg am Wellenstrand: Länge frei ziehen, mit Anglern, Bänken, Ständen & Riesenrad. Wellen laufen durch.", needs: ["Wellenstrand", "Länge ziehen"] },
       service("tackle_shop", ServiceKind.TackleShop, "Angelladen", ["Freies Land oder Strand", "Keine Straße nötig"], "Fachgeschäft für bessere Angelköder (Taler) & Fangliste.", "Freizeit"),
+    service("hunting_stand", ServiceKind.HuntingStand, "Hochsitz", ["Freies Land / Waldrand", "Keine Straße nötig"], "Zu Fuß besteigbar (E): bessere Übersicht & −55 % Witterung beim Jagen.", "Freizeit"),
+    service("butcher", ServiceKind.Butcher, "Metzgerei", ["Am besten an einer Straße", "Liefert Stadt-Nahrung"], "Verarbeitet Wildfleisch aus der Jagd direkt zu Nahrung für deine Stadt.", "Wirtschaft"),
       service("dike", ServiceKind.Dike, "Deich", ["Küste, Flussufer oder freies Land", "Keine Straße nötig"], "Schutzwall gegen Sturmflut und Hochwasser (4 Felder Schutzradius).", "Schutz"),
       service("lightning_rod", ServiceKind.LightningRod, "Blitzableiter", ["Freies Land", "Keine Straße nötig"], "Fängt Blitze im Umkreis von 6 Feldern ab und schützt Gebäude.", "Schutz"),
       { ...service("tourism", ServiceKind.Tourism, "Tourismus", CIVIC_NEEDS, "Bewohner hier ausbilden. Danach stehen sie als Reserve im Erlebnispark bereit.", "Freizeit"), fromRank: 3 },

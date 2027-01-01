@@ -7,6 +7,7 @@ import { seaworldParts } from "./seaworldModel.ts";
 import { skateparkGeometry } from "./skateModels.ts";
 import { fpBoxParts, fpKickerParts, fpPipeParts, fpRailParts, skiLodgeParts, skiRentalParts, snowCannonParts } from "./skiParts.ts";
 import { tackleShopParts } from "./tackleShopParts.ts";
+import { butcherParts, huntingStandParts } from "./huntingParts.ts";
 import { buildDikeGeometry, buildLightningRodGeometry } from "./stormParts.ts";
 import { baseKey, buildingVariants, designKey, lookedParts, lookKey, madeWhenSeen, variantKey } from "./buildingVariants.ts";
 import { OWN_HOME_KEYS, ownHomeModels } from "./ownHomeModels.ts";
@@ -686,6 +687,8 @@ const CATALOG: Record<string, { height: number; parts: Part[] }> = {
   skiLodge: { height: 7.4, parts: skiLodgeParts() },
   skiRental: { height: 6.4, parts: skiRentalParts() },
   tackleShop: { height: 6.2, parts: tackleShopParts() },
+  huntingStand: { height: 7.4, parts: huntingStandParts() },
+  butcher: { height: 5.8, parts: butcherParts() },
   snowCannon: { height: 3.4, parts: snowCannonParts() },
   fpKicker: { height: 2.8, parts: fpKickerParts() },
   fpRail: { height: 2.2, parts: fpRailParts() },
@@ -2465,6 +2468,8 @@ export function modelForService(kind: number): { key: string; height: number } |
   if (kind === ServiceKind.SkiLodge) return { key: "skiLodge", height: CATALOG.skiLodge.height };
   if (kind === ServiceKind.SkiRental) return { key: "skiRental", height: CATALOG.skiRental.height };
   if (kind === ServiceKind.TackleShop) return { key: "tackleShop", height: CATALOG.tackleShop.height };
+  if (kind === ServiceKind.HuntingStand) return { key: "huntingStand", height: CATALOG.huntingStand.height };
+  if (kind === ServiceKind.Butcher) return { key: "butcher", height: CATALOG.butcher.height };
   if (kind === ServiceKind.Dike) return { key: "dike", height: 2.8 };
   if (kind === ServiceKind.LightningRod) return { key: "lightningRod", height: 8.2 };
   if (kind === ServiceKind.SnowCannon) return { key: "snowCannon", height: CATALOG.snowCannon.height };

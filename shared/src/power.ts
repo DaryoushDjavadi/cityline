@@ -85,6 +85,8 @@ const SERVICE_USE: Partial<Record<number, { use: number; as: PowerClass }>> = {
   [ServiceKind.SkiLodge]: { use: 8, as: "leisure" },
   [ServiceKind.SkiRental]: { use: 4, as: "leisure" },
   [ServiceKind.TackleShop]: { use: 3, as: "leisure" },
+  [ServiceKind.HuntingStand]: { use: 0, as: "leisure" },
+  [ServiceKind.Butcher]: { use: 4, as: "shop" },
   [ServiceKind.Dike]: { use: 0, as: "civic" },
   [ServiceKind.LightningRod]: { use: 0, as: "civic" },
   [ServiceKind.SnowCannon]: { use: 6, as: "leisure" },

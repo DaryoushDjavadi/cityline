@@ -8,6 +8,7 @@ import {
   HUNTING_CAMOS,
   HUNTING_LURES,
   HUNTING_SCOPES,
+  HUNTING_SPECIES,
   HUNTING_WEAPONS,
   type HuntingCamoId,
   type HuntingCatch,
@@ -15,6 +16,7 @@ import {
   type HuntingGearId,
   type HuntingLureId,
   type HuntingScopeId,
+  type HuntingRecord,
   type HuntingWeaponId,
 } from "../walk/huntingStore.ts";
 
@@ -32,6 +34,10 @@ export interface HuntingHudSnapshot {
   lureActive: boolean;
   lureCooldownSec: number;
   chasingPredator: string | null;
+  dogActive: boolean;
+  dogStatus: string | null;
+  nearStand: boolean;
+  onStand: boolean;
 }
 
 export interface HuntingShopSnapshot {
@@ -41,6 +47,9 @@ export interface HuntingShopSnapshot {
   scopeId: HuntingScopeId;
   lureId: HuntingLureId;
   camoId: HuntingCamoId;
+  records: Partial<Record<string, HuntingRecord>>;
+  totalCaught: number;
+  hasButcher: boolean;
 }
 
 export interface HuntingUiHooks {
@@ -49,13 +58,15 @@ export interface HuntingUiHooks {
   onToggleSneak: () => void;
   onCycleWeapon: () => void;
   onUseLure: () => void;
+  onToggleDog: () => void;
+  onToggleStand: () => void;
   onBuyGear: (id: HuntingGearId) => { ok: boolean; reason?: string };
   onEquipGear: (id: HuntingGearId) => boolean;
   getShopSnapshot: () => HuntingShopSnapshot;
   onAimDelta: (dxRad: number, dyRad: number) => void;
 }
 
-type ShopTab = "weapons" | "scopes" | "stealth";
+type ShopTab = "weapons" | "scopes" | "stealth" | "records";
 
 export class HuntingUi {
   private readonly root: HTMLDivElement;
@@ -71,6 +82,9 @@ export class HuntingUi {
   private readonly sneakBtn: HTMLButtonElement;
   private readonly weaponBtn: HTMLButtonElement;
   private readonly lureBtn: HTMLButtonElement;
+  private readonly dogBtn: HTMLButtonElement;
+  private readonly standBtn: HTMLButtonElement;
+  private readonly dogPillEl: HTMLSpanElement;
   private readonly shopBtn: HTMLButtonElement;
   private readonly fireBtn: HTMLButtonElement;
   private readonly alertEl: HTMLDivElement;
@@ -106,13 +120,16 @@ export class HuntingUi {
       '  <span class="hunt-pill-item"><span class="hunt-noise-dot"></span><span class="hunt-noise-text">Leise</span></span>',
       '  <span class="hunt-pill-item hunt-gear-text">Gewehr · 4×</span>',
       '  <span class="hunt-pill-item">Wild: <span class="hunt-stock-text">100%</span></span>',
+      '  <span class="hunt-pill-item hunt-dog-pill" hidden></span>',
       "</div>",
       '<div class="hunt-alert" hidden></div>',
       '<div class="hunt-catch-card" hidden></div>',
-      '<div class="hunt-hint">L-Klick: Schuss · Q/R-Klick: Optik · C: Schleichen · L: Locken · 1-4: Waffe · J: Wegstecken</div>',
+      '<div class="hunt-hint">L-Klick: Schuss · Q/R-Klick: Optik · C: Schleichen · L: Locken · H: Hund · E: Hochsitz · 1-4: Waffe · J: Wegstecken</div>',
       '<div class="hunt-controls">',
       '  <div class="hunt-btn-row hunt-btn-row-sub">',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-weapon" title="Waffe wechseln (1-4)">Gewehr</button>',
+      '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-stand" hidden title="Auf Hochsitz klettern / absteigen (E)">Hochsitz</button>',
+      '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-dog" title="Jagdhund rufen (H)">Hund</button>',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-lure" hidden title="Lockmittel auslösen (L)">Locken</button>',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-shop" title="Jagdladen (Taler)">Laden</button>',
       "  </div>",
@@ -139,6 +156,7 @@ export class HuntingUi {
       '      <button type="button" class="hunt-shop-tab active" data-tab="weapons">Waffen</button>',
       '      <button type="button" class="hunt-shop-tab" data-tab="scopes">Optik</button>',
       '      <button type="button" class="hunt-shop-tab" data-tab="stealth">Tarn &amp; Lock</button>',
+      '      <button type="button" class="hunt-shop-tab" data-tab="records">Rekorde</button>',
       "    </div>",
       '    <div class="hunt-shop-msg" hidden></div>',
       '    <div class="hunt-shop-list"></div>',
@@ -159,6 +177,9 @@ export class HuntingUi {
     this.sneakBtn = this.root.querySelector(".hunt-btn-sneak")!;
     this.weaponBtn = this.root.querySelector(".hunt-btn-weapon")!;
     this.lureBtn = this.root.querySelector(".hunt-btn-lure")!;
+    this.dogBtn = this.root.querySelector(".hunt-btn-dog")!;
+    this.standBtn = this.root.querySelector(".hunt-btn-stand")!;
+    this.dogPillEl = this.root.querySelector(".hunt-dog-pill")!;
     this.shopBtn = this.root.querySelector(".hunt-btn-shop")!;
     this.fireBtn = this.root.querySelector(".hunt-btn-fire")!;
     this.alertEl = this.root.querySelector(".hunt-alert")!;
@@ -174,6 +195,7 @@ export class HuntingUi {
       weapons: this.root.querySelector('.hunt-shop-tab[data-tab="weapons"]')!,
       scopes: this.root.querySelector('.hunt-shop-tab[data-tab="scopes"]')!,
       stealth: this.root.querySelector('.hunt-shop-tab[data-tab="stealth"]')!,
+      records: this.root.querySelector('.hunt-shop-tab[data-tab="records"]')!,
     };
 
     this.fireBtn.addEventListener("click", (e) => {
@@ -195,6 +217,14 @@ export class HuntingUi {
     this.lureBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       this.hooks.onUseLure();
+    });
+    this.dogBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.hooks.onToggleDog();
+    });
+    this.standBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.hooks.onToggleStand();
     });
     this.shopBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -292,6 +322,46 @@ export class HuntingUi {
     this.shopCoinsEl.textContent = snap.coins.toLocaleString("de-DE") + " Taler";
     for (const [tab, btn] of Object.entries(this.shopTabs) as [ShopTab, HTMLButtonElement][]) {
       btn.classList.toggle("active", tab === this.activeTab);
+    }
+
+    if (this.activeTab === "records") {
+      this.shopListEl.innerHTML = "";
+      const summary = document.createElement("div");
+      summary.className = "hunt-shop-meta";
+      summary.style.padding = "2px 4px 4px";
+      const speciesDone = Object.values(snap.records).filter((r) => r && r.count > 0).length;
+      summary.textContent =
+        "Erlegt gesamt: " +
+        snap.totalCaught +
+        " · Arten: " +
+        speciesDone +
+        "/" +
+        HUNTING_SPECIES.length +
+        (snap.hasButcher ? " · Metzgerei aktiv (Wild → Nahrung)" : " · Tipp: Bau eine Metzgerei für Nahrung");
+      this.shopListEl.append(summary);
+
+      for (const sp of HUNTING_SPECIES) {
+        const rec = snap.records[sp.kind];
+        const row = document.createElement("div");
+        row.className = "hunt-shop-item" + (rec ? " equipped" : "");
+        const pct = rec ? (rec.maxWeightKg - sp.minWeightKg) / Math.max(0.1, sp.maxWeightKg - sp.minWeightKg) : -1;
+        const trophy = !rec ? "—" : pct >= 0.75 ? "Gold" : pct >= 0.4 ? "Silber" : "Bronze";
+        const info = document.createElement("div");
+        info.className = "hunt-shop-info";
+        info.innerHTML =
+          '<div class="hunt-shop-name">' +
+          sp.name +
+          (rec ? ' <span class="hunt-badge' + (trophy === "Gold" ? "" : " new") + '">' + trophy + "</span>" : "") +
+          "</div>" +
+          '<div class="hunt-shop-desc">' +
+          (rec
+            ? "Rekord: " + rec.maxWeightKg.toFixed(1) + " kg · " + rec.maxSizeCm + " cm · " + rec.count + "× erlegt"
+            : "Noch nicht erlegt (" + sp.minWeightKg + "–" + sp.maxWeightKg + " kg)") +
+          "</div>";
+        row.append(info);
+        this.shopListEl.append(row);
+      }
+      return;
     }
 
     let items: readonly HuntingGearDef[] = [];
@@ -410,6 +480,13 @@ export class HuntingUi {
     this.gearTextEl.textContent =
       snap.weaponShortName + " · " + snap.scopeZoomLabel + (snap.camoActive ? " · Tarn" : "");
 
+    this.dogBtn.classList.toggle("active", snap.dogActive);
+    this.dogBtn.textContent = snap.dogActive ? "Hund ✓" : "Hund";
+    this.standBtn.hidden = !snap.nearStand && !snap.onStand;
+    this.standBtn.classList.toggle("active", snap.onStand);
+    this.standBtn.textContent = snap.onStand ? "Absteigen" : "Hochsitz";
+    this.dogPillEl.hidden = !snap.dogStatus;
+    if (snap.dogStatus) this.dogPillEl.textContent = snap.dogStatus;
     this.lureBtn.hidden = !snap.hasLure;
     if (snap.hasLure) {
       this.lureBtn.classList.toggle("active", snap.lureActive);
@@ -471,7 +548,7 @@ export class HuntingUi {
       '<div class="hunt-stat"><b>' + entry.sizeCm + " cm</b><span>Größe</span></div>" +
       '<div class="hunt-stat"><b>' + entry.distanceM + " m</b><span>Distanz</span></div>" +
       "</div>" +
-      bonusHtml +
+      bonusHtml + (entry.meatFood && entry.meatFood > 0 ? '<div class="hunt-catch-food">+' + entry.meatFood + " Nahrung an Metzgerei geliefert</div>" : "") +
       '<div class="hunt-catch-foot">' +
       "<span>+" + entry.coins + " Taler · +" + entry.points + " Pkt. · #" + totalOfSpecies + "</span>" +
       '<button type="button" class="hunt-catch-close">OK</button>' +
