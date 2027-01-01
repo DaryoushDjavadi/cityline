@@ -196,6 +196,13 @@ export class WalkBody {
   /** Carrying a surfboard tucked under the right arm (for walking on the pier & Caveman jumps). */
   carryBoard = false;
   private boardMesh: THREE.Group | null = null;
+  /** Carrying the hunting rifle (Phase 1 Jagen, uses the resident character model). */
+  carryRifle = false;
+  /** Looking through the rifle scope (hides own body so the scope view is clear). */
+  scoped = false;
+  /** Sneaking crouch posture for quiet forest stalking. */
+  sneaking = false;
+  private rifleMesh: THREE.Group | null = null;
   private back = 0.4;
   /** The camera turns around this point above the feet. */
   head = 1.8;
@@ -220,9 +227,13 @@ export class WalkBody {
     this.lastZ = z;
     const way = Math.hypot(dx, dz);
     const speed = way / Math.max(dt, 0.001);
-    // A teleport is no step
+    // A teleport is no step; when holding the rifle, aim along the camera look yaw
     if (move) this.facing = move.facing;
-    else if (speed > 0.3 && way < 2) {
+    else if (this.carryRifle) {
+      const want = yaw + Math.PI;
+      const turn = want - this.facing;
+      this.facing += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 16);
+    } else if (speed > 0.3 && way < 2) {
       const turn = Math.atan2(dx, dz) - this.facing;
       this.facing += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 11);
     }
@@ -257,6 +268,39 @@ export class WalkBody {
     } else if (this.boardMesh) {
       this.boardMesh.visible = false;
     }
+    if (this.carryRifle) {
+      if (!this.rifleMesh) {
+        const r = new THREE.Group();
+        const wood = new THREE.MeshStandardMaterial({ color: 0x8c5a36, roughness: 0.72 });
+        const barrelMat = new THREE.MeshStandardMaterial({ color: 0x5b4c58, roughness: 0.45, metalness: 0.3 });
+        const brass = new THREE.MeshStandardMaterial({ color: 0xf5b83a, roughness: 0.4, metalness: 0.4 });
+        const stock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.56), wood);
+        stock.position.set(0, -0.02, -0.18);
+        const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.78), barrelMat);
+        barrel.position.set(0, 0.03, 0.34);
+        const scope = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.28), barrelMat);
+        scope.position.set(0, 0.09, 0.14);
+        const ring = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.065, 0.04), brass);
+        ring.position.set(0, 0.09, 0.24);
+        r.add(stock, barrel, scope, ring);
+        r.position.set(0.22, 1.18, 0.34);
+        this.rig.add(r);
+        this.rifleMesh = r;
+      }
+      this.rifleMesh.visible = true;
+      this.rifleMesh.rotation.x = -Math.max(-0.55, Math.min(0.55, pitch));
+      const joints = this.rig.userData as Record<string, THREE.Object3D | undefined>;
+      joints.rightArm?.rotation.set(-1.15 - pitch * 0.45, 0, 0.14);
+      joints.rightElbow?.rotation.set(-0.65, 0, -0.18);
+      joints.leftArm?.rotation.set(-1.22 - pitch * 0.45, 0.28, -0.18);
+      joints.leftElbow?.rotation.set(-0.58, 0, 0.22);
+      if (this.sneaking) {
+        this.rig.position.y -= 0.16;
+      }
+    } else if (this.rifleMesh) {
+      this.rifleMesh.visible = false;
+    }
+    this.root.visible = !this.scoped;
     this.root.position.set(x, y, z);
     this.root.rotation.y = this.facing + (move?.spin ?? 0);
 

@@ -12,7 +12,7 @@ import { OWN_BOARD } from "../../../shared/src/art.ts";
 import { artUrl, myArt } from "../render/artTextures.ts";
 import { BOARD_STYLES, RANK_STYLES, styleCanvas } from "./boardStyles.ts";
 
-export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water" | "bmx" | "drive";
+export type Sport = "snow" | "wake" | "surf" | "skate" | "bike" | "water" | "bmx" | "drive" | "hunt";
 
 export interface Goal {
   id: string;
@@ -136,6 +136,16 @@ export const GOALS: Record<Sport, readonly Goal[]> = {
     sum("whip10", "10 Tailwhips", "whip", 10),
     once("p1", "15.000 Punkte sammeln", "points", 15000),
   ],
+  hunt: [
+    sum("first", "Erstes Wild im Wald erlegen", "catch"),
+    sum("sneak", "Im Schleichen ein Tier treffen", "sneak_catch"),
+    sum("scope", "Einen Treffer mit Zielfernrohr landen", "scope_catch"),
+    sum("far", "Ein Tier aus über 45 m treffen", "long_shot"),
+    sum("three", "3 Tiere im Wald erlegen", "catch", 3),
+    once("p1", "1.000 Jagd-Punkte sammeln", "points", 1000),
+    sum("night", "Nachts ein Wildschwein oder einen Wolf treffen", "night_catch"),
+    sum("ten", "10 Tiere erlegen", "catch", 10),
+  ],
   drive: [
     sum("drift", "Mit dem Auto driften", "drift"),
     once("d1", "Ein Drift mit 300 Punkten", "driftpoints", 300),
@@ -248,7 +258,7 @@ const write = (key: string, value: string): void => {
 };
 
 /** Points that count as a good ride: brings about 40 Taler, a small one still a few. */
-const GOOD_RIDE: Record<Sport, number> = { snow: 6000, wake: 6000, surf: 6000, skate: 10000, bike: 8000, water: 10000, bmx: 8000, drive: 8000 };
+const GOOD_RIDE: Record<Sport, number> = { snow: 6000, wake: 6000, surf: 6000, skate: 10000, bike: 8000, water: 10000, bmx: 8000, drive: 8000, hunt: 2400 };
 export const ridePay = (sport: Sport, points: number): number => (points < 100 ? 0 : Math.min(EARN_CAP.ride, Math.round(40 * Math.sqrt(points / GOOD_RIDE[sport]))));
 
 const SPORTS = Object.keys(GOALS) as Sport[];

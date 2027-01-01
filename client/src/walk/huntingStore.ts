@@ -1,0 +1,354 @@
+/**
+ * Phase 1 Hunting ("Jagen") state & species definitions.
+ * Kept behind a clean HuntingStore interface so save persistence can be wired later
+ * without changing any gameplay or UI callers.
+ */
+
+export type HuntingAnimalKind =
+  | "deer"
+  | "boar"
+  | "fox"
+  | "hare"
+  | "duck"
+  | "pheasant"
+  | "bear"
+  | "wolf";
+
+export type ActiveTimePref = "any" | "dusk" | "night";
+
+export interface HuntingSpeciesDef {
+  readonly kind: HuntingAnimalKind;
+  readonly name: string;
+  readonly plural: string;
+  readonly minWeightKg: number;
+  readonly maxWeightKg: number;
+  readonly minSizeCm: number;
+  readonly maxSizeCm: number;
+  readonly coins: number;
+  readonly points: number;
+  /** Base hearing radius while player walks normally (metres). */
+  readonly hearRadius: number;
+  /** Base downwind scent detection radius (metres). */
+  readonly smellRadius: number;
+  readonly walkSpeed: number;
+  readonly fleeSpeed: number;
+  readonly hostile: boolean;
+  /** Taler lost if this predator catches the hunter. */
+  readonly penaltyCoins: number;
+  readonly timePref: ActiveTimePref;
+  /** 1 = solitary, >1 = pack/group size. */
+  readonly packMin: number;
+  readonly packMax: number;
+  /** Hit-sphere radius (metres) for arcade crosshair shots. */
+  readonly hitRadius: number;
+  /** Center height of hit sphere above ground (metres). */
+  readonly hitHeight: number;
+  /** Relative spawn weight in forest. */
+  readonly weight: number;
+  /** Prefers forest edges near water (e.g. duck). */
+  readonly nearWater?: boolean;
+}
+
+export const HUNTING_SPECIES: readonly HuntingSpeciesDef[] = [
+  {
+    kind: "deer",
+    name: "Hirsch",
+    plural: "Hirsche",
+    minWeightKg: 65,
+    maxWeightKg: 195,
+    minSizeCm: 115,
+    maxSizeCm: 155,
+    coins: 28,
+    points: 220,
+    hearRadius: 22,
+    smellRadius: 34,
+    walkSpeed: 2.1,
+    fleeSpeed: 9.8,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "dusk",
+    packMin: 1,
+    packMax: 2,
+    hitRadius: 1.05,
+    hitHeight: 1.05,
+    weight: 22,
+  },
+  {
+    kind: "boar",
+    name: "Wildschwein",
+    plural: "Wildschweine",
+    minWeightKg: 45,
+    maxWeightKg: 150,
+    minSizeCm: 75,
+    maxSizeCm: 105,
+    coins: 30,
+    points: 250,
+    hearRadius: 19,
+    smellRadius: 30,
+    walkSpeed: 2.3,
+    fleeSpeed: 8.6,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "night",
+    packMin: 1,
+    packMax: 3,
+    hitRadius: 0.9,
+    hitHeight: 0.68,
+    weight: 18,
+  },
+  {
+    kind: "fox",
+    name: "Fuchs",
+    plural: "Füchse",
+    minWeightKg: 4.5,
+    maxWeightKg: 11,
+    minSizeCm: 55,
+    maxSizeCm: 80,
+    coins: 22,
+    points: 180,
+    hearRadius: 24,
+    smellRadius: 32,
+    walkSpeed: 2.6,
+    fleeSpeed: 9.4,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "dusk",
+    packMin: 1,
+    packMax: 1,
+    hitRadius: 0.72,
+    hitHeight: 0.45,
+    weight: 16,
+  },
+  {
+    kind: "hare",
+    name: "Feldhase",
+    plural: "Feldhasen",
+    minWeightKg: 2.2,
+    maxWeightKg: 5.8,
+    minSizeCm: 42,
+    maxSizeCm: 64,
+    coins: 14,
+    points: 120,
+    hearRadius: 20,
+    smellRadius: 24,
+    walkSpeed: 2.2,
+    fleeSpeed: 8.8,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "dusk",
+    packMin: 1,
+    packMax: 2,
+    hitRadius: 0.58,
+    hitHeight: 0.34,
+    weight: 22,
+  },
+  {
+    kind: "duck",
+    name: "Wildente",
+    plural: "Wildenten",
+    minWeightKg: 0.9,
+    maxWeightKg: 1.9,
+    minSizeCm: 36,
+    maxSizeCm: 58,
+    coins: 12,
+    points: 110,
+    hearRadius: 17,
+    smellRadius: 16,
+    walkSpeed: 1.6,
+    fleeSpeed: 7.5,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "any",
+    packMin: 2,
+    packMax: 3,
+    hitRadius: 0.56,
+    hitHeight: 0.32,
+    weight: 14,
+    nearWater: true,
+  },
+  {
+    kind: "pheasant",
+    name: "Fasan",
+    plural: "Fasane",
+    minWeightKg: 1.0,
+    maxWeightKg: 2.1,
+    minSizeCm: 55,
+    maxSizeCm: 88,
+    coins: 16,
+    points: 140,
+    hearRadius: 18,
+    smellRadius: 18,
+    walkSpeed: 1.8,
+    fleeSpeed: 7.8,
+    hostile: false,
+    penaltyCoins: 0,
+    timePref: "dusk",
+    packMin: 1,
+    packMax: 2,
+    hitRadius: 0.6,
+    hitHeight: 0.38,
+    weight: 15,
+  },
+  {
+    kind: "bear",
+    name: "Braunbär",
+    plural: "Braunbären",
+    minWeightKg: 140,
+    maxWeightKg: 340,
+    minSizeCm: 175,
+    maxSizeCm: 235,
+    coins: 55,
+    points: 450,
+    hearRadius: 18,
+    smellRadius: 38,
+    walkSpeed: 2.2,
+    fleeSpeed: 7.6,
+    hostile: true,
+    penaltyCoins: 25,
+    timePref: "any",
+    packMin: 1,
+    packMax: 1,
+    hitRadius: 1.25,
+    hitHeight: 1.15,
+    weight: 6,
+  },
+  {
+    kind: "wolf",
+    name: "Wolf",
+    plural: "Wölfe",
+    minWeightKg: 28,
+    maxWeightKg: 62,
+    minSizeCm: 105,
+    maxSizeCm: 145,
+    coins: 36,
+    points: 310,
+    hearRadius: 23,
+    smellRadius: 38,
+    walkSpeed: 2.8,
+    fleeSpeed: 8.9,
+    hostile: true,
+    penaltyCoins: 15,
+    timePref: "night",
+    packMin: 2,
+    packMax: 4,
+    hitRadius: 0.88,
+    hitHeight: 0.72,
+    weight: 10,
+  },
+];
+
+export const HUNTING_SPECIES_BY_KIND: Record<HuntingAnimalKind, HuntingSpeciesDef> = Object.fromEntries(
+  HUNTING_SPECIES.map((s) => [s.kind, s]),
+) as Record<HuntingAnimalKind, HuntingSpeciesDef>;
+
+export interface HuntingRecord {
+  count: number;
+  maxWeightKg: number;
+  maxSizeCm: number;
+}
+
+export interface HuntingCatch {
+  kind: HuntingAnimalKind;
+  name: string;
+  weightKg: number;
+  sizeCm: number;
+  distanceM: number;
+  coins: number;
+  points: number;
+  isNewSpecies: boolean;
+  isNewRecord: boolean;
+  at: number;
+}
+
+export interface HuntingStore {
+  getRecords(): Partial<Record<HuntingAnimalKind, HuntingRecord>>;
+  getRecord(kind: HuntingAnimalKind): HuntingRecord | undefined;
+  getTotalCaught(): number;
+  getSpeciesCount(): number;
+  getTotalPoints(): number;
+  getStock(): number;
+  setStock(stock: number): void;
+  recordCatch(
+    kind: HuntingAnimalKind,
+    weightKg: number,
+    sizeCm: number,
+    points: number,
+  ): { isNewSpecies: boolean; isNewRecord: boolean };
+  resetForCity(cityKey: string): void;
+}
+
+interface CityHuntMemory {
+  stock: number;
+  records: Partial<Record<HuntingAnimalKind, HuntingRecord>>;
+  totalCaught: number;
+  totalPoints: number;
+}
+
+export class InMemoryHuntingStore implements HuntingStore {
+  private readonly byCity = new Map<string, CityHuntMemory>();
+  private currentKey = "default";
+
+  private mem(): CityHuntMemory {
+    let m = this.byCity.get(this.currentKey);
+    if (!m) {
+      m = { stock: 1, records: {}, totalCaught: 0, totalPoints: 0 };
+      this.byCity.set(this.currentKey, m);
+    }
+    return m;
+  }
+
+  resetForCity(cityKey: string): void {
+    this.currentKey = cityKey || "default";
+    this.mem();
+  }
+
+  getRecords(): Partial<Record<HuntingAnimalKind, HuntingRecord>> {
+    return this.mem().records;
+  }
+
+  getRecord(kind: HuntingAnimalKind): HuntingRecord | undefined {
+    return this.mem().records[kind];
+  }
+
+  getTotalCaught(): number {
+    return this.mem().totalCaught;
+  }
+
+  getSpeciesCount(): number {
+    return Object.keys(this.mem().records).length;
+  }
+
+  getTotalPoints(): number {
+    return this.mem().totalPoints;
+  }
+
+  getStock(): number {
+    return this.mem().stock;
+  }
+
+  setStock(stock: number): void {
+    this.mem().stock = Math.max(0, Math.min(1, stock));
+  }
+
+  recordCatch(
+    kind: HuntingAnimalKind,
+    weightKg: number,
+    sizeCm: number,
+    points: number,
+  ): { isNewSpecies: boolean; isNewRecord: boolean } {
+    const m = this.mem();
+    const prev = m.records[kind];
+    const isNewSpecies = !prev;
+    const isNewRecord = !prev || weightKg > prev.maxWeightKg || sizeCm > prev.maxSizeCm;
+    if (!prev) {
+      m.records[kind] = { count: 1, maxWeightKg: weightKg, maxSizeCm: sizeCm };
+    } else {
+      prev.count += 1;
+      if (weightKg > prev.maxWeightKg) prev.maxWeightKg = weightKg;
+      if (sizeCm > prev.maxSizeCm) prev.maxSizeCm = sizeCm;
+    }
+    m.totalCaught += 1;
+    m.totalPoints += points;
+    return { isNewSpecies, isNewRecord };
+  }
+}

@@ -168,6 +168,7 @@ import { fleetKeyFor, fleetModels, loadFleet, wheelSpinMaterial } from "./cityFl
 import { civilianLook, civilianVariantFor, seedForName, type CrowdLook } from "./characterModels.ts";
 import { UPGRADE_SPOTS, computeSitePlacement, computeSiteWorkers, gardenPlan, homeShift, type GardenItem } from "./constructionLayout.ts";
 import { WildlifeLayer } from "./wildlifeLayer.ts";
+import { HuntingLayer } from "./huntingLayer.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
@@ -648,6 +649,7 @@ export class CityRenderer {
   stormDikeKind: number = ServiceKind.Dike;
   private stormWindClock = 0;
   private readonly wildlife = new WildlifeLayer();
+  readonly hunting = new HuntingLayer();
   private readonly farmWorkers = new FarmWorkerLayer();
   private readonly incidents = new CityIncidentLayer();
   private activeParkPoliceCalls = 0;
@@ -1029,7 +1031,7 @@ export class CityRenderer {
       new THREE.LineBasicMaterial({ color: 0x6a7a48, transparent: true, opacity: 0.08 }),
     );
     this.plot.frustumCulled = false;
-    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.farmWorkers.group, this.incidents.group, this.stormFx.group);
+    this.scene.add(this.ground, this.terrainChunks.group, this.brushPreview.group, this.skiResort.group, this.surfWaves.group, this.trafficLines.group, this.jetskis.group, this.seaAnimals.group, this.waterPeople.group, this.boatRoutes.group, this.plot, this.backyardLife.group, this.constructionVans.group, this.wildlife.group, this.hunting.group, this.farmWorkers.group, this.incidents.group, this.stormFx.group);
 
     const lit = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04 });
     lit.shadowSide = THREE.FrontSide;

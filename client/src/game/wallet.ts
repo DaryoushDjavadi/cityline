@@ -68,6 +68,19 @@ export class PlayerWallet {
     return change;
   }
 
+  /** Local Taler penalty (e.g. caught by bear/wolves while hunting); no server/save change. */
+  penalizeLocal(amount: number): number {
+    const want = Math.max(0, Math.round(amount));
+    if (want < 1) return 0;
+    const lost = Math.min(this.kept.wallet.coins, want);
+    if (lost > 0) {
+      this.kept.wallet.coins -= lost;
+      this.save();
+      this.tell();
+    }
+    return lost;
+  }
+
   buy(id: string): WalletResult {
     if (!this.profile || !shopItem(id)) return "poor";
     const { result } = this.run({ op: "buy", item: id });
