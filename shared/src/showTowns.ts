@@ -642,6 +642,20 @@ class Builder {
     return out;
   }
 
+  /** Best free cell by score (no road required): Angelladen, Hochsitz, Deich, Blitzableiter. */
+  putBest(kind: ServiceId, name: string, score: (i: number) => number): void {
+    let best = -1;
+    let top = -900;
+    for (let i = 0; i < this.city.services.length; i += 1) {
+      const s = score(i);
+      if (s <= top) continue;
+      if (!canPlace(this.city, i, "service", { kind })) continue;
+      top = s;
+      best = i;
+    }
+    if (best < 0 || !this.put(kind, best)) this.missing.push(name);
+  }
+
   /** Puts a building on the lot with the best score; the same kind keeps its distance. */
   place(kind: ServiceId, name: string, count: number, score: (lot: { i: number; area: Area; d: number }) => number, apart = 9): void {
     const placed: number[] = [];
@@ -722,6 +736,11 @@ class Builder {
     this.place(S.Water, "Wasserwerk", 1, works);
     this.place(S.Parking, "Parkplatz", 5, (lot) => (lot.area === AREA.core ? -Math.abs(lot.d - 7) : lot.area === AREA.coast ? -6 : -999), 8);
     this.place(S.Park, "Park", 8, (lot) => (lot.area === AREA.core ? -Math.abs(lot.d - 4) : lot.area === AREA.coast ? -5 : lot.area === AREA.village ? -8 : -999), 6);
+    this.place(S.Butcher, "Metzgerei", 1, (lot) => (lot.area === AREA.core ? -Math.abs(lot.d - 6) : lot.area === AREA.village ? -8 : -999));
+    this.putBest(S.TackleShop, "Angelladen", (i) => (isBeach(this.city, i) ? 8 : isCoastalLand(this.city, i, this.ocean) ? 4 : this.free(i) ? 1 : -999) - this.dist(i) * 0.05);
+    this.putBest(S.HuntingStand, "Hochsitz", (i) => (this.free(i) && this.dist(i) > this.town.rx * 0.7 ? this.steep(i) * 0.4 + this.dist(i) * 0.08 : -999));
+    this.putBest(S.Dike, "Deich", (i) => (isCoastalLand(this.city, i, this.ocean) || (this.free(i) && this.shore(i) >= 0) ? 10 - this.dist(i) * 0.04 : -999));
+    this.putBest(S.LightningRod, "Blitzableiter", (i) => (this.free(i) && this.steep(i) < 4 ? -this.dist(i) * 0.2 : -999));
     // Kept free until the town has the rank for them.
     this.reserve = {
       hall: this.pick((lot) => (lot.area === AREA.core ? -lot.d : -999)),

@@ -179,7 +179,7 @@ class Skater {
     const b = this.body;
     // Landed behind a ramp where there is no way out: carries the board back in
     if (Math.hypot(b.x - this.here.x, b.z - this.here.z) > 2) this.here = { x: b.x, z: b.z, since: 0 };
-    else if ((this.here.since += dt) > 4 && b.mode === "ground") {
+    else if ((this.here.since += dt) > 4 && b.mode !== "crash") {
       const way = this.lanes[this.lane];
       const home = this.spot0 ? this.freeSpot(Math.floor(Math.random() * 99)) : null;
       if (home) b.place(home.x, home.z, home.yaw);

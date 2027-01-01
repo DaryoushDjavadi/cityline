@@ -7,6 +7,18 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.50",
+    at: "01. Jan 2027, 11:44 Uhr",
+    title: "Tests, Skater, Schau-Städte",
+    items: [
+      "NPC-Skater bleiben nicht mehr in der Luft an derselben Kante hängen.",
+      "Auf dem Grind gleicht der linke Stick wieder aus, statt nur zu drehen.",
+      "Fertige Städte zeigen jetzt auch Deich, Blitzableiter, Hochsitz, Metzgerei und Angelladen.",
+      "Baumenü: dieselben Sport-Teile dürfen in mehreren Reitern stehen.",
+      "Sessellift: Strecke über Wasser wird wieder abgelehnt.",
+    ],
+  },
+  {
     version: "0.303.49",
     at: "01. Jan 2027, 08:30 Uhr",
     title: "Lobby & Hinweise",
