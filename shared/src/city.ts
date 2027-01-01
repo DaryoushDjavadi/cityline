@@ -49,6 +49,7 @@ import { applyFishingBuy, applyFishingCatch } from "./fishing.ts";
 import { applyHuntingBuy, applyHuntingCatch, applyHuntingEquip } from "./hunting.ts";
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
+import { cableCost } from "./cablePark.ts";
 import { changeCustomRails } from "./customRails.ts";
 import { changeFences } from "./fences.ts";
 
@@ -1831,11 +1832,16 @@ function carryOut(city: CityState, command: Command): ApplyResult {
   if (command.type === "route") {
     const list = changeRoutes(city.progress?.routes ?? [], command.id, command.route, (x, z, room) => waterAround(city, x, z, room));
     if (!list) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    // A cable park costs like a ski lift, later only what is added; a boat route is free
+    const before = city.progress?.routes?.find((entry) => entry.id === command.id);
+    const cost = command.route?.cable ? Math.max(0, cableCost(command.route.points) - (before?.cable ? cableCost(before.points) : 0)) : 0;
+    if (city.funds < cost) return { ok: false, reason: "funds", spent: 0, applied: [], rejected: [] };
+    city.funds -= cost;
     const progress = ensureProgress(city);
     if (list.length > 0) progress.routes = list;
     else delete progress.routes;
     city.revision += 1;
-    return { ok: true, spent: 0, applied: [], rejected: [] };
+    return { ok: true, spent: cost, applied: [], rejected: [] };
   }
 
   if (command.type === "customRail") {

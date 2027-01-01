@@ -139,7 +139,7 @@ export interface SnowboardPosePayload {
   airborne: boolean;
   lookSeed: number;
   /** What the player is on, a snowboard if missing. */
-  gear?: "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air" | "jetski" | "dolphin" | "kite" | "sail" | "car" | "bmx" | "sled" | "guest";
+  gear?: "cable" | "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air" | "jetski" | "dolphin" | "kite" | "sail" | "car" | "bmx" | "sled" | "guest";
   /** Rides along: id of the player who drives. */
   host?: string;
   /** Design on the board or bike, index in BOARD_STYLES, 0 if missing. */

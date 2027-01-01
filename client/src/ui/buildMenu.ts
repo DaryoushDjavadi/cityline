@@ -361,6 +361,7 @@ export const BUILD_MENU: BuildCategory[] = [
     blurb: "Eigene Runden für das Boot. Kicker, Slider und Rails stehen frei auf dem Wasser und an Land.",
     items: [
       { tool: "wake_route", label: "Bootsstrecke", name: "Bootsstrecke", cost: 0, group: "Strecke", blurb: "Punkte aufs Wasser setzen und ziehen, das Boot fährt genau diese Runde. Mit Namen, für alle in der Stadt.", needs: ["Offenes Wasser"] },
+      { tool: "wake_cable", label: "Wakeboard-Anlage", name: "Wakeboard-Anlage", cost: 5000, group: "Strecke", blurb: "Masten aufs Wasser setzen, das Seil zieht dich im Kreis. Besucher zahlen Eintritt. Der Preis hängt von Masten und Seillänge ab.", needs: ["Offenes Wasser"] },
       ...SHARED_BOARD_OBSTACLES,
     ],
   },

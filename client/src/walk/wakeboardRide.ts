@@ -18,12 +18,15 @@ import * as THREE from "three";
 import type { OutsideVisibility } from "./replayModels.ts";
 import { EyeCam } from "./eyeCam.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
-import { isKicker, WAKE_SHAPES, waterAround, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
+import { DOCK_TOP } from "../wake/dock.ts";
+import { CABLE_LINE, isKicker, pathPoint, WAKE_SHAPES, waterAround, type BoatRoute, type CityState } from "../../../shared/src/index.ts";
 import { buildAvatarRig } from "../render/avatarBuilder.ts";
 import { buildBinding, buildLifeVest } from "../render/riderGear.ts";
-import { RiderAnimator } from "../render/riderRig.ts";
+import { poseSitting, RiderAnimator } from "../render/riderRig.ts";
+import { RIDER_JOINTS } from "../render/figureBuilder.ts";
 import type { WakeBoatPose, WakePosePayload, WakeRiderPose, WakeRole } from "../../../shared/src/index.ts";
 import { PlayerBoatController, RemoteBoatController, WakeRiderBrain, wrapAngle } from "./wakeboardDrive.ts";
+import { CableTow, type CableRide } from "../wake/cableTow.ts";
 import { BoatFloat } from "./boatFloat.ts";
 import { BoardTrail, WakeTrail } from "./wakeTrail.ts";
 import { PowderCloud } from "./powder.ts";
@@ -62,6 +65,8 @@ export interface WakeboardRideHost {
   /** Route of the city to ride, null = a round by itself. */
   route?: BoatRoute | null;
   routeById?: (id: number) => BoatRoute | null;
+  /** Cable park instead of a boat. */
+  cable?: CableRide;
   /** Obstacles built in the city, drawn by the map. */
   park?: () => WakeCourse | null;
   onPose?: (pose: WakePosePayload) => void;
@@ -125,7 +130,7 @@ interface WakeboardRiderRig {
   animator: RiderAnimator;
 }
 
-export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRiderRig {
+export function buildWakeboardRiderRig(riderConfig?: AvatarConfig, ski = false): WakeboardRiderRig {
   const root = new THREE.Group();
   const boardPivot = new THREE.Group();
   root.add(boardPivot);
@@ -141,8 +146,21 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
   });
   deck.position.y = 0.024;
   boardPivot.add(deck);
+  if (ski) {
+    // Water skis: one under each foot, the body looks ahead
+    deck.visible = false;
+    boardPivot.remove(deck);
+    for (const side of [-1, 1] as const) {
+      const one = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.035, 1.5).translate(0, 0.03, 0.08), new THREE.MeshStandardMaterial({ color: 0xe2452b, roughness: 0.4 }));
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.035, 0.3).rotateX(-0.5).translate(0, 0.1, 0.94), new THREE.MeshStandardMaterial({ color: 0xf2b33d, roughness: 0.4 }));
+      for (const mesh of [one, tip]) {
+        mesh.position.x = side * 0.26;
+        boardPivot.add(mesh);
+      }
+    }
+  }
 
-  for (const dir of [-1, 1] as const) {
+  for (const dir of ski ? [] : [-1, 1] as const) {
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.08, 0.16), boardGoldMat);
     fin.position.set(0, -0.015, dir * 0.56);
     boardPivot.add(fin);
@@ -150,8 +168,8 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
 
   for (const dir of [-1, 1] as const) {
     const boot = buildBinding(0xf2b33d, true);
-    boot.position.set(0, 0.05, dir * 0.26);
-    boot.rotation.y = Math.PI - dir * 0.22;
+    boot.position.set(ski ? dir * 0.26 : 0, 0.05, ski ? 0 : dir * 0.26);
+    boot.rotation.y = ski ? -Math.PI / 2 : Math.PI - dir * 0.22;
     boardPivot.add(boot);
   }
 
@@ -165,7 +183,7 @@ export function buildWakeboardRiderRig(riderConfig?: AvatarConfig): WakeboardRid
   const avatar = buildAvatarRig(sportyCfg, { articulated: true });
   avatar.scale.setScalar(0.92);
   avatar.position.set(0, 0.07, 0);
-  avatar.rotation.set(0, -Math.PI * 0.5, 0);
+  avatar.rotation.set(0, ski ? 0 : -Math.PI * 0.5, 0);
   boardPivot.add(avatar);
 
   // Sporty high-visibility life vest (Schwimmweste) layered cleanly around torso
@@ -200,6 +218,8 @@ const WAKE_BOARD_HALF = 0.86;
 /** Seconds to land the next trick before the chain ends. */
 const CHAIN_TIME = 7;
 const CHAIN_KEY = "cityline-wakekette";
+/** Jump start: so many metres before the line is tight the jump counts. */
+const POP_WINDOW = 8;
 
 /** Rise of the water over 1.2 m that no board climbs any more (about 63 degrees). */
 const WALL = 2.4;
@@ -348,6 +368,7 @@ export class WakeboardRide {
     out.length = 0;
     if (this.riderRig) out.push(this.riderRig.root);
     if (this.boatRig) out.push(this.boatRig.root);
+    if (this.tow) out.pop();
     for (let i = 0; i < this.ropeSegments.length; i += 1) out.push(this.ropeSegments[i]!);
     return out;
   }
@@ -433,6 +454,7 @@ export class WakeboardRide {
     this.hull.reset();
     this.waveJump = false;
     this.wakeTrail.reset(boat);
+    this.beginCable();
     host.scene.add(this.wakeTrail.mesh);
     this.boardTrail = new BoardTrail();
     host.scene.add(this.boardTrail.mesh);
@@ -493,7 +515,8 @@ export class WakeboardRide {
 
     unlockAudio();
     setAudioMode("normal");
-    this.showCallout(this.crew.role === "driver" ? "LEINEN LOS — DU FÄHRST DAS BOOT!" : "WAKEBOARD BEREIT — CARVE ÜBER DIE WELLE!");
+    if (this.tow) this.toDock();
+    else this.showCallout(this.crew.role === "driver" ? "LEINEN LOS — DU FÄHRST DAS BOOT!" : "WAKEBOARD BEREIT — CARVE ÜBER DIE WELLE!");
   }
 
   /** On a box or rail, not on a ramp. */
@@ -515,7 +538,7 @@ export class WakeboardRide {
 
   /** Extra obstacles only where nobody has built any for this round. */
   private planCourse(host: WakeboardRideHost): WakeObstacle[] {
-    return host.route?.pieces.length ? [] : planWakeCourse(host.city, this.loop(host), this.ropeLength, host.park?.()?.obstacles);
+    return host.cable || host.route?.pieces.length ? [] : planWakeCourse(host.city, this.loop(host), this.ropeLength, host.park?.()?.obstacles);
   }
 
   private contactAt(x: number, z: number): WakeContact | null {
@@ -559,7 +582,7 @@ export class WakeboardRide {
       host.scene.remove(this.riderRig.root);
       disposeObject3D(this.riderRig.root);
     }
-    this.riderRig = buildWakeboardRiderRig(this.crew.role === "rider" ? host.riderConfig : this.crew.riderLook ?? undefined);
+    this.riderRig = buildWakeboardRiderRig(this.crew.role === "rider" ? host.riderConfig : this.crew.riderLook ?? undefined, host.cable?.ski);
     host.scene.add(this.riderRig.root);
   }
 
@@ -704,8 +727,9 @@ export class WakeboardRide {
   stop(notifyHost = true): void {
     const host = this.host;
     if (!host) return;
-    const bx = this.boatController?.state.x ?? 0;
-    const bz = this.boatController?.state.z ?? 0;
+    const bx = this.tow ? this.riderX : this.boatController?.state.x ?? 0;
+    const bz = this.tow ? this.riderZ : this.boatController?.state.z ?? 0;
+    host.cable?.tell(null);
 
     this.host = null;
     this.boatController = null;
@@ -817,6 +841,8 @@ export class WakeboardRide {
 
   /** Pop off the tail or the nose, anywhere on the water. Right before a lip it waits for the edge, there it lifts far more. */
   private ollie(load: number, nollie = false): void {
+    if (this.tow && this.phase !== "ride") return this.dockPop();
+    const swing = this.cornerPull();
     if (!this.riderIsLocal() || !this.active || this.wipedOut) return;
     if (this.airborne) {
       // A moment late on the edge still counts
@@ -844,8 +870,9 @@ export class WakeboardRide {
     else if (this.lipIn < 0.4 && wake.crestHeight >= 0.25) this.loadTimer = 0.5;
     else if (this.boatController!.state.speed > 4) {
       // 1.6 m with a quick flick, 3.2 m with deep knees
-      this.fly(7.2 + load * 2.9, 3, false);
-      this.showCallout(nollie ? "NOLLIE" : "OLLIE");
+      this.fly(7.2 + load * 2.9 + swing * 5, 3 + swing * 8, false);
+      this.showCallout(swing > 0.35 ? "KURVEN-AIR!" : nollie ? "NOLLIE" : "OLLIE");
+      if (swing > 0.35) this.airPoints += Math.round(120 * swing);
       sportGoals.tried(nollie ? "Nollie" : "Ollie");
       if (nollie) this.airPoints += 40;
     }
@@ -1049,6 +1076,7 @@ export class WakeboardRide {
     if (this.jumpCooldown > 0) this.jumpCooldown = Math.max(0, this.jumpCooldown - clampedDt);
 
     this.airTricks();
+    if (this.tow) return this.stepCable(clampedDt);
     const lean = this.leanInput();
     let throttleInput = this.riderIsLocal() ? 0 : lean.y;
     let steerInput = lean.x;
@@ -1095,6 +1123,336 @@ export class WakeboardRide {
     this.sendPose(clampedDt);
   }
 
+  /** Cable park: waiting on the dock, on the rope, sliding on after letting go, swimming. */
+  private phase: "dock" | "splash" | "ride" | "glide" | "swim" = "ride";
+  private tow: CableTow | null = null;
+  private dockY = -9;
+  private phaseTime = 0;
+  private popped = false;
+  private called = false;
+  private laps = 0;
+  private heading = 0;
+  private drift = 0;
+  private swimEl: HTMLElement | null = null;
+  /** Off the rope the body is posed as if a boat went ahead of it. */
+  private readonly ghost: WakeBoatState = { x: 0, y: WAKE_WATER_Y, z: 0, yaw: 0, speed: 0, turnRate: 0, roll: 0, pitch: 0, towerWorld: new THREE.Vector3() };
+
+  get onCable(): boolean { return this.tow !== null; }
+
+  private beginCable(): void {
+    this.ropeLength = CABLE_LINE;
+    this.slack = 0;
+    this.tow = this.boatController instanceof CableTow ? this.boatController : null;
+    this.dockY = -9;
+    this.phase = "ride";
+    if (!this.tow) return;
+    // No boat, no wake
+    this.boatRig!.root.visible = false;
+    this.wakeTrail!.mesh.visible = false;
+    this.wakeTrail!.sampleAt = () => ({ height: 0, crestFactor: 0, lateralOffset: 0, distBehind: 0, crestSide: 0, crestOffset: 99, crestHeight: 0 });
+  }
+
+  private setPhase(phase: WakeboardRide["phase"]): void {
+    this.phase = phase;
+    this.phaseTime = 0;
+    if (phase !== "dock") this.riderRig?.avatar.position.set(0, 0.07, 0);
+    if (this.swimEl) this.swimEl.hidden = phase !== "swim";
+    const go = this.hud?.querySelector<HTMLButtonElement>('[data-act="letgo"]');
+    if (go) go.hidden = phase !== "ride";
+    if (phase !== "ride" && phase !== "dock") this.host?.cable?.tell(null);
+    this.updateCrewHud();
+  }
+
+  /** Loose rope in metres, the swing out of a bend, and how long ago the board was cut far to a side. */
+  private slack = 0;
+  private whip = 0;
+  private bend = 0;
+  private wide = 0;
+  private wideFor = 9;
+  /** 0..1: how hard the rider leans to the outside of the bend. */
+  private edge = 0;
+  private rideSpeed = 0;
+  private readonly was = { x: 0, z: 0 };
+
+  /** 0..1: right before and in a bend the rope swings the rider round and lifts far more. */
+  private cornerPull(): number {
+    const { tow } = this;
+    if (!tow || this.phase !== "ride") return 0;
+    const { marks, length } = tow.ride.path;
+    let best = 0;
+    for (const mark of marks) {
+      // The carrier 20 m before the mast up to 14 m past it: the rider is just coming to the bend
+      const gap = ((tow.s - mark + length * 1.5) % length) - length / 2;
+      best = Math.max(best, gap < 0 ? 1 - Math.max(0, -gap - 6) / 14 : 1 - Math.max(0, gap - 4) / 12);
+    }
+    return Math.max(0, best) * (0.7 + 0.3 * Math.min(1, Math.abs(this.angVel)) + 0.4 * this.edge);
+  }
+
+  /** Out of every bend comes a push. From far out cut back hard: the rope hangs loose, then it tugs. */
+  private pullRope(dt: number, steer: number): void {
+    const boat = this.tow!.state;
+    const turn = Math.abs(boat.turnRate);
+    // Leaning to the outside before and in the bend: that flings the rider out
+    const { path } = this.tow!.ride;
+    const ahead = pathPoint(path, this.tow!.s + 16).yaw - pathPoint(path, this.tow!.s - 2).yaw;
+    const way = Math.atan2(Math.sin(ahead), Math.cos(ahead));
+    const out = Math.abs(way) > 0.12 ? Math.sign(way) : turn > 0.2 ? Math.sign(boat.turnRate) : 0;
+    const lean = out !== 0 ? Math.max(0, steer * out) : 0;
+    this.edge += (lean - this.edge) * Math.min(1, dt * (lean > this.edge ? 3.5 : 1.4));
+    if (out !== 0 && !this.airborne) this.angVel += out * turn * this.edge * 3.6 * dt;
+    this.bend = Math.max(this.bend, turn);
+    if (this.bend > 0.35 && turn < this.bend * 0.45) {
+      this.whip = Math.min(1.5, this.bend * 1.3 * (1 + this.edge * 0.4));
+      if (this.edge > 0.5 && !this.airborne) this.showCallout("KURVENSCHWUNG!");
+      this.bend = 0;
+      if (!this.airborne) this.spawnSprayBurst(this.riderX, this.riderY + 0.1, this.riderZ, 12, 4);
+    }
+    // The push: the rider runs up to the carrier, afterwards the rope pays out again
+    const tow = this.tow!;
+    tow.boost += (this.whip * 0.42 - tow.boost) * Math.min(1, dt * 5);
+    let take = (this.whip - 0.45) * 7;
+    this.whip = Math.max(0, this.whip - dt * 0.45);
+    const side = Math.sign(this.ropeAngle);
+    this.wideFor += dt;
+    if (Math.abs(this.ropeAngle) > 0.5 && steer * side > 0.3) [this.wide, this.wideFor] = [side, 0];
+    if (this.wide !== 0 && this.wideFor < 0.6 && steer * this.wide < -0.5 && !this.airborne) {
+      this.slack = Math.max(this.slack, 2.6);
+      this.angVel -= this.wide * 0.55;
+      this.wide = 0;
+    }
+    const before = this.slack;
+    if (take <= 0) take = -Math.min(1.6, 0.7 + this.slack * 0.4);
+    this.slack = Math.max(0, Math.min(3.6, this.slack + take * dt));
+    // Tight again with a tug
+    if (before > 0 && this.slack === 0) this.angVel += Math.sign(steer || this.angVel) * 0.3 * Math.abs(steer);
+    this.ropeLength = CABLE_LINE - this.slack;
+    const speed = Math.hypot(this.riderX - this.was.x, this.riderZ - this.was.z) / Math.max(0.001, dt);
+    if (speed < 60) this.rideSpeed += (speed - this.rideSpeed) * Math.min(1, dt * 5);
+    [this.was.x, this.was.z] = [this.riderX, this.riderZ];
+  }
+
+  /** Back on the dock, the next carrier is on its way. */
+  toDock(): void {
+    const { tow } = this;
+    if (!tow) return;
+    tow.fetch();
+    this.slack = this.whip = this.bend = this.wide = this.edge = 0;
+    this.ropeLength = CABLE_LINE;
+    this.laps = 0;
+    this.popped = this.called = false;
+    this.wipedOut = this.airborne = false;
+    this.riderVy = this.ropeAngle = this.angVel = 0;
+    this.airPoints = this.airCombo = 0;
+    this.onDeck = null;
+    this.spin.reset();
+    this.flip.reset();
+    this.trickFlipPitch = 0;
+    this.stanceYaw = this.settleYaw = 0;
+    this.setPhase("dock");
+    this.atDock();
+    this.snapCamera(this.ghostAhead(0));
+    const { jump, mate } = tow.ride;
+    this.showCallout(mate ? `WARTE AUF ${mate.name.toUpperCase()}` : jump ? "SPRING, WENN „JETZT“ KOMMT" : "SITZSTART: GLEICH GEHT ES LOS");
+  }
+
+  private atDock(): void {
+    const { path, start, side } = this.tow!.ride;
+    const at = pathPoint(path, start);
+    this.heading = at.yaw;
+    this.riderX = at.x + Math.cos(at.yaw) * side;
+    this.riderZ = at.z - Math.sin(at.yaw) * side;
+    this.dockY = this.riderY = DOCK_TOP;
+  }
+
+  /** Sitting start: on the boards of the dock, legs stretched out to the board across in front. */
+  private sitDown(): void {
+    const rig = this.riderRig!;
+    const { ski } = this.tow!.ride;
+    const low = 0.16 - RIDER_JOINTS.hipsY * 0.92;
+    rig.boardPivot.rotation.set(0, ski ? 0 : Math.PI / 2, 0);
+    if (ski) rig.avatar.position.set(0, low, -0.72);
+    else rig.avatar.position.set(0.72, low, 0);
+    const foot = (0.12 - low) / 0.92;
+    poseSitting(rig.avatar, { foot: [ski ? 0.28 : 0.26, foot, 0.76], hand: [0.14, foot + 0.42, 0.5], bend: 0.18, kneesOut: 0.2 });
+    // The bar lies in the hands
+    rig.handleGroup.position.set(ski ? 0 : 0.26, low + (foot + 0.44) * 0.92, ski ? -0.24 : 0);
+    rig.handleGroup.rotation.set(0, ski ? 0 : -Math.PI / 2, 0);
+    rig.root.updateMatrixWorld(true);
+  }
+
+  private ghostAhead(speed: number): WakeBoatState {
+    const g = this.ghost;
+    g.x = this.riderX + Math.sin(this.heading) * this.ropeLength;
+    g.z = this.riderZ + Math.cos(this.heading) * this.ropeLength;
+    g.yaw = this.heading;
+    g.speed = speed;
+    g.towerWorld.set(g.x, WAKE_WATER_Y + 2.5, g.z);
+    return g;
+  }
+
+  /** Jump pressed on the dock. */
+  private dockPop(): void {
+    const { tow } = this;
+    if (!tow || this.phase !== "dock" || !tow.ride.jump || tow.ride.mate) return;
+    if (tow.past < tow.tight - POP_WINDOW) {
+      if (tow.past > -4) this.missStart("ZU FRÜH!");
+    } else this.popped = true;
+  }
+
+  private missStart(text: string): void {
+    this.dockY = -9;
+    this.wipedOut = true;
+    this.airborne = false;
+    this.riderX += Math.sin(this.heading) * 4 - Math.cos(this.heading) * Math.sign(this.tow!.ride.side) * 2.6;
+    this.riderZ += Math.cos(this.heading) * 4 + Math.sin(this.heading) * Math.sign(this.tow!.ride.side) * 2.6;
+    this.riderY = WAKE_WATER_Y - 0.4;
+    this.splashDown(0.8);
+    playSfx("splash");
+    sportGoals.failed();
+    this.setPhase("splash");
+    this.showCallout(text + " GLEICH NOCH MAL");
+  }
+
+  /** Off the rope: the board slides on as long as it is fast. */
+  letGo(): void {
+    if (!this.tow || this.phase !== "ride") return;
+    this.slideOff();
+    this.showCallout("LOSGELASSEN");
+  }
+
+  private slideOff(): void {
+    const boat = this.tow!.state;
+    this.heading = Math.atan2(boat.x - this.riderX, boat.z - this.riderZ);
+    this.drift = Math.max(boat.speed, Math.min(26, this.rideSpeed));
+    this.ropeAngle = this.angVel = this.slack = 0;
+    this.ropeLength = CABLE_LINE;
+    this.onDeck = null;
+    this.setPhase("glide");
+  }
+
+  private stepCable(dt: number): void {
+    const tow = this.tow!;
+    const host = this.host!;
+    const lean = this.leanInput();
+    const steer = this.scriptSteer ?? lean.x;
+    this.phaseTime += dt;
+    let boat: WakeBoatState = tow.state;
+    let side = 0;
+    if (this.phase === "dock") {
+      const { mate, jump } = tow.ride;
+      tow.step(dt);
+      let off = tow.past >= tow.tight && tow.past < tow.tight + 20;
+      if (mate) {
+        // Only the carrier of the friend counts
+        const s = tow.mateS();
+        if (s !== null) {
+          tow.s = s;
+          tow.place(0);
+        }
+        off = s !== null && tow.past >= tow.tight - 2 && tow.past < tow.tight + 16;
+      } else {
+        host.cable!.tell(tow.s);
+        if (jump && !this.called && tow.past >= tow.tight - POP_WINDOW) {
+          this.called = true;
+          this.showCallout("JETZT!");
+        }
+      }
+      this.atDock();
+      if (off && !mate && jump && !this.popped && tow.past < tow.tight + 2.5) off = false;
+      if (off && !mate && jump && !this.popped) this.missStart("ZU SPÄT!");
+      else if (off && !jump && Math.abs(steer) > 0.85) this.missStart("ZU VIEL GELENKT!");
+      else if (off) {
+        const at = tow.state;
+        const trail = Math.atan2(at.x - this.riderX, at.z - this.riderZ);
+        this.ropeAngle = Math.atan2(Math.sin(trail - at.yaw), Math.cos(trail - at.yaw));
+        this.dockY = -9;
+        tow.laps = 1;
+        this.laps = 1;
+        this.setPhase("ride");
+        this.riderY = WAKE_WATER_Y + 0.4;
+        if (jump) {
+          this.fly(7.4, 6, false);
+          this.airPoints = 150;
+          this.showCallout("SPRUNGSTART! +150");
+        } else this.showCallout("LOS GEHT’S!");
+      } else boat = this.ghostAhead(0);
+    } else if (this.phase === "ride") {
+      if (tow.ride.mate) tow.join(dt);
+      tow.step(dt);
+      host.cable!.tell(tow.s);
+      side = steer;
+      this.pullRope(dt, steer);
+      this.simulateRider(boat, dt, steer);
+      if (tow.laps !== this.laps) {
+        this.laps = tow.laps;
+        this.updateCrewHud();
+        this.showCallout(`RUNDE ${this.laps}`);
+      }
+      if (this.wipedOut) {
+        this.slideOff();
+        this.drift *= 0.55;
+      }
+    } else if (this.phase === "splash") {
+      boat = this.ghostAhead(0);
+      if (this.phaseTime > 1.5) this.toDock();
+    } else {
+      const swim = this.phase === "swim";
+      if (swim) {
+        this.heading += -steer * dt * 1.9;
+        this.drift += (Math.max(-0.3, lean.y) * 5 - this.drift) * Math.min(1, dt * 3);
+      } else {
+        this.heading += -steer * dt * Math.min(0.9, this.drift * 0.09);
+        this.drift = Math.max(0, this.drift - dt * (this.wipedOut ? 6 : 1.1 + this.drift * 0.22));
+      }
+      const nx = this.riderX + Math.sin(this.heading) * this.drift * dt;
+      const nz = this.riderZ + Math.cos(this.heading) * this.drift * dt;
+      if (waterAround(host.city, nx, nz, 0.8)) [this.riderX, this.riderZ] = [nx, nz];
+      else this.drift = 0;
+      const water = WAKE_WATER_Y + this.swellAt(this.riderX, this.riderZ);
+      if (this.airborne) {
+        this.airTime += dt;
+        this.riderVy -= 15.8 * dt;
+        this.riderY += this.riderVy * dt;
+        if (this.riderY <= water) {
+          this.airborne = false;
+          this.spin.reset();
+          this.flip.reset();
+          this.trickFlipPitch = 0;
+          this.splashDown(0.6);
+        }
+      } else {
+        // The slower, the deeper
+        const deep = this.wipedOut ? 0.75 : Math.max(0, 1 - this.drift / 4.5) * 0.75;
+        this.riderY += (water - deep - this.riderY) * Math.min(1, dt * 7);
+      }
+      if (!swim && !this.airborne && this.drift < 0.8) {
+        this.wipedOut = true;
+        this.setPhase("swim");
+      }
+      if (swim) {
+        const dock = pathPoint(tow.ride.path, tow.ride.start);
+        if (Math.hypot(dock.x - this.riderX, dock.z - this.riderZ) < 6) this.toDock();
+      }
+      boat = this.ghostAhead(this.drift);
+      side = swim ? 0 : steer;
+    }
+    this.poseRider(boat, dt, side);
+    if (this.phase === "dock" && !tow.ride.jump) this.sitDown();
+    const tied = this.phase === "ride" || (this.phase === "dock" && tow.past > 0 && tow.past < tow.tight + 4);
+    for (const seg of this.ropeSegments) seg.visible = tied;
+    if (tied && this.phase === "dock") this.updateRopeMesh(tow.state.towerWorld, this.riderRig!.handleAnchor.getWorldPosition(this.tmpA));
+  }
+
+  /** For friends: where the rider is and how it leans. */
+  get cablePose(): { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; speed: number; trick: string; grinding: boolean; airborne: boolean; lookSeed: number; gear: "cable"; kit?: number } | null {
+    if (!this.tow) return null;
+    const tied = this.phase === "ride";
+    return {
+      x: this.riderX, y: this.riderY, z: this.riderZ, yaw: this.boardYaw + this.stanceYaw + this.settleYaw + this.spin.angle + this.turn.angle, pitch: this.trickFlipPitch + this.layPitch, roll: this.edgeRoll,
+      speed: tied ? this.tow.state.speed : 0, trick: this.wipedOut ? "STURZ" : "", grinding: this.sliding, airborne: this.airborne, lookSeed: 1, gear: "cable", ...(this.tow.ride.ski ? { kit: 1 } : {}),
+    };
+  }
+
   private swellAt(x: number, z: number): number {
     return this.host?.swell?.(x, z) ?? 0;
   }
@@ -1122,7 +1480,7 @@ export class WakeboardRide {
   private simulateRider(boat: WakeBoatState, clampedDt: number, steer: number): void {
     const host = this.host!;
     // With a human at the helm the rider trails behind in tight turns
-    if (this.boatController!.freeDrive) this.ropeAngle -= boat.turnRate * clampedDt * 0.6;
+    if (this.boatController!.freeDrive) this.ropeAngle -= boat.turnRate * clampedDt * (this.tow ? 0.5 * (1 - this.edge) : 0.6);
 
     if (this.wipedOut) {
       this.wipeoutTimer -= clampedDt;
@@ -1136,15 +1494,15 @@ export class WakeboardRide {
       // The rope holds at the far edge; from there the cut toward the wake is fastest
       const cut = steer * this.ropeAngle < 0 ? 1 + 0.45 * Math.min(1, Math.abs(this.ropeAngle)) : 1;
       const carveForce = this.airborne ? steer * 1.15 : steer * 6.2 * cut;
-      const pendulumRestore = this.airborne
+      const pendulumRestore = this.slack > 0.8 ? 0 : this.airborne
         ? -Math.sin(this.ropeAngle) * 0.6
-        : -Math.sin(this.ropeAngle) * 1.5 - Math.pow(this.ropeAngle, 5) * 4.2;
-      const centrifugal = -boat.turnRate * 0.55;
+        : -Math.sin(this.ropeAngle - (this.host!.cable?.mate ? 0.12 : 0)) * 1.5 - Math.pow(this.ropeAngle, 5) * 4.2;
+      const centrifugal = this.tow ? 0 : -boat.turnRate * 0.55;
       this.angVel += (carveForce + pendulumRestore + centrifugal) * clampedDt;
       this.angVel *= Math.exp(-(this.airborne ? 1.2 : 3.4) * clampedDt);
       this.ropeAngle += this.angVel * clampedDt;
 
-      const maxAngle = 1.18;
+      const maxAngle = this.tow ? 1.05 + this.edge * 0.1 : 1.18;
       if (this.ropeAngle > maxAngle) {
         this.ropeAngle = maxAngle;
         this.angVel = Math.min(0, this.angVel * -0.2);
@@ -1282,7 +1640,8 @@ export class WakeboardRide {
       }
     } else if (this.airborne) {
       this.airTime += clampedDt;
-      this.riderVy -= 15.8 * clampedDt;
+      // The rope of a cable park pulls upwards, that gives more time in the air
+      this.riderVy -= (this.tow ? 13.2 : 15.8) * clampedDt;
       this.riderY += this.riderVy * clampedDt;
 
       const before = this.spin.halfTurns;
@@ -1469,7 +1828,7 @@ export class WakeboardRide {
     const roll = (this.edgeRoll + this.trickGrabRoll) * facing;
     // The board always lies on the water: nose and tail are laid on the wave, never into it
     const wt0 = this.wakeTrail!;
-    const heightAt = (x: number, z: number): number => WAKE_WATER_Y + this.swellAt(x, z) + Math.max(wt0.sampleAt(x, z, boat).height, this.contactAt(x, z)?.height ?? -9);
+    const heightAt = (x: number, z: number): number => Math.max(this.dockY, WAKE_WATER_Y + this.swellAt(x, z) + Math.max(wt0.sampleAt(x, z, boat).height, this.contactAt(x, z)?.height ?? -9));
     const rest = restBoard(heightAt, this.riderX, this.riderZ, this.boardYaw, WAKE_BOARD_HALF);
     if (this.airborne) {
       // Nose a little up, then parallel to the water just before touching down
@@ -1558,7 +1917,7 @@ export class WakeboardRide {
   private updateRopeMesh(towerPos: THREE.Vector3, handlePos: THREE.Vector3): void {
     const segCount = this.ropeSegments.length;
     if (segCount === 0) return;
-    const sag = this.airborne ? 0.18 : 0.08;
+    const sag = (this.airborne ? 0.18 : 0.08) + this.slack * 0.75;
     let prevX = towerPos.x;
     let prevY = towerPos.y;
     let prevZ = towerPos.z;
@@ -1670,8 +2029,8 @@ export class WakeboardRide {
     const host = this.host;
     if (!host) return;
     const desired = this.wantedCamera(boat);
-    const posLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : 7.5));
-    const lookLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : 9.5));
+    const posLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : this.tow ? 13 : 7.5));
+    const lookLerp = Math.min(1, dt * (this.camMode === "1p" ? 18 : this.tow ? 14 : 9.5));
     this.camPos.lerp(desired.pos, posLerp);
     this.camLook.lerp(desired.look, lookLerp);
     // Never under a wave
@@ -1795,9 +2154,9 @@ export class WakeboardRide {
 
   private updateHud(boat: { speed: number }, dt: number): void {
     if (this.scoreEl) this.scoreEl.textContent = this.stylePoints + " Pkt";
-    if (this.speedEl) this.speedEl.textContent = Math.round(boat.speed * 2.15) + " km/h";
+    if (this.speedEl) this.speedEl.textContent = (this.tow ? Math.round((this.phase === "ride" ? this.rideSpeed : boat.speed) * 2.15) : Math.round(boat.speed * 2.15)) + " km/h";
     if (this.airBadgeEl) {
-      this.airBadgeEl.textContent = this.wipedOut ? "WIPEOUT" : this.sliding ? (this.moves.name || "Slide").toUpperCase() : this.chain.count > 1 ? "KETTE ×" + chainFactor(this.chain.count).toLocaleString("de-DE") : this.airborne ? "AIRTIME!" : "WAKE";
+      this.airBadgeEl.textContent = this.tow && this.phase !== "ride" ? { dock: "AM START", splash: "PLATSCH", glide: "GLEITET", swim: "IM WASSER" }[this.phase] : this.wipedOut ? "WIPEOUT" : this.sliding ? (this.moves.name || "Slide").toUpperCase() : this.chain.count > 1 ? "KETTE ×" + chainFactor(this.chain.count).toLocaleString("de-DE") : this.airborne ? "AIRTIME!" : "WAKE";
       this.airBadgeEl.classList.toggle("air", this.airborne);
       this.hud?.classList.toggle("wb-in-air", this.airborne);
     }
@@ -1830,15 +2189,18 @@ export class WakeboardRide {
       '      <button type="button" class="wb-btn" data-act="camreset" aria-label="Kamera zurücksetzen">Kamera</button>',
       '      <button type="button" class="wb-btn" data-act="far" aria-label="Kamera weiter weg">+</button>',
       '    </span>',
-      '    <button type="button" class="wb-btn" data-act="role"></button>',
+      this.tow
+        ? '    <button type="button" class="wb-btn" data-act="letgo">Loslassen</button>'
+        : '    <button type="button" class="wb-btn" data-act="role"></button>',
       '    <button type="button" class="wb-btn" data-act="cam" aria-label="Kamera wechseln">' + rideButtonInner("camera", camLabel) + "</button>",
       '    <button type="button" class="wb-btn wb-btn-exit" data-act="exit" aria-label="Beenden">' + rideButtonInner("exit", "Beenden") + "</button>",
       '  </div>',
       '</div>',
       '<div class="wb-callout" data-role="callout" aria-live="polite"></div>',
+      this.tow ? '<div class="wb-swim" data-role="swim" hidden><p>Schwimm zum Steg zurück, oder:</p><button type="button" class="wb-btn" data-act="dock">Zum Start</button></div>' : "",
       this.crew.role === "driver"
         ? '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>W S</kbd> Gas</span><span><kbd>T</kbd> tauschen</span><span><kbd>C</kbd> Sicht</span></div>'
-        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span><kbd>N</kbd> Nollie</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Salto</span><span><kbd>J L</kbd> Brett querstellen</span><span><kbd>E</kbd> Grab</span></div>',
+        : '<div class="sk-keys"><span><kbd>A D</kbd> lenken</span><span><kbd>Leertaste</kbd> Ollie</span><span><kbd>N</kbd> Nollie</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Salto</span><span><kbd>J L</kbd> Brett querstellen</span><span><kbd>E</kbd> Grab</span>' + (this.tow ? "<span><kbd>X</kbd> loslassen</span>" : "") + "</div>",
       '<div class="sk-pads">',
       this.crew.role === "driver"
         ? '  <div class="sk-stick" data-role="ride" aria-label="Boot lenken, Gas und Bremse"><i></i><span class="t">Gas</span><span class="b">Bremse</span></div>'
@@ -1860,6 +2222,9 @@ export class WakeboardRide {
     this.crewEl = hud.querySelector('[data-role="crew"]');
     this.roleBtnEl?.addEventListener("click", () => this.requestSwap());
     this.updateCrewHud();
+    this.swimEl = hud.querySelector('[data-role="swim"]');
+    hud.querySelector('[data-act="letgo"]')?.addEventListener("click", () => this.letGo());
+    hud.querySelector('[data-act="dock"]')?.addEventListener("click", () => this.toDock());
     hud.querySelector('[data-act="exit"]')?.addEventListener("click", () => this.stop(true));
     hud.querySelector('[data-act="cam"]')?.addEventListener("click", () => this.toggleCamera());
     hud.querySelector('[data-act="near"]')?.addEventListener("click", () => this.zoomCamera(1 / 1.22));
@@ -1885,7 +2250,7 @@ export class WakeboardRide {
 
   /** Alone: switch at once. In coop: ask the partner. */
   requestSwap(): void {
-    if (!this.active || this.crew.role === "watch") return;
+    if (!this.active || this.tow || this.crew.role === "watch") return;
     if (this.host?.onSwap?.()) return;
     this.setCrew({ role: this.crew.role === "driver" ? "rider" : "driver", driver: null, rider: null });
   }
@@ -1893,7 +2258,8 @@ export class WakeboardRide {
   private updateCrewHud(): void {
     const c = this.crew;
     const partner = c.role === "driver" ? c.rider : c.driver;
-    if (this.crewEl) this.crewEl.textContent = (c.role === "driver" ? "Am Seil: " : "Boot: ") + (partner ?? "Computer");
+    if (this.crewEl && this.tow) this.crewEl.textContent = this.phase === "ride" ? `Runde ${this.tow.laps}` : this.host?.cable?.mate ? `Mit ${this.host.cable.mate.name}` : "";
+    else if (this.crewEl) this.crewEl.textContent = (c.role === "driver" ? "Am Seil: " : "Boot: ") + (partner ?? "Computer");
     if (this.roleBtnEl) {
       this.roleBtnEl.textContent = partner
         ? c.swap === "in" ? "Tausch annehmen" : c.swap === "out" ? "Angefragt …" : "Rollen tauschen"
@@ -1934,6 +2300,12 @@ export class WakeboardRide {
     if (e.code === "NumpadAdd" || e.code === "NumpadSubtract" || e.key === "+" || e.key === "-") {
       e.preventDefault();
       this.zoomCamera(e.key === "-" || e.code === "NumpadSubtract" ? 1 / 1.12 : 1.12);
+      return;
+    }
+    if (this.tow && (e.code === "KeyX" || e.code === "Enter")) {
+      e.preventDefault();
+      if (e.code === "KeyX") this.letGo();
+      else if (this.phase === "swim") this.toDock();
       return;
     }
     if (e.code === "KeyT") {

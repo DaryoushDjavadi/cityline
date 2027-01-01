@@ -1,5 +1,6 @@
 /** Routes for the wakeboard boat: named rounds on the water, each with its own floating obstacles. */
 import { smoothPath, type SmoothPath } from "./smoothPath.ts";
+import { CABLE_LENGTH, CABLE_MASTS, cablePath, cleanCable, type CableSetup } from "./cablePark.ts";
 
 export const WAKE_KINDS = ["kicker", "big", "slider", "rail", "rainbow", "table", "uprail", "rooftop", "flatbar"] as const;
 export type WakeKind = (typeof WAKE_KINDS)[number];
@@ -40,6 +41,8 @@ export interface BoatRoute {
   points: number[];
   /** Obstacles: x, z, yaw, kind (index of WAKE_KINDS), … */
   pieces: number[];
+  /** Set = no boat but a cable park: the points are its masts (cablePark.ts). */
+  cable?: CableSetup;
 }
 
 export const ROUTES_MAX = 12;
@@ -68,7 +71,10 @@ export function cleanRoute(raw: unknown): BoatRoute | null {
   const pieces = numbers((raw as BoatRoute).pieces ?? [], 4, ROUTE_MAX_PIECES);
   if (!text || !points || !pieces || points.length < ROUTE_MIN_POINTS * 2) return null;
   for (let i = 3; i < pieces.length; i += 4) if (!WAKE_KINDS[pieces[i]!]) return null;
-  return { id: id as number, name: text, points, pieces };
+  const setup = (raw as BoatRoute).cable;
+  if (setup === undefined || setup === null) return { id: id as number, name: text, points, pieces };
+  const cable = cleanCable(setup);
+  return cable && points.length <= CABLE_MASTS.max * 2 ? { id: id as number, name: text, points, pieces, cable } : null;
 }
 
 export function cleanRoutes(raw: unknown): BoatRoute[] {
@@ -90,7 +96,8 @@ export function routePath(points: readonly number[]): SmoothPath {
 export interface RouteProblem { text: string; x: number; z: number }
 
 /** What is wrong with a round. `wet` says whether a place has enough water around it. */
-export function routeProblem(points: readonly number[], pieces: readonly number[], wet: (x: number, z: number, room: number) => boolean): RouteProblem | null {
+export function routeProblem(points: readonly number[], pieces: readonly number[], wet: (x: number, z: number, room: number) => boolean, cable = false): RouteProblem | null {
+  if (cable) return cableProblem(points, pieces, wet);
   if (points.length < ROUTE_MIN_POINTS * 2) return { text: "Eine Runde braucht mindestens drei Punkte.", x: points[0] ?? 0, z: points[1] ?? 0 };
   const path = routePath(points);
   for (let i = 0; i < path.x.length; i += 1) if (!wet(path.x[i]!, path.z[i]!, 4)) return { text: "Hier läuft das Boot auf Grund.", x: path.x[i]!, z: path.z[i]! };
@@ -100,10 +107,28 @@ export function routeProblem(points: readonly number[], pieces: readonly number[
   return null;
 }
 
+function cableProblem(points: readonly number[], pieces: readonly number[], wet: (x: number, z: number, room: number) => boolean): RouteProblem | null {
+  const at = { x: points[0] ?? 0, z: points[1] ?? 0 };
+  const n = points.length / 2;
+  if (n < CABLE_MASTS.min) return { text: "Die Anlage braucht mindestens drei Masten.", ...at };
+  if (n > CABLE_MASTS.max) return { text: `Mehr als ${CABLE_MASTS.max} Masten gehen nicht.`, ...at };
+  for (let i = 0; i < n; i += 1) {
+    const [x, z] = [points[i * 2]!, points[i * 2 + 1]!];
+    if (!wet(x, z, 2)) return { text: "Ein Mast steht nicht im Wasser.", x, z };
+    const j = (i + 1) % n;
+    if (Math.hypot(points[j * 2]! - x, points[j * 2 + 1]! - z) < 30) return { text: "Zwei Masten stehen zu dicht beieinander.", x, z };
+  }
+  const path = cablePath(points);
+  for (let i = 0; i < path.x.length; i += 1) if (!wet(path.x[i]!, path.z[i]!, 4)) return { text: "Hier ist Land unter dem Seil.", x: path.x[i]!, z: path.z[i]! };
+  for (let i = 0; i < pieces.length; i += 4) if (!wet(pieces[i]!, pieces[i + 1]!, 4)) return { text: "Ein Hindernis liegt nicht im Wasser.", x: pieces[i]!, z: pieces[i + 1]! };
+  if (path.length < CABLE_LENGTH.min) return { text: "Die Anlage ist zu klein, zieh die Masten weiter auseinander.", ...at };
+  return path.length > CABLE_LENGTH.max ? { text: "Das Seil ist zu lang.", ...at } : null;
+}
+
 /** The list after adding, changing (same id) or removing; null = not possible. */
 export function changeRoutes(list: readonly BoatRoute[], id: number, route: BoatRoute | null, wet: (x: number, z: number, room: number) => boolean): BoatRoute[] | null {
   const known = list.some((entry) => entry.id === id);
   if (!route) return known ? list.filter((entry) => entry.id !== id) : null;
-  if (route.id !== id || (!known && list.length >= ROUTES_MAX) || routeProblem(route.points, route.pieces, wet)) return null;
+  if (route.id !== id || (!known && list.length >= ROUTES_MAX) || routeProblem(route.points, route.pieces, wet, !!route.cable)) return null;
   return known ? list.map((entry) => (entry.id === id ? route : entry)) : [...list, route];
 }

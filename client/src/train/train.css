@@ -37,3 +37,11 @@
 @media (max-width: 560px) { .train-build .tb-colors button { flex: 1 1 40px; } }
 .train-hud .sk-say { top: calc(env(safe-area-inset-top) + 158px); }
 @media (max-height: 480px) { .train-hud .sk-say { top: calc(env(safe-area-inset-top) + 82px); } }
+
+.tc-back .tc-small[aria-pressed="true"] { background: var(--ls-gelb); }
+.wb-swim { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 190px); display: grid; gap: 10px; justify-items: center; padding: 14px 18px; border-radius: 13px; background: var(--ls-karte); color: var(--ls-tinte); transform: translateX(-50%); pointer-events: auto; }
+.wb-swim[hidden], .wakeboard-hud .wb-btn[hidden] { display: none; }
+.wb-swim p { margin: 0; font-size: 15px; text-align: center; }
+.wb-swim .wb-btn { min-height: 48px; min-width: 140px; }
+@media (max-height: 480px) { .wb-swim { top: calc(env(safe-area-inset-top) + 62px); } }
+.wakeboard-hud .wb-actions .wb-btn[data-act="letgo"] { flex: none; width: auto; min-width: max-content; padding-inline: 12px; }

@@ -3,7 +3,7 @@ import { applyCommand, canPlace, createCity } from "../shared/src/city.ts";
 import { cellCoords, cellToWorld } from "../shared/src/grid.ts";
 import { parseCommand } from "../shared/src/protocol.ts";
 import { cloneProgress } from "../shared/src/progressState.ts";
-import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, validateSkiLiftSpan } from "../shared/src/ski.ts";
+import { LIFT_MODELS, computeSkiRunRoute, isLiftSummit, isSkiLiftStationFree, liftEditCost, liftModelOf, orderSkiLiftStations, skiLiftPeak, skiResortIncome, suggestSkiLiftPartner, validateSkiLiftRoute, seasonSnowKeep, validateSkiLiftSpan } from "../shared/src/ski.ts";
 import { cityToSave, saveToCity } from "../shared/src/save.ts";
 import { pisteDownYaw, pistePoint } from "../shared/src/piste.ts";
 import { reliefPlan } from "../shared/src/relief.ts";
@@ -21,6 +21,9 @@ function ok(cond: boolean, label: string): void {
 
 const city = createCity(undefined, undefined, { v: 2, biome: "alpine", seed: 77 });
 city.funds = 1_000_000;
+// Drag lifts only run on snow (own test: drag-lift-snow-tests), so this one is set in winter
+for (let i = 0; i < 4000 && seasonSnowKeep(city) !== 1; i += 1) city.tick += 24;
+ok(seasonSnowKeep(city) === 1, "it is winter");
 const heightOf = (cell: number) => {
   const c = cellCoords(city, cell);
   const w = cellToWorld(city, c.x, c.y);

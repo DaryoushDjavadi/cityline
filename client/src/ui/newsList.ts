@@ -30,6 +30,7 @@ export const HIGHLIGHTS: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.80", shot: "wake-hindernisse", title: "Wakeboard-Anlage", text: "Masten aufs Wasser setzen, Mitnehmer greifen, Runden drehen. Auch zu zweit." },
   { version: "0.303.73", shot: "lift-abzweig", title: "Lifte zweigen ab", text: "Von der Zwischenstation führt ein zweiter Lift weiter. Umsteigen mit einem Tipp." },
   { version: "0.303.72", shot: "grosse-inseln", title: "Größere, schönere Inseln", text: "Mehr Platz, höhere Berge, Flüsse und Seen. Dazu neue Pinsel für Spitze, Grat und Terrasse." },
   { version: "0.303.71", shot: "zaeune-mauern", title: "Zäune, Mauern und Tore", text: "Neun Arten vom Gartenzaun bis zur Burgmauer: einfach ziehen, Tor hinein, fertig." },

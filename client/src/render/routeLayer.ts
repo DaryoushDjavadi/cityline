@@ -1,9 +1,10 @@
 /** Boat routes on the water: their obstacles, a start buoy with the name, and the lanes while one is laid out. */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { isRoad, isWater, isManualPad, isWakeStreet, pieceTurn, streetPieces, ROPE_LANE, routePath, WAKE_STREET_LIFT, waterAround, worldToCell, cellIndex, inBounds, type BoatRoute, type CityState, type SkatePiece, type WakeKind } from "../../../shared/src/index.ts";
+import { isRoad, isWater, isManualPad, isWakeStreet, pieceTurn, streetPieces, ROPE_LANE, cablePath, cableStart, CABLE_HEIGHT, pathPoint, routePath, wayPath, WAKE_STREET_LIFT, waterAround, worldToCell, cellIndex, inBounds, type BoatRoute, type CityState, type SkatePiece, type WakeKind } from "../../../shared/src/index.ts";
 import { streetGround } from "./roadTiles.ts";
 import { routeObstacles, WakeCourse, type WakeObstacle } from "../walk/wakeCourse.ts";
+import { CableLayer, dockOffset } from "./cableLayer.ts";
 import { CustomRailLayer } from "./customRailLayer.ts";
 import { ManualPadLayer } from "./manualPadLayer.ts";
 import { WAKE_WATER_Y } from "../walk/wakeboardBoat.ts";
@@ -59,6 +60,7 @@ export function freeWakeObstacles(city: CityState, pieces: readonly SkatePiece[]
 export class RouteLayer {
   readonly group = new THREE.Group();
   readonly customRails = new CustomRailLayer();
+  readonly cables = new CableLayer();
   readonly pads = new ManualPadLayer();
   /** The obstacles as they float there now. */
   park: WakeCourse | null = null;
@@ -78,10 +80,11 @@ export class RouteLayer {
   private readonly laneMat = new THREE.MeshBasicMaterial({ color: STYLE.cream, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
   private time = 0;
 
-  constructor(private readonly sign: (text: string) => THREE.Sprite) { this.group.name = "boat-routes"; this.group.add(this.customRails.group); }
+  constructor(private readonly sign: (text: string) => THREE.Sprite) { this.group.name = "boat-routes"; this.group.add(this.customRails.group, this.cables.group); this.cables.deckAt = (x, z) => this.park?.contact(x, z)?.height ?? 0; }
 
   show(city: CityState): void {
     this.customRails.show(city);
+    this.cables.show(city);
     const routes = city.progress?.routes ?? null;
     const street = city.progress?.street ?? null;
     const custom = city.progress?.customRails ?? null;
@@ -98,7 +101,7 @@ export class RouteLayer {
     this.build();
   }
 
-  private build(draft: { points: number[]; pieces: number[] } | null = null): void {
+  private build(draft: { points: number[]; pieces: number[]; cable?: unknown } | null = null): void {
     this.setPark([...this.routes.filter((route) => route.id !== this.hidden), ...(draft ? [draft] : [])]);
     for (const { mesh, sign } of this.buoys) {
       this.group.remove(mesh, sign);
@@ -106,6 +109,18 @@ export class RouteLayer {
       sign.material.dispose();
     }
     this.buoys = this.routes.filter((route) => route.id !== this.hidden).map((route) => {
+      if (route.cable) {
+        // The sign stands over the hut on the dock
+        const at = pathPoint(cablePath(route.points), cableStart(route.points));
+        const d = Math.sign(dockOffset(route.points)) * 6.9;
+        const mesh = new THREE.Mesh(this.buoy, this.paint);
+        mesh.visible = false;
+        mesh.position.set(at.x + Math.cos(at.yaw) * d - Math.sin(at.yaw) * 9, WAKE_WATER_Y, at.z - Math.sin(at.yaw) * d - Math.cos(at.yaw) * 9);
+        const sign = this.sign(route.name);
+        sign.position.copy(mesh.position).setY(TALL + 1);
+        this.group.add(mesh, sign);
+        return { route, mesh, sign };
+      }
       const path = routePath(route.points);
       const yaw = path.yaw[0]!;
       // Outside the reach of the rope if there is water
@@ -121,7 +136,7 @@ export class RouteLayer {
     });
   }
 
-  private parkRoutes: readonly { points: number[]; pieces: number[] }[] = [];
+  private parkRoutes: readonly { points: number[]; pieces: number[]; cable?: unknown }[] = [];
 
   /** While somebody builds free pieces in the city: show these instead of the saved ones. */
   draftStreet(city: CityState, pieces: readonly SkatePiece[] | null): void {
@@ -130,21 +145,21 @@ export class RouteLayer {
     this.setPark(this.parkRoutes);
   }
 
-  private setPark(routes: readonly { points: number[]; pieces: number[] }[]): void {
+  private setPark(routes: readonly { points: number[]; pieces: number[]; cable?: unknown }[]): void {
     this.parkRoutes = routes;
     if (this.city) {
       if (!this.pads.group.parent) this.group.add(this.pads.group);
       this.pads.show(this.city, this.streetDraft);
     }
     this.park?.dispose();
-    const all = [...routes.flatMap((route) => routeObstacles(route.points, route.pieces)), ...(this.city ? freeWakeObstacles(this.city, this.streetDraft ?? undefined) : [])];
+    const all = [...routes.flatMap((route) => routeObstacles(route.points, route.pieces, !!route.cable)), ...(this.city ? freeWakeObstacles(this.city, this.streetDraft ?? undefined) : [])];
     const hasCustom = Boolean(this.city?.progress?.customRails?.length);
     this.park = all.length || hasCustom ? new WakeCourse(all, (x, z) => this.customRails.waterContact(x, z)) : null;
     if (this.park) this.group.add(this.park.group);
   }
 
   /** What is being laid out takes the place of route `id`. */
-  draft(id: number, draft: { points: number[]; pieces: number[] } | null): void {
+  draft(id: number, draft: { points: number[]; pieces: number[]; cable?: unknown } | null): void {
     if (this.lanes) {
       this.group.remove(this.lanes);
       this.lanes.geometry.dispose();
@@ -152,14 +167,15 @@ export class RouteLayer {
     }
     const fresh = this.hidden !== (draft ? id : null);
     this.hidden = draft ? id : null;
+    this.cables.draft(this.hidden, draft?.cable ? draft.points : null);
     if (fresh) this.build(draft);
     else if (draft) this.setPark([...this.routes.filter((route) => route.id !== id), draft]);
     if (!draft || draft.points.length < 6) return;
-    const path = routePath(draft.points);
+    const path = wayPath(draft.points, !!draft.cable);
     const n = path.x.length;
     const pos: number[] = [];
     // Dashed: every other piece of the way
-    for (const side of [-ROPE_LANE, ROPE_LANE]) for (let i = 0; i < n; i += 2) {
+    for (const side of draft.cable ? [0] : [-ROPE_LANE, ROPE_LANE]) for (let i = 0; i < n; i += 2) {
       const at = (k: number, d: number): [number, number, number] => [path.x[k % n]! + Math.cos(path.yaw[k % n]!) * d, WAKE_WATER_Y + 0.35, path.z[k % n]! - Math.sin(path.yaw[k % n]!) * d];
       const [a, b, c, d] = [at(i, side - 0.35), at(i, side + 0.35), at(i + 1, side + 0.35), at(i + 1, side - 0.35)];
       pos.push(...a, ...b, ...c, ...a, ...c, ...d);
@@ -174,10 +190,12 @@ export class RouteLayer {
 
   update(dt: number, camera: THREE.Vector3, target: { x: number; z: number }, boats: readonly { x: number; z: number }[]): void {
     this.time += dt;
+    this.cables.update(dt, camera);
     this.park?.update(dt, target.x, target.z, boats);
     this.buoys.forEach(({ mesh, sign }, i) => {
       const far = camera.distanceTo(mesh.position);
-      sign.visible = far < 320;
+      // Right beside the dock of a cable park it would fill the picture
+      sign.visible = far < 320 && (mesh.visible || far > 30);
       if (far > 320) return;
       mesh.position.y = WAKE_WATER_Y + Math.sin(this.time * 1.5 + i) * 0.09;
       mesh.rotation.z = Math.sin(this.time * 1.1 + i * 2) * 0.05;
@@ -204,6 +222,7 @@ export class RouteLayer {
       for (const up of [1, TALL]) test(route, mesh.position.x, up, mesh.position.z, 3);
       if (sign.visible) test(route, sign.position.x, sign.position.y, sign.position.z, 2);
     }
+    for (const route of this.routes) if (route.cable) for (let i = 0; i < route.points.length; i += 2) for (const up of [1, CABLE_HEIGHT]) test(route, route.points[i]!, up, route.points[i + 1]!, 3);
     for (const route of this.routes) for (let i = 0; i < route.pieces.length; i += 4) test(route, route.pieces[i]!, 1, route.pieces[i + 1]!, 4);
     return best;
   }

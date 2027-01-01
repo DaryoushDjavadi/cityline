@@ -150,6 +150,7 @@ export type ToolId =
   | `skate_${SkateKind}`
   | `reef_${number}`
   | "wake_route"
+  | "wake_cable"
   | "wake_custom_rail"
   | `fence_${string}`
   | WakeStreetKind

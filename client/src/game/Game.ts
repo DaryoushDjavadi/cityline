@@ -38,6 +38,8 @@ import { RaceBuilder } from "../race/raceBuilder.ts";
 import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
 import { TrainCard } from "../train/trainCard.ts";
 import { RouteCard } from "../wake/routeCard.ts";
+import { dockOffset } from "../render/cableLayer.ts";
+import { CableTow, type CableRide } from "../wake/cableTow.ts";
 import { WakeBuilder } from "../wake/wakeBuilder.ts";
 import { CustomRailBuilder } from "../ui/customRailBuilder.ts";
 import { railBaseY } from "../render/customRailLayer.ts";
@@ -211,6 +213,12 @@ import {
   routeProblem,
   waterAround,
   type BoatRoute,
+  type CableSetup,
+  CABLE_PRICE,
+  CABLE_SPEEDS,
+  cablePath,
+  cableStart,
+  wayPath,
   type WakeKind,
   POWER_BIT,
   ServiceKind,
@@ -1249,6 +1257,11 @@ export class Game {
     ride: (route, role) => this.startWakeboarding(this.city.services.indexOf(ServiceKind.Harbor), role, undefined, route),
     edit: (route) => this.editRoute(route),
     drop: (id) => { if (this.applyLocal({ type: "route", id, route: null }).ok) playSfx("demolish"); },
+    city: () => this.city,
+    cable: (route, start) => this.startCable(route, start),
+    newCable: () => this.editRoute(null, null, { speed: 1, price: CABLE_PRICE.start }),
+    setup: (route, cable) => { if (this.applyLocal({ type: "route", id: route.id, route: { ...route, cable } }).ok) playSfx("click"); },
+    mates: (route) => this.cableMates(route),
     fly: (route) => {
       this.exitSpecialModes();
       this.camera.focusNear(...routeMiddle(route.points), 0.7);
@@ -3798,10 +3811,11 @@ export class Game {
     this.view.jetskis.avoid = this.surfRide.active ? this.surfRide.state : this.waterRide.active ? this.waterRide.body : this.wakeboardRide.active ? { x: this.wakeboardRide.state.riderX, z: this.wakeboardRide.state.riderZ } : null;
     this.view.waterPeople.player = this.view.jetskis.avoid;
     this.view.wakeBoats.length = 0;
-    if (this.wakeboardRide.active) this.view.wakeBoats.push({ x: this.wakeboardRide.state.boatX, z: this.wakeboardRide.state.boatZ });
+    if (this.wakeboardRide.active && !this.wakeboardRide.onCable) this.view.wakeBoats.push({ x: this.wakeboardRide.state.boatX, z: this.wakeboardRide.state.boatZ });
     if (this.wakeWatch.active && this.wakeBoat) this.view.wakeBoats.push(this.wakeBoat);
     this.view.friendBoat = this.wakeWatch.active ? { x: this.wakeWatch.state.riderX, z: this.wakeWatch.state.riderZ } : null;
     this.offerPhoto();
+    this.view.boatRoutes.cables.friends = this.cableFriends;
     this.view.waterPeople.playerWakes = this.wakeboardRide.active || this.wakeWatch.active;
     if (this.snowboardRide.active) {
       withStillTerrain(this.city, () => this.snowboardRide.step(ride));
@@ -4186,6 +4200,57 @@ export class Game {
     if (online) this.socket?.emit("wakeSeat", { role });
   }
 
+  private readonly cableFriends = (): { x: number; y: number; z: number }[] => (this.mode === "multi" ? this.view.peerFigures.cableRiders().filter((rider) => rider.speed > 3) : []);
+
+  private cableMates(route: BoatRoute): { id: string; name: string }[] {
+    const path = cablePath(route.points);
+    return this.mode === "multi" ? this.view.peerFigures.cableRiders().filter((rider) => pathNear(path, rider.x, rider.z).dist < 15) : [];
+  }
+
+  /** Onto the cable park: from the dock with the next carrier, alone or beside a friend. */
+  private startCable(route: BoatRoute, start: { jump: boolean; ski: boolean; mate: string | null }): void {
+    if (!route.cable) return;
+    if (routeProblem(route.points, [], (x, z, room) => waterAround(this.city, x, z, room), true)) return this.flash("Unter dem Seil ist jetzt Land. Ändere die Anlage zuerst.");
+    this.exitSpecialModes({ closePark: true });
+    if (this.panMode) this.setPanMode(false);
+    if (this.orbitMode) this.setOrbitMode(false);
+    this.closeAllPanels();
+    this.seaPanel.hide();
+    this.view.setTerrainBrush(null);
+    if (this.tfBar) this.tfBar.hidden = true;
+    this.wakeWatch.stop(false);
+    const { cables } = this.view.boatRoutes;
+    const friend = start.mate ? this.cableMates(route).find((mate) => mate.id === start.mate) : undefined;
+    const cable: CableRide = {
+      path: cablePath(route.points),
+      start: cableStart(route.points),
+      side: dockOffset(route.points),
+      speed: CABLE_SPEEDS[route.cable.speed]!.speed,
+      jump: start.jump,
+      ski: start.ski,
+      mate: friend ? { name: friend.name, at: () => this.view.peerFigures.cableRiders().find((rider) => rider.id === friend.id) ?? null } : null,
+      next: () => cables.next(route.id),
+      tell: (s) => { cables.player = s === null ? null : { id: route.id, s }; },
+    };
+    this.wakeboardRide.start({
+      scene: this.view.getScene(),
+      camera: this.camera.camera,
+      canvas: this.canvas,
+      city: this.city,
+      harborCell: -1,
+      cable,
+      boatController: new CableTow(cable),
+      park: () => this.view.boatRoutes.park,
+      swell: (x, z) => this.view.surfWaves.swellAt(x, z),
+      riderConfig: this.ownAvatar(),
+      crew: { role: "rider", driver: null, rider: null },
+      onExit: (x, z) => {
+        this.camera.lookAt(x, z);
+        this.camera.update(0);
+      },
+    }, "3p");
+  }
+
   private wakeCrewFor(seats: WakeSeats, role: WakeRole | "watch"): WakeCrew {
     const ask = seats.swapAsk;
     return {
@@ -4202,6 +4267,7 @@ export class Game {
     this.wakeSeats = seats;
     const role = wakeRoleOf(seats, this.playerId);
     if (this.wakeboardRide.active) {
+      if (this.wakeboardRide.onCable) return;
       if (role) this.wakeboardRide.setCrew(this.wakeCrewFor(seats, role));
       else if (seats.driver && seats.rider) {
         this.wakeboardRide.stop(true);
@@ -4220,6 +4286,7 @@ export class Game {
   private receiveWakePose(pose: WakePosePayload): void {
     if (pose.boat) this.wakeBoat = pose.boat;
     if (this.wakeboardRide.active) {
+      if (this.wakeboardRide.onCable) return;
       this.wakeboardRide.receivePose(pose);
       return;
     }
@@ -6482,7 +6549,7 @@ export class Game {
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     if (tool.startsWith("reef_")) return this.editReef(Number(tool.slice(5)));
     if (tool === "wake_custom_rail") return this.editCustomRail(null);
-    if (tool.startsWith("wake_")) return tool === "wake_route" ? this.editRoute(undefined, null) : this.buildStreet(("wake_" + tool.slice(5)) as SkateKind, undefined, true);
+    if (tool.startsWith("wake_")) return tool === "wake_cable" ? this.editRoute(null, null, { speed: 1, price: CABLE_PRICE.start }) : tool === "wake_route" ? this.editRoute(undefined, null) : this.buildStreet(("wake_" + tool.slice(5)) as SkateKind, undefined, true);
     if (tool === "train") {
       this.setTool("inspect");
       return this.trainCard.show(null);
@@ -8596,7 +8663,7 @@ export class Game {
     }, existing ? undefined : initialAnchor);
   }
 
-  private editRoute(picked: BoatRoute | null | undefined, kind: WakeKind | null = null): void {
+  private editRoute(picked: BoatRoute | null | undefined, kind: WakeKind | null = null, cable: CableSetup | null = picked?.cable ?? null): void {
     if (this.wakeBuilder.active) return this.wakeBuilder.pickTool(kind);
     const list = this.city.progress?.routes ?? [];
     const { target } = this.camera;
@@ -8605,7 +8672,7 @@ export class Game {
       const far = (route: BoatRoute): number => pathNear(routePath(route.points), target.x, target.z).dist;
       old = list.reduce<BoatRoute | null>((best, route) => (!best || far(route) < far(best) ? route : best), null);
     }
-    if (!old && list.length >= ROUTES_MAX) return this.flash("Mehr Bootsstrecken passen nicht in diese Stadt.");
+    if (!old && list.length >= ROUTES_MAX) return this.flash("Mehr Strecken passen nicht in diese Stadt.");
     const near = { x: target.x, z: target.z };
     this.exitSpecialModes({ closePark: true });
     if (this.panMode) this.setPanMode(false);
@@ -8614,7 +8681,7 @@ export class Game {
     this.hud.hideInspect();
     // The whole round above the buttons
     const frame = (points: readonly number[]): void => {
-      const path = routePath(points);
+      const path = wayPath(points, !!cable);
       this.camera.frame(Array.from({ length: 12 }, (_, i) => new THREE.Vector3(path.x[Math.floor((i / 12) * path.x.length)], 0, path.z[Math.floor((i / 12) * path.x.length)])), { left: -0.86, right: 0.86, bottom: this.canvas.clientHeight < 600 ? -0.2 : -0.5, top: 0.76 }, 150);
     };
     if (old) frame(old.points);
@@ -8625,7 +8692,21 @@ export class Game {
       canvas: this.canvas,
       pick: (x, y) => this.pickWorldPoint(x, y),
       wet,
-      suggest: () => {
+      funds: () => this.city.funds,
+      suggest: (forCable) => {
+        if (forCable) {
+          for (const at of [near, undefined]) {
+            const loop = findOpenWaterLoop(this.city, at ? -1 : this.city.services.indexOf(ServiceKind.Harbor), at);
+            const [mx, mz] = [loop.reduce((sum, p) => sum + p.x / loop.length, 0), loop.reduce((sum, p) => sum + p.z / loop.length, 0)];
+            for (const size of [0.95, 0.8, 0.65, 0.5]) {
+              const points = [1, 5, 9, 13].flatMap((i) => [mx + (loop[i]!.x - mx) * size, mz + (loop[i]!.z - mz) * size]);
+              if (routeProblem(points, [], wet, true)) continue;
+              frame(points);
+              return points;
+            }
+          }
+          return null;
+        }
         // Right here, else wherever there is room; tight bays give rounds too small for anything beside them
         const all = [near, undefined].map((at) => findOpenWaterLoop(this.city, at ? -1 : this.city.services.indexOf(ServiceKind.Harbor), at).filter((_, i) => i % 2 === 0).flatMap(({ x, z }) => [x, z])).filter((points) => !routeProblem(points, [], wet));
         const loop = all.find((points) => routePath(points).length > 240) ?? all[0];
@@ -8645,7 +8726,7 @@ export class Game {
       draft: (draft) => {
         const { runEdit, boatRoutes } = this.view;
         boatRoutes.draft(id, draft);
-        const path = draft && draft.points.length > 5 ? routePath(draft.points) : { x: [], z: [], yaw: [] };
+        const path = draft && draft.points.length > 5 ? wayPath(draft.points, draft.cable) : { x: [], z: [], yaw: [] };
         runEdit.show(this.city, draft?.points.length ? draft.knobs : null, draft?.chosen ?? -1, null, this.camera.camera, this.canvas.clientHeight, { names: draft?.names ?? [], path });
       },
       save: (route) => {
@@ -8660,7 +8741,7 @@ export class Game {
         return true;
       },
       close: () => undefined,
-    });
+    }, cable);
   }
 
   /** Demolish tool on a free ramp, rail or custom rail: they stand on no cell, so the cells know nothing of them. */
@@ -10204,7 +10285,7 @@ export class Game {
       this.presenceHeartbeatAt = performance.now();
       this.applyNetPlayers(payload.players);
       // Back after a connection gap: take the seat on the water again
-      if (this.wakeboardRide.active) socket.emit("wakeSeat", { role: this.wakeboardRide.state.role });
+      if (this.wakeboardRide.active && !this.wakeboardRide.onCable) socket.emit("wakeSeat", { role: this.wakeboardRide.state.role });
       this.loadChat(payload.chat);
       this.rememberWorker(false);
       this.beginSession(Boolean(payload.level));
@@ -10858,6 +10939,7 @@ export class Game {
       else if (this.dive?.active) pose = { ...flat, x: this.diveWalk.x, y: this.diveWalk.y, z: this.diveWalk.z, yaw: this.diveWalk.yaw + Math.PI, gear: "dive" };
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
       else if (this.surfRide.active) pose = this.surfRide.pose;
+      else if (this.wakeboardRide.active && this.wakeboardRide.onCable) pose = this.wakeboardRide.cablePose;
       else if (this.waterRide.active) pose = this.waterRide.pose;
       else if (this.pitbikeRide.active) pose = this.pitbikeRide.pose;
       else if (this.landRide.active) pose = this.landRide.pose;
@@ -11804,7 +11886,16 @@ export class Game {
     const shot = this.thumb?.url;
     const thumb = this.captureCityThumb(auto) ?? existing?.thumb;
     const save = cityToSave(this.city, name, id, thumb);
-    const written = writeCitySlotResult(id, save, localStorage, this.profileId ?? undefined);
+    let written = writeCitySlotResult(id, save, localStorage, this.profileId ?? undefined);
+    if (written === "quota" && this.clearServerCopies(id)) written = writeCitySlotResult(id, save, localStorage, this.profileId ?? undefined);
+    if (written === "quota") {
+      // Shared: the server keeps the city anyway. Alone: send it there, and only speak up about what happened.
+      if (this.mode === "multi") return true;
+      if (this.mayAutoPush(id)) {
+        void this.pushCityToServer(save).then((sent) => this.warnSaveRefused("quota", sent.code !== null));
+        return false;
+      }
+    }
     if (written === "ok") this.stormSaveDirty = this.stormDamage.count() > 0;
     if (written !== "ok") {
       this.warnSaveRefused(written);
@@ -11829,14 +11920,33 @@ export class Game {
     this.persistActiveCity(undefined, true);
   }
 
-  private warnSaveRefused(result: WriteResult): void {
+  /** Full device: drop what can be drawn again and copies of friends' cities, which live on the server and are never uploaded from here. */
+  private clearServerCopies(keep: string): boolean {
+    let freed = false;
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith("cityline.coast.") && !key.startsWith("cityline.facts.")) continue;
+      localStorage.removeItem(key);
+      freed = true;
+    }
+    for (const room of this.lastRooms) {
+      if (room.code === keep || room.population <= 0 || !loadCitySlot(room.code, localStorage)) continue;
+      if (!wasCoopJoined(room.code, localStorage) || loadCityAuth(room.code, localStorage) !== null) continue;
+      deleteCitySlot(room.code, localStorage, this.profileId ?? undefined);
+      freed = true;
+    }
+    return freed;
+  }
+
+  private warnSaveRefused(result: WriteResult, onServer = false): void {
     const now = performance.now();
     if (now - this.lastGuardWarn < 60_000) return;
     this.lastGuardWarn = now;
     if (result === "shrink" || result === "older") {
       this.flash("Sicherung: Diese Stadt ist viel leerer oder älter als der gespeicherte Stand und wurde nicht überschrieben. Im Menü gibt es das Backup.");
     } else if (result === "quota") {
-      this.flash("Speicher voll: Die Stadt konnte nicht gesichert werden. Bitte alte Städte löschen.");
+      this.flash(onServer
+        ? "Auf diesem Gerät ist kein Platz mehr. Der neueste Stand liegt sicher auf dem Server."
+        : "Auf diesem Gerät ist kein Platz mehr, und der Server ist nicht erreichbar. Die Stadt ist gerade nicht gesichert.");
     }
   }
 
