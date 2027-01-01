@@ -9,6 +9,7 @@ import {
   copyStaticLayers,
   createCity,
   dirtyViewChunks,
+  viewChunkCells,
   viewChunkId,
 } from "../shared/src/index.ts";
 
@@ -48,9 +49,19 @@ const buildMs = (performance.now() - t1) / 40;
 const snap1 = copyStaticLayers(city);
 assert.deepEqual(dirtyViewChunks(city, snap1), []);
 
+const cells = viewChunkCells(city.width, city.height, [1], chunksX);
+assert.equal(cells.length, VIEW_CHUNK_TILES * VIEW_CHUNK_TILES);
+assert.ok(cells.includes(cellIndex(city, 16, 0)));
+assert.ok(!cells.includes(cellIndex(city, 15, 0)));
+
 const renderer = readFileSync("client/src/render/CityRenderer.ts", "utf8");
 assert.match(renderer, /replayStaticCell/);
 assert.match(renderer, /dirtyViewChunks\(city, this\.staticLayers, 2\)/);
+assert.match(renderer, /city\.revision/);
+assert.match(renderer, /staticPartial/);
+assert.match(renderer, /remapStaticSlot/);
+assert.match(renderer, /viewChunkCells/);
+assert.doesNotMatch(renderer, /city\.roads, city\.zones, city\.levels, city\.utility/);
 
 console.log(
   `view-chunk-tests: ok (idle ${idleMs.toFixed(2)} ms, one road ${buildMs.toFixed(2)} ms, chunks ${ids.join(",")})`,
