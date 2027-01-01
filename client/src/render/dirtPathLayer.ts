@@ -137,6 +137,8 @@ export class DirtPathLayer {
   private readonly props: Record<"stone" | "tuft" | "step" | "sign", THREE.InstancedMesh>;
   private readonly dummy = new THREE.Object3D();
   private stamp = "";
+  private revision = -1;
+  private own = 0;
 
   constructor() {
     this.ground = new THREE.Mesh(new THREE.BufferGeometry(), groundMaterial());
@@ -157,10 +159,19 @@ export class DirtPathLayer {
 
   /** `built` changes when streets or the ground did. */
   sync(city: CityState, built: string): void {
-    if (built === this.stamp) return;
-    this.stamp = built;
+    if (built === this.stamp && city.revision === this.revision) return;
+    this.revision = city.revision;
     const cells: number[] = [];
-    for (let i = 0; i < city.roads.length; i += 1) if (isDirt(city, i) && !isBridge(city, i) && !isWater(city, i)) cells.push(i);
+    let own = 17;
+    for (let i = 0; i < city.roads.length; i += 1) {
+      if (!isDirt(city, i) || isBridge(city, i) || isWater(city, i)) continue;
+      cells.push(i);
+      own = (Math.imul(own, 31) + i * 257 + city.roads[i]!) | 0;
+    }
+    // The paths look at their own cells as well: a new one never stays invisible
+    if (built === this.stamp && own === this.own) return;
+    this.stamp = built;
+    this.own = own;
     const spots: Record<keyof DirtPathLayer["props"], THREE.Matrix4[]> = { stone: [], tuft: [], step: [], sign: [] };
     const pos: number[] = [];
     const off: number[] = [];
