@@ -309,6 +309,17 @@ import {
   pierGroups,
   pierPieceDeckY,
   PIER_HEIGHTS,
+  changeFences,
+  FENCE_GATE,
+  FENCE_GATE_COST,
+  FENCE_KINDS,
+  fenceAt,
+  fenceCost,
+  fenceLine,
+  fencePoint,
+  fenceProblem,
+  nearestFence,
+  nearestFencePoint,
   pierWheels,
   FISH_SPECIES,
   FISHING_BAITS,
@@ -6183,6 +6194,118 @@ export class Game {
     this.walk.releaseLock();
   }
 
+  /** Fence or wall being drawn: from grid point to grid point. `value` -1 takes away. */
+  private fenceDraft: { id: number; value: number; from: { gx: number; gy: number }; spot: number; ids: number[] } | null = null;
+
+  /** What the tool in hand puts up, null = it is no fence. The gate has no kind of its own. */
+  private get fenceValue(): number | null {
+    const kind = FENCE_KINDS.findIndex((entry) => `fence_${entry.id}` === this.tool);
+    return kind >= 0 ? kind : null;
+  }
+
+  /** The standing piece under the pointer: on the ground or anywhere up its side, the one in front first. */
+  private fenceUnder(clientX: number, clientY: number, room: number): number | null {
+    const saved = this.city.progress?.fences;
+    const pt = saved && this.pickWorldPoint(clientX, clientY);
+    if (!saved || !pt) return null;
+    const eye = this.camera.camera.position;
+    const ground = sampleLiveTerrainHeight(this.city, pt.x, pt.z);
+    for (const up of [3, 2.3, 1.6, 1, 0.5, 0]) {
+      const t = up / Math.max(1, eye.y - ground);
+      const [x, z] = [pt.x + (eye.x - pt.x) * t, pt.z + (eye.z - pt.z) * t];
+      const id = nearestFence(this.city, x, z);
+      const value = saved[id];
+      if (value === undefined || fenceProblem(this.city, id) || up > FENCE_KINDS[value & 15]!.tall) continue;
+      const { gx, gy, dir } = fenceAt(this.city, id);
+      const p = fencePoint(this.city, gx, gy);
+      if (Math.abs(dir === 0 ? z - p.z : x - p.x) <= room) return id;
+    }
+    return null;
+  }
+
+  private beginFence(event: PointerEvent): boolean {
+    const building = this.tool.startsWith("fence_");
+    if (!building && this.tool !== "bulldoze") return false;
+    const pt = this.pickWorldPoint(event.clientX, event.clientY);
+    if (!pt) return building;
+    const room = event.pointerType === "mouse" ? 0.9 : 1.6;
+    if (this.tool === "fence_tor") {
+      this.turnGate(this.fenceUnder(event.clientX, event.clientY, 2));
+      return true;
+    }
+    const near = building ? null : this.fenceUnder(event.clientX, event.clientY, room);
+    if (!building && near === null) return false;
+    this.fenceDraft = { id: event.pointerId, value: this.fenceValue ?? -1, from: nearestFencePoint(this.city, pt.x, pt.z), spot: near ?? nearestFence(this.city, pt.x, pt.z), ids: [] };
+    this.canvas.setPointerCapture(event.pointerId);
+    this.dragFence(event);
+    return true;
+  }
+
+  private dragFence(event: PointerEvent): void {
+    const draft = this.fenceDraft;
+    const pt = draft && this.pickWorldPoint(event.clientX, event.clientY);
+    if (!draft || !pt) return;
+    const to = nearestFencePoint(this.city, pt.x, pt.z);
+    const line = fenceLine(this.city, draft.from.gx, draft.from.gy, to.gx, to.gy);
+    const saved = this.city.progress?.fences;
+    draft.ids = line.length > 0 ? line : [draft.spot];
+    if (draft.value < 0) draft.ids = draft.ids.filter((id) => saved?.[id] !== undefined);
+    this.view.fences.show(this.city, draft.ids, draft.value);
+    this.statusUntil = 0;
+    this.hud.setStatus(this.fenceHint());
+    this.paintBuildCursor(event.clientX, event.clientY);
+  }
+
+  private hoverFence(event: PointerEvent): void {
+    const value = this.fenceValue;
+    const pt = this.panMode || this.orbitMode ? null : this.pickWorldPoint(event.clientX, event.clientY);
+    const gate = pt && value === null ? this.fenceUnder(event.clientX, event.clientY, 2) : null;
+    if (!pt || (value === null && gate === null)) return this.view.fences.show(this.city, [], 0);
+    this.view.fences.show(this.city, [gate ?? nearestFence(this.city, pt.x, pt.z)], value ?? (this.city.progress!.fences![gate!]! ^ FENCE_GATE));
+  }
+
+  /** Pieces and price of the line in hand. */
+  private fenceHint(): string {
+    const draft = this.fenceDraft;
+    if (!draft) return this.tool === "fence_tor" ? "Zaun oder Mauer antippen" : `${fenceCost(this.fenceValue ?? 0)} € pro Stück · ziehen`;
+    const count = (n: number): string => (n === 1 ? "1 Stück" : `${n} Stück`);
+    if (draft.value < 0) return `${count(draft.ids.length)} abreißen`;
+    const { changed, spent } = changeFences(this.city, draft.ids.flatMap((id) => [id, draft.value]));
+    return changed === 0 ? fenceProblem(this.city, draft.ids[0]!) ?? "Steht schon" : `${count(changed)} · ${spent.toLocaleString("de-DE")} €`;
+  }
+
+  private endFence(build: boolean): void {
+    const draft = this.fenceDraft;
+    this.fenceDraft = null;
+    this.view.fences.show(this.city, [], 0);
+    this.hideBuildCursor();
+    if (!draft || !build || draft.ids.length === 0) return;
+    this.putFences(draft.ids.flatMap((id) => [id, draft.value]), draft.value < 0 ? "Abriss" : FENCE_KINDS[draft.value]!.name);
+  }
+
+  private turnGate(id: number | null): void {
+    if (id === null) {
+      playSfx("reject");
+      return this.flash("Tippe auf einen Zaun oder eine Mauer, dort kommt das Tor hinein.");
+    }
+    this.putFences([id, this.city.progress!.fences![id]! ^ FENCE_GATE], "Tor");
+  }
+
+  private putFences(set: number[], label: string): void {
+    const before = this.city.progress?.fences ?? {};
+    const back: number[] = [];
+    for (let i = 0; i < set.length; i += 2) back.push(set[i]!, before[set[i]!] ?? -1);
+    const first = set[1]! >= 0 && !(set[1]! & FENCE_GATE) ? fenceProblem(this.city, set[0]!) : null;
+    const result = this.applyLocal({ type: "fence", set }, true);
+    if (!result.ok) {
+      playSfx("reject");
+      return this.flash(result.reason === "funds" ? REASONS.funds ?? "Dafür reicht das Geld nicht." : first ?? "Hier steht das schon.");
+    }
+    if (set[1]! < 0) playSfx("demolish");
+    else playSound(buildSound(this.tool));
+    this.offerUndo({ cells: [], layer: "bulldoze", label, spent: 0, back: { type: "fence", set: back } });
+  }
+
   /** First-person click: Lupe opens the cell; a build tool places one field under the crosshair/tap. */
   private walkAct(clientX: number, clientY: number): boolean {
     const cell = this.pick({ clientX, clientY });
@@ -6195,6 +6318,14 @@ export class Game {
       this.pickInspect();
       // Release pointer lock when a side panel opened so the player can use it.
       return this.focus === "cell" || this.cityFb.isOpen || this.parkView.gateOpen || this.zooView.open;
+    }
+    if (this.tool.startsWith("fence_") || this.tool === "bulldoze") {
+      const pt = this.pickWorldPoint(clientX, clientY);
+      const near = this.fenceUnder(clientX, clientY, 1.3);
+      if (this.tool === "fence_tor") this.turnGate(near);
+      else if (this.tool !== "bulldoze" && pt) this.putFences([nearestFence(this.city, pt.x, pt.z), this.fenceValue ?? 0], this.toolLabel());
+      else if (near !== null) this.putFences([near, -1], "Abriss");
+      if (this.tool !== "bulldoze" || near !== null) return false;
     }
     this.erasing = false;
     this.anchor = cell;
@@ -6218,6 +6349,8 @@ export class Game {
       this.pierDraft = null;
       this.view.piers.setPreview(null, true);
     }
+    if (this.tool.startsWith("fence_")) this.view.fences.show(this.city, [], 0);
+    this.fenceDraft = null;
     this.homeToMove = null;
     if (tool.startsWith("skate_")) return this.buildStreet(tool.slice(6) as SkateKind);
     if (tool.startsWith("reef_")) return this.editReef(Number(tool.slice(5)));
@@ -6744,6 +6877,7 @@ export class Game {
   }
 
   private cursorHint(): string {
+    if (this.fenceDraft || this.tool.startsWith("fence_")) return this.fenceHint();
     if (this.erasing) return "Leitung abreißen";
     const cell = this.hoverCell;
     const index = cell ? cellIndex(this.city, cell.x, cell.y) : -1;
@@ -7031,6 +7165,7 @@ export class Game {
       this.clearWalkHold();
       if (this.cityMove) this.cityMoveEnd(false);
       if (this.liftDrag) this.endLiftDrag();
+      if (this.fenceDraft) this.endFence(false);
       this.cancelStroke(false);
       this.camera.end();
       this.pinched = true;
@@ -7068,6 +7203,7 @@ export class Game {
         return;
       }
     }
+    if (event.button === 0 && !this.panMode && !this.orbitMode && this.beginFence(event)) return;
     if (this.grabLiftStation(event)) return;
     if (
       this.camera.begin(
@@ -7162,6 +7298,10 @@ export class Game {
       this.queuePierDrag(event.clientX, event.clientY);
       return;
     }
+    if (this.fenceDraft) {
+      if (this.fenceDraft.id === event.pointerId) this.dragFence(event);
+      return;
+    }
     if (this.liftDrag) {
       if (this.liftDrag.id === event.pointerId) this.dragLiftStation(event);
       return;
@@ -7196,6 +7336,7 @@ export class Game {
     this.emitCursor(event);
     const cell = this.pick(event);
     this.hoverCell = cell;
+    if (this.tool.startsWith("fence_") && event.pointerType === "mouse") this.hoverFence(event);
     if (this.walkStart.open && cell) {
       const ok = cityWalkNear(this.city, cell.x, cell.y) !== null;
       this.view.setHover(this.city, ok ? cellIndex(this.city, cell.x, cell.y) : null, ok ? 0x7cd67c : 0xf3e2b0);
@@ -7257,6 +7398,12 @@ export class Game {
       this.pointers.delete(event.pointerId);
       this.tapDownAt = null;
       this.renderCityConfirmBar();
+      return;
+    }
+    if (this.fenceDraft && this.fenceDraft.id === event.pointerId) {
+      this.pointers.delete(event.pointerId);
+      this.tapDownAt = null;
+      this.endFence(event.type === "pointerup" && !this.pinched);
       return;
     }
     if (this.liftDrag && this.liftDrag.id === event.pointerId) {
@@ -8806,7 +8953,7 @@ export class Game {
 
   /** The chosen object can be turned with R before it is set down. Lifts and piers get their direction from their two ends. */
   private get turnsInHand(): boolean {
-    return isCityToolRotatable(this.tool) && this.tool !== "ski_lift" && this.tool !== "pier";
+    return isCityToolRotatable(this.tool) && this.tool !== "ski_lift" && this.tool !== "pier" && !this.tool.startsWith("fence_");
   }
 
   private freeRot(idx: number): number {
@@ -9083,6 +9230,7 @@ export class Game {
   }
 
   private toolLabel(): string {
+    if (this.tool.startsWith("fence_")) return FENCE_KINDS[this.fenceValue ?? -1]?.name ?? "Tor";
     const building = BUILDINGS[this.tool as keyof typeof BUILDINGS];
     if (building) return building.name;
     const kind = SERVICES[this.tool];
@@ -9093,6 +9241,7 @@ export class Game {
     if (this.tool === "fill") return "Aufschütten";
     if (this.tool === "flatten") return "Einebenen";
     if (this.tool === "raise") return "Anheben";
+    if (this.tool === "bulldoze") return "Abriss";
     if (this.tool === "line" || this.tool === "pipe") return "Leitung";
     return "Das";
   }
@@ -9153,6 +9302,7 @@ export class Game {
   }
 
   private cost(): number {
+    if (this.tool.startsWith("fence_")) return this.fenceValue === null ? FENCE_GATE_COST : fenceCost(this.fenceValue);
     if (this.tool === "road") return COST.road;
     if (this.tool === "dirt") return COST.dirt;
     if (this.tool === "avenue") return COST.avenue;
@@ -10986,6 +11136,7 @@ export class Game {
 
   private describe(cell: { x: number; y: number } | null): void {
     if (performance.now() < this.statusUntil) return;
+    if (this.tool.startsWith("fence_")) return this.hud.setStatus(this.fenceHint());
     if (!cell) {
       this.hud.setStatus(this.mode === "multi" ? `Koopraum ${this.room}` : "Bereit zum Bauen.");
       return;

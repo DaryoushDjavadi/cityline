@@ -149,6 +149,7 @@ export type ToolId =
   | `reef_${number}`
   | "wake_route"
   | "wake_custom_rail"
+  | `fence_${string}`
   | WakeStreetKind
   | "seaworld"
   | "pier"

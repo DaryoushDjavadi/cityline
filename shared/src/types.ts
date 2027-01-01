@@ -334,6 +334,8 @@ export type Command =
   /** Free ramps and rails: only what changed, so two may build at once. */
   | { type: "street"; gone: SkatePiece[]; fresh: SkatePiece[] }
   | { type: "customRail"; id: number; rail: CustomRail | null }
+  /** Fences and walls: piece, value, piece, value … (fences.ts), value -1 = away. */
+  | { type: "fence"; set: number[] }
   /** Another kind of wave at the break around this spot, -1 = natural. */
   | { type: "reef"; x: number; z: number; kind: number }
   /** All pieces of a skate park as they stand after the change. */

@@ -18,6 +18,7 @@ import { cleanHunting, type HuntingSaveState } from "./hunting.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
 import { cleanReefs, type ReefPick } from "./reefs.ts";
 import { cleanStreetPieces, cloneSkateparks, type SkatePiece, type SkateparkState } from "./skatePieces.ts";
+import { cleanFences } from "./fences.ts";
 import { cleanCustomRails, type CustomRail } from "./customRails.ts";
 import { cloneZoo, type ZooState } from "./zoo.ts";
 import { cloneSea, type SeaState } from "./sea.ts";
@@ -161,6 +162,8 @@ export interface CityProgress {
   street?: SkatePiece[];
   /** Custom multi-anchor grind rails and boxes with selectable profiles (customRails.ts). */
   customRails?: CustomRail[];
+  /** Fences and walls: piece -> kind (fences.ts). */
+  fences?: Record<number, number>;
   /** Rebuilt surf reefs (reefs.ts). */
   reefs?: ReefPick[];
   /** Lines of the monorail (monorail.ts). */
@@ -341,6 +344,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.skateparks ? (() => { const skateparks = cloneSkateparks(p.skateparks); return skateparks ? { skateparks } : {}; })() : {}),
     ...(p.street?.length ? { street: cleanStreetPieces(p.street) } : {}),
     ...(p.customRails?.length ? { customRails: cleanCustomRails(p.customRails) } : {}),
+    ...(p.fences ? (() => { const fences = cleanFences(p.fences); return fences ? { fences } : {}; })() : {}),
     ...(p.reefs?.length ? { reefs: cleanReefs(p.reefs) } : {}),
     ...(p.trains?.length ? { trains: cleanTrainLines(p.trains) } : {}),
     ...(p.places?.length ? { places: cleanPlaces(p.places) } : {}),

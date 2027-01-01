@@ -3,6 +3,7 @@ import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { DirtPathLayer } from "./dirtPathLayer.ts";
 import { ParkingGates } from "./parkingGates.ts";
+import { FenceLayer } from "./fenceLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
 import { tornadoCarPose, type DamagedBuilding, type LightningStrike, type StormRepairWorker, type StormSnapshot } from "../../../shared/src/index.ts";
@@ -1555,7 +1556,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
-    this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh);
+    this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh, this.fences.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
@@ -2023,6 +2024,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncFlights(city);
     this.syncNoticeBoard(city);
     this.rebuildGround(city);
+    this.fences.sync(city, `${built}:${this.groundStamp}`);
     this.syncBoats(city);
     const stamp = this.staticSignature(city, overlays);
     this.syncAmbient(city, stamp);
@@ -6595,6 +6597,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   private readonly avenues: AvenueLayer;
   private readonly dirtPaths = new DirtPathLayer();
   private readonly parkingGates = new ParkingGates();
+  readonly fences = new FenceLayer();
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */
@@ -8050,10 +8053,15 @@ gl_Position = projectionMatrix * mvPosition;`,
       for (const mesh of [...this.funpark.meshes, ...this.skiResort.stationWalls]) this.solids.push({ mesh, building: true });
       this.solids.push(...this.coast.solids, { mesh: this.backyardTrees, trunk: true });
       for (const mesh of this.treeMeshes.values()) this.solids.push({ mesh, round: 0.5 });
+      this.fixedSolids = this.solids.length;
     }
+    // Fences come and go by kind
+    this.solids.length = this.fixedSolids;
+    this.solids.push(...this.fences.solids);
     return this.solids;
   }
   private readonly solids: SolidMesh[] = [];
+  private fixedSolids = 0;
   /** Graffiti on the walls. */
   readonly wallTags = new WallTags();
 

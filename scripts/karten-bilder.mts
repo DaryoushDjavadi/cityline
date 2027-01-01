@@ -108,6 +108,18 @@ const images = await page.evaluate(async ({ tools, MODEL, COATS, WAKE_LIST, SNOW
     bulldoze: (g) => { box(g, 0, 0.2, 0, 9, 0.4, 9, CREAM); for (const x of [-1.8, 1.8]) box(g, x, 1.2, -0.8, 1.2, 1.7, 5.4, PLUM); box(g, 0, 2.7, -1, 3.2, 1.7, 4.6, YELLOW); box(g, 0, 4.4, -1.6, 2.6, 1.9, 2.4, YELLOW); box(g, 0, 4.5, -0.35, 2.1, 1.3, 0.1, 0x9ad1e6); box(g, 0, 1.6, 3, 6, 2.4, 0.5, RED); for (const x of [-1.8, 1.8]) box(g, x, 1.5, 1.8, 0.4, 0.4, 2.4, PLUM); },
   };
 
+  const fences = await load("/src/render/fenceModels.ts");
+  const fenceMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+  ["holz", "garten", "weide", "hecke", "eisen", "piste", "feldstein", "ziegel", "burg", "tor"].forEach((id, kind) => {
+    SCENES[`fence_${id}`] = (g) => {
+      const put = (geometry: any, x: number, z: number, turn = 0) => { const m = new T.Mesh(geometry, fenceMat); m.position.set(x, 0, z); m.rotation.y = turn; g.add(m); };
+      if (id === "tor") { put(fences.fenceGate(0), 0, 0); for (const x of [-2.5, 2.5]) put(fences.fencePost(0), x, 0); box(g, 0, -0.2, 0, 6, 0.4, 3.4, GRASS); return; }
+      const stand = kind === 8 ? fences.fenceTower() : fences.fencePost(kind);
+      box(g, 0, -0.2, 0, 6, 0.4, 6, GRASS);
+      put(fences.fenceRun(kind), 0, -2.5); put(fences.fenceRun(kind), -2.5, 0, Math.PI / 2);
+      for (const [x, z] of [[-2.5, -2.5], [2.5, -2.5], [-2.5, 2.5]]) put(stand, x, z);
+    };
+  });
   for (const id of [0, 1, 2, 3, 4]) SCENES[`lift_${id}`] = (g) => {
     g.add(new T.Mesh(compose(lift.carrierParts(id)), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, color: id === 2 || id === 4 ? lift.CABIN_PAINTS[0] : 0xffffff })));
     const rope = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 3, 6), mat(PLUM)); rope.rotation.x = Math.PI / 2; rope.position.y = 0.06; g.add(rope);

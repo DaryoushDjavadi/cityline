@@ -49,6 +49,7 @@ import { applyHuntingBuy, applyHuntingCatch, applyHuntingEquip } from "./hunting
 import { marry, part } from "./wedding.ts";
 import { changeRoutes } from "./boatRoutes.ts";
 import { changeCustomRails } from "./customRails.ts";
+import { changeFences } from "./fences.ts";
 
 import { FARM_IRRIGATION, FARM_LIVESTOCK, FARM_SILO, FARM_UPGRADES, farmActionAvailable, isFarmAction } from "./farm.ts";
 import { MINE_FOUNDRY, MINE_FURNACE, MINE_SHAFT, MINE_UPGRADES, SMELT_COST, blastMinePassage, clearMineExplore, discoverMinePassage, harvestAtMine, MINE_PASSAGE_COUNT, mineCellExplore, isMineAction, isMineMaterial, mineActionAvailable, mineVeinCount, moveMineExplore, smeltAtMine, toggleMineMaterialBits } from "./mine.ts";
@@ -1830,6 +1831,19 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     else delete progress.customRails;
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+
+  if (command.type === "fence") {
+    const { next, spent: price, changed } = changeFences(city, command.set);
+    if (changed === 0) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    if (price > 0 && !pay(price)) return { ok: false, reason: "funds", spent: 0, applied: [], rejected: [] };
+    if (price < 0) city.funds -= price;
+    city.funds -= spent;
+    const progress = ensureProgress(city);
+    if (next) progress.fences = next;
+    else delete progress.fences;
+    city.revision += 1;
+    return { ok: true, spent, applied: [], rejected: [] };
   }
 
   if (command.type === "strip") {

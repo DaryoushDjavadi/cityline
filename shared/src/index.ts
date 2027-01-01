@@ -69,6 +69,7 @@ export * from "./skatepark.ts";
 export * from "./streetPieces.ts";
 export * from "./manualPads.ts";
 export * from "./customRails.ts";
+export * from "./fences.ts";
 export * from "./pier.ts";
 export * from "./summitRestaurant.ts";
 export * from "./reefs.ts";

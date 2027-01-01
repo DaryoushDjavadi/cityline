@@ -1,5 +1,5 @@
 import { BASE_URL } from "../base.ts";
-import { BUILDINGS, COST, DIRT_KINDS, HOME_KINDS, REEF_COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_STREET_KINDS } from "../../../shared/src/index.ts";
+import { FENCE_GATE_COST, FENCE_KINDS, BUILDINGS, COST, DIRT_KINDS, HOME_KINDS, REEF_COST, RANKS, SERVICES as SERVICE_INFO, ServiceKind, SKATE_SHAPES, STREET_KINDS, TRAIN_MODELS, TRAIN_STOP_COST, WAKE_STREET_KINDS } from "../../../shared/src/index.ts";
 import { wallet } from "../game/wallet.ts";
 import type { ToolId } from "./hud.ts";
 
@@ -296,7 +296,7 @@ export const BUILD_MENU: BuildCategory[] = [
     id: "terrain",
     label: "Gelände",
     icon: "terrain",
-    blurb: "Hügel formen, Gruben ausheben, glätten, Wasser aufschütten, Boden bemalen und abreißen.",
+    blurb: "Hügel formen, Gruben ausheben, glätten, Wasser aufschütten, Boden bemalen, abreißen, Zäune und Mauern ziehen.",
     items: [
       { tool: "tf_raise", label: "Heben", name: "Erde anheben", cost: 0, group: "Terraforming", blurb: "Ziehen zum Aufschütten von Hügeln, Rampen und Wällen mit natürlicher Böschung.", needs: ["Freies Land"] },
       { tool: "tf_lower", label: "Senken", name: "Erde graben", cost: 0, group: "Terraforming", blurb: "Gräbt Erde ab und legt automatisch Erde-, Sand- und Felsschichten frei.", needs: ["Freies Land"] },
@@ -307,6 +307,8 @@ export const BUILD_MENU: BuildCategory[] = [
       { tool: "raise", label: "Anheben", name: "Anheben", cost: COST.raise, per: "pro Feld / Stufe", group: "Gelände", blurb: "Hebt ein Landfeld um eine Stufe an (max. 5).", needs: ["Land", "kein Strand"] },
       { tool: "flatten", label: "Einebenen", name: "Einebenen", cost: COST.flatten, per: "pro Feld", group: "Gelände", blurb: "Macht unebenes Land flach wie ein Baupad.", needs: ["Land", "kein Strand"] },
       { tool: "bulldoze", label: "Abriss", name: "Abriss", cost: 0, group: "Gelände", blurb: "Felder abreißen (ziehen geht auch). Gebäude geben einen Teil der Kosten zurück.", needs: [] },
+      ...FENCE_KINDS.map((kind): BuildItem => ({ tool: `fence_${kind.id}`, label: kind.name, name: kind.name, cost: kind.cost, per: "pro Stück", group: kind.wall ? "Mauern" : "Zäune", blurb: `${kind.blurb} Ziehen wie eine Straße, auch am Gehweg entlang und um Häuser herum.`, needs: ["Land", "nicht auf der Straße"] })),
+      { tool: "fence_tor", label: "Tor", name: "Tor", cost: FENCE_GATE_COST, group: "Zäune", blurb: "Einen fertigen Zaun oder eine Mauer antippen: Dort kommt ein offenes Tor hinein. Noch einmal antippen macht es wieder zu.", needs: ["Zaun oder Mauer"] },
     ],
   },
   {
