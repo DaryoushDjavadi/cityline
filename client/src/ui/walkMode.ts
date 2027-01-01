@@ -327,6 +327,11 @@ export class WalkMode {
     return this.body && !this.huntScoped ? this.body.muzzle(out) : null;
   }
 
+  /** A finger on the aiming stick moved by this many pixels: the same way as on the picture itself. */
+  dragLook(dx: number, dy: number): void {
+    this.look(dx, dy, LOOK_TOUCH);
+  }
+
   /** Smooth aim delta from touch aim stick (radians). */
   nudgeLook(dYaw: number, dPitch: number): void {
     this.yaw -= dYaw;

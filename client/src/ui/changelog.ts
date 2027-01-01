@@ -7,6 +7,17 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.76",
+    at: "01. Jan 2027, 21:33 Uhr",
+    title: "Jagen am Handy",
+    items: [
+      "Beim Zielen folgt das Bild deinem Finger sofort und bleibt stehen, sobald du anhältst. Ziehst du über den Rand, dreht es weiter.",
+      "Der Schuss fällt beim Antippen statt beim Loslassen, und mit dem Finger auf „Schuss“ kannst du weiterzielen.",
+      "Ein Schild zeigt das nächste Tier: direkt über ihm, oder am Bildrand mit Pfeil, wohin du dich drehen musst. Gelb heißt in Schussweite. Mit Hund siehst du weiter und weißt, welches Tier es ist.",
+      "Waffe, Hund, Lockmittel und Jagdladen stecken am Handy in der Tasche. Zielen und Schuss sind größer und liegen unten rechts.",
+    ],
+  },
+  {
     version: "0.303.75",
     at: "01. Jan 2027, 21:19 Uhr",
     title: "Land im offenen Meer",

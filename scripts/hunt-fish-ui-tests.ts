@@ -37,6 +37,13 @@ assert.match(buy, /font-size:\s*14px/);
 assert.match(rule(hunt, ".hunt-shop-desc"), /font-size:\s*14px/);
 assert.match(hunt, /top:\s*max\(74px/);
 
+// Aiming by touch: the finger moves the view directly, and the view turns before the camera is set, not a frame later
+const huntTs = readFileSync("client/src/ui/huntingUi.ts", "utf8");
+const game = readFileSync("client/src/game/Game.ts", "utf8");
+assert.match(huntTs, /this\.hooks\.onAimDrag\(e\.clientX - this\.aimLastX/);
+assert.ok(game.indexOf("huntingUi.stepAimStick(") < game.indexOf("this.walk.update(ride)"), "aim before the camera");
+assert.match(rule(hunt, ".hunt-aim-stick {"), /touch-action:\s*none/);
+
 const fx = rule(fish, ".fish-x");
 assert.match(fx, /width:\s*44px/);
 assert.match(fx, /height:\s*44px/);

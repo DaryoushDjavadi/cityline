@@ -21,6 +21,17 @@ import {
   type HuntingWeaponId,
 } from "../walk/huntingStore.ts";
 
+export interface HuntingTrack {
+  /** Known only with the dog. */
+  name: string | null;
+  distM: number;
+  /** Place on the screen in pixels, just above the animal. Null: outside the picture. */
+  at: { x: number; y: number } | null;
+  /** Shortest way to turn: negative is left, in radians. */
+  turn: number;
+  inRange: boolean;
+}
+
 export interface HuntingHudSnapshot {
   windDeg: number;
   windStrength: number;
@@ -36,7 +47,8 @@ export interface HuntingHudSnapshot {
   lureCooldownSec: number;
   chasingPredator: string | null;
   dogActive: boolean;
-  dogStatus: string | null;
+  /** The nearest animal, null when none is close enough to be noticed. */
+  track: HuntingTrack | null;
   nearStand: boolean;
   onStand: boolean;
 }
@@ -67,8 +79,14 @@ export interface HuntingUiHooks {
   onBuyGear: (id: HuntingGearId) => { ok: boolean; reason?: string };
   onEquipGear: (id: HuntingGearId) => boolean;
   getShopSnapshot: () => HuntingShopSnapshot;
+  /** The view keeps turning, in radians. */
   onAimDelta: (dxRad: number, dyRad: number) => void;
+  /** The finger moved by this many pixels. */
+  onAimDrag: (dx: number, dy: number) => void;
 }
+
+/** How far the finger may pull before the view keeps turning, in pixels. */
+const AIM_RIM = 44;
 
 type ShopTab = "weapons" | "scopes" | "stealth" | "records";
 
@@ -83,12 +101,15 @@ export class HuntingUi {
   private readonly gearTextEl: HTMLSpanElement;
   private readonly stockTextEl: HTMLSpanElement;
   private readonly scopeBtn: HTMLButtonElement;
+  private readonly bagBtn: HTMLButtonElement;
   private readonly sneakBtn: HTMLButtonElement;
   private readonly weaponBtn: HTMLButtonElement;
   private readonly lureBtn: HTMLButtonElement;
   private readonly dogBtn: HTMLButtonElement;
   private readonly standBtn: HTMLButtonElement;
-  private readonly dogPillEl: HTMLSpanElement;
+  private readonly trackEl: HTMLDivElement;
+  private trackText = "";
+  private trackHalf = 70;
   private readonly shopBtn: HTMLButtonElement;
   private readonly fireBtn: HTMLButtonElement;
   private readonly alertEl: HTMLDivElement;
@@ -105,6 +126,10 @@ export class HuntingUi {
 
   private activeTab: ShopTab = "weapons";
   private aimPointerId: number | null = null;
+  private aimFromX = 0;
+  private aimFromY = 0;
+  private aimLastX = 0;
+  private aimLastY = 0;
   private aimVecX = 0;
   private aimVecY = 0;
   private alertTimer: ReturnType<typeof setTimeout> | null = null;
@@ -125,25 +150,28 @@ export class HuntingUi {
       '  <span class="hunt-pill-item"><span class="hunt-noise-dot"></span><span class="hunt-noise-text">Leise</span></span>',
       '  <span class="hunt-pill-item hunt-gear-text">Gewehr · 4×</span>',
       '  <span class="hunt-pill-item">Wild: <span class="hunt-stock-text">100%</span></span>',
-      '  <span class="hunt-pill-item hunt-dog-pill" hidden></span>',
       "</div>",
+      '<div class="hunt-track" hidden><i></i><b></b><span></span></div>',
       '<div class="hunt-alert" hidden></div>',
       '<div class="hunt-catch-card" hidden></div>',
       '<div class="hunt-hint"><b>Linke Maustaste: Schießen</b> · Rechte Maustaste oder Q: Zielfernrohr · C: Schleichen · L: Locken · H: Hund · E: Hochsitz · 1-4: Waffe · J: Wegstecken</div>',
       '<div class="hunt-controls">',
       '  <div class="hunt-btn-row hunt-btn-row-sub">',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-weapon" title="Waffe wechseln (1-4)">Gewehr</button>',
-      '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-stand" hidden title="Auf Hochsitz klettern / absteigen (E)">Hochsitz</button>',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-dog" title="Jagdhund rufen (H)">Hund</button>',
       '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-lure" hidden title="Lockmittel auslösen (L)">Locken</button>',
-      '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-shop" title="Jagdladen (Taler)">Laden</button>',
+      '    <button type="button" class="hunt-btn hunt-btn-sm hunt-btn-shop" title="Jagdladen (Taler)">Jagdladen</button>',
       "  </div>",
-      '  <div class="hunt-btn-row">',
+      '  <div class="hunt-btn-row hunt-btn-row-main">',
+      '    <button type="button" class="hunt-btn hunt-btn-stand" hidden title="Auf Hochsitz klettern / absteigen (E)">Hochsitz</button>',
+      '    <button type="button" class="hunt-btn hunt-btn-bag" aria-expanded="false">Tasche</button>',
       '    <button type="button" class="hunt-btn hunt-btn-sneak" aria-pressed="false">Schleichen</button>',
       '    <button type="button" class="hunt-btn hunt-btn-scope" aria-pressed="false">Optik</button>',
-      '    <button type="button" class="hunt-btn hunt-btn-fire">Schuss</button>',
       "  </div>",
-      '  <div class="hunt-aim-stick" aria-label="Zielen"><div class="hunt-aim-knob"></div><span class="hunt-aim-label">Zielen</span></div>',
+      '  <div class="hunt-btn-row hunt-aim-row">',
+      '    <button type="button" class="hunt-btn hunt-btn-fire">Schuss</button>',
+      '    <div class="hunt-aim-stick" aria-label="Zielen"><div class="hunt-aim-knob"></div><span class="hunt-aim-label">Zielen</span></div>',
+      "  </div>",
       "</div>",
       '<div class="hunt-shop-backdrop" hidden>',
       '  <div class="hunt-shop-panel" role="dialog" aria-label="Jagdladen">',
@@ -179,12 +207,13 @@ export class HuntingUi {
     this.gearTextEl = this.root.querySelector(".hunt-gear-text")!;
     this.stockTextEl = this.root.querySelector(".hunt-stock-text")!;
     this.scopeBtn = this.root.querySelector(".hunt-btn-scope")!;
+    this.bagBtn = this.root.querySelector(".hunt-btn-bag")!;
     this.sneakBtn = this.root.querySelector(".hunt-btn-sneak")!;
     this.weaponBtn = this.root.querySelector(".hunt-btn-weapon")!;
     this.lureBtn = this.root.querySelector(".hunt-btn-lure")!;
     this.dogBtn = this.root.querySelector(".hunt-btn-dog")!;
     this.standBtn = this.root.querySelector(".hunt-btn-stand")!;
-    this.dogPillEl = this.root.querySelector(".hunt-dog-pill")!;
+    this.trackEl = this.root.querySelector(".hunt-track")!;
     this.shopBtn = this.root.querySelector(".hunt-btn-shop")!;
     this.fireBtn = this.root.querySelector(".hunt-btn-fire")!;
     this.alertEl = this.root.querySelector(".hunt-alert")!;
@@ -206,6 +235,8 @@ export class HuntingUi {
 
     this.fireBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      // A finger has already fired on the way down
+      if (e.detail > 0 && (e as PointerEvent).pointerType !== "mouse") return;
       this.hooks.onFire();
     });
     this.scopeBtn.addEventListener("click", (e) => {
@@ -234,7 +265,12 @@ export class HuntingUi {
     });
     this.shopBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      this.openBag(false);
       this.openShop();
+    });
+    this.bagBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.openBag(!this.root.classList.contains("bag-open"));
     });
     this.root.querySelector(".hunt-shop-close")!.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -254,45 +290,60 @@ export class HuntingUi {
     this.wireAimStick();
   }
 
+  /**
+   * The view follows the finger one to one and stands still as soon as the finger does. Only a finger pushed past the
+   * rim keeps the view turning. The trigger aims too, so nobody has to change fingers for the shot.
+   */
   private wireAimStick(): void {
-    const maxR = 32;
-    const setKnob = (nx: number, ny: number): void => {
-      this.aimVecX = nx;
-      this.aimVecY = ny;
-      this.aimKnobEl.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
-    };
-    const updateFromEvent = (e: PointerEvent): void => {
-      const rect = this.aimStickEl.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      let dx = (e.clientX - cx) / maxR;
-      let dy = (e.clientY - cy) / maxR;
-      const len = Math.hypot(dx, dy);
-      if (len > 1) {
-        dx /= len;
-        dy /= len;
+    for (const pad of [this.aimStickEl, this.fireBtn] as HTMLElement[]) {
+      pad.addEventListener("pointerdown", (e) => {
+        if (pad === this.fireBtn && e.pointerType === "mouse") return;
+        e.stopPropagation();
+        e.preventDefault();
+        if (pad === this.fireBtn) this.hooks.onFire();
+        if (this.aimPointerId !== null) return;
+        this.aimPointerId = e.pointerId;
+        this.aimFromX = this.aimLastX = e.clientX;
+        this.aimFromY = this.aimLastY = e.clientY;
+        try {
+          pad.setPointerCapture(e.pointerId);
+        } catch {
+          // not capturable (synthetic)
+        }
+      });
+      pad.addEventListener("pointermove", (e) => {
+        if (this.aimPointerId !== e.pointerId) return;
+        e.stopPropagation();
+        this.hooks.onAimDrag(e.clientX - this.aimLastX, e.clientY - this.aimLastY);
+        this.aimLastX = e.clientX;
+        this.aimLastY = e.clientY;
+        const dx = e.clientX - this.aimFromX;
+        const dy = e.clientY - this.aimFromY;
+        const len = Math.hypot(dx, dy) || 1;
+        const over = Math.min(1, Math.max(0, len - AIM_RIM) / 30);
+        this.aimVecX = (dx / len) * over;
+        this.aimVecY = (dy / len) * over;
+        const shown = Math.min(len, AIM_RIM) / len;
+        if (pad === this.aimStickEl) this.aimKnobEl.style.transform = `translate(${dx * shown}px, ${dy * shown}px)`;
+      });
+      for (const end of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+        pad.addEventListener(end, (e) => {
+          if (this.aimPointerId === e.pointerId) this.releaseAim();
+        });
       }
-      setKnob(dx, dy);
-    };
-    this.aimStickEl.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      this.aimPointerId = e.pointerId;
-      this.aimStickEl.setPointerCapture(e.pointerId);
-      updateFromEvent(e);
-    });
-    this.aimStickEl.addEventListener("pointermove", (e) => {
-      if (this.aimPointerId !== e.pointerId) return;
-      e.stopPropagation();
-      updateFromEvent(e);
-    });
-    const endStick = (e: PointerEvent): void => {
-      if (this.aimPointerId !== e.pointerId) return;
-      this.aimPointerId = null;
-      setKnob(0, 0);
-    };
-    this.aimStickEl.addEventListener("pointerup", endStick);
-    this.aimStickEl.addEventListener("pointercancel", endStick);
+    }
+  }
+
+  private releaseAim(): void {
+    this.aimPointerId = null;
+    this.aimVecX = 0;
+    this.aimVecY = 0;
+    this.aimKnobEl.style.transform = "";
+  }
+
+  private openBag(open: boolean): void {
+    this.root.classList.toggle("bag-open", open);
+    this.bagBtn.setAttribute("aria-expanded", String(open));
   }
 
   get isShopOpen(): boolean {
@@ -486,10 +537,10 @@ export class HuntingUi {
     }
   }
 
-  /** Step touch aim stick smoothly each frame. */
+  /** Keeps turning while the finger is past the rim. Runs before the camera is set, so nothing trails behind. */
   stepAimStick(dt: number, scoped: boolean, scopeSens = 0.42): void {
     if (this.root.hidden || (this.aimVecX === 0 && this.aimVecY === 0)) return;
-    const speed = scoped ? 1.85 * Math.max(0.35, scopeSens / 0.42) : 1.75;
+    const speed = 2.4 * (scoped ? scopeSens : 1);
     this.hooks.onAimDelta(this.aimVecX * speed * dt, this.aimVecY * speed * 0.72 * dt);
   }
 
@@ -504,10 +555,8 @@ export class HuntingUi {
     this.alertEl.hidden = true;
     this.root.classList.remove("shop-open");
     this.shopBackdropEl.hidden = true;
-    this.aimPointerId = null;
-    this.aimVecX = 0;
-    this.aimVecY = 0;
-    this.aimKnobEl.style.transform = "";
+    this.releaseAim();
+    this.openBag(false);
   }
 
   update(snap: HuntingHudSnapshot): void {
@@ -529,8 +578,7 @@ export class HuntingUi {
     this.standBtn.hidden = !snap.nearStand && !snap.onStand;
     this.standBtn.classList.toggle("active", snap.onStand);
     this.standBtn.textContent = snap.onStand ? "Absteigen" : "Hochsitz";
-    this.dogPillEl.hidden = !snap.dogStatus;
-    if (snap.dogStatus) this.dogPillEl.textContent = snap.dogStatus;
+    this.paintTrack(snap.track);
     this.lureBtn.hidden = !snap.hasLure;
     if (snap.hasLure) {
       this.lureBtn.classList.toggle("active", snap.lureActive);
@@ -552,6 +600,32 @@ export class HuntingUi {
     if (snap.chasingPredator && this.alertEl.hidden) {
       this.showAlert(snap.chasingPredator + " greift an! Ausweichen oder schießen!", 2400);
     }
+  }
+
+  /** The sign hangs above the animal; if it is out of sight, it waits at the side to turn to. */
+  private paintTrack(track: HuntingTrack | null): void {
+    this.trackEl.hidden = !track;
+    if (!track) return;
+    const left = track.turn < 0;
+    const side = track.at ? "on" : left ? "left" : "right";
+    const text = `${track.name ?? "Wild"}|${track.distM}|${side}`;
+    if (text !== this.trackText) {
+      this.trackText = text;
+      this.trackEl.querySelector("b")!.textContent = track.name ?? "Wild";
+      this.trackEl.querySelector("span")!.textContent = `${track.distM} m`;
+      this.trackEl.dataset.side = side;
+      this.trackHalf = this.trackEl.offsetWidth / 2 + 10;
+    }
+    this.trackEl.classList.toggle("near", track.inRange);
+    // Pushed down from the top edge the tip would point past the animal
+    this.trackEl.classList.toggle("loose", track.at !== null && track.at.y < 150);
+    const w = innerWidth;
+    const h = innerHeight;
+    const half = this.trackHalf;
+    // On a low screen the small map is on the left above, the buttons on the right below
+    const x = track.at ? Math.max(half, Math.min(w - half, track.at.x)) : left ? half : w - half;
+    const y = track.at ? Math.max(150, Math.min(h - 40, track.at.y)) : h < 500 ? (left ? h * 0.57 : h * 0.36) : h * 0.42;
+    this.trackEl.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
   }
 
   pulseFlash(): void {
