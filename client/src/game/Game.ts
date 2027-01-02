@@ -4057,6 +4057,8 @@ export class Game {
     const updateStart = performance.now();
     const figures = this.view.peerFigures;
     figures.ownId = this.playerId ?? "";
+    figures.ownJet = this.waterRide.active && this.waterRide.body.kind === "jetski" ? this.waterRide.pose : null;
+    if (figures.ownJet || this.jetGuests) this.tellJetGuests();
     figures.ownRide = this.landRide.craft ? { craft: this.landRide.craft, speed: this.landRide.body.speed } : null;
     if (figures.ownRide && this.mode === "multi") this.landRide.guests = figures.guestCount(figures.ownId) + figures.towed(figures.ownId);
     this.view.update(simDt * this.slowRide.factor, this.camera.target);
@@ -4274,6 +4276,7 @@ export class Game {
         routeById: (id) => this.city.progress?.routes?.find((entry) => entry.id === id) ?? null,
         park: () => this.view.boatRoutes.park,
         swell: (x, z) => this.view.surfWaves.swellAt(x, z),
+        jets: this.jetTow,
         riderConfig,
         crew: online ? this.wakeCrewFor(trial, role) : { role, driver: null, rider: null },
         startBoat: partnerThere ? this.wakeBoat : null,
@@ -4381,6 +4384,24 @@ export class Game {
     }
   }
 
+  /** Jetskis of friends, for the rope. */
+  private readonly jetTow = {
+    near: (x: number, z: number) => (this.mode === "multi" ? this.view.peerFigures.jetski(x, z) : null),
+    at: (id: string) => this.view.peerFigures.jet(id),
+  };
+  private jetGuests = "";
+
+  /** Tells the driver of a jetski who hangs on the rope. */
+  private tellJetGuests(): void {
+    const names = this.mode === "multi" && this.view.peerFigures.ownJet ? this.view.peerFigures.onJet(this.playerId) : [];
+    if (this.view.peerFigures.ownJet && this.wakeBoat?.jet === this.playerId && this.wakeSeats.rider) names.push(this.wakeSeats.rider.name);
+    const now = names.join(" und ");
+    if (now === this.jetGuests) return;
+    if (now) this.flash(`${now} ${names.length > 1 ? "hängen" : "hängt"} an deiner Leine.`);
+    else if (this.view.peerFigures.ownJet) this.flash(`${this.jetGuests} hat losgelassen.`);
+    this.jetGuests = now;
+  }
+
   private receiveWakePose(pose: WakePosePayload): void {
     if (pose.boat) this.wakeBoat = pose.boat;
     if (this.wakeboardRide.active) {
@@ -4400,6 +4421,7 @@ export class Game {
         crew: this.wakeCrewFor(this.wakeSeats, "watch"),
         startBoat: this.wakeBoat,
         swell: (x, z) => this.view.surfWaves.swellAt(x, z),
+        jets: this.jetTow,
         onExit: () => {},
       });
     }
@@ -4436,7 +4458,7 @@ export class Game {
         startAt: near,
         caveman,
         seat: this.mode === "multi" ? this.playerSlot : 0,
-        tow: (x, z) => this.view.peerFigures.jetski(x, z),
+        tow: this.jetTow,
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);

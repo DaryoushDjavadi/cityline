@@ -151,7 +151,7 @@ export interface SnowboardPosePayload {
   kit?: number;
   /** On the chairlift: which lift, metres from the valley, place on the bench. */
   lift?: { cell: number; along: number; seat: number };
-  /** Snowboard on the rope of a snowmobile: of the friend `host`, or of a driver who is only there for this player. */
+  /** Snowboard on the rope of a snowmobile: of the friend `host`, or of a driver who is only there for this player. Surfboard: of the jetski of `host`. */
   tow?: { x: number; z: number; yaw: number; host?: string };
   active: boolean;
 }

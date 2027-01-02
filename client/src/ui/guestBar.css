@@ -11,3 +11,5 @@ body:is([data-walk="on"], [data-park="on"], [data-mine="on"], [data-life="on"]) 
 @media (max-width: 899px), (max-height: 520px) { body.skate-mode #guest-bar { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto; left: auto; right: 10px; max-width: calc(100vw - 130px); padding: 6px; } body.skate-mode #guest-bar p { display: none; } }
 @media (max-height: 520px) { body.skate-mode #guest-bar { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(226px + env(safe-area-inset-right, 0px)); max-width: 360px; } }
 body.boat-hop #guest-bar { display: none; }
+/* On the board both hands are needed: the offer waits until the ride is over */
+body:is(.surf-mode, .wakeboard-mode, .excavator-mode) #guest-bar { display: none; }

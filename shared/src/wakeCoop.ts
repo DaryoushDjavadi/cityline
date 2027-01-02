@@ -22,6 +22,8 @@ export interface WakeBoatPose {
   yaw: number;
   speed: number;
   turnRate: number;
+  /** No boat: the jetski of this player pulls. */
+  jet?: string;
 }
 
 export interface WakeRiderPose {
@@ -126,6 +128,7 @@ export function cleanWakePose(payload: unknown, seats: WakeSeats, id: string): W
       yaw: num(b.yaw, -1e4, 1e4),
       speed: num(b.speed, -20, 60),
       turnRate: num(b.turnRate, -6, 6),
+      ...(typeof b.jet === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(b.jet) ? { jet: b.jet } : {}),
     };
   }
   if (body.rider && typeof body.rider === "object" && (role === "rider" || !seats.rider)) {

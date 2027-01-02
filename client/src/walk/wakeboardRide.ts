@@ -26,6 +26,7 @@ import { poseSitting, RiderAnimator } from "../render/riderRig.ts";
 import { RIDER_JOINTS } from "../render/figureBuilder.ts";
 import type { WakeBoatPose, WakePosePayload, WakeRiderPose, WakeRole } from "../../../shared/src/index.ts";
 import { PlayerBoatController, RemoteBoatController, WakeRiderBrain, wrapAngle } from "./wakeboardDrive.ts";
+import { JetBoatController, JetTowCard, type JetTowHost } from "./jetTow.ts";
 import { CableTow, type CableRide } from "../wake/cableTow.ts";
 import { BoatFloat } from "./boatFloat.ts";
 import { BoardTrail, WakeTrail } from "./wakeTrail.ts";
@@ -56,6 +57,8 @@ export interface WakeboardRideHost {
   riderConfig?: AvatarConfig;
   /** Optional custom boat controller (future custom routes or 2-player co-op). */
   boatController?: WakeBoatController;
+  /** Jetskis of friends, to hang on instead of the boat. */
+  jets?: JetTowHost;
   onExit: (boatX: number, boatZ: number) => void;
   crew?: WakeCrew;
   /** Where the boat already is when joining a partner. */
@@ -588,6 +591,7 @@ export class WakeboardRide {
 
   setCrew(crew: WakeCrew): void {
     const host = this.host;
+    if (this.jet && this.crew.role !== "watch" && (crew.role !== "rider" || crew.driver !== null)) this.leaveJet("");
     const boat = this.boatController?.state;
     if (!host || !boat) return;
     const old = this.crew;
@@ -629,6 +633,10 @@ export class WakeboardRide {
       this.host.route = this.host.routeById?.(pose.route) ?? null;
       this.loopPoints = null;
     }
+    if (pose.boat && this.crew.role === "watch" && this.host && this.jet?.id !== pose.boat.jet) {
+      if (pose.boat.jet && this.host.jets) this.hangOn(pose.boat.jet, pose.boat);
+      else if (this.jet) this.toBoat(new RemoteBoatController(pose.boat));
+    }
     if (pose.boat && this.boatController instanceof RemoteBoatController) this.boatController.receive(pose.boat);
     if (pose.rider && !this.riderIsLocal() && !this.riderIsComputer()) {
       this.remoteRider = { ...pose.rider };
@@ -655,7 +663,7 @@ export class WakeboardRide {
       out.course = this.course.obstacles.map((o) => ({ ...o }));
       out.route = host.route?.id ?? 0;
     }
-    if (!(this.boatController instanceof RemoteBoatController)) out.boat = { x: boat.x, z: boat.z, yaw: boat.yaw, speed: boat.speed, turnRate: boat.turnRate };
+    if (!(this.boatController instanceof RemoteBoatController)) out.boat = { x: boat.x, z: boat.z, yaw: boat.yaw, speed: boat.speed, turnRate: boat.turnRate, ...(this.jet ? { jet: this.jet.id } : {}) };
     if (this.riderIsLocal() || this.riderIsComputer()) {
       out.rider = {
         ropeAngle: this.ropeAngle,
@@ -731,6 +739,8 @@ export class WakeboardRide {
     const bz = this.tow ? this.riderZ : this.boatController?.state.z ?? 0;
     host.cable?.tell(null);
 
+    this.towCard.hide();
+    this.glide.x = this.glide.z = 0;
     this.host = null;
     this.boatController = null;
     this.keys.clear();
@@ -1084,6 +1094,7 @@ export class WakeboardRide {
     if (this.boatController instanceof PlayerBoatController) this.boatController.setInput(steerInput, throttleInput);
     else this.boatController.setSpeedFactor?.(1.0 + throttleInput * 0.24);
 
+    this.offerJet(clampedDt);
     const boat = this.boatController.step(clampedDt, this.elapsed);
     this.floatBoat(boat, clampedDt);
     this.boatRig.root.position.set(boat.x, boat.y, boat.z);
@@ -1908,10 +1919,75 @@ export class WakeboardRide {
     });
   }
 
-  private syncRiderWorldFromRope(boat: { x: number; z: number; yaw: number }, _dt: number): void {
+  private readonly towCard = new JetTowCard();
+  private jetWait = 0;
+  /** Way still to go after a change of the boat: the board glides over instead of jumping. */
+  private readonly glide = { x: 0, z: 0 };
+
+  /** The jetski on the other end of the rope, if it is no boat. */
+  private get jet(): JetBoatController | null { return this.boatController instanceof JetBoatController ? this.boatController : null; }
+
+  private toBoat(next: WakeBoatController): void {
+    const { riderX, riderZ } = this;
+    this.boatController = next;
+    const jet = next instanceof JetBoatController;
+    if (this.boatRig) this.boatRig.root.visible = !jet;
+    this.glide.x = this.glide.z = 0;
+    this.syncRiderWorldFromRope(next.state, 0);
+    this.glide.x = riderX - this.riderX;
+    this.glide.z = riderZ - this.riderZ;
+    this.syncRiderWorldFromRope(next.state, 0);
+  }
+
+  private hangOn(id: string, from: WakeBoatPose): void {
+    this.toBoat(new JetBoatController(id, (who) => this.host?.jets?.at(who) ?? null, from));
+  }
+
+  /** Back to the own boat: it comes alongside and takes the rope. */
+  private leaveJet(text: string): void {
+    const host = this.host;
+    const jet = this.jet;
+    if (!host || !jet) return;
+    this.jetWait = 1.5;
+    this.towCard.hide();
+    const { x, z, yaw, speed } = jet.state;
+    this.toBoat(this.makeBoatController(host, { x: x + Math.cos(yaw) * 5, z: z - Math.sin(yaw) * 5, yaw, speed: Math.max(8, speed), turnRate: 0 }));
+    if (text) this.showCallout(text);
+  }
+
+  private offerJet(dt: number): void {
+    const { jet } = this;
+    const jets = this.host?.jets;
+    if (!jets || this.crew.role !== "rider" || this.crew.driver !== null) return;
+    if (jet) {
+      if (jet.lost) return this.leaveJet("DEIN BOOT IST WIEDER DA");
+      return this.towCard.show("on", "", false, () => this.leaveJet("LEINE LOS! DEIN BOOT ÜBERNIMMT"));
+    }
+    if ((this.jetWait -= dt) > 0) return;
+    this.jetWait = 0.3;
+    const near = this.wipedOut ? null : jets.near(this.riderX, this.riderZ) ?? jets.near(this.boatController!.state.x, this.boatController!.state.z);
+    this.towCard.show(near ? "offer" : "", near?.name ?? "", false, () => this.takeJet());
+  }
+
+  /** Over to the rope of the friend whose jetski is next to us. */
+  private takeJet(): boolean {
+    const jets = this.host?.jets;
+    const boat = this.boatController?.state;
+    if (!jets || !boat || this.jet || this.tow || this.airborne || this.crew.role !== "rider" || this.crew.driver !== null) return false;
+    const near = jets.near(this.riderX, this.riderZ) ?? jets.near(boat.x, boat.z);
+    if (!near) return false;
+    this.hangOn(near.id, { x: near.x, z: near.z, yaw: near.yaw, speed: near.speed, turnRate: 0 });
+    this.showCallout("FESTHALTEN! " + near.name.toUpperCase() + " ZIEHT DICH");
+    return true;
+  }
+
+  private syncRiderWorldFromRope(boat: { x: number; z: number; yaw: number }, dt: number): void {
+    const { glide } = this;
+    glide.x *= Math.exp(-dt * 2.6);
+    glide.z *= Math.exp(-dt * 2.6);
     const trailAngle = boat.yaw + this.ropeAngle;
-    this.riderX = boat.x - Math.sin(trailAngle) * this.ropeLength;
-    this.riderZ = boat.z - Math.cos(trailAngle) * this.ropeLength;
+    this.riderX = boat.x - Math.sin(trailAngle) * this.ropeLength + glide.x;
+    this.riderZ = boat.z - Math.cos(trailAngle) * this.ropeLength + glide.z;
   }
 
   private updateRopeMesh(towerPos: THREE.Vector3, handlePos: THREE.Vector3): void {
@@ -2328,8 +2404,13 @@ export class WakeboardRide {
       this.triggerTrick("grab");
       return;
     }
+    if (e.code === "KeyX" && this.jet) {
+      e.preventDefault();
+      return this.leaveJet("LEINE LOS! DEIN BOOT ÜBERNIMMT");
+    }
     if (e.code === "KeyF" || e.code === "Digit3") {
       e.preventDefault();
+      if (e.code === "KeyF" && !e.repeat && this.takeJet()) return;
       if (!e.repeat && this.riderIsLocal() && !this.wipedOut) {
         if (this.airborne) this.startFlip(1, false);
         else this.trickNeedsAir();
