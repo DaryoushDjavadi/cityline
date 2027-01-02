@@ -280,6 +280,7 @@ export class HomeScene {
   private cut(): void {
     const { editing, upstairs } = this;
     this.roof.visible = !editing || upstairs;
+    if (this.garageLights) this.garageLights.visible = this.roof.visible;
     this.highRoof.visible = !editing;
     this.high.visible = this.tall && (!editing || upstairs);
     this.wallsGroup.scale.y = editing && !upstairs ? 0.3 : 1;
@@ -490,6 +491,8 @@ export class HomeScene {
   }
 
   private readonly garageGroup = new THREE.Group();
+  /** Under the ceiling, so it goes away together with the roof. */
+  private garageLights: THREE.Mesh | null = null;
   private garageStep = -1;
   private garageThings: { car: THREE.Object3D; bike: THREE.Object3D; bmx: THREE.Object3D } | null = null;
   private readonly neon = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -542,7 +545,9 @@ export class HomeScene {
       for (const x of [3.3, 11.7]) glow.box([x, WALL_H - 0.04, 4.5], [0.05, 0.03, 10.4], 0xff9a6a);
     }
     this.mesh(y, this.garageGroup, step > 1);
-    this.garageGroup.add(new THREE.Mesh(glow.done(), this.neon));
+    this.garageLights = new THREE.Mesh(glow.done(), this.neon);
+    this.garageLights.visible = this.roof.visible;
+    this.garageGroup.add(this.garageLights);
   }
 
   /** Floor, balcony and the winding stairs between the floors. */

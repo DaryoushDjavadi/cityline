@@ -16,11 +16,11 @@ interface Lot { top: number; taken: readonly (readonly [number, number, number, 
 /** A window one can look into: middle, size, side it faces. */
 interface Pane { x: number; y: number; z: number; w: number; h: number; up?: true }
 const LOTS: readonly Lot[] = [
-  { top: -2, taken: [[-1.7, -3.35, 2.1, 1], [3.7, -1.6, 0.5, 0.5]], pool: [-1.7, -3.35], panes: [{ x: -2.3, y: 1.75, z: 3.68, w: 1.96, h: 1.1 }, { x: -2.4, y: 1.45, z: -1.25, w: 2.5, h: 1.9 }] },
+  { top: -2, taken: [[1.5, -4, 0.35, 0.35], [-1.7, -3.35, 2.1, 1], [3.7, -1.6, 0.5, 0.5]], pool: [-1.7, -3.35], panes: [{ x: -2.3, y: 1.75, z: 3.68, w: 1.96, h: 1.1 }, { x: -2.4, y: 1.45, z: -1.25, w: 2.5, h: 1.9 }] },
   { top: -3.35, taken: [[0.4, -4, 2.45, 0.7]], pool: [0.4, -4], panes: [{ x: -1.8, y: 2.65, z: 1.96, w: 2.06, h: 1.15 }, { x: -0.4, y: 2.65, z: -2.76, w: 3.3, h: 1.25 }] },
   { top: -2.6, taken: [[-2.4, -3.7, 1, 1], [3.7, -3.7, 0.4, 0.4]], pool: null, panes: [{ x: -1.9, y: 2.5, z: 3.14, w: 1.26, h: 1.05 }, { x: -0.5, y: 2.5, z: -2.32, w: 3.1, h: 1.4 }] },
   { top: -2.3, taken: [[-1.2, -3.5, 2.05, 0.85]], pool: [-1.2, -3.5], panes: [{ x: -1.75, y: 1.5, z: 3.4, w: 1.46, h: 1.15 }, { x: -1.9, y: 1.6, z: -2.02, w: 1.16, h: 1.25 }, { x: 0.65, y: 4.15, z: 3.4, w: 1, h: 1.3, up: true }, { x: -1.9, y: 4.15, z: -2.02, w: 1.16, h: 1.25, up: true }] },
-  { top: -2.9, taken: [[-1.7, -3.75, 2.35, 0.8]], pool: [-1.7, -3.75], panes: [{ x: -3.05, y: 1.85, z: 3.7, w: 1.06, h: 1.3 }, { x: 0.65, y: 1.85, z: 3.7, w: 1.06, h: 1.3 }, { x: -2.5, y: 1.75, z: -1.46, w: 2.5, h: 2 }, { x: 0.65, y: 4.75, z: 3.7, w: 1.06, h: 1.3, up: true }, { x: -2.5, y: 4.65, z: -1.46, w: 2.5, h: 2, up: true }] },
+  { top: -2.9, taken: [[1.75, -3.9, 0.35, 0.35], [-1.7, -3.75, 2.35, 0.8]], pool: [-1.7, -3.75], panes: [{ x: -3.05, y: 1.85, z: 3.7, w: 1.06, h: 1.3 }, { x: 0.65, y: 1.85, z: 3.7, w: 1.06, h: 1.3 }, { x: -2.5, y: 1.75, z: -1.46, w: 2.5, h: 2 }, { x: 0.65, y: 4.75, z: 3.7, w: 1.06, h: 1.3, up: true }, { x: -2.5, y: 4.65, z: -1.46, w: 2.5, h: 2, up: true }] },
 ];
 /** Where the annex stands outside: behind the garage, in the colours of the house. `y`: its floor. */
 const ANNEX_LOOKS: readonly { x: number; z: number; w: number; d: number; wall: number; roof: number; trim: number }[] = [

@@ -1862,7 +1862,7 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
   body[data-walk="on"] #walk-hud-home .walk-note { top: calc(max(12px, env(safe-area-inset-top)) + 112px); }
   #home-hud[data-edit="true"] .hm-plate { display: none; }
   .hm-places { left: 50%; right: auto; transform: translateX(-50%); width: calc(100% - 20px); }
-  .hm-places { flex-wrap: wrap; }
+  .hm-places { overflow-x: auto; scrollbar-width: none; }
   .hm-places button { flex: 1 0 auto; padding: 6px 8px; }
   .hm-shop { grid-template-columns: 1fr auto auto; }
   .hm-shop .hm-tabs { grid-column: 1 / -1; }
