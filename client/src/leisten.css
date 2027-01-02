@@ -2095,3 +2095,66 @@ body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-event
   .dial-season[data-season="winter"] u { background: #4d8fc0; }
   #event-card { top: 142px; }
 }
+
+/* Seekarte und Inseln */
+.vy-map { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); background: rgb(38 28 38 / 0.55); color: var(--ls-tinte); font: 600 15px/1.35 var(--cl-text); }
+:is(.vy-map, .vy-hud)[hidden], .vy-hud [hidden] { display: none; }
+:is(.vy-map, .vy-hud) button { min-height: 44px; border: 0; color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); cursor: pointer; }
+.vy-sheet { display: grid; gap: 10px; width: min(560px, 100%); max-height: 100%; overflow: auto; padding: 14px; border-radius: 18px; background: var(--ls-karte); box-shadow: 0 6px 0 rgb(56 45 54 / 0.4); }
+.vy-sheet header { display: flex; align-items: center; gap: 10px; }
+.vy-sheet h2 { margin: 0; font: 400 24px/1.1 var(--cl-sign); }
+.vy-sheet em { padding: 4px 9px; border-radius: 8px; background: #2f9c9c; color: #fff; font-style: normal; font-size: 14px; }
+.vy-sheet .vy-x { width: 44px; margin-left: auto; border-radius: 12px; background: rgb(56 45 54 / 0.12); font-size: 24px; }
+.vy-sea { position: relative; width: 100%; max-width: calc((100vh - 250px) * 4 / 3); margin: 0 auto; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 14px; background: linear-gradient(160deg, #6fc0bd, #2f8e96); }
+.vy-sea svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vy-sea .waves path { fill: none; stroke: rgb(255 255 255 / 0.45); stroke-width: 2; stroke-linecap: round; }
+.vy-sea .way { stroke: rgb(255 255 255 / 0.75); stroke-width: 2; stroke-dasharray: 3 7; stroke-linecap: round; }
+.vy-sea .sand { fill: #f0d9a4; }
+.vy-sea .land { fill: #9fbf6b; }
+.vy-sea .home { fill: #d9482c; stroke: #fff; stroke-width: 1.5; }
+.vy-sea .sign { stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; fill: #d9482c; }
+.vy-sea .sign.pirates { fill: #382d36; }
+.vy-sea .sign.wild { fill: #2f6a48; }
+.vy-sea :is(.vy-home, .vy-spot) { position: absolute; transform: translate(-50%, 0); white-space: nowrap; }
+.vy-home { left: 50%; top: 62%; max-width: 40%; overflow: hidden; text-overflow: ellipsis; padding: 3px 9px; border-radius: 8px; background: rgb(56 45 54 / 0.72); color: #fff; font-size: 14px; }
+.vy-map .vy-spot { display: flex; align-items: flex-end; justify-content: center; min-width: 88px; height: 84px; margin-top: -42px; padding: 0 0 2px; background: none; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgb(20 40 46 / 0.9), 0 0 2px rgb(20 40 46 / 0.9); border-radius: 16px; }
+.vy-map .vy-spot[aria-pressed="true"] { box-shadow: inset 0 0 0 3px #f5b83a; background: rgb(255 255 255 / 0.14); }
+.vy-map .vy-spot.seen::before { content: "✓"; position: absolute; right: 6px; top: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #5c9a42; color: #fff; text-shadow: none; }
+.vy-card { display: flex; align-items: center; gap: 12px; }
+.vy-card > div { flex: 1; min-width: 0; }
+.vy-card h3 { margin: 0; font: 400 18px/1.15 var(--cl-sign); }
+.vy-card p { margin: 3px 0 0; }
+.vy-map .vy-sail { flex: none; padding: 0 20px; min-height: 50px; border-radius: 13px; background: var(--ls-rot); box-shadow: 0 4px 0 var(--ls-rot-tief); color: #fff; font-size: 17px; }
+.vy-foot { margin: 0; font-size: 14px; opacity: 0.75; }
+.vy-hud { position: fixed; inset: 0; z-index: 31; pointer-events: none; color: var(--ls-tinte); font: 600 15px/1.35 var(--cl-text); user-select: none; -webkit-user-select: none; }
+.vy-hud button { pointer-events: auto; }
+.vy-plate { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); display: grid; gap: 2px; padding: 8px 14px; border-radius: 12px; background: var(--ls-karte); box-shadow: 0 4px 0 rgb(56 45 54 / 0.35); }
+.vy-plate b { font: 400 17px/1.1 var(--cl-sign); }
+.vy-plate span { font-size: 14px; }
+.vy-hud .vy-exit { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); padding: 8px 16px; border-radius: 12px; background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
+.vy-note { position: absolute; left: 50%; top: max(12px, env(safe-area-inset-top)); width: max-content; max-width: min(440px, calc(100% - 480px)); margin: 0; padding: 9px 16px; border-radius: 12px; transform: translateX(-50%); background: var(--ls-karte); box-shadow: 0 4px 0 rgb(56 45 54 / 0.35); text-align: center; }
+.vy-hud .vy-go { position: absolute; left: 50%; bottom: calc(max(22px, env(safe-area-inset-bottom)) + 30px); min-height: 52px; padding: 0 28px; transform: translateX(-50%); border-radius: 15px; background: var(--ls-rot); box-shadow: 0 4px 0 var(--ls-rot-tief); color: #fff; font-size: 18px; }
+.vy-hud .vy-pad { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); display: none; }
+.vy-hud .vy-toss { position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: max(28px, env(safe-area-inset-bottom)); display: none; width: 96px; height: 96px; border-radius: 50%; background: var(--ls-rot); box-shadow: 0 5px 0 var(--ls-rot-tief); color: #fff; font-size: 17px; touch-action: none; }
+.vy-hud .vy-toss:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ls-rot-tief); }
+.vy-hud[data-view="foot"] :is(.vy-pad, .vy-go) { display: none; }
+.vy-paint { position: absolute; inset: 0; opacity: 0; background: radial-gradient(circle at 30% 36%, #2f9c9c 0 9%, transparent 9.5%), radial-gradient(circle at 66% 62%, #2f9c9c 0 13%, transparent 13.5%), radial-gradient(circle at 54% 24%, #2f9c9c 0 5%, transparent 5.5%); }
+.vy-paint.on { animation: vy-paint 1.3s ease-out; }
+@keyframes vy-paint { from { opacity: 0.75; } to { opacity: 0; } }
+#walk-hud-voyage :is(.walk-exit, .walk-note) { display: none; }
+#walk-hud-voyage .walk-cam-btn { top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: max(12px, env(safe-area-inset-right)); }
+@media (pointer: coarse) {
+  .vy-hud[data-view="boat"] .vy-pad { display: block; }
+  .vy-hud .vy-toss:not([hidden]) { display: block; }
+}
+@media (max-width: 760px) {
+  .vy-note { left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 62px); max-width: calc(100% - 140px); transform: none; text-align: left; }
+  .vy-hud .vy-go { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 160px); }
+}
+@media (max-height: 520px) {
+  .vy-sheet { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; width: min(760px, 100%); }
+  .vy-sheet header { grid-column: 2; }
+  .vy-sea { grid-row: 1 / span 3; max-width: calc((100vh - 60px) * 4 / 3); }
+  .vy-card { flex-direction: column; align-items: stretch; }
+  .vy-sheet :is(.vy-card, .vy-foot) { grid-column: 2; }
+}

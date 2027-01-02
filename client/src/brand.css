@@ -570,6 +570,7 @@ body.cl-intro-in .city-grid > :nth-child(n + 4) { animation-delay: 300ms; }
 }
 .sea-actions button b { font: 400 14px/1.1 var(--cl-sign); letter-spacing: 0.02em; }
 .sea-actions button span { font: 600 12px/1.2 var(--cl-text); color: var(--ls-gelb-text); }
+.sea-actions .sea-map { grid-column: 1 / -1; }
 .sea-actions .sea-dive { background: var(--cl-red); box-shadow: 0 3px 0 var(--cl-red-deep); }
 .sea-actions .sea-dive span { color: #ffe3d8; }
 .sea-actions .sea-sell { background: var(--cl-gold); color: var(--ls-tinte); box-shadow: 0 3px 0 var(--cl-gold-deep); }

@@ -173,6 +173,7 @@ import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
 import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
+import { VoyageView } from "../ui/voyageView.ts";
 import { DEV_COINS } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
 import { HomePictures, type Cup } from "../render/homeScene.ts";
@@ -1382,7 +1383,7 @@ export class Game {
     city: () => this.city,
     key: () => (this.playing ? `${this.mode}|${this.room}|${this.activeCityId}|${this.levelId}` : ""),
     scene: () => this.view.getScene(),
-    me: () => (this.pitbikeRide.active ? { ...this.pitbikeRide.place, bike: true, speed: this.pitbikeRide.pose?.speed ?? 0 } : this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active ? { x: this.walk.x, z: this.walk.z, bike: false, speed: 0 } : null),
+    me: () => (this.pitbikeRide.active ? { ...this.pitbikeRide.place, bike: true, speed: this.pitbikeRide.pose?.speed ?? 0 } : this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.voyage?.active ? { x: this.walk.x, z: this.walk.z, bike: false, speed: 0 } : null),
     drive: (spot, then) => this.startLandRide("car", { x: spot.x, z: spot.z, yaw: spot.yaw - Math.PI }, undefined, { model: spot.model, ...(then ? { then } : {}) }),
     bike: (at) => this.startCityPitbike(at),
     others: () => this.callLayer.trucks(),
@@ -1569,6 +1570,8 @@ export class Game {
   private diveEdgeNote = 0;
   private mineScene: MineScene | null = null;
   private seaworld: SeaworldView | null = null;
+  /** Trips to the islands nearby (experiment). */
+  private voyage: VoyageView | null = null;
   private homeView: HomeView | null = null;
   private radar: SonarRadar | null = null;
   private seaworldExposure = 1;
@@ -2333,6 +2336,7 @@ export class Game {
           this.flash(`Boot verschrottet: +${Math.round(BOAT_COST / 2).toLocaleString("de-DE")} €`);
         }
       },
+      map: (id) => this.openSeaMap(id),
       close: () => this.seaPanel.hide(),
     });
     initQuestNudge(() => this.hud.playerName());
@@ -3755,6 +3759,12 @@ export class Game {
     }
     if (this.mineScene?.active) {
       this.frameMine(dt, time);
+      requestAnimationFrame((next) => this.frame(next));
+      return;
+    }
+    if (this.voyage?.active) {
+      this.voyage.frame(dt);
+      this.emitPresence(time, false);
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
@@ -6007,7 +6017,7 @@ export class Game {
   private stepHunting(dt: number): void {
     this.view.shot.update(dt);
     if (this.huntShotCooldown > 0) this.huntShotCooldown = Math.max(0, this.huntShotCooldown - dt);
-    const inWalk = this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active;
+    const inWalk = this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.voyage?.active;
     const focusX = inWalk ? this.walk.x : this.camera.target.x;
     const focusZ = inWalk ? this.walk.z : this.camera.target.z;
     const hunterSpeed = inWalk ? this.walk.currentSpeed : 0;
@@ -7167,7 +7177,7 @@ export class Game {
   private onKey(event: KeyboardEvent, down: boolean): void {
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
-    if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.dive?.active || this.parkView.isOpen) return;
+    if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.voyage?.active || this.homeView?.active || this.dive?.active || this.parkView.isOpen) return;
     if (down && event.code === "KeyM" && !event.repeat && !event.ctrlKey && !event.metaKey && this.miniMap.active) return this.miniMap.open();
     if (down && event.code === "KeyZ" && (event.ctrlKey || event.metaKey) && !this.walk.active && this.lastUndo) {
       event.preventDefault();
@@ -7690,7 +7700,7 @@ export class Game {
           !this.walkStart.open &&
           !this.dive?.active &&
           !this.mineScene?.active &&
-          !this.seaworld?.active && !this.homeView?.active &&
+          !this.seaworld?.active && !this.voyage?.active && !this.homeView?.active &&
           !this.plane?.active &&
           !this.balloon?.active
         ) {
@@ -7789,7 +7799,7 @@ export class Game {
   /** 0.183: Board a drifting hot-air balloon when tapped/clicked in the city sky. */
   private tryPickBalloon(event: PointerEvent): boolean {
     if (this.tool !== "inspect") return false;
-    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return false;
+    if (this.balloon.active || this.plane.active || this.walk.active || this.parkView.isOpen || this.dive?.active || this.mineScene?.active || this.seaworld?.active || this.voyage?.active || this.homeView?.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) return false;
     const isTouch = event.pointerType === "touch" || isCompactHud();
     const picked = this.view.pickBalloon(this.camera.camera, event.clientX, event.clientY, isTouch);
     if (!picked) return false;
@@ -8333,7 +8343,7 @@ export class Game {
   private stepArrows(): void {
     const mates: ArrowMate[] = [];
     const onTheWay = this.playing && (this.walk.active || this.ridePose() !== null || this.surfRide.active || this.wakeboardRide.active || this.excavatorRide.active);
-    const free = !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active && !this.fishingMode.active;
+    const free = !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.voyage?.active && !this.homeView?.active && !this.fishingMode.active;
     this.miniMap.step(onTheWay && free);
     const goal = this.miniMap.goal;
     if (goal && onTheWay && free) {
@@ -8345,7 +8355,7 @@ export class Game {
         playSfx("goal");
       } else mates.push({ id: "ziel", name: "Ziel", color: "#d9482c", x: goal.x, y: Math.max(cityGroundY(this.city, goal.x, goal.z), SURF_WATER_Y) + 3, z: goal.z, pin: true });
     }
-    if (this.mode === "multi" && this.playing && !this.looksFromAbove && !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active) {
+    if (this.mode === "multi" && this.playing && !this.looksFromAbove && !this.mateCam.active && !this.photo.active && !this.replay.active && !this.parkView.isOpen && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.voyage?.active && !this.homeView?.active) {
       for (const peer of this.peers) {
         if (peer.id === this.playerId) continue;
         const pos = this.view.peerFigures.watch(peer.id)?.pos;
@@ -10773,7 +10783,7 @@ export class Game {
       return;
     }
     const busy = this.mode !== "multi" || !this.playing || this.parkView.isOpen || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.wakeboardRide.active || this.pitbikeRide.active
-      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.homeView?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
+      || this.skateRide.active || this.excavatorRide.active || this.plane.active || this.balloon.active || this.mineScene?.active || this.seaworld?.active || this.voyage?.active || this.homeView?.active || this.dive?.active || (this.snowboardRide.active && this.snowboardRide.state.ridingLift);
     const call = this.called;
     if (call && performance.now() - call.at > 14_000) this.called = null;
     else if (call && !busy && !this.walk.active && !this.snowboardRide.active) {
@@ -10907,7 +10917,7 @@ export class Game {
   /** The free view over the map, not in a vehicle, on foot, under water or underground. */
   private get looksFromAbove(): boolean {
     return this.playing && !this.camera.walking && !this.balloon.active && !this.plane.active && !this.wakeboardRide.active && !this.snowboardRide.active && !this.trainRide.active
-      && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.homeView?.active;
+      && !this.skateRide.active && !this.excavatorRide.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.voyage?.active && !this.homeView?.active;
   }
 
   /** Between the camera and what it looks at, a little to the side: whoever shares the view still sees the middle. */
@@ -10934,7 +10944,7 @@ export class Game {
       const air = this.plane.figure ?? this.balloon.figure;
       const hall = this.seaworld?.active ? this.seaworld.figure : null;
       if (hall) pose = { ...flat, ...hall, gear: "walk", trick: SEAWORLD_TAG };
-      else if (this.seaworld?.active) pose = null;
+      else if (this.seaworld?.active || this.voyage?.active) pose = null;
       else if (this.homeView?.active) pose = this.homeView.figure ? { ...flat, ...this.homeView.figure, gear: "walk" } : null;
       else if (this.dive?.active) pose = { ...flat, x: this.diveWalk.x, y: this.diveWalk.y, z: this.diveWalk.z, yaw: this.diveWalk.yaw + Math.PI, gear: "dive" };
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
@@ -10971,6 +10981,7 @@ export class Game {
     if (this.dive?.active) return { doing: "Taucht im Meer", focus: "city" };
     if (this.mineScene?.active) return { doing: "In der Untergrund-Mine", focus: "city" };
     if (this.seaworld?.active) return { doing: "In der Meereswelt", focus: "city" };
+    if (this.voyage?.active) return { doing: "Auf großer Fahrt", focus: "city" };
     if (this.homeView?.active) return { doing: this.homeView.mine ? "Zuhause" : `Bei ${this.homeView.home.name} zuhause`, focus: "city" };
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.surfRide.active) return { doing: "Surft", focus: "city" };
@@ -11330,6 +11341,7 @@ export class Game {
     if (this.mineScene?.active) this.exitMine();
     window.clearTimeout(this.moveIn);
     this.seaworld?.exit();
+    this.voyage?.exit();
     this.homeView?.exit();
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
     if (this.surfRide?.active) this.surfRide.stop(false);
@@ -15470,7 +15482,7 @@ export class Game {
   private tunePlace(): TunePlace | null {
     if (!this.playing) return null;
     if (this.parkView.isOpen) return "park";
-    if (this.dive?.active || this.seaworld?.active) return "sea";
+    if (this.dive?.active || this.seaworld?.active || this.voyage?.active) return "sea";
     if (this.mineScene?.active) return null;
     if (this.balloon.active || this.plane.active) return "air";
     if (this.surfRide.active) return "surf";
@@ -15488,7 +15500,7 @@ export class Game {
     city: () => this.city,
     me: () => this.profileId,
     playing: () => this.playing,
-    away: () => !!(this.homeView?.active || this.mineScene?.active || this.seaworld?.active || this.dive?.active || this.parkView.isOpen),
+    away: () => !!(this.homeView?.active || this.mineScene?.active || this.seaworld?.active || this.voyage?.active || this.dive?.active || this.parkView.isOpen),
     clear: () => {
       this.mateShown = null;
       if (this.followId) this.stopFollow();
@@ -15739,6 +15751,52 @@ export class Game {
       gift: null,
       canRotate: false,
     });
+  }
+
+  private openSeaMap(boat: number): void {
+    this.voyage ??= new VoyageView({
+      renderer: this.view.renderer,
+      canvas: this.canvas,
+      low: () => this.view.gfxLevel().level === "low",
+      avatar: () => this.ownAvatar() ?? defaultAvatarForSeed(this.myName()),
+      sound: (cue) => playSfx(({ click: "toggle", throw: "whoosh", hit: "punch", win: "goal", cash: "cash", splash: "splash" } as const)[cue]),
+      pay: (amount) => wallet.earn("goal", amount),
+      wipe: (then) => {
+        this.seaWipe(true);
+        window.clearTimeout(this.moveIn);
+        this.moveIn = window.setTimeout(() => {
+          then();
+          this.seaWipe(false);
+        }, 560);
+      },
+      started: () => {
+        this.keptFrom = { boat: this.seaPanel.selected, distance: this.camera.distance };
+        this.exitSpecialModes({ closePark: true });
+        if (this.panMode) this.setPanMode(false);
+        if (this.orbitMode) this.setOrbitMode(false);
+        this.seaPanel.hide();
+        this.hud.closeOverlays();
+        this.hud.hideInspect();
+        this.focus = null;
+        showCoopInvite(null);
+        this.seaworldExposure = this.view.renderer.toneMappingExposure;
+        this.view.renderer.toneMappingExposure = 1;
+        document.body.dataset.mine = "on";
+        document.body.dataset.seaworld = "on";
+        this.resize();
+        setAudioMode("normal");
+      },
+      left: () => {
+        delete document.body.dataset.mine;
+        delete document.body.dataset.seaworld;
+        this.view.renderer.toneMappingExposure = this.seaworldExposure;
+        this.resize();
+        this.backToBoat();
+      },
+    });
+    if (!this.seaBoat(boat)) return;
+    playSfx("toggle");
+    this.voyage.openMap(this.city.gen?.seed ?? 1, "");
   }
 
   private ensureSeaworld(): SeaworldView {

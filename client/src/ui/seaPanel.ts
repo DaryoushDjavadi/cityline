@@ -30,6 +30,8 @@ export interface SeaPanelEvents {
   keep(boat: number, species: string[]): void;
   sonar(boat: number): string;
   scrap(boat: number): void;
+  /** Trips to the islands nearby. */
+  map(boat: number): void;
   close(): void;
 }
 
@@ -109,6 +111,7 @@ export class SeaPanel {
       const id = this.boatId;
       if (act === "close") this.events.close();
       else if (act === "dive") this.events.dive(id);
+      else if (act === "map") this.events.map(id);
       else if (act === "home") this.events.home(id);
       else if (act === "sell") this.events.sell(id);
       else if (act === "keep") this.events.keep(id, (button.dataset.fish ?? "").split(","));
@@ -248,6 +251,7 @@ export class SeaPanel {
           : `<button type="button" class="sea-home" data-act="home" ${ready && !down && !theirs ? "" : "disabled"}><b>Zum Hafen</b><span>${harbor ? Math.round(harbor.dist) + " m · dort verkaufen" : "kein Hafen"}</span></button>`}
         <button type="button" class="sea-sonar" data-act="sonar" ${ready ? "" : "disabled"}><b>Sonar</b><span>Fische & Funde orten</span></button>
         <button type="button" class="sea-bookbtn" data-act="book"><b>Sammelbuch</b><span>${bookProgress(city)}</span></button>
+        <button type="button" class="sea-map" data-act="map" ${ready && !down && !theirs ? "" : "disabled"}><b>Seekarte</b><span>Experiment: Inseln in der Nähe besuchen</span></button>
       </div>
       ${this.sonarLine ? `<p class="sea-sonar-line" role="status">${escapeHtml(this.sonarLine)}</p>` : ""}
       <p class="sea-foot">${moving || down || theirs ? "" : "Tippe aufs Wasser: Das Boot fährt um Land herum dorthin."}
