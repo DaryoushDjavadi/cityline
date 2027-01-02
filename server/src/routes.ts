@@ -50,6 +50,17 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
     response.send(Buffer.from(shot[2]!, "base64"));
   });
 
+  app.get("/api/isle/:code", (request, response) => {
+    const code = cleanRoom(request.params.code);
+    const outline = code && !isLevelRoom(code) ? city.outlineOf(code) : null;
+    if (!outline) {
+      response.status(404).json({ ok: false, reason: "missing" });
+      return;
+    }
+    response.setHeader("Cache-Control", "public, max-age=600");
+    response.json(outline);
+  });
+
   app.get("/api/players", (_request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.json(city.listPlayers());

@@ -73,6 +73,8 @@ import { COACHED } from "../ui/coachText.ts";
 import { openRoomSocket, type RoomSocket } from "./roomSocket.ts";
 import { isOwnPresence, PeerPresence, PEER_HEARTBEAT_MS } from "./peerPresence.ts";
 import { isTestName, showsTests } from "./testNames.ts";
+import { cleanIsle } from "../../../shared/src/farIsle.ts";
+import { isLevelRoom } from "../../../shared/src/levels.ts";
 import { apiUrl, isDevServer, socketUrl } from "./serverUrl.ts";
 import { CloudProfile, type CloudStatus } from "./cloudProfile.ts";
 import { CityRenderer, lampHasPower, nameSign } from "../render/CityRenderer.ts";
@@ -10429,6 +10431,28 @@ export class Game {
       }));
   }
 
+  private lookedFrom = "";
+  /** Once per visit and only when the city has settled: what lies on the horizon. */
+  private lookAround(): void {
+    const code = this.activeCityId;
+    if (this.mode !== "multi" || !code || this.lookedFrom === code) return;
+    this.lookedFrom = code;
+    this.view.farIsles.clear();
+    if (isLevelRoom(code)) return;
+    window.setTimeout(() => {
+      const here = (): boolean => this.mode === "multi" && this.activeCityId === code;
+      if (!here()) return;
+      void this.otherIslands().then(async (others) => {
+        const found = await Promise.all(others.slice(0, 3).map(async ({ code: id, name }) => {
+          const answer = await fetch(apiUrl(`/api/isle/${encodeURIComponent(id)}`));
+          const outline = answer.ok ? cleanIsle(await answer.json()) : null;
+          return outline && { code: id, name, outline };
+        }));
+        if (here()) this.view.farIsles.show(found.filter((isle) => isle !== null), Math.max(this.city.width, this.city.height) * 5);
+      }).catch(() => undefined);
+    }, 5000);
+  }
+
   private async marketOffers(): Promise<MarketOffer[]> {
     const answer = await fetch(apiUrl("/api/market"), { cache: "no-store" });
     if (!answer.ok) throw new Error(`market ${answer.status}`);
@@ -10639,6 +10663,7 @@ export class Game {
         if (payload.level) this.applyLevelSync(payload.level);
         this.publish(payload.meta);
         this.followSkatepark();
+        this.lookAround();
         if (this.arriveByBoat) {
           this.arriveByBoat = false;
           window.setTimeout(() => { if (this.visiting && this.looksFromAbove) this.startVisit(); }, 60);
@@ -10834,6 +10859,8 @@ export class Game {
   }
 
   private leaveSocket(): void {
+    this.lookedFrom = "";
+    this.view.farIsles.clear();
     setNetLost(false);
     coopReset();
     this.socket?.removeAllListeners();

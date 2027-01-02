@@ -30,6 +30,7 @@ export const HIGHLIGHTS: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.87", shot: "nachbarinseln", title: "Nachbarn am Horizont", text: "Weit draußen siehst du jetzt echte Inseln anderer Spieler. Nachts leuchten ihre Häuser." },
   { version: "0.303.86", shot: "jetski-leine", title: "Ab an die Leine", text: "Häng dich mit Surfbrett oder Wakeboard an den Jetski eines Freundes und lass in der Welle los." },
   { version: "0.303.86", shot: "boot-besuch", title: "Mit dem Boot zum Freund", text: "Ans Ufer seiner Insel fahren, an Land springen, herumlaufen. Er sieht dich die ganze Zeit." },
   { version: "0.303.86", shot: "heimkino", title: "Anbau mit Heimkino", text: "Bau dein Haus in zwei Stufen aus. Platz für Leinwand, Kinosessel und Popcorn." },

@@ -11,6 +11,7 @@ import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.t
 import { cleanDiveMessage } from "../../shared/src/diveCoop.ts";
 import { cleanMineMessage } from "../../shared/src/mine.ts";
 import { cleanLiftSeat, cleanTow } from "../../shared/src/ski.ts";
+import { isleOutline, type IsleOutline } from "../../shared/src/farIsle.ts";
 import { uniqueCells } from "../../shared/src/grid.ts";
 import { createLevelCity, evaluateLevel, isLevelRoom, levelById, levelRoomCode, parseLevelRoom } from "../../shared/src/levels.ts";
 import { cleanSpeed, parseBrawlAction, parseBrawlJoin, ROOM_MAX_PLAYERS, type GameSpeed, type SpeedClock } from "../../shared/src/protocol.ts";
@@ -232,6 +233,8 @@ export function attachCityServer(io: Server): {
   listRooms: () => RoomListing[];
   /** The photo of a city as a data URL. */
   thumbOf: (code: string) => string | null;
+  /** The coarse shape of a listed city, to be seen from other islands. */
+  outlineOf: (code: string) => IsleOutline | null;
   donate: (code: string, euros: number) => boolean;
   listPlayers: () => OnlinePlayerListing[];
   /** Tells everybody, and whoever joins meanwhile, that this version is being installed. Returns how many heard it. */
@@ -241,6 +244,7 @@ export function attachCityServer(io: Server): {
   saveAll: () => number;
 } {
   const market = createMarket();
+  const outlines = new Map<string, { at: number; outline: IsleOutline }>();
   const rooms = new Map<string, Room>();
   const connections = new Map<Socket, Connection>();
 
@@ -1136,6 +1140,18 @@ export function attachCityServer(io: Server): {
       emitState(room);
       saveCity(room.code, room.city, room.name, { thumb: room.thumb });
       return true;
+    },
+    outlineOf(code) {
+      // From afar the picture may be ten minutes old
+      const known = outlines.get(code);
+      if (known && Date.now() - known.at < 600_000) return known.outline;
+      const save = rooms.has(code) ? null : peekSave(code);
+      const city = rooms.get(code)?.city ?? (save ? saveToCity(save) : null);
+      if (!city) return null;
+      const outline = isleOutline(city);
+      if (outlines.size > 60) outlines.clear();
+      outlines.set(code, { at: Date.now(), outline });
+      return outline;
     },
     thumbOf: (code) => rooms.get(code)?.thumb ?? readThumb(peekSave(code)?.thumb) ?? null,
     listRooms() {
