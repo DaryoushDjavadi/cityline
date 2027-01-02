@@ -26,13 +26,14 @@ import type { GuestSeat } from "../walk/landGuestRide.ts";
 import { GUEST_ROOM, LAND_SIZE, LandCraft, LandGuest } from "./landCraft.ts";
 import { makeTowSled, placeSled, sledHook, type TowFriend } from "../walk/snowTow.ts";
 import { TowLine } from "./towLine.ts";
+import { jetHook, ropeHand, type JetLead } from "../walk/jetTow.ts";
 import { knownDesign, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
 type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | "guest" | "cable" | LandKind | WaterKind;
-const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, guest: 1.8, cable: 2.2, car: LAND_SIZE.car.top, bmx: LAND_SIZE.bmx.top, sled: LAND_SIZE.sled.top, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top };
+const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, guest: 1.8, cable: 2.2, car: LAND_SIZE.car.top, bmx: LAND_SIZE.bmx.top, sled: LAND_SIZE.sled.top, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top, boat: CRAFT_SIZE.boat.top };
 /** Eyes above the feet, the board or the seat. */
-const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, guest: 1.2, cable: 1.6, car: LAND_SIZE.car.eye + 0.3, bmx: LAND_SIZE.bmx.eye, sled: LAND_SIZE.sled.eye, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye };
+const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, guest: 1.2, cable: 1.6, car: LAND_SIZE.car.eye + 0.3, bmx: LAND_SIZE.bmx.eye, sled: LAND_SIZE.sled.eye, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye, boat: CRAFT_SIZE.boat.eye };
 const GONE_MS = 8000;
 /** Figure of a ride that was recorded in a race. */
 export const GHOST_ID = "geist";
@@ -133,16 +134,46 @@ export class PeerFigures {
   }
 
   /** The jetski of a friend close by, to hold on to. */
-  jetski(x: number, z: number): { id: string; name: string; x: number; z: number; yaw: number; speed: number } | null {
-    let best: Peer | null = null;
-    let who = "";
-    let dist = 45;
-    for (const [id, peer] of this.peers) {
-      const d = Math.hypot(peer.pos.x - x, peer.pos.z - z);
-      if (peer.gear !== "jetski" || id === GHOST_ID || d > dist) continue;
-      [best, who, dist] = [peer, id, d];
+  jetski(x: number, z: number, reach = 20): JetLead | null {
+    let best: JetLead | null = null;
+    let dist = reach;
+    const now = performance.now();
+    for (const [id, { gear, pos, seen }] of this.peers) {
+      const d = Math.hypot(pos.x - x, pos.z - z);
+      if (gear !== "jetski" || id === GHOST_ID || id === REPLAY_ID || d > dist || now - seen > 3000) continue;
+      dist = d;
+      best = this.jet(id);
     }
-    return best && { id: who, name: best.name, x: best.pos.x, z: best.pos.z, yaw: best.yaw, speed: best.pose.speed };
+    return best;
+  }
+
+  /** The jetski of the player while on one. */
+  ownJet: { x: number; y: number; z: number; yaw: number; speed: number } | null = null;
+
+  /** The jetski of somebody, the player included. */
+  jet(id: string): JetLead | null {
+    if (id === this.ownId) return this.ownJet && { id, name: "", ...this.ownJet };
+    const peer = this.peers.get(id);
+    return peer?.gear === "jetski" ? { id, name: peer.name, x: peer.pos.x, y: peer.pos.y, z: peer.pos.z, yaw: peer.yaw, speed: peer.pose.speed } : null;
+  }
+
+  /** Surfers who hang on somebody's jetski. */
+  onJet(host: string): string[] {
+    return [...this.peers.values()].filter(({ gear, pose }) => gear === "surf" && pose.tow?.host === host).map(({ name }) => name);
+  }
+
+  /** The rope from a jetski to a surfer. */
+  private pullSurfer(peer: Peer): THREE.Vector3 | null {
+    const host = peer.pose.tow?.host;
+    const lead = host ? this.jet(host) : null;
+    if (!lead) {
+      this.dropTow(peer);
+      return null;
+    }
+    const { rope, hand } = (peer.tow ??= this.takeTow(null, lead));
+    jetHook(lead, this.hook);
+    rope.set(this.hook, ropeHand(peer.pos, this.hook, hand), 0.25, () => -99);
+    return this.want.copy(hand);
   }
 
   /** The snowmobile of a friend close by, to hold on to. */
@@ -545,7 +576,7 @@ export class PeerFigures {
           peer.surfer.rotation.set(Math.PI * 0.47 * (1 - s), -Math.PI * 0.5 * s, 0);
           peer.stride += dt * 3.4;
         }
-        const hand = peer.gear === "snow" ? this.pullPeer(peer, dt) : null;
+        const hand = peer.surfer ? this.pullSurfer(peer) : peer.gear === "snow" ? this.pullPeer(peer, dt) : null;
         if (hand) {
           peer.animator!.avatar.updateWorldMatrix(true, false);
           peer.animator!.avatar.worldToLocal(hand);

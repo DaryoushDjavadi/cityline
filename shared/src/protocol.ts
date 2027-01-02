@@ -142,7 +142,7 @@ export interface SnowboardPosePayload {
   airborne: boolean;
   lookSeed: number;
   /** What the player is on, a snowboard if missing. */
-  gear?: "cable" | "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air" | "jetski" | "dolphin" | "kite" | "sail" | "car" | "bmx" | "sled" | "guest";
+  gear?: "cable" | "skate" | "walk" | "surf" | "pitbike" | "lift" | "angel" | "dive" | "air" | "jetski" | "dolphin" | "kite" | "sail" | "boat" | "car" | "bmx" | "sled" | "guest";
   /** Rides along: id of the player who drives. */
   host?: string;
   /** Design on the board or bike, index in BOARD_STYLES, 0 if missing. */
@@ -151,7 +151,7 @@ export interface SnowboardPosePayload {
   kit?: number;
   /** On the chairlift: which lift, metres from the valley, place on the bench. */
   lift?: { cell: number; along: number; seat: number };
-  /** Snowboard on the rope of a snowmobile: of the friend `host`, or of a driver who is only there for this player. */
+  /** Snowboard on the rope of a snowmobile: of the friend `host`, or of a driver who is only there for this player. Surfboard: of the jetski of `host`. */
   tow?: { x: number; z: number; yaw: number; host?: string };
   active: boolean;
 }

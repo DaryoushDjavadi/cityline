@@ -10,6 +10,7 @@ import { jetskiCraft } from "./jetskiModel.ts";
 import { buildLifeVest } from "./riderGear.ts";
 import { poseSitting, type SittingPose } from "./riderRig.ts";
 import { dolphinModel } from "./seaAnimalModels.ts";
+import { buildResearchBoatGeometry } from "./boatModels.ts";
 import { HUE, Yard } from "./shipyard.ts";
 
 /** Where the wind blows to and how strong; the city view keeps it up to date once per frame. */
@@ -40,7 +41,21 @@ export const CRAFT_SIZE: Record<WaterKind, { eye: number; top: number }> = {
   dolphin: { eye: 1.15, top: 1.5 },
   kite: { eye: 1.6, top: 2 },
   sail: { eye: 1.35, top: 4.6 },
+  boat: { eye: 2.55, top: 4.2 },
 };
+
+/** The research boat next to people. */
+const BOAT_SIZE = 1.3;
+export const BOAT_DECK = 0.62 * BOAT_SIZE;
+/** Nobody on board. */
+export function emptyBoat(): THREE.Group {
+  const root = new THREE.Group();
+  const hull = new THREE.Mesh(buildResearchBoatGeometry(), vehiclePaint);
+  hull.scale.setScalar(BOAT_SIZE);
+  hull.castShadow = true;
+  root.add(hull);
+  return root;
+}
 
 const vehiclePaint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
 const SAIL_CLOTH = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
@@ -121,6 +136,7 @@ export class WaterCraft {
     if (kind === "jetski") this.buildJetski(config, design);
     else if (kind === "dolphin") this.buildDolphin(config);
     else if (kind === "kite") this.buildKite(config, design);
+    else if (kind === "boat") this.buildResearch(config);
     else this.buildBoat(config, design);
     this.body.traverse((node) => {
       const mesh = node as THREE.Mesh;
@@ -158,6 +174,17 @@ export class WaterCraft {
     this.rider.add(this.figure);
     this.root.scale.setScalar(1.12);
     this.wear(design);
+  }
+
+  private buildResearch(config: AvatarConfig): void {
+    this.body.add(emptyBoat());
+    // At the wheel behind the deckhouse
+    const captain = buildAvatarRig(config, { articulated: true });
+    captain.position.set(0, BOAT_DECK, -1.25);
+    const { rightArm, leftArm } = captain.userData as Record<string, THREE.Object3D | undefined>;
+    rightArm?.rotation.set(-1.15, 0, 0.12);
+    leftArm?.rotation.set(-1.15, 0, -0.12);
+    this.rider.add(captain);
   }
 
   private buildDolphin(config: AvatarConfig): void {

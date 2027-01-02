@@ -59,3 +59,9 @@ body.replaying :is(.wakeboard-hud, .skate-hud, .snowboard-hud, .pb-hud, #sport-g
 @media (max-width: 600px) and (orientation: portrait) {
   #slow-ride { bottom: calc(372px + env(safe-area-inset-bottom)); }
 }
+
+/* Phone held sideways: both in one row under the buttons at the top, above sticks and horn */
+@media (max-height: 480px) and (orientation: landscape) {
+  #slow-ride { top: calc(66px + env(safe-area-inset-top)); flex-direction: row-reverse; gap: 6px; }
+  #slow-ride .sr-btn { min-width: 44px; }
+}

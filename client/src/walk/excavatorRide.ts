@@ -181,7 +181,7 @@ export class ExcavatorRide {
     window.addEventListener("pointerup", this.boundPtrUp);
     window.addEventListener("pointercancel", this.boundPtrUp);
     document.body.classList.add("excavator-mode");
-    this.showStatus("Bagger bereit · Ziehen = Kamera drehen · Mausrad/+/- = Zoom");
+    this.showStatus(matchMedia("(pointer: coarse)").matches ? "Bagger bereit · Wischen dreht die Kamera" : "Bagger bereit · Ziehen = Kamera drehen · Mausrad/+/- = Zoom");
   }
 
   stop(notifyExit = true): void {

@@ -6,6 +6,8 @@ import { buildAvatarRig } from "./avatarBuilder.ts";
 import { fleetObject, fleetWheelRadius } from "./cityFleet.ts";
 import { parkedTruck } from "./landCraft.ts";
 import { readTruckKind, TRUCK_KIND } from "../walk/parkedTruck.ts";
+import { BOAT_KIND } from "../walk/boatVisit.ts";
+import { emptyBoat } from "./waterCraft.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { blueLights } from "./landCraft.ts";
 import { poseSitting } from "./riderRig.ts";
@@ -180,6 +182,9 @@ export class CallLayer {
     }
   }
 
+  /** Surface of the sea, for the boats of friends. */
+  waterAt: (x: number, z: number) => number = () => 0;
+
   /** Cars of one chase; an empty list takes them away. */
   show(who: string, list: readonly ShownCar[]): void {
     const cars = this.cars.get(who) ?? [];
@@ -206,6 +211,12 @@ export class CallLayer {
 
   private build(to: ShownCar): Car {
     const root = new THREE.Group();
+    if (to.kind === BOAT_KIND) {
+      const model = emptyBoat();
+      root.add(model);
+      this.group.add(root);
+      return { root, model, lamps: null, kind: to.kind, x: to.x, z: to.z, yaw: to.yaw, to };
+    }
     const truck = to.kind >= TRUCK_KIND ? readTruckKind(to.kind) : null;
     if (truck) {
       const model = parkedTruck(truck.model, 0, truck.bikes, truck.open);
@@ -235,6 +246,11 @@ export class CallLayer {
     const moved = Math.hypot(nx - car.x, nz - car.z);
     [car.x, car.z] = [nx, nz];
     car.yaw += Math.atan2(Math.sin(car.to.yaw - car.yaw), Math.cos(car.to.yaw - car.yaw)) * k;
+    if (car.kind === BOAT_KIND) {
+      car.root.position.set(nx, this.waterAt(nx, nz), nz);
+      car.root.rotation.set(Math.sin(this.spent * 1.1) * 0.025, car.yaw, Math.sin(this.spent * 1.4) * 0.04, "YXZ");
+      return;
+    }
     const [sx, sz] = [Math.sin(car.yaw) * 1.4, Math.cos(car.yaw) * 1.4];
     const [front, rear] = [cityGroundY(city, nx + sx, nz + sz), cityGroundY(city, nx - sx, nz - sz)];
     car.root.position.set(nx, (front + rear) / 2, nz);

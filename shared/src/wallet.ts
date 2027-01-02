@@ -13,7 +13,7 @@ export const START_COINS = 100;
 /** What one Taler is worth to a city. */
 export const CITY_RATE = 20;
 
-export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house" | "car" | "bait"; name: string; price: number }
+export interface ShopItem { id: string; kind: "board" | "wear" | "home" | "house" | "car" | "bait" | "extend"; name: string; price: number }
 
 /** Paintings for all boards and vehicles (index 4 and up in BOARD_STYLES), and things to wear. */
 export const SHOP: readonly ShopItem[] = [
@@ -75,6 +75,18 @@ export const SHOP: readonly ShopItem[] = [
   { id: "h_automat", kind: "home", name: "Spielautomat", price: 700 },
   { id: "h_klavier", kind: "home", name: "Klavier", price: 800 },
   { id: "h_whirlpool", kind: "home", name: "Whirlpool", price: 1000 },
+  { id: "h_popcorn", kind: "home", name: "Popcornmaschine", price: 180 },
+  { id: "h_neon", kind: "home", name: "Neonschild", price: 200 },
+  { id: "h_kinoreihe", kind: "home", name: "Kinoreihe", price: 250 },
+  { id: "h_zapfsaeule", kind: "home", name: "Alte Zapfsäule", price: 300 },
+  { id: "h_crossbock", kind: "home", name: "Motocross-Ständer", price: 450 },
+  { id: "h_leinwand", kind: "home", name: "Kinoleinwand", price: 500 },
+  // Steps of the house itself, bought one after the other and good for all own houses
+  { id: "u_garage1", kind: "extend", name: "Garage: Werkstattboden", price: 300 },
+  { id: "u_garage2", kind: "extend", name: "Garage: Ständer und Hebebühne", price: 700 },
+  { id: "u_garage3", kind: "extend", name: "Garage: Rennstall", price: 1500 },
+  { id: "u_annex1", kind: "extend", name: "Anbau", price: 800 },
+  { id: "u_annex2", kind: "extend", name: "Großer Anbau", price: 1400 },
 ];
 export const shopItem = (id: unknown): ShopItem | undefined => SHOP.find((item) => item.id === id);
 /** Boards of the shop in the order of BOARD_STYLES. */

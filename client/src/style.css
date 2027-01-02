@@ -3069,6 +3069,8 @@ body[data-ride="on"] .pk-toast { top: auto; bottom: 92px; }
   position: fixed; z-index: 61; right: max(14px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 58px); min-height: 44px; padding: 6px 14px 6px 10px; display: flex; align-items: center; gap: 8px;
   border: 2px solid var(--ls-tinte); border-radius: 8px; background: #fffaf0; color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); cursor: pointer; touch-action: manipulation;
 }
+/* Beside the slow motion buttons, which stand there on a phone held sideways */
+@media (max-height: 480px) and (orientation: landscape) { body:has(#slow-ride:not([hidden])) .animal-shot { top: calc(max(10px, env(safe-area-inset-top)) + 110px); } }
 .animal-shot[hidden] { display: none; }
 .animal-shot svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 .ride-photo canvas { width: 100%; display: block; border-radius: 3px; }

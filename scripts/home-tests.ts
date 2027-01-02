@@ -1,4 +1,4 @@
-import { applyCommand, createShowTown, canPlace, cityBuildingRot, cloneProgress, homeStands, mayFurnish, movableCell, parseCommand, ServiceKind, FIXED, HOME_DOOR, PIECES, POOL, ROOMS, freshUpper, hasUpper, isUp, LANDINGS, solids, STAIRS, UP, HOME_KINDS, changeHomes, cleanHome, cleanHomes, freshHome, freshPieces, homeBlocked, homeGround, inPool, homeProblem, snapHome, hangAt, type Home, type HomePiece } from "../shared/src/index.ts";
+import { buildAnnex, applyCommand, createShowTown, canPlace, cityBuildingRot, cloneProgress, homeStands, mayFurnish, movableCell, parseCommand, ServiceKind, FIXED, HOME_DOOR, PIECES, POOL, ROOMS, freshUpper, hasUpper, isUp, LANDINGS, solids, STAIRS, UP, HOME_KINDS, changeHomes, cleanHome, cleanHomes, freshHome, freshPieces, homeBlocked, homeGround, inPool, homeProblem, snapHome, hangAt, type Home, type HomePiece } from "../shared/src/index.ts";
 let count = 0;
 let bad = 0;
 const ok = (yes: boolean, what: string): void => { count += 1; if (!yes) { bad += 1; console.error("FEHLER:", what); } };
@@ -100,6 +100,30 @@ ok(put({ ...home, cell: c }, { place: true }).ok && city.services[a] === 0 && ci
 ok(put({ ...home, cell: -1 }, { place: true }).ok && city.services[c] === 0 && city.progress!.homes![0]!.pieces.length === home.pieces.length, "abgebaut, Möbel bleiben");
 ok(!applyCommand(city, { type: "service", index: a, kind: ServiceKind.OwnBungalow }).ok, "nicht am Laden vorbei");
 ok(cloneProgress(JSON.parse(JSON.stringify(city.progress)))!.homes!.length === 2, "gespeichert");
-ok(snapHome(1.13) === 1.25 && ROOMS.length === 9, "Raster");
+ok(snapHome(1.13) === 1.25 && ROOMS.length === 11, "Raster");
+// Annex and garage
+for (const kind of [0, 4]) {
+  const house = freshHome("p-anbau", "Ada", 3, kind);
+  const before = structuredClone(house.pieces);
+  ok(homeBlocked(-9, 0, solids(house)) && homeBlocked(-12, 0, solids(house)) && !at(reach(solids(house)), -12, 0), "ohne Anbau ist dort nichts");
+  ok(homeProblem({ k: "sessel", x: -12, z: 0, r: 0, c: 0 }, solids(house)) !== null, "ohne Anbau steht dort auch nichts");
+  buildAnnex(house);
+  ok(house.annex === 1 && at(reach(solids(house)), -12, 0) && !at(reach(solids(house)), -12, 7), "in den Anbau kommt man hinein");
+  ok(homeProblem({ k: "leinwand", x: -12, z: -3.5, r: 0, c: 0 }, solids(house)) === null, "die Leinwand passt hinein");
+  ok(homeProblem({ k: "filmplakat", x: -14.75, z: 2.5, r: 1, c: 0 }, solids(house)) === null, "ein Plakat hängt an der neuen Wand");
+  house.pieces.push({ k: "kinosessel", x: -12, z: 0, r: 2, c: 1 });
+  buildAnnex(house);
+  ok(house.annex === 2 && at(reach(solids(house)), -12, 7), "auch nach hinten");
+  const again = cleanHome(JSON.parse(JSON.stringify({ ...house, garage: 3 })))!;
+  ok(again.annex === 2 && again.garage === 3 && again.pieces.length === before.length + 1, "Ausbau bleibt gespeichert, kein Möbel fällt heraus");
+  ok(cleanHome({ ...house, annex: 9, garage: -1 })!.annex === undefined, "Unsinn baut nicht an");
+}
+// Somebody has furniture where the new door comes
+{
+  const house = freshHome("p-tuer", "Ada", 3, 0);
+  house.pieces = [{ k: "sessel", x: -8.25, z: 0, r: 1, c: 0 }, { k: "regal", x: -8.5, z: -0.25, r: 1, c: 0 }].slice(0, 1);
+  buildAnnex(house);
+  ok(house.pieces[0]!.x < -9 && cleanHome(JSON.parse(JSON.stringify(house)))!.pieces.length === 1, "was vor der neuen Tür steht, zieht in den Anbau");
+}
 console.log(`${count - bad} ok, ${bad} Fehler`);
 if (bad) process.exit(1);

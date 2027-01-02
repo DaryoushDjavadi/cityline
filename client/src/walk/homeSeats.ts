@@ -26,6 +26,8 @@ const PLACES: Record<string, readonly Place[]> = {
   sessel: [[0, 0.12, 0.51, 0, "chair"]],
   ecksofa: [[-0.75, -0.38, 0.52, 0, "chair"], [0.1, -0.38, 0.52, 0, "chair"], [0.92, 0.4, 0.52, -Q, "chair"]],
   zweisitzer: [[-0.36, 0.12, 0.52, 0, "chair"], [0.36, 0.12, 0.52, 0, "chair"]],
+  kinosessel: [[0, 0.14, 0.52, 0, "chair"]],
+  kinoreihe: [[-0.8, 0.14, 0.52, 0, "chair"], [0, 0.14, 0.52, 0, "chair"], [0.8, 0.14, 0.52, 0, "chair"]],
   hocker: [[0, 0, 0.48, 0, "chair"]],
   barhocker: [[0, 0, 0.8, 0, "chair"]],
   schaukelstuhl: [[0, 0.05, 0.47, 0, "chair"]],

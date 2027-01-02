@@ -6,7 +6,7 @@ import { isKicker, WAKE_SHAPES, type WakeKind } from "../../../shared/src/index.
 import { BoardTurn, GrindMoves, GrindSpin, grindName, grindStick } from "./boardStick.ts";
 import { sportLevel } from "./sportLevel.ts";
 import { WAKE_REST } from "./wakeTrail.ts";
-export type WaterKind = "jetski" | "dolphin" | "kite" | "sail";
+export type WaterKind = "jetski" | "dolphin" | "kite" | "sail" | "boat";
 
 export interface WaterInput {
   /** -1 left … 1 right; in the air it spins. */
@@ -86,6 +86,7 @@ export const WATER_KINDS: Record<WaterKind, Tuning> = {
   jetski: { name: "Jetski", top: 21, haste: 1.1, turn: 1.75, lean: 0.46, gravity: 9.8, kick: 9.5, hop: [3.2, 7.2], loadTime: 0.6, spin: 5.2, flip: 5.4, grab: "Superman", wind: false },
   dolphin: { name: "Delfin", top: 14, haste: 0.8, turn: 2.3, lean: 0.5, gravity: 9.8, kick: 7.5, hop: [4.8, 12], loadTime: 1.1, spin: 6, flip: 6, grab: "Arme hoch", wind: false },
   kite: { name: "Kitesurfen", top: 16, haste: 0.9, turn: 2, lean: 0.52, gravity: 5.4, kick: 6.5, hop: [3.4, 9.4], loadTime: 0.9, spin: 5.4, flip: 5, grab: "Indy", wind: true },
+  boat: { name: "Forschungsboot", top: 12, haste: 1.7, turn: 1.15, lean: 0.12, gravity: 9.8, kick: 0, hop: [0, 0], loadTime: 1, spin: 0, flip: 0, grab: "", wind: false },
   sail: { name: "Segelboot", top: 11, haste: 2.2, turn: 1.05, lean: 0.1, gravity: 9.8, kick: 0, hop: [0, 0], loadTime: 1, spin: 0, flip: 0, grab: "", wind: true },
 };
 

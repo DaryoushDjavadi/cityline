@@ -30,6 +30,10 @@ export const HIGHLIGHTS: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.86", shot: "jetski-leine", title: "Ab an die Leine", text: "Häng dich mit Surfbrett oder Wakeboard an den Jetski eines Freundes und lass in der Welle los." },
+  { version: "0.303.86", shot: "boot-besuch", title: "Mit dem Boot zum Freund", text: "Ans Ufer seiner Insel fahren, an Land springen, herumlaufen. Er sieht dich die ganze Zeit." },
+  { version: "0.303.86", shot: "heimkino", title: "Anbau mit Heimkino", text: "Bau dein Haus in zwei Stufen aus. Platz für Leinwand, Kinosessel und Popcorn." },
+  { version: "0.303.86", shot: "garage-werkstatt", title: "Garage wird Werkstatt", text: "Drei Ausbaustufen mit Hebebühne, Cross-Ständer, Werkzeugwand und Reifenregal." },
   { version: "0.303.85", shot: "trophaeenwand", title: "Trophäen und Katzen", text: "Hänge Rekorde und Bilder an die Wand. Und die Katze läuft jetzt durchs ganze Haus." },
   { version: "0.303.85", shot: "fenster-leute", title: "Wer ist zu Hause?", text: "Von der Stadt aus siehst du Gärten und wer am Fenster steht. Vorhänge gibt es auch." },
   { version: "0.303.84", shot: "garten-stadt", title: "Garten mitten in der Stadt", text: "Rund um deinen Garten siehst du jetzt deine echte Stadt, mit Verkehr und Mitspielern." },

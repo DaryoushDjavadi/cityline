@@ -14,3 +14,6 @@
 @keyframes song-in { from { transform: translateX(-100%); } }
 @keyframes song-up { from { opacity: 0; transform: translate(-50%, 12px); } }
 @media (prefers-reduced-motion: reduce) { #song-chip { animation: none; } }
+/* An offer in the middle at the bottom comes first */
+@media (orientation: landscape) and (max-height: 520px) { body:has(.pt-card) #song-chip { bottom: calc(env(safe-area-inset-bottom, 0px) + 82px); } }
+@media (hover: hover) and (pointer: fine) { body:has(.pt-card) #song-chip { bottom: 150px; } }

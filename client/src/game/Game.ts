@@ -140,7 +140,9 @@ import { SurfRide } from "../walk/surfRide.ts";
 import type { AnimalPlace } from "../render/seaAnimals.ts";
 import { ANIMAL_NAMES, AnimalPhoto } from "../ui/animalPhoto.ts";
 import { SkateRide } from "../walk/skateRide.ts";
-import { WaterRide, openWaterNear } from "../walk/waterRide.ts";
+import { noteVisit, visitOf } from "./visits.ts";
+import { BoatVisit, arrivalSpot } from "../walk/boatVisit.ts";
+import { WaterRide, boatWater, openWaterNear } from "../walk/waterRide.ts";
 import { LandRide } from "../walk/landRide.ts";
 import { behindTruck, ParkedTruck, type TruckSpot } from "../walk/parkedTruck.ts";
 import { LandGuestRide } from "../walk/landGuestRide.ts";
@@ -1055,7 +1057,7 @@ export class Game {
     onSendChat: (text) => this.sendChat(text),
     onFocusPlayer: (id) => this.focusPlayer(id),
     onFollowPlayer: (id) => this.toggleFollow(id),
-    onLetBuild: (id) => this.letBuild(id),
+    onLetBuild: (id, on) => this.letBuild(id, on),
     onReact: (id) => this.sendReaction(id),
     onNameReady: (value) => this.acceptName(value),
     onTogglePan: () => this.setPanMode(!this.panMode),
@@ -1407,11 +1409,54 @@ export class Game {
     bike: (at) => this.startCityPitbike(at),
     others: () => this.callLayer.trucks(),
     tell: (cars) => {
-      if (this.mode !== "multi" || this.duty.active || !this.netPeers.some((player) => !this.isSelfPlayer(player.id))) return false;
-      this.socket?.emit("peer", { k: "v", cars: cars.map((car) => [car.x, car.z, car.yaw, car.kind]) });
-      return true;
+      this.leftTrucks = cars;
+      return this.tellLeft();
     },
   });
+  private leftTrucks: readonly ShownCar[] = [];
+  /** Friends see the pickup at the roadside and the boat at the shore. */
+  private tellLeft(): boolean {
+    if (this.mode !== "multi" || this.duty.active || !this.netPeers.some((player) => !this.isSelfPlayer(player.id))) return false;
+    const boat = this.boatVisit?.car;
+    this.socket?.emit("peer", { k: "v", cars: [...this.leftTrucks, ...(boat ? [boat] : [])].map((car) => [car.x, car.z, car.yaw, car.kind]) });
+    return true;
+  }
+  /** Getting out of and into the research boat, on the own island and on a visit. */
+  private readonly boatVisit: BoatVisit = new BoatVisit({
+    city: () => this.city,
+    key: () => (this.playing ? `${this.mode}|${this.room}|${this.activeCityId}|${this.levelId}` : ""),
+    scene: () => this.view.getScene(),
+    water: (x, z) => SURF_WATER_Y + this.view.surfWaves.liftAt(x, z),
+    avatar: () => this.ownAvatar() ?? defaultAvatarForSeed(this.myName()),
+    driving: () => (this.waterRide.active && this.waterRide.body.kind === "boat" ? this.waterRide.body : null),
+    onFoot: () => (this.walk.active && !this.dive?.active && !this.mineScene?.active && !this.seaworld?.active && !this.voyage?.active && !this.homeView?.active ? { x: this.walk.x, z: this.walk.z } : null),
+    leave: () => {
+      if (this.waterRide.active) this.waterRide.stop(false);
+      if (this.walk.active) this.walk.exit();
+      this.view.setWalking(true);
+    },
+    walk: (at) => {
+      this.camera.endWalk();
+      if (this.commitWalkStart(at.x, at.z, at.yaw)) this.hud.setMenuOpen(false);
+    },
+    drive: (at) => {
+      this.camera.endWalk();
+      this.startWaterRide("boat", at, at.yaw);
+    },
+    look: (x, y, z, yaw, pitch) => this.camera.setWalkPose(x, y, z, yaw, pitch, this.camera.camera.aspect < 0.8 ? 66 : 50),
+    sound: (name) => playSfx(name),
+    tell: () => this.tellLeft(),
+    changed: () => this.paintGuestBar(),
+  });
+
+  /** On a visit: in front of the island, at the wheel of the own boat. */
+  private arriveByBoat = false;
+  private startVisit(): void {
+    this.view.surfWaves.sync(this.city);
+    const sea = boatWater(this.city, this.view.surfWaves);
+    const at = arrivalSpot(this.city, (x, z) => sea.free(x, z), SURF_WATER_Y);
+    if (at) this.startWaterRide("boat", at, at.yaw);
+  }
   private giftAt = 0;
   private readonly callCard: CallCard = new CallCard({
     list: () => this.city.progress?.calls?.list ?? [],
@@ -1658,7 +1703,7 @@ export class Game {
   private lobbyLoadTimer = 0;
   private room = "";
   private activeCityId: string | null = null;
-  private joinIntent: { room: string; name: string; level?: number; guest?: boolean } | null = null;
+  private joinIntent: { room: string; name: string; level?: number; guest?: boolean; helper?: boolean } | null = null;
   /** 0.141.1: room code of the city being opened, known before the join reply (early island outline). */
   private pendingVoyageId = "";
   private voyageKey = "";
@@ -3822,6 +3867,7 @@ export class Game {
     this.callLayer.update(this.city, dt, this.view.nightNow);
     this.crewLayer.update(this.city, dt, this.callLayer);
     this.parked.step(dt);
+    this.boatVisit.step(dt);
     if ((this.leftCarsIn -= dt) < 0) {
       this.leftCarsIn = 0.4;
       const own = this.parked.spot;
@@ -4011,12 +4057,15 @@ export class Game {
     const updateStart = performance.now();
     const figures = this.view.peerFigures;
     figures.ownId = this.playerId ?? "";
+    figures.ownJet = this.waterRide.active && this.waterRide.body.kind === "jetski" ? this.waterRide.pose : null;
+    if (figures.ownJet || this.jetGuests) this.tellJetGuests();
     figures.ownRide = this.landRide.craft ? { craft: this.landRide.craft, speed: this.landRide.body.speed } : null;
     if (figures.ownRide && this.mode === "multi") this.landRide.guests = figures.guestCount(figures.ownId) + figures.towed(figures.ownId);
     this.view.update(simDt * this.slowRide.factor, this.camera.target);
     if (this.landGuest.active) this.landGuest.step(dt, figures.seat, figures.groundAt);
     this.view.lastUpdateMs = performance.now() - updateStart;
     if ((this.walk.active || this.balloon.active || this.plane.active || this.wakeboardRide.active || this.surfRide.active || this.waterRide.active || this.landOn || this.trainRide.active || this.snowboardRide.active || this.skateRide.active) && this.seaPanel.open) this.seaPanel.hide();
+    this.callLayer.waterAt = (x, z) => SURF_WATER_Y + this.view.surfWaves.liftAt(x, z);
     this.seaLayer.liftAt ??= this.view.peerFigures.waterAt = (x, z) => this.view.surfWaves.liftAt(x, z);
     this.seaLayer.sight.zoom = this.camera.distance;
     this.signals.zoom = this.walk.active ? 42 : this.camera.distance;
@@ -4227,6 +4276,7 @@ export class Game {
         routeById: (id) => this.city.progress?.routes?.find((entry) => entry.id === id) ?? null,
         park: () => this.view.boatRoutes.park,
         swell: (x, z) => this.view.surfWaves.swellAt(x, z),
+        jets: this.jetTow,
         riderConfig,
         crew: online ? this.wakeCrewFor(trial, role) : { role, driver: null, rider: null },
         startBoat: partnerThere ? this.wakeBoat : null,
@@ -4334,6 +4384,24 @@ export class Game {
     }
   }
 
+  /** Jetskis of friends, for the rope. */
+  private readonly jetTow = {
+    near: (x: number, z: number) => (this.mode === "multi" ? this.view.peerFigures.jetski(x, z) : null),
+    at: (id: string) => this.view.peerFigures.jet(id),
+  };
+  private jetGuests = "";
+
+  /** Tells the driver of a jetski who hangs on the rope. */
+  private tellJetGuests(): void {
+    const names = this.mode === "multi" && this.view.peerFigures.ownJet ? this.view.peerFigures.onJet(this.playerId) : [];
+    if (this.view.peerFigures.ownJet && this.wakeBoat?.jet === this.playerId && this.wakeSeats.rider) names.push(this.wakeSeats.rider.name);
+    const now = names.join(" und ");
+    if (now === this.jetGuests) return;
+    if (now) this.flash(`${now} ${names.length > 1 ? "hängen" : "hängt"} an deiner Leine.`);
+    else if (this.view.peerFigures.ownJet) this.flash(`${this.jetGuests} hat losgelassen.`);
+    this.jetGuests = now;
+  }
+
   private receiveWakePose(pose: WakePosePayload): void {
     if (pose.boat) this.wakeBoat = pose.boat;
     if (this.wakeboardRide.active) {
@@ -4353,6 +4421,7 @@ export class Game {
         crew: this.wakeCrewFor(this.wakeSeats, "watch"),
         startBoat: this.wakeBoat,
         swell: (x, z) => this.view.surfWaves.swellAt(x, z),
+        jets: this.jetTow,
         onExit: () => {},
       });
     }
@@ -4389,7 +4458,7 @@ export class Game {
         startAt: near,
         caveman,
         seat: this.mode === "multi" ? this.playerSlot : 0,
-        tow: (x, z) => this.view.peerFigures.jetski(x, z),
+        tow: this.jetTow,
         onExit: (sx, sz) => {
           this.camera.lookAt(sx, sz);
           this.camera.update(0);
@@ -4401,7 +4470,8 @@ export class Game {
   /** Jetski, dolphin, kite or sailing boat, from a place on the water or the closest one. */
   private startWaterRide(kind: WaterKind, near: { x: number; z: number } = this.camera.target, facing?: number): void {
     this.view.surfWaves.sync(this.city);
-    const at = openWaterNear(this.city, this.view.surfWaves, near.x, near.z);
+    // The boat goes on exactly where it was left
+    const at = kind === "boat" && facing !== undefined && boatWater(this.city, this.view.surfWaves).free(near.x, near.z) ? near : openWaterNear(this.city, this.view.surfWaves, near.x, near.z);
     if (!at) {
       this.flash("Hier ist weit und breit kein offenes Wasser.");
       return;
@@ -4420,7 +4490,8 @@ export class Game {
     const wind = windDirAt(this.city.tick);
     const side = Math.atan2(-Math.sin(wind), Math.cos(wind));
     const yaw = facing ?? (WATER_KINDS[kind].wind ? (Math.cos(side - out) >= 0 ? side : side + Math.PI) : out);
-    const aside = this.besideFriends();
+    if (kind === "boat") this.boatVisit.take();
+    const aside = kind === "boat" ? 0 : this.besideFriends();
     this.view.setWalking(true);
     this.waterRide.begin(kind, {
       scene: this.view.getScene(),
@@ -4432,11 +4503,15 @@ export class Game {
       night: () => this.view.nightNow,
       park: () => this.view.boatRoutes.park,
       onStop: (x, z) => {
+        // On a visit the boat waits where it is, at home it goes back to the harbour
+        if (kind === "boat" && this.visiting) this.boatVisit.moor({ x, z, yaw: this.waterRide.body.yaw });
         this.view.setWalking(false);
         this.camera.lookAt(x, z);
         this.camera.update(0);
+        this.paintGuestBar();
       },
     });
+    this.paintGuestBar();
   }
 
   /** 0.207: Launch 3D Snowboard Mode (1P & 3P) from any Sessellift, Berghütte or Verleih. */
@@ -5650,7 +5725,7 @@ export class Game {
   private walkKey(event: KeyboardEvent): boolean {
     if (!this.walk.active || event.repeat || this.wheel.open || (event.code !== "KeyF" && event.code !== "KeyK")) return false;
     // F also belongs to the own pickup, right beside it
-    if (event.code === "KeyF" && this.parked.press(event.code)) return true;
+    if (event.code === "KeyF" && (this.parked.press(event.code) || this.boatVisit.press(event.code))) return true;
     event.preventDefault();
     if (event.code === "KeyF") this.callVehicle();
     else this.startSkating(this.walk.x, this.walk.z, this.walk.yaw + Math.PI);
@@ -7376,7 +7451,7 @@ export class Game {
       }
       return;
     }
-    if (event.code === "KeyF" && !event.repeat && this.parked.press(event.code)) return;
+    if (event.code === "KeyF" && !event.repeat && (this.parked.press(event.code) || this.boatVisit.press(event.code))) return;
     if (["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"].includes(event.code)) {
       if (this.walk.active || this.balloon.active) return;
       event.preventDefault();
@@ -9008,6 +9083,7 @@ export class Game {
       { title: "Jetski fahren", also: "Wasser Motor Meer Freund ziehen", note: "Über die Wellen springen", run: () => this.startWaterRide("jetski") },
       { title: "Kitesurfen", also: "Wind Drachen Wasser springen", note: "Hohe Sprünge mit Wind", run: () => this.startWaterRide("kite") },
       { title: "Segeln", also: "Segelboot Wind Wasser Boot", note: "Mit dem Wind ums Eiland", run: () => this.startWaterRide("sail") },
+      { title: "Forschungsboot fahren", also: "Boot Schiff Meer Ufer aussteigen anlegen", note: "Ums Eiland, am Ufer aussteigen", run: () => this.startWaterRide("boat") },
       { title: "Auf einem Delfin reiten", also: "Delfin Tier Meer tauchen", note: "Tauchen und springen", run: () => this.startWaterRide("dolphin") },
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
       { title: "Auto fahren", also: "Wagen Cabrio Pickup Motocross Tanken Sprit Driften Handbremse Donut mitnehmen Fahrzeug Garage", note: "Driften und Freunde mitnehmen", run: () => this.startLandRide("car") },
@@ -10388,6 +10464,7 @@ export class Game {
     // Whoever built there before needs no new permission
     this.join(code, this.hud.playerName(), undefined, loadCitySlot(code, localStorage) === null);
     this.homePort = home;
+    this.arriveByBoat = true;
   }
 
   private sailHome(): void {
@@ -10408,16 +10485,27 @@ export class Game {
     ]);
     else if (this.homePort && this.homePort !== this.room) {
       const home = { label: "Nach Hause", act: () => this.sailHome() };
-      if (!this.guest) return showGuestBar("", [home]);
+      const boat = this.boatVisit?.spot && !this.waterRide.active && !this.boatVisit.hopping ? [{ label: "Ins Boot", act: () => this.boardAgain() }] : [];
+      if (!this.guest) return showGuestBar("", [...boat, home]);
       const host = this.netPeers.some((player) => !player.guest && !this.isSelfPlayer(player.id));
       showGuestBar(!host ? "Du bist zu Gast. Gerade ist niemand da, der dir das Mitbauen erlauben kann." : this.asked ? "Du hast gefragt, ob du mitbauen darfst." : "Du bist zu Gast. Schau dich um, oder frag, ob du mitbauen darfst.", [
-        ...(host && !this.asked ? [{ label: "Fragen", main: true, act: () => { this.asked = true; this.socket?.emit("askBuild"); this.paintGuestBar(); } }] : []), home,
+        ...(host && !this.asked ? [{ label: "Fragen", main: true, act: () => { this.asked = true; this.socket?.emit("askBuild"); this.paintGuestBar(); } }] : []), ...boat, home,
       ]);
     } else showGuestBar("");
   }
 
-  private letBuild(id: string): void {
-    this.socket?.emit("letBuild", { id });
+  /** On somebody else's island, come over by boat. */
+  private get visiting(): boolean {
+    return this.mode === "multi" && this.homePort !== null && this.homePort !== this.room;
+  }
+
+  private boardAgain(): void {
+    const { spot } = this.boatVisit;
+    if (spot) this.startWaterRide("boat", { ...spot }, spot.yaw);
+  }
+
+  private letBuild(id: string, on = true): void {
+    this.socket?.emit("letBuild", { id, on });
     playSfx("click");
   }
 
@@ -10425,11 +10513,15 @@ export class Game {
     this.leaveSocket();
     this.guest = guest;
     this.homePort = null;
+    this.arriveByBoat = false;
     this.asked = false;
+    const known = visitOf(this.profileId, room);
+    guest = known === "guest" || (guest && known !== "helper");
     this.askerId = "";
     if (this.peerPresence.snapshot.length > 0 || this.netPeers.length > 0 || this.peers.length > 0) this.clearRemotePresence();
     this.view.peerFigures.keep(new Set(this.demoBuddy.enabled ? [DEMO_BUDDY_ID] : []));
-    this.joinIntent = { room, name, level, guest };
+    this.guest = guest;
+    this.joinIntent = { room, name, level, guest, helper: known === "helper" };
     const socket = openRoomSocket(socketUrl());
     this.socket = socket;
     socket.on("connect", () => {
@@ -10439,6 +10531,7 @@ export class Game {
         name: this.joinIntent.name,
         level: this.joinIntent.level,
         guest: this.joinIntent.guest,
+        helper: this.joinIntent.helper,
         clientId: this.clientId,
         profileId: this.profileId ?? undefined,
         patches: true,
@@ -10467,6 +10560,7 @@ export class Game {
               name: this.joinIntent.name,
               level: this.joinIntent.level,
               guest: this.joinIntent.guest,
+        helper: this.joinIntent.helper,
               clientId: this.clientId,
               profileId: this.profileId ?? undefined,
               patches: true,
@@ -10545,6 +10639,10 @@ export class Game {
         if (payload.level) this.applyLevelSync(payload.level);
         this.publish(payload.meta);
         this.followSkatepark();
+        if (this.arriveByBoat) {
+          this.arriveByBoat = false;
+          window.setTimeout(() => { if (this.visiting && this.looksFromAbove) this.startVisit(); }, 60);
+        }
       };
       // Every stroke of a terrain brush comes back as a whole city: the newest one is enough, once the finger is up
       if (this.tfDragging || this.heldState) this.holdState(() => this.socket === socket && this.mode === "multi" && show());
@@ -10880,9 +10978,17 @@ export class Game {
       const was = this.guest;
       this.guest = me.guest === true;
       if (was && !this.guest) {
-        if (this.joinIntent) this.joinIntent.guest = false;
+        if (this.joinIntent) Object.assign(this.joinIntent, { guest: false, helper: true });
+        noteVisit(this.profileId, this.room, "helper");
         this.flash("Du darfst hier jetzt mitbauen!");
         playSfx("goal");
+      } else if (!was && this.guest && this.cityReady) {
+        // Taken back: look around and ask again
+        if (this.joinIntent) Object.assign(this.joinIntent, { guest: true, helper: false });
+        noteVisit(this.profileId, this.room, "guest");
+        this.asked = false;
+        this.setTool("inspect");
+        this.flash("Du bist hier wieder zu Gast und baust gerade nicht mit.");
       }
     }
     this.netPeers = this.visibleNetPlayers();
@@ -10979,7 +11085,7 @@ export class Game {
       { id: selfId, name: this.hud.playerName(), slot: this.playerSlot },
     );
     const signature = players
-      .map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}:${player.rideId ?? -1}:${player.rideSeat ?? -1}:${player.guest ? "g" : ""}${this.guest}`)
+      .map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}:${player.rideId ?? -1}:${player.rideSeat ?? -1}:${player.guest ? "g" : player.helper ? "h" : ""}${this.guest}`)
       .join("|");
     if (signature === this.rosterSig) return;
     this.rosterSig = signature;
@@ -11004,7 +11110,7 @@ export class Game {
         present: true,
         doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : player.doing || undefined,
         following: this.followId === player.id,
-        mayAllow: player.guest === true && !this.guest,
+        mayAllow: this.buildRight(player.id),
       })),
       hasDemo
         ? `${DEMO_BUDDY_NAME} ist lokal da — schaut Panels an und fährt mit, baut nie.`
@@ -11209,6 +11315,7 @@ export class Game {
       else if (this.seaworld?.active || this.voyage?.active) pose = null;
       else if (this.homeView?.active) pose = this.homeView.figure ? { ...flat, gear: "walk", ...this.homeView.figure } : null;
       else if (this.dive?.active) pose = { ...flat, x: this.diveWalk.x, y: this.diveWalk.y, z: this.diveWalk.z, yaw: this.diveWalk.yaw + Math.PI, gear: "dive" };
+      else if (this.boatVisit.figure) pose = { ...flat, ...this.boatVisit.figure, gear: "walk", airborne: true };
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
       else if (this.surfRide.active) pose = this.surfRide.pose;
       else if (this.wakeboardRide.active && this.wakeboardRide.onCable) pose = this.wakeboardRide.cablePose;
@@ -11249,7 +11356,7 @@ export class Game {
     if (this.balloon.active) return { doing: this.balloon.phase === "parachute" ? "Am Fallschirm" : "Im Heißluftballon", focus: "city" };
     if (this.surfRide.active) return { doing: "Surft", focus: "city" };
     if (this.trainRide.active) return { doing: this.trainRide.driving ? "Fährt die Einschienenbahn" : "Sitzt in der Einschienenbahn", focus: "city" };
-    if (this.waterRide.active) return { doing: { jetski: "Auf dem Jetski", dolphin: "Reitet auf einem Delfin", kite: "Beim Kitesurfen", sail: "Im Segelboot" }[this.waterRide.body.kind], focus: "city" };
+    if (this.waterRide.active) return { doing: { jetski: "Auf dem Jetski", dolphin: "Reitet auf einem Delfin", kite: "Beim Kitesurfen", sail: "Im Segelboot", boat: "Im Forschungsboot" }[this.waterRide.body.kind], focus: "city" };
     if (this.wakeboardRide.active) return { doing: this.wakeboardRide.state.role === "driver" ? "Fährt das Wakeboard-Boot" : "Wakeboardet", focus: "city" };
     if (this.snowboardRide.active) return { doing: this.snowboardRide.state.ridingLift ? "Im Sessellift" : "Auf dem Snowboard", focus: "city" };
     if (this.skateRide.active) return { doing: "Auf dem Skateboard", focus: "city" };
@@ -11611,6 +11718,7 @@ export class Game {
     this.homeView?.exit();
     if (this.wakeboardRide?.active) this.wakeboardRide.stop(false);
     if (this.surfRide?.active) this.surfRide.stop(false);
+    this.boatVisit?.stopHop();
     if (this.waterRide?.active) this.waterRide.stop(false);
     if (this.landRide?.active) {
       this.landRide.stop(false);
@@ -12900,6 +13008,12 @@ export class Game {
       this.mateShown = null;
     },
     view: (view) => this.mateCam.pick(view),
+    build: (on) => {
+      if (!this.mateShown) return;
+      this.letBuild(this.mateShown, on);
+      const name = this.peers.find((peer) => peer.id === this.mateShown)?.name ?? "";
+      this.flash(on ? `${name} darf jetzt mitbauen.` : `${name} ist wieder zu Gast.`);
+    },
     woo: () => {
       const id = this.mateShown;
       if (!id || !this.profileId) return;
@@ -12939,7 +13053,7 @@ export class Game {
       return;
     }
     const mate = this.view.peerFigures.watch(peer.id);
-    this.mateCard.show({ name: peer.name, doing: peer.doing ?? "", following: this.followId !== null, view: this.mateCam.views.id, seen: mate !== null, heart: this.heartOf(peer) });
+    this.mateCard.show({ name: peer.name, doing: peer.doing ?? "", following: this.followId !== null, view: this.mateCam.views.id, seen: mate !== null, heart: this.heartOf(peer), build: this.buildRight(peer.id) });
     if (!this.followId || !mate || this.mateCam.views.id === "top") {
       this.endMateCam();
       return;
@@ -12948,6 +13062,13 @@ export class Game {
     document.body.classList.add("mate-cam");
     this.view.peerFigures.hidden = this.mateCam.views.id === "ego" ? peer.id : null;
     this.mateCam.step(dt, mate, (x, z) => Math.max(cityGroundY(this.city, x, z), SURF_WATER_Y), this.camera.camera.aspect, (x, y, z, yaw, pitch, fov, roll) => this.camera.setWalkPose(x, y, z, yaw, pitch, fov, roll));
+  }
+
+  /** Only who belongs here gives a visitor the right to build, or takes it back. */
+  private buildRight(id: string): "give" | "take" | null {
+    const player = this.netPeers.find((entry) => entry.id === id);
+    if (this.mode !== "multi" || this.guest || this.netPeers.find((entry) => entry.id === this.playerId)?.helper) return null;
+    return player?.guest ? "give" : player?.helper ? "take" : null;
   }
 
   private endMateCam(): void {
@@ -15394,6 +15515,7 @@ export class Game {
       { id: "jetski", label: "Jetski", image: "jetski", note: "Freunde mitziehen", onPick: () => this.startWaterRide("jetski", spot) },
       { id: "kite", label: "Kitesurfen", image: "kite", note: "Mit dem Wind", onPick: () => this.startWaterRide("kite", spot) },
       { id: "sail", label: "Segelboot", image: "sail", note: "Mit dem Wind", onPick: () => this.startWaterRide("sail", spot) },
+      { id: "boat", label: "Forschungsboot", image: "sail", note: "Am Ufer aussteigen", onPick: () => this.startWaterRide("boat", spot) },
     ] });
     const more: WheelItem[] = [];
     const animal = this.view.seaAnimals.nearest(spot.x, spot.z, 60);

@@ -30,3 +30,7 @@
 /* Neben den Knöpfen oben ist am Handy kein Platz: die Uhr hängt frei unter der Karte */
 .wr-left:has(.fu-gauge) { position: relative; }
 .fu-gauge { position: absolute; left: 0; top: calc(100% + 9px); }
+/* Am Seil hinter dem Jetski: wenn die Welle da ist, springt der Knopf ins Auge */
+.jet-card.ready button { background: #ff8a3d; box-shadow: 0 4px 0 #b9541a, 0 0 0 4px rgb(255 255 255 / 0.85); }
+/* Hochkant gehört rechts unten den Knüppeln */
+@media (pointer: coarse) and (orientation: portrait) { .jet-card { left: 12px; translate: 0 0; } .jet-card button { max-width: 176px; } }

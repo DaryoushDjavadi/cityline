@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.86",
+    at: "02. Jan 2027, 15:09 Uhr",
+    title: "An der Leine, mit dem Boot zu Besuch und ein größeres Zuhause",
+    items: [
+      "An die Leine: Fährt ein Freund mit dem Jetski neben dir, kannst du dich mit Surfbrett oder Wakeboard anhängen. Kommt die Welle, lass los und surf sie.",
+      "Auf anderen Inseln fährst du jetzt selbst mit dem Forschungsboot herum, springst am Ufer an Land und steigst wieder ein. Dein Freund sieht dich dabei, kann dich antippen und dir das Mitbauen erlauben.",
+      "Haus ausbauen: Ein Anbau in zwei Stufen, zum Beispiel fürs Heimkino mit Leinwand, Kinosesseln und Popcorn.",
+      "Garage ausbauen: Drei Stufen, ab der zweiten mit Hebebühne. Dazu Ständer fürs Motocross, Werkzeugwand, Reifenregal und mehr für deine Werkstatt.",
+      "Häuser sehen von außen jetzt so aus wie von innen, samt Anbau und Garage.",
+      "Treppen im Haus läufst du selbst hoch und runter, ohne Knopf.",
+      "Aufgeräumt: Knöpfe und Hinweise liegen am Handy und am PC nicht mehr übereinander.",
+    ],
+  },
+  {
     version: "0.303.85",
     at: "02. Jan 2027, 13:36 Uhr",
     title: "Handel, Trophäen und eine Lupe, die alles weiß",

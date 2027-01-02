@@ -10,13 +10,15 @@ export interface MateCardState {
   seen: boolean;
   /** Can be asked to marry, or is the partner already. */
   heart: "ask" | "wait" | "mine" | null;
+  /** A visitor may get the right to build along, or lose it again. */
+  build: "give" | "take" | null;
 }
 
 export class MateCard {
   private el: HTMLElement | null = null;
   private shown = "";
 
-  constructor(private readonly on: { follow(): void; jump(): void; stop(): void; woo(): void; view(view: MateView): void }) {}
+  constructor(private readonly on: { follow(): void; jump(): void; stop(): void; woo(): void; build(on: boolean): void; view(view: MateView): void }) {}
 
   get open(): boolean {
     return this.el !== null;
@@ -60,6 +62,8 @@ export class MateCard {
     } else {
       button("jump", "Hinspringen", "go");
       button("follow", "Folgen");
+      if (state.build === "give") button("give", "Mitbauen erlauben");
+      if (state.build === "take") button("take", "Mitbauen beenden");
       if (state.heart === "ask") button("woo", "Heiraten?");
       if (state.heart === "wait") button("wait", "Gefragt …");
       button("stop", "Schließen");
@@ -81,6 +85,7 @@ export class MateCard {
     else if (act === "jump") this.on.jump();
     else if (act === "stop") this.on.stop();
     else if (act === "woo") this.on.woo();
+    else if (act === "give" || act === "take") this.on.build(act === "give");
     else if (act === "wait") return;
     else this.on.view(act as MateView);
   };

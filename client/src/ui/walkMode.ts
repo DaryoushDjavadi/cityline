@@ -63,6 +63,8 @@ export interface WalkHost {
   onHuntStand?: () => boolean;
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
+  /** Stairs: takes over the way while one is on them (feet at y), null = walk on as usual. */
+  rail?(dt: number, at: { x: number; z: number; yaw: number }, go: { x: number; z: number; run: boolean }): { x: number; y: number; z: number; yaw: number; moving: boolean } | null;
   /** Highest place for the camera behind the figure, below the ceiling of a room. */
   roof?(x: number, z: number): number;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */
@@ -798,11 +800,39 @@ export class WalkMode {
     this.pitch += (pitch - this.pitch) * k;
   }
 
+  /** One step on the stairs; false = not on any. */
+  private onRail(dt: number): boolean {
+    const want = this.input();
+    const len = Math.max(1, Math.hypot(want.x, want.z));
+    const [sin, cos] = [Math.sin(this.yaw), Math.cos(this.yaw)];
+    const run = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || this.stickY < -0.93;
+    const at = this.host.rail!(dt, this, { x: (-sin * want.z + cos * want.x) / len, z: (-cos * want.z - sin * want.x) / len, run });
+    if (!at) return false;
+    this.stepGesture(dt);
+    this.x = at.x;
+    this.z = at.z;
+    this.yaw = at.yaw;
+    this.y = at.y + this.host.eye;
+    if (at.moving) {
+      this.bobPhase += dt * (run ? 11 : 8.2);
+      this.footfall(run);
+    }
+    if (!this.body) {
+      this.host.pose(this.x, this.y, this.z, this.yaw, this.pitch);
+      return true;
+    }
+    this.body.update(dt, at.x, at.y, at.z, this.yaw, this.pitch, Math.min(this.camBack, 1.4), this.host.solid ?? this.host.blocked, () => at.y);
+    const { eye } = this.body;
+    this.host.pose(eye.x, eye.y, eye.z, this.yaw, this.pitch);
+    return true;
+  }
+
   // ------------------------------------------------------------ per frame
 
   update(dt: number): void {
     if (!this.active) return;
     if (this.seat) return this.updateSeat(dt, this.seat);
+    if (this.host.rail && (!this.parkour || this.parkour.mode === "ground") && this.onRail(dt)) return;
     if (this.parkour) return this.updateParkour(dt, this.parkour);
     if (this.host.rescue && this.host.blocked(this.x, this.z)) {
       const free = this.host.rescue(this.x, this.z);

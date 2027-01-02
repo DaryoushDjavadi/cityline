@@ -24,7 +24,7 @@ export const HOME_KINDS: readonly OwnHomeKind[] = [
 /** Friends who may furnish as well. */
 export const HELPERS_MAX = 8;
 
-export type RoomId = "living" | "bed" | "hall" | "garage" | "garden" | "loft" | "guest" | "gallery" | "balcony";
+export type RoomId = "living" | "bed" | "hall" | "garage" | "garden" | "loft" | "guest" | "gallery" | "balcony" | "annex" | "den";
 export interface Room { id: RoomId; name: string; x0: number; z0: number; x1: number; z1: number }
 /** The upper floor lies beside the house in the plan. The stairs lead over, and the picture puts it on top (homeScene.ts). */
 export const UP = 40;
@@ -39,6 +39,9 @@ export const ROOMS: readonly Room[] = [
   { id: "guest", name: "Zimmer oben", x0: UP - 9, z0: 3, x1: UP - 2, z1: 10 },
   { id: "gallery", name: "Galerie", x0: UP - 2, z0: 3, x1: UP + 3, z1: 10 },
   { id: "balcony", name: "Balkon", x0: UP - 9, z0: -7, x1: UP + 3, z1: -4 },
+  // Only there once they are built, see `annexOf`
+  { id: "annex", name: "Anbau", x0: -15, z0: -4, x1: -9, z1: 4 },
+  { id: "den", name: "Anbau hinten", x0: -15, z0: 4, x1: -9, z1: 10 },
 ];
 /** Under the open sky. */
 export const isOpen = (room: Room | undefined): boolean => room?.id === "garden" || room?.id === "balcony";
@@ -69,6 +72,24 @@ const UPPER_WALLS: readonly Wall[] = ([
   { axis: "z", at: -2, from: 3, to: 10, gaps: [door(5.4, 6.8)] },
 ] as Wall[]).map((wall) => (wall.axis === "z" ? { ...wall, at: wall.at + UP } : { ...wall, from: wall.from + UP, to: wall.to + UP, gaps: wall.gaps.map((gap) => ({ ...gap, from: gap.from + UP, to: gap.to + UP })) }));
 export const WALLS: readonly Wall[] = [...GROUND_WALLS, ...UPPER_WALLS];
+/** The annex beside the living room: one room, or two with a passage between them. */
+const annexWalls = (size: number): Wall[] => [
+  // The window there becomes the way in
+  ...WALLS.map((wall) => (wall.axis === "z" && wall.at === -9 ? { ...wall, gaps: size > 1 ? [door(-0.7, 0.9)] : [door(-0.7, 0.9), glass(6, 8.4)] } : wall)),
+  { axis: "x", at: -4, from: -15, to: -9, gaps: [glass(-13.6, -10.4, 0.12, 2.6)] },
+  { axis: "z", at: -15, from: -4, to: size > 1 ? 10 : 4, gaps: size > 1 ? [glass(-1.5, 1.5), glass(6, 8)] : [glass(-1.5, 1.5)] },
+  { axis: "x", at: 4, from: -15, to: -9, gaps: [size > 1 ? door(-12.8, -11.2, 2.6) : glass(-13, -11)] },
+  ...(size > 1 ? [{ axis: "x", at: 10, from: -15, to: -9, gaps: [glass(-13, -11)] } as Wall] : []),
+];
+const ALL_WALLS: readonly (readonly Wall[])[] = [WALLS, annexWalls(1), annexWalls(2)];
+/** All walls of a house whose annex has so many rooms. */
+export const wallsOf = (annex = 0): readonly Wall[] => ALL_WALLS[annex] ?? WALLS;
+export const ANNEX_MAX = 2;
+export const GARAGE_MAX = 3;
+/** Travels with the furniture wherever it is asked what stands in the way, and tells how big the annex is. */
+const ANNEX_MARK = "anbau";
+export const annexOf = (pieces: readonly HomePiece[]): number => pieces.find((piece) => piece.k === ANNEX_MARK)?.n ?? 0;
+const built = (room: Room, annex: number): boolean => (room.id === "annex" ? annex > 0 : room.id === "den" ? annex > 1 : true);
 /** Things of the house itself that nobody moves: vehicles in the garage, the shelf for the cups. */
 export const FIXED: readonly { x0: number; z0: number; x1: number; z1: number }[] = [
   { x0: 6.35, z0: 3.3, x1: 8.65, z1: 8 }, // car
@@ -94,7 +115,7 @@ export interface HomeKind {
   flat?: true;
   /** What a tap on it does. */
   use?: string;
-  group: "wohnen" | "schlafen" | "spass" | "deko" | "garten" | "skate" | "wand";
+  group: "wohnen" | "schlafen" | "spass" | "deko" | "garten" | "skate" | "wand" | "werkstatt" | "kino";
   /** To ride on: the shape is that of the skate park. */
   ramp?: SkateKind;
 }
@@ -149,7 +170,7 @@ export const PIECES: readonly HomeKind[] = [
   free("gartentisch", "Gartentisch", "garten", 1.5, 1, 0.74, "out"),
   free("gartenstuhl", "Gartenstuhl", "garten", 0.5, 0.5, 0.95, "out"),
   free("hochbeet", "Hochbeet", "garten", 1.75, 0.75, 1, "out"),
-  free("werkbank", "Werkbank", "spass", 1.75, 0.75, 1.7, "any", { use: "craft" }),
+  free("werkbank", "Werkbank", "werkstatt", 1.75, 0.75, 1.7, "any", { use: "craft" }),
   sold("station", "spass", 0.75, 0.75, 1.7, "in", { use: "taler" }),
   sold("fernseher", "wohnen", 2, 0.5, 1.7, "in", { use: "screen" }),
   sold("kamin", "wohnen", 1.75, 0.75, 1.35, "in", { use: "fire" }),
@@ -181,12 +202,27 @@ export const PIECES: readonly HomeKind[] = [
   free("t_wild", "Wild", "wand", 1, 0.25, 0.9, "wall"),
   free("t_pokal", "Pokal", "wand", 0.5, 0.25, 0.7, "wall"),
   free("bild", "Bild", "wand", 1, 0.25, 0.8, "wall"),
+  sold("crossbock", "werkstatt", 1, 2, 1.45, "any"),
+  free("toolwagen", "Werkzeugwagen", "werkstatt", 1, 0.5, 1.1, "any"),
+  free("reifenregal", "Reifenregal", "werkstatt", 1.5, 0.75, 1.9, "any"),
+  free("kompressor", "Kompressor", "werkstatt", 1, 0.5, 0.9, "any"),
+  free("werkzeugwand", "Werkzeugwand", "werkstatt", 1.5, 0.25, 0.9, "wall"),
+  sold("zapfsaeule", "werkstatt", 0.75, 0.75, 1.95, "any", { use: "light" }),
+  sold("neon", "werkstatt", 1.5, 0.25, 0.7, "wall", { use: "light" }),
+  sold("leinwand", "kino", 3, 0.5, 2.6, "in", { use: "screen" }),
+  free("kinosessel", "Kinosessel", "kino", 1, 1, 1.1),
+  sold("kinoreihe", "kino", 2.5, 1, 1.1),
+  sold("popcorn", "kino", 0.75, 0.75, 1.8, "any", { use: "light" }),
+  free("beamer", "Beamer", "kino", 0.5, 0.5, 1.15, "in", { use: "light" }),
+  free("lautsprecher", "Lautsprecher", "kino", 0.5, 0.5, 1.2),
+  free("filmplakat", "Filmplakat", "kino", 1, 0.25, 1.2, "wall"),
   sold("ente", "garten", 1, 1, 0.9, "pool"),
   sold("einhorn", "garten", 1.75, 1.75, 1.3, "pool"),
 ];
 /** The stairs stand like a piece of furniture, but nobody can choose or move them. */
 const STAIRS_KIND: HomeKind = free("treppe", "Treppe", "deko", 1.5, 1.5, WALL_H);
-const kinds = new Map([...PIECES, STAIRS_KIND].map((kind) => [kind.id, kind]));
+const MARK_KIND: HomeKind = free(ANNEX_MARK, "Anbau", "deko", 0, 0, 0, "any", { flat: true });
+const kinds = new Map([...PIECES, STAIRS_KIND, MARK_KIND].map((kind) => [kind.id, kind]));
 export const homeKind = (id: string): HomeKind | undefined => kinds.get(id);
 /** Colours to choose from, the first one is the usual. */
 export const PIECE_PAINTS = [0xd9482c, 0x2f9c9c, 0xf5b83a, 0xf6ebd9, 0x5b4c58, 0x5c9a42] as const;
@@ -221,6 +257,9 @@ export interface Home {
   /** Another colour for the floor (0xrrggbb), missing = as it comes. */
   tint?: number;
   palettes?: Palette[];
+  /** Rooms of the annex (1, 2) and how far the garage was done up (1..3). Missing = as it was built. */
+  annex?: number;
+  garage?: number;
   /** Curtains closed: nobody sees from outside who is in. */
   curtain?: 1;
 }
@@ -230,7 +269,10 @@ export const STAIRS: readonly HomePiece[] = [{ k: "treppe", x: 2, z: 9, r: 0, c:
 export const LANDINGS = [{ x: 0.7, z: 8, yaw: 0 }, { x: UP + 0.6, z: 8.2, yaw: 0 }] as const;
 export const hasUpper = (home: { kind: number }): boolean => HOME_KINDS[home.kind]?.up === true;
 /** Everything that stands in the way: the furniture, and the stairs where there are some. */
-export const solids = (home: Home): readonly HomePiece[] => (hasUpper(home) ? [...home.pieces, ...STAIRS] : home.pieces);
+const fixtures = (home: { kind: number; annex?: number }): readonly HomePiece[] => [
+  ...(hasUpper(home) ? STAIRS : []), ...(home.annex ? [{ k: ANNEX_MARK, x: -1000, z: -1000, r: 0, c: 0, n: home.annex }] : []),
+];
+export const solids = (home: Home): readonly HomePiece[] => (hasUpper(home) || home.annex ? [...home.pieces, ...fixtures(home)] : home.pieces);
 
 export interface Box { x0: number; z0: number; x1: number; z1: number }
 export function pieceBox(piece: HomePiece): Box {
@@ -243,25 +285,25 @@ const meet = (a: Box, b: Box, room = 0): boolean => a.x0 < b.x1 + room - EPS && 
 const inside = (a: Box, b: Box, room = 0): boolean => a.x0 >= b.x0 + room - EPS && a.x1 <= b.x1 - room + EPS && a.z0 >= b.z0 + room - EPS && a.z1 <= b.z1 - room + EPS;
 
 /** In front of every door and window door stays room to pass. */
-const PASSAGES: readonly Box[] = WALLS.flatMap((wall) => wall.gaps.filter((gap) => gap.kind !== "glass" && gap.to - gap.from < 4).map((gap): Box => (wall.axis === "x"
+const PASSAGES: readonly (readonly Box[])[] = ALL_WALLS.map((walls) => walls.flatMap((wall) => wall.gaps.filter((gap) => gap.kind !== "glass" && gap.to - gap.from < 4).map((gap): Box => (wall.axis === "x"
   ? { x0: gap.from, x1: gap.to, z0: wall.at - 0.8, z1: wall.at + 0.8 }
-  : { x0: wall.at - 0.8, x1: wall.at + 0.8, z0: gap.from, z1: gap.to })));
+  : { x0: wall.at - 0.8, x1: wall.at + 0.8, z0: gap.from, z1: gap.to }))));
 
 /** Things on the wall hang from here up; nothing taller may stand below. */
 export const HANG = 1.35;
 const WALL_ROOMS = ROOMS.filter((room) => !isOpen(room));
 /** Is there wall behind it, all along its back? r = 0 looks to +z and hangs on the wall on its −z side. */
-function onWall(piece: HomePiece, w: number): boolean {
+function onWall(piece: HomePiece, w: number, annex: number): boolean {
   const [axis, sign] = piece.r % 2 ? ["z", piece.r === 1 ? 1 : -1] as const : ["x", piece.r === 0 ? 1 : -1] as const;
   const [along, off] = axis === "x" ? [piece.x, piece.z] : [piece.z, piece.x];
-  return WALLS.some((wall) => wall.axis === axis && Math.abs(off - sign * 0.25 - wall.at) < EPS && along - w / 2 >= wall.from - EPS && along + w / 2 <= wall.to + EPS
+  return wallsOf(annex).some((wall) => wall.axis === axis && Math.abs(off - sign * 0.25 - wall.at) < EPS && along - w / 2 >= wall.from - EPS && along + w / 2 <= wall.to + EPS
     && !wall.gaps.some((gap) => along + w / 2 > gap.from - 0.05 && along - w / 2 < gap.to + 0.05));
 }
 /** The nearest place on a wall for it, on the same floor; null = all taken. */
 export function hangAt(piece: HomePiece, others: readonly HomePiece[]): HomePiece | null {
   let best: HomePiece | null = null;
   let near = Infinity;
-  for (const wall of WALLS) for (const sign of [1, -1] as const) for (let along = Math.ceil(wall.from / HOME_STEP) * HOME_STEP; along <= wall.to; along += HOME_STEP) {
+  for (const wall of wallsOf(annexOf(others))) for (const sign of [1, -1] as const) for (let along = Math.ceil(wall.from / HOME_STEP) * HOME_STEP; along <= wall.to; along += HOME_STEP) {
     const off = wall.at + sign * 0.25;
     const [x, z] = wall.axis === "x" ? [along, off] : [off, along];
     const d = Math.hypot(x - piece.x, z - piece.z);
@@ -279,8 +321,9 @@ export function homeProblem(piece: HomePiece, others: readonly HomePiece[]): str
   const kind = kinds.get(piece.k);
   if (!kind) return "Unbekannt";
   const box = pieceBox(piece);
+  const annex = annexOf(others);
   if (kind.area === "wall") {
-    if (!WALL_ROOMS.some((entry) => inside(box, entry, WALL_T / 2)) || !onWall(piece, kind.w)) return "Das hängt nur an einer freien Wand";
+    if (!WALL_ROOMS.some((entry) => built(entry, annex) && inside(box, entry, WALL_T / 2)) || !onWall(piece, kind.w, annex)) return "Das hängt nur an einer freien Wand";
     if (meet(box, FIXED[4]!)) return "Hier hängt schon etwas";
     return others.some((other) => other !== piece && (kinds.get(other.k)?.area === "wall" || (kinds.get(other.k)?.h ?? 0) > HANG) && meet(box, pieceBox(other))) ? "Hier ist schon etwas" : null;
   }
@@ -288,12 +331,12 @@ export function homeProblem(piece: HomePiece, others: readonly HomePiece[]): str
   if (kind.area === "pool") {
     if (!inside(box, POOL, 0.1)) return "Das schwimmt nur im Pool";
   } else {
-    const room = ROOMS.find((entry) => (kind.area === "any" || (kind.area === "out") === isOpen(entry)) && inside(box, entry, entry.id === "garden" ? 0.3 : entry.id === "balcony" ? 0.2 : WALL_T / 2));
+    const room = ROOMS.find((entry) => built(entry, annex) && (kind.area === "any" || (kind.area === "out") === isOpen(entry)) && inside(box, entry, entry.id === "garden" ? 0.3 : entry.id === "balcony" ? 0.2 : WALL_T / 2));
     if (!room) return kind.area === "out" ? (isUp(piece.x) ? "Das gehört nach draußen" : "Das gehört in den Garten") : kind.area === "in" ? "Das gehört ins Haus" : "Hier ist eine Wand";
     if (room.id === "balcony" && piece.k === "korb") return "Dafür ist der Balkon zu klein";
     if (meet(box, POOL, 0.35)) return "Hier ist der Pool";
     if (!kind.flat) {
-      if (PASSAGES.some((way) => meet(box, way))) return "Hier muss man durchgehen können";
+      if (PASSAGES[annex]!.some((way) => meet(box, way))) return "Hier muss man durchgehen können";
       if (FIXED.some((thing) => meet(box, thing))) return "Hier steht schon etwas";
     }
   }
@@ -305,10 +348,11 @@ export const snapHome = (v: number): number => Math.round(v / HOME_STEP) * HOME_
 
 export function homeBlocked(x: number, z: number, pieces: readonly HomePiece[], r = 0.28): boolean {
   if (isUp(x) ? x < UP - 9 + r || x > UP + 3 - r || z < -6.85 + r || z > 10 - r : x < -15 + r || x > 15 - r || z < -25 + r || z > 10 - r) return true;
+  const annex = annexOf(pieces);
   // Beside the house there is only hedge
-  if (!isUp(x) && z > -4 - r && !(x > -9 && x <= 3) && !(z > -1 && x >= 3 && x < 12)) return true;
+  if (!isUp(x) && z > -4 - r && !(x > -9 && x <= 3) && !(annex > 0 && x <= -9 && z < (annex > 1 ? 10 : 4)) && !(z > -1 && x >= 3 && x < 12)) return true;
   const half = WALL_T / 2 + r;
-  for (const wall of WALLS) {
+  for (const wall of wallsOf(annex)) {
     const [along, off] = wall.axis === "x" ? [x, z - wall.at] : [z, x - wall.at];
     if (Math.abs(off) >= half || along < wall.from - half || along > wall.to + half) continue;
     if (!wall.gaps.some((gap) => gap.kind === "door" && along > gap.from + r && along < gap.to - r)) return true;
@@ -370,6 +414,21 @@ export function freshUpper(): HomePiece[] {
   ];
 }
 export const freshHome = (owner: string, name: string, cell: number, kind = 0): Home => ({ owner, name, kind, cell, wall: HOME_KINDS[kind]?.wall ?? 0, floor: HOME_KINDS[kind]?.floor ?? 0, pieces: HOME_KINDS[kind]?.up ? [...freshPieces(), ...freshUpper()] : freshPieces(), boards: [], helpers: [] });
+/** Builds the next room on. Furniture in the new ways moves over into the new room, which is still empty. */
+export function buildAnnex(home: Home): void {
+  home.annex = Math.min(ANNEX_MAX, (home.annex ?? 0) + 1);
+  const room = ROOMS.find((entry) => entry.id === (home.annex === 1 ? "annex" : "den"))!;
+  for (const piece of home.pieces) {
+    const others = solids(home).filter((other) => other !== piece);
+    if (!homeProblem(piece, others)) continue;
+    if (homeKind(piece.k)!.area === "wall") { Object.assign(piece, hangAt(piece, others) ?? {}); continue; }
+    search: for (let z = room.z1 - 0.5; z > room.z0; z -= HOME_STEP) for (let x = room.x0 + 0.5; x < room.x1; x += HOME_STEP) for (const r of [piece.r, (piece.r + 1) % 4]) {
+      if (homeProblem({ ...piece, x, z, r }, others)) continue;
+      Object.assign(piece, { x, z, r });
+      break search;
+    }
+  }
+}
 /** Who may furnish, move and take it down. */
 export const mayFurnish = (home: Home, owner: string | null, name: string): boolean => home.owner === owner || home.helpers.includes(name);
 export function homeTitle(home: Home, owner: string | null): string {
@@ -391,22 +450,24 @@ const cleanPalettes = (raw: unknown[]): Palette[] => raw.slice(0, PALETTES_MAX).
 
 export function cleanHome(raw: unknown): Home | null {
   if (!raw || typeof raw !== "object") return null;
-  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes, curtain } = raw as Record<string, unknown>;
+  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes, curtain, annex, garage } = raw as Record<string, unknown>;
   if (typeof owner !== "string" || !OWNER.test(owner) || typeof name !== "string" || !Number.isInteger(cell) || (cell as number) < -1 || (cell as number) > 1_000_000) return null;
   const text = homeName(name) || "Unbekannt";
   const house = whole(kind, HOME_KINDS.length);
   const list: HomePiece[] = [];
-  const stairs = hasUpper({ kind: house }) ? STAIRS : [];
+  const more = { ...(whole(annex, ANNEX_MAX + 1) ? { annex: annex as number } : {}), ...(whole(garage, GARAGE_MAX + 1) ? { garage: garage as number } : {}) };
+  const fixed = fixtures({ kind: house, ...more });
   for (const entry of Array.isArray(pieces) ? pieces.slice(0, PIECES_MAX) : []) {
     const p = entry as Partial<HomePiece> | null;
-    if (!p || typeof p.k !== "string" || !kinds.has(p.k) || p.k === STAIRS_KIND.id || typeof p.x !== "number" || typeof p.z !== "number" || !Number.isFinite(p.x + p.z)) continue;
+    if (!p || typeof p.k !== "string" || !kinds.has(p.k) || p.k === STAIRS_KIND.id || p.k === ANNEX_MARK || typeof p.x !== "number" || typeof p.z !== "number" || !Number.isFinite(p.x + p.z)) continue;
     const piece: HomePiece = { k: p.k, x: snapHome(p.x), z: snapHome(p.z), r: whole(p.r, 4), c: cleanPaint(p.c, PIECE_PAINTS.length), ...(whole(p.n, kinds.get(p.k)!.area === "wall" ? 64 : 10) ? { n: p.n as number } : {}) };
-    if ((!isUp(piece.x) || stairs.length) && !homeProblem(piece, [...list, ...stairs])) list.push(piece);
+    if ((!isUp(piece.x) || hasUpper({ kind: house })) && !homeProblem(piece, [...list, ...fixed])) list.push(piece);
   }
   return {
     owner, name: text, kind: house, cell: cell as number, wall: cleanPaint(wall, HOME_WALLS.length), floor: whole(floor, HOME_FLOORS.length), pieces: list,
     boards: [...new Set((Array.isArray(boards) ? boards : []).filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 40))].slice(0, 12),
     helpers: [...new Set((Array.isArray(helpers) ? helpers : []).filter((n): n is string => typeof n === "string").map(homeName).filter(Boolean))].slice(0, HELPERS_MAX),
+    ...more,
     ...(isHex(tint) ? { tint } : {}),
     ...(curtain === 1 ? { curtain } : {}),
     ...(Array.isArray(palettes) && palettes.length ? { palettes: cleanPalettes(palettes) } : {}),

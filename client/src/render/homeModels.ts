@@ -41,7 +41,135 @@ const legs = (y: Yard, w: number, d: number, h: number, r: number, color: number
 };
 const pot = (y: Yard, r: number, h: number, color: number): void => void y.geo(lathe([[0, 0], [r * 0.72, 0], [r, h * 0.92], [r * 1.08, h * 0.92], [r * 1.08, h], [r * 0.9, h], [r * 0.86, h * 0.86], [0, h * 0.86]]), color).cyl([0, h * 0.87, 0], r * 0.86, 0.02, 0x5a4034, undefined, 12);
 
-const BUILD: Record<string, (y: Yard, c: number, m: HomeModel) => void> = {
+/** One cinema chair around x. */
+function cinemaSeat(y: Yard, x: number, c: number): void {
+  y.block([x, 0.08, 0.05], [0.6, 0.3, 0.66], DARK, 0.04).block([x, 0.36, 0.12], [0.58, 0.14, 0.62], c, 0.06);
+  y.geo(new THREE.BoxGeometry(0.58, 0.72, 0.16), c, [x, 0.74, -0.28], [-0.16, 0, 0]).geo(new THREE.BoxGeometry(0.44, 0.2, 0.1), shade(c, 1.12), [x, 0.98, -0.25], [-0.16, 0, 0]);
+  for (const h of [0.58, 0.72, 0.86]) y.geo(new THREE.BoxGeometry(0.54, 0.012, 0.02), shade(c, 0.72), [x, h, -0.215 - (h - 0.58) * 0.16], [-0.16, 0, 0]);
+}
+const armrest = (y: Yard, x: number, cup = true): void => {
+  y.block([x, 0.1, 0.08], [0.16, 0.5, 0.7], DARK, 0.03);
+  if (cup) y.cyl([x, 0.63, 0.3], 0.05, 0.1, HUE.cream, undefined, 12).cyl([x, 0.685, 0.3], 0.052, 0.012, HUE.brick, undefined, 12);
+};
+
+const BUILD: Record<string, (y: Yard, c: number, m: HomeModel, n?: number) => void> = {
+  crossbock(y, c) {
+    // Stand
+    y.box([0, 0.38, 0], [0.36, 0.06, 0.56], HUE.yellow).box([0, 0.03, 0], [0.66, 0.06, 0.8], DARK);
+    for (const a of [-1, 1]) for (const b of [-1, 1]) y.bar([a * 0.28, 0.05, b * 0.34], [a * 0.14, 0.36, b * 0.22], 0.024, HUE.steel, 7);
+    // Wheels with knobs
+    for (const z of [0.66, -0.62]) {
+      y.geo(new THREE.TorusGeometry(0.27, 0.06, 8, 22).rotateY(H), DARK, [0, 0.72, z]).geo(new THREE.TorusGeometry(0.2, 0.014, 6, 20).rotateY(H), HUE.yellow, [0, 0.72, z]).cyl([0, 0.72, z], 0.05, 0.16, HUE.steel, [0, 0, H], 10);
+      for (let i = 0; i < 16; i += 1) { const a = (i / 16) * Math.PI * 2; y.box([0, 0.72 + Math.sin(a) * 0.335, z + Math.cos(a) * 0.335], [0.1, 0.035, 0.035], DARK, [-a, 0, 0]); }
+      for (let i = 0; i < 6; i += 1) { const a = (i / 6) * Math.PI; y.bar([0, 0.72 + Math.sin(a) * 0.2, z + Math.cos(a) * 0.2], [0, 0.72 - Math.sin(a) * 0.2, z - Math.cos(a) * 0.2], 0.006, HUE.steel, 4); }
+    }
+    // Engine, frame, tank, seat, fenders
+    y.block([0, 0.5, 0.02], [0.24, 0.3, 0.34], HUE.steel, 0.05).cyl([0, 0.84, 0.1], 0.09, 0.2, 0x8c8f92, [0.3, 0, 0], 12).cyl([0.13, 0.62, 0], 0.09, 0.05, DARK, [0, 0, H], 14);
+    y.bar([0, 0.5, 0.2], [0, 1.12, 0.36], 0.03, c, 8).bar([0, 0.98, -0.3], [0, 1.1, 0.34], 0.03, c, 8).bar([0, 0.62, -0.1], [0, 0.98, -0.34], 0.026, c, 8);
+    for (const x of [-0.08, 0.08]) y.bar([x, 0.62, -0.08], [x, 0.72, -0.62], 0.024, HUE.steel, 7).bar([x, 0.72, 0.66], [x, 1.2, 0.42], 0.026, HUE.steel, 8).bar([x, 0.9, 0.57], [x, 1.2, 0.42], 0.034, c, 8);
+    y.geo(new THREE.IcosahedronGeometry(1, 2).scale(0.13, 0.13, 0.24), c, [0, 1.1, 0.16]).block([0, 1.06, -0.24], [0.2, 0.08, 0.62], DARK, 0.03);
+    for (const x of [-0.14, 0.14]) y.box([x, 0.98, 0.24], [0.03, 0.24, 0.3], c, [0.25, 0, 0]).box([x * 0.95, 0.94, -0.4], [0.03, 0.2, 0.3], HUE.white);
+    y.geo(new THREE.BoxGeometry(0.16, 0.025, 0.56), c, [0, 1.09, 0.72], [-0.1, 0, 0]).geo(new THREE.BoxGeometry(0.17, 0.025, 0.46), c, [0, 1.14, -0.68], [0.3, 0, 0]);
+    y.bar([-0.34, 1.34, 0.32], [0.34, 1.34, 0.32], 0.016, HUE.steel, 7).box([0, 1.2, 0.5], [0.22, 0.24, 0.025], HUE.white, [-0.25, 0, 0]);
+    for (const x of [-0.31, 0.31]) y.bar([x - 0.06, 1.34, 0.32], [x + 0.06, 1.34, 0.32], 0.024, DARK, 7);
+    y.bar([0.13, 0.7, 0.1], [0.14, 0.74, -0.2], 0.03, HUE.steel, 8).bar([0.14, 0.74, -0.2], [0.14, 0.92, -0.6], 0.045, 0xb8bcc0, 9);
+  },
+  toolwagen(y, c) {
+    for (const x of [-0.38, 0.38]) for (const z of [-0.15, 0.15]) y.cyl([x, 0.06, z], 0.06, 0.05, DARK, [0, 0, H], 12);
+    y.block([0, 0.12, 0], [0.92, 0.78, 0.44], c, 0.03).block([0, 0.9, 0], [0.96, 0.05, 0.48], DARK, 0.02);
+    for (const [h, tall] of [[0.24, 0.18], [0.44, 0.15], [0.6, 0.12], [0.74, 0.1]] as const) y.box([0, h, 0.225], [0.84, tall, 0.02], shade(c, 1.12)).box([0, h + tall * 0.28, 0.245], [0.6, 0.02, 0.025], HUE.steel);
+    y.bar([0.5, 0.72, -0.16], [0.5, 0.72, 0.16], 0.016, HUE.steel, 7);
+    y.box([-0.25, 0.97, 0.05], [0.3, 0.03, 0.05], HUE.steel, [0, 0.4, 0]).cyl([0.2, 1.01, -0.06], 0.05, 0.14, HUE.teal, undefined, 12).cyl([0.33, 0.99, 0.04], 0.045, 0.1, HUE.yellow, undefined, 12);
+  },
+  reifenregal(y, c) {
+    for (const x of [-0.7, 0.7]) for (const z of [-0.26, 0.26]) y.box([x, 0.95, z], [0.05, 1.9, 0.05], c);
+    for (const h of [0.14, 0.78, 1.42]) {
+      for (const z of [-0.2, 0.2]) y.bar([-0.7, h, z], [0.7, h, z], 0.024, HUE.steel, 7);
+      for (const [i, x] of [-0.5, -0.17, 0.17, 0.5].entries()) y.geo(new THREE.TorusGeometry(0.2, 0.08, 8, 20).rotateY(H), DARK, [x, h + 0.25, 0]).cyl([x, h + 0.25, 0], 0.14, 0.1, i % 2 ? HUE.steel : HUE.yellow, [0, 0, H], 14);
+    }
+  },
+  kompressor(y, c) {
+    y.cyl([0, 0.34, 0], 0.2, 0.8, c, [0, 0, H], 20).ball([-0.4, 0.34, 0], [0.08, 0.2, 0.2], c).ball([0.4, 0.34, 0], [0.08, 0.2, 0.2], c);
+    for (const x of [-0.3, 0.3]) y.cyl([x, 0.09, 0.15], 0.09, 0.05, DARK, [0, 0, H], 14).cyl([x, 0.09, -0.15], 0.09, 0.05, DARK, [0, 0, H], 14);
+    y.block([-0.12, 0.54, 0], [0.36, 0.24, 0.26], DARK, 0.03).cyl([0.2, 0.66, 0], 0.07, 0.22, HUE.steel, undefined, 12);
+    for (const h of [0.6, 0.66, 0.72]) y.cyl([0.2, h, 0], 0.1, 0.014, HUE.steel, undefined, 14);
+    y.cyl([0.36, 0.6, 0.06], 0.05, 0.03, HUE.cream, [H, 0, 0], 14).bar([0.47, 0.5, -0.12], [0.47, 0.86, -0.12], 0.016, HUE.steel, 7).bar([0.47, 0.86, -0.12], [0.47, 0.86, 0.12], 0.018, DARK, 7);
+    y.geo(new THREE.TorusGeometry(0.13, 0.018, 7, 22), HUE.orange, [-0.12, 0.34, 0.215]);
+  },
+  werkzeugwand(y, c) {
+    y.box([0, 1.85, -0.1], [1.46, 0.86, 0.03], shade(c, 1.06)).box([0, 2.29, -0.08], [1.5, 0.04, 0.07], OAK).box([0, 1.42, -0.06], [1.5, 0.04, 0.12], OAK);
+    for (const [i, x] of [-0.62, -0.5, -0.38, -0.27].entries()) y.bar([x, 1.68, -0.06], [x, 2.1 - i * 0.05, -0.06], 0.014, HUE.steel, 6).geo(new THREE.TorusGeometry(0.035, 0.013, 6, 12), HUE.steel, [x, 2.13 - i * 0.05, -0.06]);
+    y.box([0, 1.84, -0.06], [0.04, 0.44, 0.03], OAK).box([0, 2.08, -0.05], [0.22, 0.09, 0.06], HUE.steel);
+    for (let i = 0; i < 4; i += 1) y.cyl([0.24 + i * 0.1, 2.06, -0.06], 0.022, 0.14, [HUE.brick, HUE.yellow, HUE.teal, HUE.orange][i]!, undefined, 8).bar([0.24 + i * 0.1, 1.99, -0.06], [0.24 + i * 0.1, 1.82, -0.06], 0.008, HUE.steel);
+    for (let i = 0; i < 4; i += 1) y.cyl([0.24 + i * 0.11, 1.5, -0.05], 0.042, 0.12, [HUE.teal, HUE.cream, HUE.brick, HUE.yellow][i]!, undefined, 10);
+  },
+  zapfsaeule(y, c, m) {
+    y.block([0, 0, 0], [0.64, 0.12, 0.56], DARK, 0.03).block([0, 0.12, 0], [0.54, 1.28, 0.42], c, 0.07).box([0, 1.02, 0.215], [0.4, 0.38, 0.02], HUE.cream);
+    for (const [i, h] of [1.1, 0.98].entries()) for (let k = 0; k < 4; k += 1) y.box([-0.12 + k * 0.08, h, 0.23], [0.06, 0.08, 0.01], i ? HUE.brick : DARK);
+    y.box([0, 0.55, 0.215], [0.4, 0.4, 0.02], shade(c, 0.85)).box([0, 1.44, 0], [0.4, 0.1, 0.26], HUE.steel);
+    y.bar([0.3, 1.16, 0], [0.34, 0.7, 0.08], 0.022, DARK, 7).bar([0.34, 0.7, 0.08], [0.3, 0.3, 0.04], 0.022, DARK, 7).box([0.31, 1.16, 0.03], [0.05, 0.2, 0.07], HUE.steel);
+    m.glow.ball([0, 1.7, 0], [0.24, 0.23, 0.1], 0xfff0cc).box([0, 1.7, 0.1], [0.24, 0.07, 0.02], HUE.brick);
+  },
+  neon(y, c, m) {
+    y.box([0, 1.85, -0.105], [1.4, 0.62, 0.03], DARK);
+    // Wave and bolt
+    const wave = (h: number, color: number): void => { for (let i = 0; i < 12; i += 1) { const p = (k: number): P3 => [-0.58 + k * 0.055, h + Math.sin(k * 0.95) * 0.055, -0.05]; m.glow.bar(p(i), p(i + 1), 0.016, color, 6); } };
+    wave(1.95, c); wave(1.82, 0x8fe6e0); wave(1.69, 0xfff0c0);
+    const bolt: P3[] = [[0.42, 2.08, -0.05], [0.24, 1.84, -0.05], [0.4, 1.84, -0.05], [0.3, 1.62, -0.05], [0.56, 1.92, -0.05], [0.4, 1.92, -0.05], [0.5, 2.08, -0.05], [0.42, 2.08, -0.05]];
+    for (let i = 0; i < 7; i += 1) m.glow.bar(bolt[i]!, bolt[i + 1]!, 0.017, 0xffd35e, 6);
+  },
+  leinwand(y, c, m) {
+    y.box([0, 0.06, 0], [2.96, 0.12, 0.44], DARK).box([0, 1.5, -0.08], [2.9, 1.86, 0.06], DARK).box([0, 2.5, -0.05], [3, 0.16, 0.16], DARK);
+    for (const x of [-1.42, 1.42]) { y.box([x, 1.3, 0.02], [0.14, 2.4, 0.2], c); for (const d of [-0.045, 0, 0.045]) y.cyl([x + d, 1.3, 0.13], 0.028, 2.36, shade(c, d ? 0.9 : 1.1), undefined, 8); }
+    y.box([0, 0.3, 0.02], [2.7, 0.34, 0.2], shade(DARK, 1.3));
+    const g = m.glow;
+    const rect = (a: number, b: number, d: number, e: number, z: number, color: number): void => void g.quad([a, d, z], [b, d, z], [b, e, z], [a, e, z], color);
+    // A big wave with somebody riding it at sunset
+    rect(-1.3, 1.3, 0.66, 2.34, -0.044, 0xffc98a); rect(-1.3, 1.3, 1.9, 2.34, -0.043, 0xff9f6e); rect(-1.3, 1.3, 0.66, 1.2, -0.042, 0x2f9c9c);
+    g.geo(new THREE.CircleGeometry(0.26, 26), 0xfff0c0, [0.62, 1.36, -0.041]);
+    const crest = (k: number): number => 1.12 + Math.exp(-(((k + 0.5) / 0.42) ** 2)) * 0.86;
+    for (let i = 0; i < 24; i += 1) { const [a, b] = [-1.3 + (i * 2.6) / 24, -1.3 + ((i + 1) * 2.6) / 24]; g.quad([a, 0.66, -0.039], [b, 0.66, -0.039], [b, crest(b), -0.039], [a, crest(a), -0.039], i % 2 ? 0x258a90 : 0x2b9499); g.quad([a, crest(a) - 0.07, -0.037], [b, crest(b) - 0.07, -0.037], [b, crest(b) + 0.02, -0.037], [a, crest(a) + 0.02, -0.037], HUE.white); }
+    g.geo(new THREE.CircleGeometry(1, 18).scale(0.26, 0.03, 1).rotateZ(-0.5), HUE.yellow, [0.05, 1.3, -0.034]);
+    g.bar([0.0, 1.34, -0.032], [0.04, 1.46, -0.032], 0.022, DARK).bar([0.1, 1.28, -0.032], [0.04, 1.46, -0.032], 0.022, DARK).bar([0.04, 1.46, -0.032], [0.1, 1.64, -0.032], 0.032, HUE.brick).bar([0.08, 1.6, -0.032], [-0.1, 1.66, -0.032], 0.016, 0xe8b48a).bar([0.08, 1.6, -0.032], [0.26, 1.56, -0.032], 0.016, 0xe8b48a).geo(new THREE.CircleGeometry(0.05, 14), 0xe8b48a, [0.12, 1.71, -0.03]);
+  },
+  kinosessel(y, c) { cinemaSeat(y, 0, c); armrest(y, -0.39); armrest(y, 0.39, false); },
+  kinoreihe(y, c) { for (const x of [-0.8, 0, 0.8]) cinemaSeat(y, x, c); for (const x of [-1.16, -0.4, 0.4, 1.16]) armrest(y, x, x !== 1.16); },
+  popcorn(y, c, m) {
+    y.block([0, 0.1, 0], [0.62, 0.66, 0.56], c, 0.03).box([0, 0.42, 0.285], [0.46, 0.34, 0.01], HUE.cream);
+    for (const x of [-0.3, 0.3]) y.geo(new THREE.TorusGeometry(0.15, 0.025, 7, 20).rotateY(H), DARK, [x, 0.16, 0.1]);
+    for (const x of [-0.3, 0.3]) for (const z of [-0.26, 0.26]) y.box([x, 1.14, z], [0.04, 0.76, 0.04], HUE.yellow);
+    y.box([0, 0.77, 0], [0.68, 0.04, 0.62], HUE.yellow).box([0, 1.53, 0], [0.7, 0.06, 0.64], HUE.yellow);
+    for (let i = 0; i < 6; i += 1) y.geo(new THREE.CylinderGeometry(0.02, 0.06, 0.2, 4).rotateY(Math.PI / 4), i % 2 ? HUE.cream : c, [-0.27 + i * 0.108, 1.66, 0.28]);
+    y.geo(new THREE.ConeGeometry(0.42, 0.22, 4).rotateY(Math.PI / 4), c, [0, 1.67, 0]);
+    for (let i = 0; i < 46; i += 1) { const [a, r] = [i * 2.4, Math.sqrt(i / 46) * 0.25]; y.ball([Math.sin(a) * r, 0.84 + (0.25 - r) * 0.7 + (i % 3) * 0.02, Math.cos(a) * r], 0.045, i % 4 ? 0xfff0c4 : 0xffdf94); }
+    y.cyl([0, 1.34, 0], 0.1, 0.14, HUE.steel, undefined, 14, 0.07);
+    m.glow.ball([0, 1.47, 0], [0.16, 0.03, 0.1], 0xfff0c0);
+  },
+  beamer(y, c, m) {
+    for (let i = 0; i < 3; i += 1) { const a = i * 2.094 + 0.5; y.bar([Math.sin(a) * 0.2, 0, Math.cos(a) * 0.2], [0, 0.86, 0], 0.016, DARK, 6); }
+    y.block([0, 0.88, 0], [0.36, 0.16, 0.34], HUE.cream, 0.04).box([0, 0.97, -0.172], [0.24, 0.06, 0.01], DARK).cyl([0.07, 0.97, 0.18], 0.06, 0.06, DARK, [H, 0, 0], 16).box([-0.1, 0.97, 0.173], [0.09, 0.05, 0.01], c);
+    m.glow.cyl([0.07, 0.97, 0.212], 0.045, 0.008, 0xe6f6ff, [H, 0, 0], 16);
+  },
+  lautsprecher(y, c) {
+    y.block([0, 0.04, 0], [0.36, 1.14, 0.38], DARK, 0.03).box([0, 0.02, 0], [0.44, 0.04, 0.44], OAK);
+    for (const [h, r] of [[0.36, 0.14], [0.7, 0.14], [0.98, 0.07]] as const) y.cyl([0, h, 0.192], r, 0.02, shade(DARK, 1.5), [H, 0, 0], 22).cyl([0, h, 0.204], r * 0.45, 0.02, c, [H, 0, 0], 16);
+  },
+  filmplakat(y, c, _m, n = 0) {
+    y.box([0, 1.95, -0.1], [0.84, 1.14, 0.04], DARK);
+    const z = -0.076;
+    const sky = [0xffc98a, 0x2c3a5e, 0xbfe3e6][n] ?? 0xffc98a;
+    y.box([0, 1.95, z], [0.74, 1.04, 0.01], sky).box([0, 1.53, z + 0.006], [0.74, 0.2, 0.01], c);
+    for (const [w, h] of [[0.56, 1.56], [0.36, 1.5]] as const) y.box([0, h, z + 0.014], [w, 0.035, 0.01], HUE.cream);
+    if (n === 1) {
+      y.cyl([0.14, 2.24, z + 0.01], 0.13, 0.01, 0xfff0c0, [H, 0, 0], 22);
+      for (const [x, tall] of [[-0.28, 0.34], [-0.12, 0.5], [0.06, 0.28], [0.24, 0.42]] as const) { y.box([x, 1.63 + tall / 2, z + 0.012], [0.15, tall, 0.01], 0x46557e); for (let i = 0; i < 3; i += 1) y.box([x - 0.03 + (i % 2) * 0.06, 1.7 + i * 0.08, z + 0.019], [0.03, 0.04, 0.005], 0xffd35e); }
+    } else if (n === 2) {
+      for (const [x, r] of [[-0.14, 0.34], [0.16, 0.26]] as const) y.geo(new THREE.ConeGeometry(r, r * 1.7, 3).scale(1, 1, 0.02), 0x6f8fa6, [x, 1.63 + r * 0.6, z + 0.014]).geo(new THREE.ConeGeometry(r * 0.38, r * 0.64, 3).scale(1, 1, 0.03), HUE.white, [x, 1.63 + r * 1.13, z + 0.022]);
+    } else {
+      y.cyl([0.12, 2.16, z + 0.01], 0.15, 0.01, 0xff8f5a, [H, 0, 0], 22).box([0, 1.72, z + 0.012], [0.74, 0.18, 0.01], HUE.teal);
+      y.geo(new THREE.ConeGeometry(0.16, 0.34, 3).scale(1, 1, 0.03), HUE.white, [-0.12, 1.96, z + 0.02]).box([-0.12, 1.79, z + 0.02], [0.3, 0.05, 0.012], HUE.brick);
+    }
+  },
   sofa(y, c) {
     y.block([0, 0.12, 0], [2.4, 0.26, 0.92], shade(c, 0.86), 0.05);
     for (const x of [-0.53, 0.53]) {
@@ -614,6 +742,7 @@ export function homeModel(id: string, color: number, better = 0, has: Honours | 
   const m: HomeModel = { solid: new Yard(), glow: new Yard() };
   const kind = homeKind(id);
   if (kind?.ramp) m.shape = rampGeometry(kind.ramp, paintOf(color));
+  else if (kind?.area === "wall" && BUILD[id]) BUILD[id]!(m.solid, paintOf(color), m, better);
   else if (kind?.area === "wall") wallModel(m.solid, { k: id, n: has ? better : id === "t_fisch" ? FISH_SPECIES.findIndex((fish) => fish.id === "lachs") : 0 }, paintOf(color), has ?? SHOW);
   else if (id === "station") stationModel(m.solid, paintOf(color), m, better);
   else if (kind) BUILD[id]?.(m.solid, paintOf(color), m);

@@ -42,6 +42,7 @@ const TRAIL = 34;
 const TRAIL_GAP = 1.2;
 const COLS = 5;
 const FOAM = [0, 0.62, 0.26, 0.62, 0] as const;
+const BOAT_ROOM = 2.8;
 const EMPTY_BOATS: readonly { x: number; z: number }[] = [];
 
 /** The sea with its swell, and where one may go: open water, not into land, rocks or bridges. */
@@ -52,6 +53,8 @@ class Sea implements WaterWorld {
     readonly city: CityState,
     private readonly surf: SurfWavesLayer,
     private readonly obstacleAt?: (x: number, z: number) => WakeContact | null,
+    /** Half the width of the hull. */
+    private readonly room = 1.6,
   ) {}
 
   height(x: number, z: number): number {
@@ -66,12 +69,18 @@ class Sea implements WaterWorld {
   }
 
   free(x: number, z: number): boolean {
-    return this.wet(x, z) && this.wet(x + 1.6, z) && this.wet(x - 1.6, z) && this.wet(x, z + 1.6) && this.wet(x, z - 1.6) && !rockAt(this.city, x, z, 1.6);
+    const r = this.room;
+    return this.wet(x, z) && this.wet(x + r, z) && this.wet(x - r, z) && this.wet(x, z + r) && this.wet(x, z - r) && !rockAt(this.city, x, z, r);
   }
 
   contact(x: number, z: number): WakeContact | null {
     return this.obstacleAt?.(x, z) ?? null;
   }
+}
+
+/** Water for the research boat. */
+export function boatWater(city: CityState, surf: SurfWavesLayer): WaterWorld {
+  return new Sea(city, surf, undefined, BOAT_ROOM);
 }
 
 /** Closest open water to a place, searched in rings. */
@@ -150,6 +159,7 @@ export class WaterRide {
       opts.city,
       opts.surf,
       kind === "kite" ? (x, z) => this.course?.contact(x, z) ?? this.opts?.park?.()?.contact(x, z) ?? null : undefined,
+      kind === "boat" ? BOAT_ROOM : undefined,
     );
     this.body = new WaterBody(kind);
     this.start = opts.at;
@@ -289,7 +299,10 @@ export class WaterRide {
     this.paintHud(dt);
     const speed = Math.min(1, b.speed / 20);
     const wet = b.mode === "water" && !b.onDeck;
-    if (b.kind === "jetski") {
+    if (b.kind === "boat") {
+      loopSound("jetski", 0.3 + speed * 0.3, 0.12 + speed * 0.35);
+      loopSound("water", speed * 0.8, speed);
+    } else if (b.kind === "jetski") {
       // Out of the water the motor revs up
       loopSound("jetski", 0.55 + speed * 0.45, wet ? speed : Math.min(1, speed + 0.3));
       if (wet) loopSound("water", speed * (0.5 + Math.abs(input.steer) * 0.5), speed);
@@ -300,7 +313,7 @@ export class WaterRide {
         playSound("dolphin", 0.9);
       }
     }
-    if (b.kind !== "jetski") updateSurfAudio({ speed, carve: wet ? Math.abs(input.steer) * speed : 0, waveEnergy: 0.25, paddling: false });
+    if (b.kind !== "jetski" && b.kind !== "boat") updateSurfAudio({ speed, carve: wet ? Math.abs(input.steer) * speed : 0, waveEnergy: 0.25, paddling: false });
   }
 
   private onEvent(e: WaterEvent): void {
@@ -334,7 +347,7 @@ export class WaterRide {
       this.say(lost > 0 ? `${e.why} · ${lost.toLocaleString("de-DE")} weg` : e.why, "bad", 1.6);
       this.buzz(90);
     } else {
-      this.say(b.kind === "sail" ? "Auf Grund! Dreh ab" : "Hier ist es zu flach");
+      this.say(b.kind === "sail" ? "Auf Grund! Dreh ab" : b.kind === "boat" ? "Am Ufer" : "Hier ist es zu flach");
       this.buzz(30);
     }
   }
@@ -345,16 +358,16 @@ export class WaterRide {
     const wet = b.mode === "water" && !b.onDeck;
     const fx = Math.sin(b.yaw);
     const fz = Math.cos(b.yaw);
-    const back = b.kind === "sail" ? 2.1 : b.kind === "kite" ? 0.7 : 1.5;
+    const back = b.kind === "sail" ? 2.1 : b.kind === "boat" ? 3.4 : b.kind === "kite" ? 0.7 : 1.5;
     if (b.grinding && Math.random() < 0.6) {
       this.spray.emit(b.x, b.y + 0.08, b.z, (Math.random() - 0.5) * 2.4, 1.2 + Math.random() * 1.1, (Math.random() - 0.5) * 2.4, 0.5);
     }
     if (wet && b.speed > 5) {
-      const want = dt * (b.kind === "jetski" ? 46 : b.kind === "sail" ? 10 : 22) * Math.min(1, b.speed / 14);
+      const want = dt * (b.kind === "jetski" ? 46 : b.kind === "boat" ? 30 : b.kind === "sail" ? 10 : 22) * Math.min(1, b.speed / 14);
       for (let n = Math.floor(want + Math.random()); n > 0; n -= 1) {
         this.spray.emit(b.x - fx * back, b.y + 0.12, b.z - fz * back, -fx * 2 + (Math.random() - 0.5) * 1.6, (b.kind === "jetski" ? 2.6 : 1.2) + Math.random() * 1.8, -fz * 2 + (Math.random() - 0.5) * 1.6, 0.75);
         const side = -Math.sign(input.steer);
-        if (Math.abs(input.steer) > 0.5 && b.kind !== "sail") this.spray.emit(b.x + fz * side * 0.5, b.y + 0.08, b.z - fx * side * 0.5, fz * side * 3.2, 1.4 + Math.random() * 1.4, -fx * side * 3.2, 0.7);
+        if (Math.abs(input.steer) > 0.5 && b.kind !== "sail" && b.kind !== "boat") this.spray.emit(b.x + fz * side * 0.5, b.y + 0.08, b.z - fx * side * 0.5, fz * side * 3.2, 1.4 + Math.random() * 1.4, -fx * side * 3.2, 0.7);
       }
     }
     const t = this.trail;
@@ -369,7 +382,7 @@ export class WaterRide {
     this.spray.mat.color.setScalar(light);
     const pos = this.foam.geometry.getAttribute("position") as THREE.BufferAttribute;
     const col = this.foam.geometry.getAttribute("color") as THREE.BufferAttribute;
-    const spread = b.kind === "sail" ? 0.09 : b.kind === "jetski" ? 0.075 : 0.035;
+    const spread = b.kind === "sail" || b.kind === "boat" ? 0.09 : b.kind === "jetski" ? 0.075 : 0.035;
     for (let i = 0; i < TRAIL; i += 1) {
       const k = Math.min(i, this.trailCount - 1);
       const x = i === 0 ? b.x - fx * back * 0.7 : t[k * 2]!;
@@ -545,7 +558,7 @@ export class WaterRide {
       this.craft!.rider.visible = false;
       this.camYaw = b.yaw;
       const dir = b.yaw - cam.yaw;
-      const at = this.pos.set(0, size.eye, b.kind === "sail" ? -0.9 : b.kind === "dolphin" ? -0.5 : -0.05);
+      const at = this.pos.set(0, size.eye, b.kind === "sail" ? -0.9 : b.kind === "boat" ? -1.1 : b.kind === "dolphin" ? -0.5 : -0.05);
       at.applyAxisAngle(UP, b.yaw);
       camera.position.set(b.x + at.x, Math.max(b.y + at.y, this.sea!.height(b.x, b.z) + 0.55), b.z + at.z);
       const tilt = Math.max(-1.2, Math.min(1.1, -0.14 + cam.lift));
@@ -556,7 +569,7 @@ export class WaterRide {
     }
     this.craft!.rider.visible = true;
     const wide = 1 + Math.max(0, Math.min(0.45, (1.1 - camera.aspect) * 0.7));
-    const more = b.kind === "sail" ? 1.75 : b.kind === "kite" ? 1.45 : 1;
+    const more = b.kind === "sail" || b.kind === "boat" ? 1.75 : b.kind === "kite" ? 1.45 : 1;
     const [far, high, ahead, lens] = view === "tief" ? [5, 0.9, 2, 66] : view === "weit" ? [13, 5.4, 3, 52] : view === "oben" ? [9, 14, 2, 52] : [7, 2.6, 2.4, 58];
     // Up with a jump, but the water stays in the picture
     const goal = b.mode === "under" ? this.sea!.height(b.x, b.z) : b.y;
@@ -595,7 +608,7 @@ export class WaterRide {
     const kind = this.body.kind;
     const kite = kind === "kite";
     const windy = WATER_KINDS[kind].wind;
-    const jumps = kind !== "sail";
+    const jumps = kind !== "sail" && kind !== "boat";
     const word = kind === "dolphin" ? "Tauchen" : "Sprung";
     const hud = document.createElement("div");
     hud.className = "skate-hud";
@@ -620,7 +633,7 @@ export class WaterRide {
     hud.innerHTML = `
       <div class="sk-top">
         <div class="wr-left">
-          <div class="sk-card"><b data-r="total">0</b><span>Punkte</span><span class="sk-best"><b data-r="speed">0</b> km/h</span></div>
+          <div class="sk-card">${kind === "boat" ? "" : '<b data-r="total">0</b><span>Punkte</span>'}<span class="sk-best"><b data-r="speed">0</b> km/h</span></div>
           ${windy ? '<div class="wr-wind" data-r="windBox" aria-label="Windrichtung"><span class="wr-compass"><svg viewBox="0 0 40 40" data-r="arrow" aria-hidden="true"><circle cx="20" cy="20" r="17" class="wr-ring"/><path d="M20 5 29 29 20 24 11 29Z"/></svg></span><span class="wr-wind-copy"><small>Wind</small><b data-r="wind"></b></span></div>' : ""}
         </div>
         <div class="sk-actions">
@@ -684,7 +697,7 @@ export class WaterRide {
   private paintHud(dt: number): void {
     const b = this.body;
     const c = this.combo;
-    this.set("total", c.total.toLocaleString("de-DE"));
+    if (this.el.total) this.set("total", c.total.toLocaleString("de-DE"));
     this.set("speed", String(Math.round(b.speed * 3.6)));
     const on = String(c.factor > 0);
     if (this.shown.comboOn !== on) {

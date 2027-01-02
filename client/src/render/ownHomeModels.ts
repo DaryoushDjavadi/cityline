@@ -40,7 +40,7 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     box(-1.4, 0.14, -1.75, 5.4, 0.2, 1.1, OAK),
     ...pool(-1.7, -3.35, 3.7, 1.5),
     ...bushes([[-4.35, -4.3, 0.45], [-4.4, -3.3, 0.4], [-4.4, -2.2, 0.45], [3.2, -4.3, 0.5], [4.2, -4.2, 0.45], [4.4, -3.1, 0.42], [-3.9, 4.35, 0.4], [-3.1, 4.4, 0.34]]),
-    cyl(3.7, 0.8, -1.6, 0.16, 1.6, DARK), { shape: "blob", x: 3.7, y: 2.4, z: -1.6, sx: 1, sy: 1.1, sz: 1, color: LEAF },
+    cyl(1.5, 0.8, -4, 0.16, 1.6, DARK), { shape: "blob", x: 1.5, y: 2.3, z: -3.95, sx: 0.8, sy: 1, sz: 0.7, color: LEAF },
   ];
 
   const beach: Part[] = [
@@ -51,14 +51,18 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     ...pitch(YELLOW, { width: 6.4, half: 2.2, wallTop: 3.85, eave: 0.3, angle: 0.5, x: -0.4, z: -0.4, ridgeColor: ORANGE, gableColor: 0xa9dcd3, gableWidth: 5.55 }),
     // Veranda with its own roof, railing and stairs
     box(-0.4, 3.72, 3, 6.4, 0.14, 2.3, YELLOW, { rx: 0.16 }), ...[-3.2, -0.4, 2.4].map((x): Part => box(x, 2.45, 3.9, 0.14, 2.4, 0.14, WHITE)),
-    box(-2.1, 1.9, 4.1, 3.3, 0.1, 0.1, WHITE), ...[-3.6, -3, -2.4, -1.8, -1.2, -0.6].map((x): Part => box(x, 1.58, 4.1, 0.08, 0.6, 0.08, WHITE)), box(2.7, 1.9, 4.1, 2.3, 0.1, 0.1, WHITE), ...[1.7, 2.3, 2.9, 3.5].map((x): Part => box(x, 1.58, 4.1, 0.08, 0.6, 0.08, WHITE)),
+    box(-2.1, 1.9, 4.1, 3.3, 0.1, 0.1, WHITE), ...[-3.6, -3, -2.4, -1.8, -1.2, -0.6].map((x): Part => box(x, 1.58, 4.1, 0.08, 0.6, 0.08, WHITE)), box(2, 1.9, 4.1, 0.9, 0.1, 0.1, WHITE), ...[1.7, 2.3].map((x): Part => box(x, 1.58, 4.1, 0.08, 0.6, 0.08, WHITE)),
     ...[0, 1, 2].map((i): Part => box(0.55, 0.92 - i * 0.32, 4.3 + i * 0.16, 1.5, 0.14, 0.4, OAK)),
     box(0.55, 2.25, 1.84, 1, 1.95, 0.12, BRICK), box(0.85, 2.2, 1.92, 0.08, 0.2, 0.06, YELLOW),
     ...pane(-1.8, 2.65, 1.84, 2.1, 1.2), ...pane(-3.24, 2.65, -0.4, 1.8, 1.1, WHITE, true), ...pane(2.44, 2.65, -0.8, 1.5, 1.1, WHITE, true), ...pane(-0.4, 2.65, -2.64, 3.4, 1.3),
     { shape: "cyl", x: -0.4, y: 4.45, z: 1.84, sx: 0.42, sy: 0.08, sz: 0.42, color: WHITE, rx: Math.PI / 2 },
     // Boards, pool on the deck, shade
-    ...board(3.05, 2.25, 1.2, BRICK), ...board(3.55, 2.2, 1.2, TEAL), ...pool(0.4, -4, 4.4, 0.9, 0.12),
-    ...shade(3.2, -1.7, ORANGE, 1.25), ...lounger(3.2, -0.3, YELLOW, 1.2),
+    ...board(-3.5, 2.2, 2.9, BRICK), ...board(1.75, 2.2, 2.05, TEAL),
+    // Garage beside the veranda, its roof is the sun deck
+    box(3.48, 1.35, 1.75, 1.9, 2.5, 4.9, 0xa9dcd3), ...[0.7, 1.2, 1.7, 2.2].map((y): Part => box(3.48, y, 1.75, 1.96, 0.05, 4.96, 0x8cc7bd)), box(3.48, 2.66, 1.75, 2.1, 0.16, 5.1, OAK),
+    box(3.48, 1.15, 4.22, 1.56, 1.9, 0.08, WHITE), ...[0.65, 1.15, 1.65].map((y): Part => box(3.48, y, 4.28, 1.5, 0.06, 0.05, 0xd8c8ae)), box(3.48, 0.06, 4.45, 1.7, 0.1, 0.5, 0xcdbfae),
+    ...[2.55, 3.48, 4.41].map((x): Part => box(x, 2.98, 4.2, 0.08, 0.5, 0.08, WHITE)), box(3.48, 3.24, 4.2, 1.96, 0.08, 0.1, WHITE), ...pool(0.4, -4, 4.4, 0.9, 0.12),
+    ...shade(3.6, 1.2, ORANGE, 2.72), ...lounger(3.35, 2.8, YELLOW, 2.72),
     cyl(-4.2, 1.7, 3.9, 0.15, 3.4, 0xa87446), ...[0, 1, 2, 3, 4].map((i): Part => ({ shape: "sphere", x: -4.2 + Math.sin(i * 1.257) * 0.42, y: 3.42, z: 3.9 + Math.cos(i * 1.257) * 0.42, sx: 0.5, sy: 0.12, sz: 0.24, color: i % 2 ? LEAF : 0x6fae4c, ry: i * 1.257 + Math.PI / 2 })),
   ];
 
@@ -76,9 +80,10 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     ...pane(-1.9, 2.5, 3.02, 1.3, 1.1, CREAM), box(-2.75, 2.5, 3.06, 0.3, 1.3, 0.1, LEAF), box(-1.05, 2.5, 3.06, 0.3, 1.3, 0.1, LEAF),
     ...pane(-3.52, 2.5, 0.4, 1.4, 1.1, CREAM, true), ...pane(2.52, 2.5, 0.4, 1.4, 1.1, CREAM, true), box(-0.5, 2.5, -2.24, 3.2, 1.5, 0.1, win),
     box(1.7, 5.3, -0.9, 0.95, 4.2, 0.95, STONE), box(1.7, 7.45, -0.9, 1.15, 0.2, 1.15, PLUM),
-    // Firewood, sled shed, steaming tub behind the house
-    ...[0, 1, 2].flatMap((r) => Array.from({ length: 5 - r }, (_, i): Part => ({ shape: "cyl", x: 3.35, y: 0.24 + r * 0.36, z: 2.6 - r * 0.2 - i * 0.42, sx: 0.2, sy: 0.9, sz: 0.2, color: (i + r) % 2 ? 0xc08a54 : 0xa87446, rz: Math.PI / 2 }))),
-    box(3.4, 1.55, 1.8, 1.3, 0.12, 2.6, 0x4d4550, { rz: -0.14 }), ...[0.65, 2.95].map((z): Part => box(3.95, 0.72, z, 0.12, 1.44, 0.12, DARK)),
+    // Garage of boards with firewood on its side, steaming tub behind the house
+    box(3.5, 1.2, 1.7, 1.95, 2.3, 3.2, 0x8a5a36), ...[0.6, 1, 1.4, 1.8, 2.2].map((y): Part => box(3.5, y, 1.7, 2.01, 0.06, 3.26, 0x6e4527)), box(3.5, 2.5, 1.7, 2.3, 0.16, 3.6, 0x4d4550, { rz: -0.1 }),
+    box(3.5, 1.1, 3.34, 1.5, 1.8, 0.08, DARK), ...[0.6, 1.1, 1.6].map((y): Part => box(3.5, y, 3.4, 1.44, 0.06, 0.05, 0x8a6044)), box(3.5, 0.06, 4, 1.7, 0.1, 1.1, 0xb3a898),
+    ...[0, 1].flatMap((r) => Array.from({ length: 4 - r }, (_, i): Part => ({ shape: "cyl", x: -3.95, y: 0.2 + r * 0.34, z: 1.6 - r * 0.2 - i * 0.4, sx: 0.19, sy: 0.7, sz: 0.19, color: (i + r) % 2 ? 0xc08a54 : 0xa87446, rz: Math.PI / 2 }))),
     cyl(-2.4, 0.42, -3.7, 0.95, 0.84, OAK), cyl(-2.4, 0.83, -3.7, 0.8, 0.06, WATER), box(0.4, 0.1, -3.6, 3, 0.16, 1.4, OAK),
     cyl(3.7, 0.5, -3.7, 0.16, 1, DARK), ...[0, 1, 2].map((i): Part => ({ shape: "cone", x: 3.7, y: 1.5 + i * 0.85, z: -3.7, sx: 0.95 - i * 0.24, sy: 1.3, sz: 0.95 - i * 0.24, color: i % 2 ? 0x4c8a4a : 0x3f7a52 })),
   ];
@@ -128,7 +133,7 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     ...shade(3.3, 0.9, BRICK, 2.8), ...lounger(2.6, 2.3, TEAL, 2.8), box(3.15, 3.2, 3.6, 2.95, 0.1, 0.1, WHITE), ...[1.75, 2.45, 3.15, 3.85, 4.55].map((x): Part => box(x, 2.98, 3.6, 0.07, 0.46, 0.07, WHITE)),
     ...pool(-1.7, -3.75, 4.2, 1.1),
     ...bushes([[-4.4, 4.3, 0.42], [-3.6, 4.4, 0.34], [1.1, 4.3, 0.38], [-4.4, -4.3, 0.42], [3.6, -4.2, 0.46], [4.3, -3.4, 0.42], [4.3, -2.2, 0.4]]),
-    cyl(3.9, 0.9, -1.4, 0.15, 1.8, DARK), { shape: "blob", x: 3.9, y: 2.5, z: -1.4, sx: 0.9, sy: 1.1, sz: 0.9, color: 0x6fae4c },
+    cyl(1.75, 0.9, -3.9, 0.15, 1.8, DARK), { shape: "blob", x: 1.75, y: 2.4, z: -3.9, sx: 0.8, sy: 1, sz: 0.75, color: 0x6fae4c },
   ];
 
   return { ownVilla: { height: 7.9, parts: villa }, ownBungalow: { height: 5.4, parts: bungalow }, ownBeach: { height: 6.2, parts: beach }, ownChalet: { height: 7.8, parts: chalet }, ownTown: { height: 10.2, parts: town } };
