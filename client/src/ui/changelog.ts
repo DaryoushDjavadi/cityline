@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.82",
-    at: "02. Jan 2027, 02:10 Uhr",
+    at: "02. Jan 2027, 01:57 Uhr",
     title: "Zuhause und Straßen nach deinem Geschmack",
     items: [
       "Skaten im Garten: Beton legen, Miniramps in drei Größen, Rails und Kicker aufstellen und gleich losfahren. Alles unter „Einrichten“, „Skaten“.",
