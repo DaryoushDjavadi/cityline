@@ -584,6 +584,8 @@ export interface Hud {
   /** Local test Mitspieler checkbox under Nachfrage & Einstellungen. */
   setDemoBuddy: (on: boolean) => void;
   setLockedTools: (locks: Partial<Record<ToolId, string | null>>) => void;
+  /** How many of each building stand in the city. */
+  setHave: (count: (tool: ToolId) => number) => void;
   /** What a tool still needs before it can be used, or null. */
   toolLock: (tool: ToolId) => string | null;
   /** Free-city rank for build-menu progressive disclosure; levelMode shows every tile. */
@@ -2041,6 +2043,7 @@ export function createHud(events: HudControls): Hud {
       optDemoBuddy.checked = on;
       syncingDemoBuddy = false;
     },
+    setHave: (count) => buildMenu.setHave(count),
     toolLock: (tool) => buildMenu.lockOf(tool),
     setLockedTools(locks) {
       buildMenu.setLocked(locks);

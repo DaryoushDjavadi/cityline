@@ -126,6 +126,16 @@ ok(present !== null && !one!.wallet.hasGift && one!.wallet.takeGift() === null, 
 ok(await one!.wallet.flush() && one!.wallet.coins === had + ("coins" in present! ? present!.coins : 0), "the server agrees");
 await two!.wallet.flush();
 ok(!two!.wallet.hasGift && two!.wallet.coins === one!.wallet.coins, "the other device knows");
+// Gear from the hunting shop: the server takes the money as well, so it does not come back
+const rich = one!.wallet.coins;
+ok(!one!.wallet.spend(rich + 1) && one!.wallet.coins === rich, "not more than there is");
+ok(one!.wallet.spend(30) && one!.wallet.coins === rich - 30, "gear paid");
+await one!.wallet.flush(); await two!.wallet.flush();
+ok(one!.wallet.coins === rich - 30 && two!.wallet.coins === rich - 30, "still gone after the server answered, on both devices");
+ok(one!.wallet.lose(5) === 5, "dropped");
+await one!.wallet.flush();
+ok(one!.wallet.coins === rich - 35, "dropped for good");
+ok(JSON.stringify(cleanWalletOps([{ n: 4, op: "spend", amount: -50 }])).includes("-50") === false, "no money out of a negative amount");
 const kept = one!.wallet.coins;
 const again = new PlayerWallet(() => one!.store);
 again.use("p", { send: async () => null });

@@ -37,6 +37,10 @@ export interface CityLifeHooks {
   pickTool(tool: LandmarkTool): void;
   /** Fill all open jobs of the city. */
   staffCity(): void;
+  /** What stands in the city, by category of the build menu. */
+  have(): { label: string; items: { tool: string; name: string; count: number }[] }[];
+  /** Shows the next building of a kind. */
+  goTo(tool: string): void;
   locks(locks: Partial<Record<LandmarkTool, string | null>>): void;
   /** Keeps it in the list of the bell. */
   note(note: { icon: "good" | "city" | "warn"; title: string; text: string }): void;
@@ -103,6 +107,7 @@ export class CityLife {
   private lockKey = "";
   private cardKey = "";
   private econOpen = false;
+  private haveOpen = false;
 
   constructor(private readonly hooks: CityLifeHooks) {
     this.button = document.getElementById("open-city") as HTMLButtonElement;
@@ -122,6 +127,13 @@ export class CityLife {
         this.render(true);
         return;
       }
+      const there = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-there]");
+      if (there) {
+        this.hooks.goTo(there.dataset.there!);
+        // On the phone the window would cover what was asked for
+        if (PHONE.matches) this.toggle(false);
+        return;
+      }
       const target = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-build]");
       if (!target) return;
       this.hooks.pickTool(target.dataset.build as LandmarkTool);
@@ -129,7 +141,8 @@ export class CityLife {
     });
     this.body.addEventListener("toggle", (event) => {
       const target = event.target as HTMLElement;
-      if (target instanceof HTMLDetailsElement && target.classList.contains("life-econ-details")) {
+      if (target instanceof HTMLDetailsElement && target.classList.contains("life-have")) this.haveOpen = target.open;
+      else if (target instanceof HTMLDetailsElement && target.classList.contains("life-econ-details")) {
         this.econOpen = target.open;
       }
     }, true);
@@ -457,6 +470,12 @@ export class CityLife {
     }).join("");
     const marksHtml = `<section><h3>Wahrzeichen</h3><ul class="life-marks">${marks}</ul></section>`;
 
+    const have = this.hooks.have();
+    // A building that is on several tabs of the menu counts once
+    const all = new Map(have.flatMap((group) => group.items.map((item) => [item.tool, item.count] as const)));
+    const total = [...all.values()].reduce((sum, count) => sum + count, 0);
+    const haveHtml = `<section><h3>Gebäude <span class="life-count">${total.toLocaleString("de-DE")}</span></h3><details class="life-econ-details life-have"${this.haveOpen ? " open" : ""}><summary class="life-econ-summary">Was steht in deiner Stadt?</summary>${have.length ? "" : `<p class="life-meta">Noch nichts gebaut.</p>`}${have.map((group) => `<h4>${esc(group.label)}</h4><ul>${group.items.map((item) => `<li><button type="button" data-there="${esc(item.tool)}" title="Zeigen"><span>${esc(item.name)}</span><b>${item.count.toLocaleString("de-DE")}</b></button></li>`).join("")}</ul>`).join("")}<p class="life-meta">Antippen bringt dich hin, noch mal antippen zum nächsten.</p></details></section>`;
+
     const achHtml = `<section><h3>Erfolge <span class="life-count">${achCount}/${ACHIEVEMENTS.length}</span></h3><ul class="life-ach">${ACHIEVEMENTS.map((ach) => {
       const got = Boolean(p.ach & ach.bit);
       return `<li class="${got ? "got" : ""}" title="${esc(`${ach.title}: ${ach.text}${ach.reward ? ` (+${money(ach.reward)})` : ""}`)}"><span class="medal" aria-hidden="true">${got ? "★" : "☆"}</span><b>${esc(ach.title)}</b><small>${esc(ach.text)}</small></li>`;
@@ -523,7 +542,7 @@ export class CityLife {
       `</section>`;
 
     const scroll = this.body.scrollTop;
-    this.body.innerHTML = rankHtml + econHtml + challengeHtml + moodHtml + marksHtml + achHtml + feedHtml;
+    this.body.innerHTML = rankHtml + econHtml + challengeHtml + moodHtml + haveHtml + marksHtml + achHtml + feedHtml;
     this.body.scrollTop = scroll;
   }
 }

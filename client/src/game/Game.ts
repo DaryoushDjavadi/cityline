@@ -1971,6 +1971,7 @@ export class Game {
     });
     this.initBuildModeUi();
     this.initTerraformBar();
+    new MutationObserver(() => this.paintHave()).observe(document.body, { attributes: true, attributeFilter: ["data-menu"] });
     this.life = new CityLife({
       choose: (event, option) => {
         playSfx("cash");
@@ -1987,6 +1988,14 @@ export class Game {
         this.setTool(tool);
       },
       staffCity: () => this.hireAll(-1),
+      have: () => {
+        const cells = this.buildingCells();
+        return BUILD_MENU.map((category) => ({
+          label: category.label,
+          items: category.items.flatMap((item) => (cells.has(item.tool) ? [{ tool: item.tool as string, name: item.name, count: cells.get(item.tool)!.length }] : [])),
+        })).filter((group) => group.items.length > 0);
+      },
+      goTo: (tool) => this.goToBuilding(tool as ToolId),
       note: (note) => this.bell.add(note),
       busy: () => !this.cityHudShown(),
       locks: (locks) => this.hud.setLockedTools(locks),
@@ -5824,7 +5833,7 @@ export class Game {
       this.equipHuntGear(id);
       return { ok: true };
     }
-    if (!wallet.spendLocal(def.price)) {
+    if (!wallet.spend(def.price)) {
       return { ok: false, reason: "Nicht genug Taler (" + def.price + " benötigt)." };
     }
     this.huntingStore.unlockGear(id);
@@ -6072,7 +6081,7 @@ export class Game {
     this.huntShotJustFired = false;
 
     if (attack && inWalk && this.huntActive) {
-      const lost = wallet.penalizeLocal(attack.penaltyCoins);
+      const lost = wallet.lose(attack.penaltyCoins);
       playSfx("land");
       const msg = lost > 0
         ? attack.name + " hat dich erwischt! -" + lost + " Taler"
@@ -10157,6 +10166,49 @@ export class Game {
   }
 
   /** The build tool that makes what is inspected right now. */
+  private have: { city: CityState; revision: number; cells: Map<ToolId, number[]> } | null = null;
+  /** Where each kind of building stands. Counted once per change of the city, and only when somebody looks. */
+  private buildingCells(): Map<ToolId, number[]> {
+    const { city } = this;
+    if (this.have?.city === city && this.have.revision === city.revision) return this.have.cells;
+    const tools = new Map((Object.keys(SERVICES) as ToolId[]).map((tool) => [SERVICES[tool] as number, tool]).reverse() as [number, ToolId][]);
+    const zoned = Object.values(BUILDINGS).sort((a, b) => b.level - a.level);
+    const cells = new Map<ToolId, number[]>();
+    for (let cell = 0; cell < city.levels.length; cell += 1) {
+      const service = city.services[cell]!;
+      const level = city.levels[cell]!;
+      if (!service && !level) continue;
+      const tool = service ? tools.get(service) : zoned.find((kind) => kind.zone === city.zones[cell] && kind.level <= level)?.id;
+      if (!tool) continue;
+      const list = cells.get(tool);
+      if (list) list.push(cell);
+      else cells.set(tool, [cell]);
+    }
+    this.have = { city, revision: city.revision, cells };
+    return cells;
+  }
+  private haveShown: Map<ToolId, number[]> | null = null;
+  private paintHave(): void {
+    if (document.body.dataset.menu !== "open") return;
+    const cells = this.buildingCells();
+    if (cells === this.haveShown) return;
+    this.haveShown = cells;
+    this.hud.setHave((tool) => cells.get(tool)?.length ?? 0);
+  }
+  private haveNext = new Map<ToolId, number>();
+  /** To the next one of this kind, around and around. */
+  private goToBuilding(tool: ToolId): void {
+    const cells = this.buildingCells().get(tool);
+    if (!cells?.length) return;
+    const n = (this.haveNext.get(tool) ?? -1) + 1;
+    this.haveNext.set(tool, n % cells.length);
+    const at = cellCoords(this.city, cells[n % cells.length]!);
+    const { x, z } = cellToWorld(this.city, at.x, at.y);
+    if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
+    this.camera.focusNear(x, z, 62, 1);
+    playSfx("click");
+  }
+
   private inspectedTool(): ToolId | null {
     const cell = this.selected;
     if (this.focus !== "cell" || cell < 0) return null;
@@ -11163,6 +11215,7 @@ export class Game {
     this.stepPass();
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
+    this.paintHave();
     this.cityFb.update(this.city, this.view.policeStatus());
     this.familyDir.update(this.city);
     this.orders.update(this.city);
