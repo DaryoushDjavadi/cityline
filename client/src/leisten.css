@@ -1816,6 +1816,11 @@ body[data-home="on"] :is(#mini-map, #map-fold) { display: none; }
 .hm-bar i { position: absolute; top: 0; bottom: 0; left: var(--from); width: var(--wide); background: #5c9a42; }
 .hm-bar u { position: absolute; top: 0; bottom: 0; left: calc(var(--at) - 3px); width: 6px; border-radius: 3px; background: var(--ls-rot); }
 .hm-top { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); display: flex; gap: 8px; }
+.hm-heart { position: absolute; left: max(12px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 112px); min-height: 44px; padding: 6px 14px; border-radius: 12px; background: var(--ls-karte); color: var(--ls-tinte); font-size: 15px; box-shadow: 0 4px 0 rgb(56 45 54 / 0.28); }
+#home-hud .hm-heart[aria-pressed="true"] { background: #c8443a; color: #fff; }
+.hm-heart[hidden], #home-hud:is([data-edit="true"], [data-game="true"]) .hm-heart, body.skate-mode #home-hud .hm-heart { display: none; }
+.mk-row.hb-top { padding: 14px 12px 14px 14px; background: var(--ls-gelb); }
+.hb-top b { font-size: 18px; }
 .hm-top button { padding: 8px 16px; border-radius: 12px; background: var(--ls-gelb); box-shadow: 0 4px 0 var(--ls-gelb-tief); }
 #home-hud .hm-edit { background: #2f9c9c; color: #fff; box-shadow: 0 4px 0 #1f7272; }
 .hm-places { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); display: none; gap: 4px; padding: 5px; border-radius: 14px; background: var(--ls-karte); box-shadow: 0 4px 0 rgba(56, 45, 54, 0.28); }

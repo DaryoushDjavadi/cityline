@@ -8,6 +8,7 @@ import { cleanRoom } from "../../shared/src/protocol.ts";
 import { saveToCity } from "../../shared/src/save.ts";
 import { attachAlbum } from "./album.ts";
 import { attachArt } from "./art.ts";
+import { attachHearts } from "./hearts.ts";
 import { attachMarket } from "./market.ts";
 import { attachUpdates } from "./updates.ts";
 import { attachBugReports } from "./bugReports.ts";
@@ -118,6 +119,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
     clearAlbum(code);
     clearArt(code);
     clearMarket(code);
+    clearHearts(code);
     response.json({ ok: true, code });
   });
 
@@ -127,6 +129,7 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
   const clearRaces = attachProfiles(app, FEEDBACK_DATA_DIR, (code, euros) => city.donate(code, euros));
   const clearAlbum = attachAlbum(app, { directory: FEEDBACK_DATA_DIR, exists: (code) => city.listRooms().some((entry) => entry.code === code) });
   const clearMarket = attachMarket(app, city.market);
+  const clearHearts = attachHearts(app, city.hearts);
   attachUpdates(app, city);
   const clearArt = attachArt(app, { directory: FEEDBACK_DATA_DIR, exists: (code) => city.listRooms().some((entry) => entry.code === code) });
   const FEEDBACK_STATUS_FILE = path.join(FEEDBACK_DATA_DIR, "feedback-status.json");

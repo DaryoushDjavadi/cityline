@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { Server, Socket } from "socket.io";
 import { OPEN_PROFILES } from "../../shared/src/cloudCode.ts";
 import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
-import { cleanMarketMove, playMarket } from "../../shared/src/barter.ts";
+import { barterDay, cleanMarketMove, playMarket } from "../../shared/src/barter.ts";
 import { ensureProgress } from "../../shared/src/progressState.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { cleanDiveMessage } from "../../shared/src/diveCoop.ts";
@@ -26,7 +26,10 @@ import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { saveToCity } from "../../shared/src/save.ts";
+import { homeStands } from "../../shared/src/city.ts";
+import { gave, heartsOf, toggleHeart } from "../../shared/src/houseStar.ts";
 import { createMarket, type MarketDesk } from "./market.ts";
+import { createHearts, type HeartDesk } from "./hearts.ts";
 import { readThumb, thumbUrl, cityWasDeleted, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = ROOM_MAX_PLAYERS;
@@ -230,6 +233,7 @@ function sameHash(key: string | undefined, owner: string): boolean {
 
 export function attachCityServer(io: Server): {
   market: MarketDesk;
+  hearts: HeartDesk;
   listRooms: () => RoomListing[];
   /** The photo of a city as a data URL. */
   thumbOf: (code: string) => string | null;
@@ -244,6 +248,7 @@ export function attachCityServer(io: Server): {
   saveAll: () => number;
 } {
   const market = createMarket();
+  const hearts = createHearts();
   const outlines = new Map<string, { at: number; outline: IsleOutline }>();
   const rooms = new Map<string, Room>();
   const connections = new Map<Socket, Connection>();
@@ -930,6 +935,25 @@ export function attachCityServer(io: Server): {
       if (taken) for (const other of rooms.get(taken.code)?.players ?? []) other.socket.emit("market", { sold: taken.sold, id: taken.id });
     });
 
+    // A heart for somebody else's home, guests may give one too. `ask` only wants to know
+    on("heart", (payload: unknown) => {
+      if (!joined) return;
+      const { room, player } = joined;
+      const { cell, ask } = (payload ?? {}) as { cell?: unknown; ask?: unknown };
+      const home = room.city.progress?.homes?.find((entry) => entry.cell === cell && homeStands(room.city, entry));
+      if (!home || room.level || readyTown(room.code)) return;
+      const day = barterDay(Date.now());
+      const by = hashKey(player.profileId ?? player.clientId);
+      const house = { code: room.code, cell: home.cell };
+      if (ask !== true && home.owner !== player.profileId) {
+        const next = toggleHeart(hearts.list(), { ...house, town: room.name || room.code, name: home.name, kind: home.kind, by, day });
+        if (!next) return void socket.emit("heart", { cell: home.cell, full: true });
+        hearts.save(next);
+        if (gave(next, house, by, day)) for (const other of room.players) if (other.profileId === home.owner) other.socket.emit("heart", { cell: home.cell, n: heartsOf(next, house, day), on: false, from: player.name });
+      }
+      socket.emit("heart", { cell: home.cell, n: heartsOf(hearts.list(), house, day), on: gave(hearts.list(), house, by, day) });
+    });
+
     on("command", (payload: unknown) => {
       if (!joined) return;
       const body = payload as { id?: unknown; command?: unknown };
@@ -1060,6 +1084,7 @@ export function attachCityServer(io: Server): {
 
   return {
     market,
+    hearts,
     removeCity(code, ownerKey) {
       const live = rooms.get(code);
       if (live && live.players.length > 0) return "in_use";

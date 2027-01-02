@@ -82,6 +82,42 @@ function floorTexture(kind: number, tint?: number): THREE.CanvasTexture {
   return tex;
 }
 
+/** One metre and a bit of wall, nearly white: the colour comes from the wall itself. */
+function paperTexture(kind: number): THREE.CanvasTexture {
+  const tex = canvas(256, 256, (c) => {
+    const fill = (style: string, x: number, y: number, w: number, h: number): void => { c.fillStyle = style; c.fillRect(x, y, w, h); };
+    const dot = (style: string, x: number, y: number, r: number): void => { c.fillStyle = style; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+    fill("#fff", 0, 0, 256, 256);
+    if (kind === 1) for (let i = 0; i < 4; i += 1) { fill("#dcd6d2", i * 64, 0, 32, 256); fill("#c6beba", i * 64 + 14, 0, 4, 256); }
+    else if (kind === 2) for (const [x, y] of [[64, 64], [192, 192]] as const) {
+      c.strokeStyle = "#b4b8a4";
+      c.lineWidth = 5;
+      c.beginPath(); c.moveTo(x, y + 12); c.quadraticCurveTo(x + 6, y + 36, x - 4, y + 58); c.stroke();
+      c.fillStyle = "#b4b8a4";
+      for (const s of [-1, 1]) { c.beginPath(); c.ellipse(x + 2 + s * 13, y + 38 - s * 5, 13, 5.5, s * -0.6, 0, 7); c.fill(); }
+      for (let a = 0; a < 5; a += 1) dot("#cdbab8", x + Math.sin(a * 1.2566) * 15, y - Math.cos(a * 1.2566) * 15, 11.5);
+      dot("#a89478", x, y, 8);
+      dot("#ded8d2", x + 64, y - 64 + (y > 128 ? 0 : 128), 5);
+    } else if (kind === 3) for (let i = 0; i < 4; i += 1) { c.globalAlpha = 0.5; fill("#c2b9b4", i * 64, 0, 32, 256); fill("#c2b9b4", 0, i * 64, 256, 32); c.globalAlpha = 1; }
+    else if (kind === 4) for (let i = 0; i < 4; i += 1) for (let j = 0; j < 4; j += 1) dot("#c8bfba", i * 64 + (j % 2 ? 48 : 16), j * 64 + 32, 9);
+    else if (kind === 5) for (let i = 0; i < 4; i += 1) {
+      fill(["#f4efea", "#e9e2db", "#fbf8f5", "#eee7e0"][i]!, i * 64, 0, 64, 256);
+      fill("#a89e96", i * 64, 0, 4, 256);
+      c.strokeStyle = "#d3c9c0";
+      c.lineWidth = 2;
+      // The grain closes at the top and bottom edge
+      for (const x of [20, 34, 50]) { c.beginPath(); c.moveTo(i * 64 + x, 0); c.bezierCurveTo(i * 64 + x + 5, 80, i * 64 + x - 6, 170, i * 64 + x, 256); c.stroke(); }
+    } else if (kind === 6) {
+      fill("#c9c1ba", 0, 0, 256, 256);
+      for (let row = 0; row < 8; row += 1) for (let i = 0; i < 4; i += 1) for (const wrap of [0, 256]) fill(["#fff", "#efe8e2", "#f8f3ef", "#e6ddd6"][(i * 3 + row) % 4]!, i * 64 + (row % 2 ? 32 : 0) + 2 - wrap, row * 32 + 2, 60, 28);
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+/** Metres of wall one picture covers. */
+const PAPER = 1.24;
+
 const deckTexture = (): THREE.CanvasTexture => {
   const tex = canvas(256, 256, (c) => {
     for (let i = 0; i < 8; i += 1) { c.fillStyle = `hsl(${25 + (i % 3)} 42% ${55 + ((i * 5) % 4) * 2.4}%)`; c.fillRect(0, i * 32, 256, 30); c.fillStyle = "#6d4a36"; c.fillRect(0, i * 32 + 30, 256, 2); c.fillStyle = "rgba(70,45,35,0.5)"; for (const x of [8, 248]) c.fillRect(x, i * 32 + 13, 3, 3); }
@@ -91,6 +127,8 @@ const deckTexture = (): THREE.CanvasTexture => {
 };
 
 /** Flat piece of ground whose picture runs on from room to room. */
+const PAINT = new THREE.Color();
+
 function ground(x0: number, z0: number, x1: number, z1: number, y: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z0], 3));
@@ -147,6 +185,8 @@ export class HomeScene {
   private readonly decor = new THREE.Group();
   private readonly solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
   private readonly glass = new THREE.MeshStandardMaterial({ color: 0xbfe3e6, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  private readonly paperMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  private paperKind = 0;
   private readonly floorMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
   private readonly hemi = new THREE.HemisphereLight(0xfff3e2, 0xf2d9b6, 1.6);
   private readonly sun = new THREE.DirectionalLight(0xffdcae, 3);
@@ -314,7 +354,14 @@ export class HomeScene {
   /** Walls, floors and ceiling in the colours of the home. */
   private buildHouse(home: Home): void {
     const annex = home.annex ?? 0;
-    const key = `${home.wall}|${home.kind}|${annex}`;
+    const paper = home.paper ?? 0;
+    const key = `${home.wall}|${home.kind}|${annex}|${paper > 0}`;
+    if (this.paperKind !== paper) {
+      this.paperKind = paper;
+      this.paperMat.map?.dispose();
+      this.paperMat.map = paper ? paperTexture(paper) : null;
+      this.paperMat.needsUpdate = true;
+    }
     this.doUpGarage(home.garage ?? 0);
     const floor = `${home.floor}|${home.tint}`;
     if (this.floorKind !== floor) {
@@ -350,6 +397,7 @@ export class HomeScene {
     const y = new Yard();
     const trim = new Yard();
     const panes: THREE.BufferGeometry[] = [];
+    const paper: { at: number[]; to: number[]; uv: number[]; colour: number[] } = { at: [], to: [], uv: [], colour: [] };
     const T = WALL_T / 2;
     for (const wall of walls) {
       const put = (from: number, to: number, low: number, high: number): void => {
@@ -369,6 +417,17 @@ export class HomeScene {
             if (wall.axis === "x") at[0] += shift; else at[2] += shift;
             y.box(at, wall.axis === "x" ? [long, high - low, T] : [T, high - low, long], color);
             const inside = color !== outside;
+            if (inside && this.paperKind && roomAt(px, pz)?.id !== "garage") {
+              const out = wall.at + side * (T + 0.004);
+              // Seen from the room the pattern runs from left to right
+              const [l, r] = (wall.axis === "x") === side > 0 ? [a - 0.003, b + 0.003] : [b + 0.003, a - 0.003];
+              for (const [v, h] of [[l, low], [r, low], [r, high], [l, low], [r, high], [l, high]] as const) {
+                paper.at.push(...(wall.axis === "x" ? [v, h, out] : [out, h, v]));
+                paper.to.push(...(wall.axis === "x" ? [0, 0, side] : [side, 0, 0]));
+                paper.uv.push((l < r ? v : -v) / PAPER, h / PAPER);
+                PAINT.setHex(color).toArray(paper.colour, paper.colour.length);
+              }
+            }
             if (!inside && lines !== undefined) for (let h = 0.55; h < WALL_H; h += 0.42) {
               if (h < low || h > high) continue;
               const out = wall.at + side * (T + 0.006);
@@ -416,6 +475,13 @@ export class HomeScene {
     }
     this.mesh(y, into);
     this.mesh(trim, into);
+    if (paper.at.length) {
+      const sheet = new THREE.BufferGeometry();
+      for (const [name, values, size] of [["position", paper.at, 3], ["normal", paper.to, 3], ["uv", paper.uv, 2], ["color", paper.colour, 3]] as const) sheet.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+      const mesh = new THREE.Mesh(sheet, this.paperMat);
+      mesh.receiveShadow = true;
+      into.add(mesh);
+    }
     for (const pane of panes) {
       const mesh = new THREE.Mesh(pane, this.glass);
       mesh.renderOrder = 3;
@@ -1172,6 +1238,7 @@ export class HomeScene {
     this.sun.shadow.dispose();
     this.party.stop();
     this.floorMat.map?.dispose();
+    this.paperMat.map?.dispose();
     this.scene.traverse((node) => {
       const mat = (node as THREE.Mesh).material as (THREE.Material & { map?: THREE.Texture | null }) | undefined;
       if (this.decor.children.includes(node)) mat?.map?.dispose();
