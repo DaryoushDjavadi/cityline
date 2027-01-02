@@ -4,6 +4,10 @@ import { applyCraft, applyWallet, baitById, cleanWallet, cleanWalletOps, freshFi
 import { fromHsv, toHsv } from "../client/src/ui/colourMixer.ts";
 import { HomeGround } from "../client/src/walk/homeGround.ts";
 import { Parkour } from "../client/src/walk/parkour.ts";
+import { Group } from "three";
+import { siteHeight } from "../client/src/render/buildSite.ts";
+import { defaultAvatarForSeed } from "../client/src/ui/avatarConfig.ts";
+import { WalkBody } from "../client/src/walk/walkBody.ts";
 import { SkateBody } from "../client/src/walk/skatePhysics.ts";
 
 const at = (k: string, x: number, z: number, r = 0, c = 0): HomePiece => ({ k, x, z, r, c });
@@ -121,3 +125,20 @@ for (const size of ["mini_s", "mini_m", "mini_l"] as const) {
   assert.deepEqual([cleanHome(home)!.tint, cleanHome(home)!.palettes], [0x336699, [{ name: "Meer", colors: [1, 2, 0xffffff] }]]);
 }
 console.log("home-move-tests: ok");
+{
+  // The camera behind the figure stays in the room, also while jumping and with every tilt (#478)
+  const body = new WalkBody(new Group(), defaultAvatarForSeed("a"), 0, 0, 0);
+  body.roof = (x) => (x < 5 ? 2.88 : Infinity);
+  for (const y of [0, 1.2]) for (let pitch = -1.4; pitch < 1.4; pitch += 0.2) for (let k = 0; k < 30; k += 1) {
+    body.update(1 / 30, 0, y, 0, 0, pitch, 6, (_x, z) => z > 4, () => 0);
+    assert.ok(body.eye.y <= 2.881 && body.eye.z <= 4, `camera under the ceiling (${body.eye.y.toFixed(2)}, ${pitch.toFixed(1)})`);
+  }
+  for (let k = 0; k < 90; k += 1) body.update(1 / 30, 8, 0, 0, 0, -1, 6, () => false, () => 0);
+  assert.ok(body.eye.y > 4, "outside it goes up as before");
+}
+{
+  // A building grows floor by floor and is complete at the end (#477)
+  let last = 0;
+  for (let t = 0; t <= 1; t += 0.01) { const h = siteHeight(t); assert.ok(h >= last - 1e-9 && h <= 1 && h > 0); last = h; }
+  assert.equal(siteHeight(1), 1);
+}

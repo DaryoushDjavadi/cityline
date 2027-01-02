@@ -110,7 +110,8 @@ const LOOK_LIFT = 0.0;
 export class HomeScene {
   readonly party = new HomeParty();
   private readonly balls = new Map<string, THREE.Group>();
-  private indoors = true;
+  /** The camera is in a room and not in the garden or on the balcony. */
+  indoors = true;
   private dancing: { bpm: number } | null = null;
   readonly scene = new THREE.Scene();
   /** Somebody else holds the camera. */
@@ -143,6 +144,7 @@ export class HomeScene {
   private readonly lamps: THREE.PointLight[] = [];
   private readonly bulbs = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
   private readonly sky: THREE.ShaderMaterial;
+  private readonly dome: THREE.Mesh;
   private readonly water: THREE.ShaderMaterial;
   private readonly standing = new Map<HomePiece, Standing>();
   private readonly mark: THREE.LineSegments;
@@ -215,7 +217,7 @@ export class HomeScene {
           #include <colorspace_fragment>
         }`,
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), this.sky);
+    const dome = this.dome = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), this.sky);
     dome.renderOrder = -10;
     dome.frustumCulled = false;
     this.water = new THREE.ShaderMaterial({
@@ -1021,7 +1023,18 @@ export class HomeScene {
 
   private shadows(): void { this.renderer.shadowMap.needsUpdate = true; }
 
-  render(): void { this.renderer.render(this.scene, this.camera); }
+  /** `over`: on top of the town that is already in the picture. */
+  render(over = false): void {
+    this.dome.visible = !over;
+    if (over) this.beyond.visible = false;
+    const { autoClear } = this.renderer;
+    if (over) {
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+    }
+    this.renderer.render(this.scene, this.camera);
+    this.renderer.autoClear = autoClear;
+  }
 
   dispose(): void {
     this.town?.dispose();

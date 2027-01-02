@@ -194,6 +194,7 @@ import { HuntingLayer } from "./huntingLayer.ts";
 import { ShotEffect } from "./shotEffect.ts";
 import { BuildingAnimLayer } from "./buildingAnimLayer.ts";
 import { BuildFxLayer } from "./buildFxLayer.ts";
+import { BuildSites, SITE_MS, SITES_MAX, siteFloor, siteHeight, type Site } from "./buildSite.ts";
 import type { LogisticsTruck } from "../../../shared/src/index.ts";
 import { MonorailLayer, type PassengerView } from "./monorailLayer.ts";
 import { NatureLod } from "./natureLod.ts";
@@ -734,6 +735,7 @@ export class CityRenderer {
   private readonly hires: HireFlight;
   private readonly buildingAnim: BuildingAnimLayer;
   private readonly buildFx: BuildFxLayer;
+  private readonly sites: BuildSites;
   private readonly trucks: TruckLayer;
   readonly trains: MonorailLayer;
   private readonly railPassengers: PassengerView[] = [];
@@ -773,6 +775,8 @@ export class CityRenderer {
   /** Range of the service being placed, draped over the hills. */
   private readonly rangeArea = new RangeArea();
   private readonly births = new Map<number, number>();
+  /** Lots where a building is going up in a scaffold: when it started, and the floor in hand. */
+  private readonly rising = new Map<number, { at: number; floor: number }>();
   private readonly locks: THREE.InstancedMesh;
   /** Der Spieler am Boden (zu Fuß, Pitbike, Bagger): Leute und Autos reagieren auf ihn. */
   private traveller: { x: number; z: number; vx: number; vz: number; wide: number; foot: boolean } | null = null;
@@ -1181,6 +1185,7 @@ export class CityRenderer {
     this.trucks = new TruckLayer(this.scene);
     this.buildingAnim = new BuildingAnimLayer(this.scene);
     this.buildFx = new BuildFxLayer(this.scene);
+    this.sites = new BuildSites(this.scene);
     this.fountains = new CityFountains(this.scene);
     this.parking = new CityParking(this.scene);
     this.trains = new MonorailLayer(this.scene);
@@ -1699,10 +1704,10 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.peerMarks.forEach((mark, index) => {
       const peer = peers[index];
       if (!peer) {
-        mark.visible = false;
+        mark.visible = mark.userData.there = false;
         return;
       }
-      mark.visible = true;
+      mark.userData.there = true;
       mark.position.set(peer.x, this.shown ? Math.max(0, sampleLiveTerrainHeight(this.shown, peer.x, peer.z)) : 0, peer.z);
       const look = peer.look ?? defaultAvatarForSeed(peer.name ?? "");
       const key = avatarKey(look);
@@ -1961,6 +1966,24 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
   }
 
+  /** Where nothing stood a moment ago a building goes up in a scaffold, whoever built it. Many at once just pop in. */
+  private noteRising(city: CityState, before: { levels: ArrayLike<number>; services: ArrayLike<number> }, cells: Iterable<number>): void {
+    for (const cell of this.rising.keys()) if (city.levels[cell] === 0 && city.services[cell] === ServiceKind.None) this.rising.delete(cell);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const fresh: number[] = [];
+    for (const cell of cells) {
+      if (before.levels[cell] !== 0 || before.services[cell] !== ServiceKind.None) continue;
+      if (city.levels[cell] === 0 && (city.services[cell] === ServiceKind.None || city.services[cell] === ServiceKind.Lamp || isDeco(city.services[cell]!))) continue;
+      fresh.push(cell);
+      if (fresh.length + this.rising.size > SITES_MAX) return;
+    }
+    const now = performance.now();
+    for (const cell of fresh) {
+      this.births.set(cell, now);
+      this.rising.set(cell, { at: now, floor: 0 });
+    }
+  }
+
   /** Demolished cells emit a crisp rubble dust cloud. */
   noteDemolished(cells: readonly number[]): void {
     const city = this.shown;
@@ -2049,6 +2072,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.staticStamp = stamp;
     this.powerLayer.place(city);
+    const growing = this.birthSlots;
     this.birthSlots = [];
     this.wheelCells = [];
 
@@ -2200,9 +2224,16 @@ gl_Position = projectionMatrix * mvPosition;`,
       for (const key of this.rockSlots.keys()) this.rockSlots.set(key, 0);
       for (const key of this.roadTileSlots.keys()) this.roadTileSlots.set(key, 0);
     }
+    const before = this.staticLayers;
     this.staticLayers = copyStaticLayers(city);
+    if (this.staticPartial && before && dirty !== "all") this.noteRising(city, { levels: before[2]!, services: before[4]! }, viewChunkCells(city.width, city.height, dirty, chunksX));
 
     const paintCells = this.staticPartial && dirty !== "all" ? viewChunkCells(city.width, city.height, dirty, chunksX) : null;
+    // What is still growing elsewhere keeps growing
+    if (paintCells && growing.length > 0) {
+      const anew = new Set<number>(paintCells);
+      for (const slot of growing) if (!anew.has(slot.cell)) this.birthSlots.push(slot);
+    }
     const paintCount = paintCells ? paintCells.length : count;
     for (let n = 0; n < paintCount; n += 1) {
       const index = paintCells ? paintCells[n]! : n;
@@ -3567,7 +3598,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       sprite.position.y = Number(sprite.userData.baseY) + bob;
       sprite.scale.setScalar((Number(sprite.userData.scale) || 8.2) * pulse * bk * near(sprite));
     }
-    if (this.birthSlots.length > 0) this.animateBirths();
+    if (this.birthSlots.length > 0 || this.rising.size > 0) this.animateBirths();
     this.flightTime += dt;
     if (this.flights.length > 0) this.paintPlanes();
     const nightAmt = nightAmount(climate.hour);
@@ -3917,6 +3948,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.drawCalls = this.renderer.info.render.calls;
     this.triangles = this.renderer.info.render.triangles;
   }
+
+  /** The big figures that mark the others on the map are only for the view from above: next to them one would meet giants. */
+  set pins(on: boolean) { for (const mark of this.peerMarks) mark.visible = on && mark.userData.there === true; }
 
   /** One of four pictures around a point (south, east, north, west), side by side into `into`. */
   lookAround(at: THREE.Vector3, side: number, into: HTMLCanvasElement): void {
@@ -8048,6 +8082,25 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.lookedKeys.delete(key);
   }
 
+  /** From its own garden the small model of the house in the town would stand in the picture twice: hidden that long. -1 = show all. */
+  hideLot(cell: number): void {
+    const draw = (at: number, size: number): void => {
+      for (const op of this.staticCellOps[at] ?? []) {
+        if (op.t !== "model" || op.slot === undefined) continue;
+        const mesh = this.models.get(op.key);
+        if (!mesh || Math.abs(Math.abs(mesh.instanceMatrix.array[op.slot * 16 + 5]!) - size) < 1e-4) continue;
+        this.put(mesh, op.slot, op.x, op.y, op.z, size, size, size, op.rotY, op.color);
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.needsUpdate = true;
+        this.shadowAt.dirty = true;
+      }
+    };
+    if (this.hiddenLot >= 0 && this.hiddenLot !== cell) draw(this.hiddenLot, 1);
+    this.hiddenLot = cell;
+    if (cell >= 0) draw(cell, 0.0001);
+  }
+  private hiddenLot = -1;
+
   private placeModel(key: string, x: number, z: number, color: number, cell = -1, y = 0, rotY = 0): void {
     if (this.paintCell >= 0 && !this.replayingStatic) {
       this.staticCellOps[this.paintCell]!.push({ t: "model", key, x, z, color, cell, y, rotY });
@@ -8060,7 +8113,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       if (!this.staticPartial && slot >= 700) return;
       const base = key === "tierparkSmall" ? 0.335 : 1;
       const scale = (cell >= 0 ? this.birthScale(cell) : 1) * base;
-      this.put(instances, slot, x, y, z, scale, scale, scale, rotY, color);
+      this.put(instances, slot, x, y, z, scale, scale * this.riseOf(cell), scale, rotY, color);
       const live = this.lastPutSlot;
       const modelOp = this.paintCell >= 0 && !this.replayingStatic ? this.staticCellOps[this.paintCell]!.at(-1) : undefined;
       if (modelOp && modelOp.t === "model") modelOp.slot = live;
@@ -8418,6 +8471,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     let total = 0;
     const chunks: Array<{ segs: Float32Array; x: number; y: number; z: number; scale: number; rotY: number }> = [];
     for (const p of this.outlinePlacements) {
+      if (this.rising.has(p.cell)) continue;
       let segs = this.outlineCache.get(p.key);
       if (!segs) {
         const instances = this.models.get(p.key);
@@ -8686,9 +8740,34 @@ uniform float uRoadDeckSplit;`)
   /** Grow freshly built models in place (no full grid rebuild per frame). */
   private animateBirths(): void {
     const touched = new Set<THREE.InstancedMesh>();
+    const now = performance.now();
+    const sites: Site[] = [];
+    let ready = false;
+    for (const [cell, one] of this.rising) {
+      const t = (now - one.at) / SITE_MS;
+      if (t >= 1) {
+        this.rising.delete(cell);
+        this.births.delete(cell);
+        this.shadowAt.dirty = ready = true;
+        continue;
+      }
+      const entry = this.birthSlots.find((slot) => slot.cell === cell);
+      if (!entry) continue;
+      entry.mesh.geometry.boundingBox ?? entry.mesh.geometry.computeBoundingBox();
+      const box = entry.mesh.geometry.boundingBox!;
+      const [w, d, h] = [Math.min(9.4, (box.max.x - box.min.x) * entry.base), Math.min(9.4, (box.max.z - box.min.z) * entry.base), box.max.y * entry.base];
+      sites.push({ x: entry.x, y: entry.y, z: entry.z, rotY: entry.rotY, w, d, h, t });
+      const floor = siteFloor(t);
+      if (floor === one.floor) continue;
+      one.floor = floor;
+      this.shadowAt.dirty = true;
+      this.buildFx.spawnBuild(entry.x, entry.y, entry.z, 3.4);
+    }
+    this.sites.show(sites);
+    if (ready) this.rebuildBuildingOutlines();
     this.birthSlots = this.birthSlots.filter((entry) => {
       const scale = this.birthScale(entry.cell) * entry.base;
-      this.put(entry.mesh, entry.slot, entry.x, entry.y, entry.z, scale, scale, scale, entry.rotY, entry.color);
+      this.put(entry.mesh, entry.slot, entry.x, entry.y, entry.z, scale, scale * this.riseOf(entry.cell), scale, entry.rotY, entry.color);
       touched.add(entry.mesh);
       return this.births.has(entry.cell);
     });
@@ -8727,9 +8806,15 @@ uniform float uRoadDeckSplit;`)
     return `${city.revision}:${posts}:${overlays.zones ? 1 : 0}${overlays.power ? 1 : 0}${overlays.water ? 1 : 0}${overlays.mood ? 1 : 0}${overlays.services ? 1 : 0}${overlays.logistics ? 1 : 0}0:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}:${this.quality.level}:${city.width}:${conSig}:${rotSig}:td${this.builtTerrainRev}:${fests.join()}:${ramps.join()}`;
   }
 
+  /** How much of a building in its scaffold stands already. */
+  private riseOf(cell: number): number {
+    const one = cell >= 0 && this.rising.size > 0 ? this.rising.get(cell) : undefined;
+    return one ? siteHeight((performance.now() - one.at) / SITE_MS) : 1;
+  }
+
   private birthScale(index: number): number {
     const born = this.births.get(index);
-    if (born === undefined) return 1;
+    if (born === undefined || this.rising.has(index)) return 1;
     const t = (performance.now() - born) / 380;
     if (t < 0) return 0.03;
     if (t >= 1) {

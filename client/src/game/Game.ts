@@ -178,7 +178,7 @@ import { VoyageView, type OtherIsland } from "../ui/voyageView.ts";
 import { showGuestBar } from "../ui/guestBar.ts";
 import { DEV_COINS } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
-import { HomePictures, type Cup } from "../render/homeScene.ts";
+import { HomePictures, type Cup, type HomeScene } from "../render/homeScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP } from "../ui/mapContextMenu.ts";
 import {
@@ -380,6 +380,9 @@ import {
   seaworldIncome,
   hasSeaworld,
   homeStands,
+  isOpen,
+  roomAt,
+  UP,
   homeTitle,
   mayFurnish,
   HOME_KINDS,
@@ -3770,6 +3773,8 @@ export class Game {
       // Tierpark level: its own scene; the city waits (the simulation keeps running).
       this.plane.update(dt, this.city);
       this.parkView.frame(dt, simDt);
+      // The others no longer see them standing in the city
+      this.emitFigure(time);
       this.emitPresence(time, true);
       this.emitRidePresence(time, true);
       this.tickDemoBuddy(time);
@@ -3784,11 +3789,13 @@ export class Game {
     }
     if (this.mineScene?.active) {
       this.frameMine(dt, time);
+      this.emitFigure(time);
       requestAnimationFrame((next) => this.frame(next));
       return;
     }
     if (this.voyage?.active) {
       this.voyage.frame(dt);
+      this.emitFigure(time);
       this.emitPresence(time, false);
       requestAnimationFrame((next) => this.frame(next));
       return;
@@ -4036,6 +4043,7 @@ export class Game {
       if (heldPose) this.slowRide.apply(this.camera.camera, heldPose.x, heldPose.y, heldPose.z);
     }
     this.tickStorm(dt);
+    this.view.pins = this.looksFromAbove;
     if (every === 1 || this.voyageTick++ % every === 0) this.view.render(this.camera.camera);
     voyageFrame();
     this.tickDemoBuddy(time);
@@ -10549,14 +10557,19 @@ export class Game {
         return;
       }
       if (p.active && typeof p.trick === "string" && p.trick.startsWith(HOME_TAG)) {
-        if (this.view.peerFigures.has(p.playerId)) {
+        if (this.view.peerFigures.has(p.playerId) && (isOpen(roomAt(p.x, p.z)) === false || this.homeView?.active && p.trick.split(/[:@]/)[1] === String(this.homeView.home.cell))) {
           this.view.peerFigures.remove(p.playerId);
           this.renderPlayers(this.peers);
         }
         // In the same house one sees each other
         this.seenHome.set(p.playerId, Number(p.trick.split(/[:@]/)[1]));
         if (this.homeView?.active && p.trick.split(/[:@]/)[1] === String(this.homeView.home.cell)) this.homeView.friend(p, this.lookOf(p.playerId));
-        else this.homeView?.friendGone(p.playerId);
+        else {
+          this.homeView?.friendGone(p.playerId);
+          // Whoever is out in the garden can be seen from the town as well
+          const out = this.inGarden(p);
+          if (out) this.view.setPeerFigure(out, this.lookOf(p.playerId));
+        }
         return;
       }
       this.homeView?.friendGone(p.playerId);
@@ -15581,6 +15594,7 @@ export class Game {
       },
       low: () => this.view.gfxLevel().level === "low",
       night: () => this.view.nightNow,
+      around: (scene) => this.drawAround(scene),
       avatar: () => this.ownAvatar() ?? defaultAvatarForSeed(this.myName()),
       sign: nameSign,
       friends: () => (this.mode === "multi" ? this.netPeers.filter((player) => !this.isSelfPlayer(player.id)).map((player) => player.name) : []),
@@ -15601,6 +15615,7 @@ export class Game {
       left: () => {
         delete document.body.dataset.mine;
         delete document.body.dataset.home;
+        this.view.hideLot(-1);
         this.view.renderer.toneMappingExposure = this.homeExposure;
         this.view.renderer.shadowMap.needsUpdate = true;
         this.resize();
@@ -15835,6 +15850,7 @@ export class Game {
     showCoopInvite(null);
     this.homeCame = came;
     this.outlook.cell = -1;
+    this.garden.slow = 0;
     this.homeExposure = this.view.renderer.toneMappingExposure;
     this.view.renderer.toneMappingExposure = 1;
     document.body.dataset.mine = "on";
@@ -15867,16 +15883,13 @@ export class Game {
     const now = performance.now();
     const floor = view.isUpstairs ? 1 : 0;
     if (o.cell !== view.home.cell || o.floor !== floor) {
-      const spot = cellCoords(this.city, view.home.cell);
-      const { x, z } = cellToWorld(this.city, spot.x, spot.y);
-      const street = this.atHome(view.home.cell);
-      const turn = street ? Math.round(Math.atan2(street.x - x, street.z - z) / (Math.PI / 2)) * (Math.PI / 2) : 0;
+      const { x, z, turn } = this.homeLies(view.home.cell);
       // Match actual interior window eye height (ground floor +1.7 m, upper floor +5.16 m) so the city outside has natural 1:1 proportions
       const eyeH = floor > 0 && HOME_KINDS[view.home.kind]?.up ? 5.16 : 1.7;
       Object.assign(o, { side: 0, next: 0, cell: view.home.cell, floor, turn });
       o.at.set(x, cityGroundY(this.city, x, z) + eyeH, z);
     }
-    if (now < o.next || view.editing || document.hidden) return;
+    if (now < o.next || view.editing || document.hidden || (this.garden.slow < 1 && view.scene && !view.scene.indoors)) return;
     const low = this.view.gfxLevel().level === "low";
     const size = low ? 512 : 1024;
     if (o.picture?.height !== size) {
@@ -15891,6 +15904,7 @@ export class Game {
       this.view.update(0.05, o.at);
       this.homeExposure = renderer.toneMappingExposure;
     }
+    this.view.pins = false;
     this.view.lookAround(o.at, o.side, o.picture);
     renderer.toneMappingExposure = bright;
     if (shadows) renderer.shadowMap.needsUpdate = true;
@@ -15899,6 +15913,72 @@ export class Game {
     o.side = 0;
     o.next = now + (low ? 90_000 : 30_000);
     view.scene?.outside(o.picture, o.turn);
+  }
+
+  /** Middle of a home in the town, and where its front door looks. */
+  private homeLies(cell: number): { x: number; z: number; turn: number } {
+    const spot = cellCoords(this.city, cell);
+    const { x, z } = cellToWorld(this.city, spot.x, spot.y);
+    const street = this.atHome(cell);
+    return { x, z, turn: street ? Math.round(Math.atan2(street.x - x, street.z - z) / (Math.PI / 2)) * (Math.PI / 2) : 0 };
+  }
+
+  /** Somebody in the garden or on the balcony of their home, as the town sees them: behind the house. Null = in a room. */
+  private inGarden(p: SnowboardPosePayload): SnowboardPosePayload | null {
+    const room = roomAt(p.x, p.z);
+    const cell = Number(p.trick.split(/[:@]/)[1]);
+    if (!room || !isOpen(room) || !(cell >= 0 && cell < this.city.zones.length)) return null;
+    const { x, z, turn } = this.homeLies(cell);
+    const [s, c] = [Math.sin(turn), Math.cos(turn)];
+    // The garden is bigger than the plot in the town: moved together onto the strip behind the house
+    const side = ((p.x - (room.x0 + room.x1) / 2) / (room.x1 - room.x0)) * 8.6;
+    const back = room.id === "garden" ? -2.4 + ((p.z - room.z1) / (room.z1 - room.z0)) * 2.3 : -4.7;
+    const [wx, wz] = [x + side * c + back * s, z + back * c - side * s];
+    return { ...p, x: wx, y: cityGroundY(this.city, wx, wz) + Math.max(0, p.y), z: wz, yaw: p.yaw + turn, gear: p.gear === "skate" ? "skate" : "walk", trick: p.trick.split("@")[1] ? `@${p.trick.split("@")[1]}` : "" };
+  }
+
+  /** In the garden the real town goes on all around, drawn behind the hedge. Too slow for it: the picture of it stays. */
+  private readonly garden = { slow: 0, at: 0, cam: new THREE.PerspectiveCamera(), look: new THREE.Vector3() };
+  private drawAround(scene: HomeScene): boolean {
+    const g = this.garden;
+    const now = performance.now();
+    const gap = now - g.at;
+    g.at = now;
+    if (scene.indoors || scene.editing || g.slow >= 1) {
+      this.view.hideLot(-1);
+      return false;
+    }
+    // Three seconds in a row below 16 pictures: this device cannot do it
+    if (gap < 1000) g.slow = Math.max(0, g.slow + (gap > 62 ? gap : -gap * 2) / 3000);
+    if (g.slow >= 1 && !location.search.includes("e2e")) return false;
+    g.slow = Math.min(g.slow, 0.99);
+    const o = this.outlook;
+    const renderer = this.view.renderer;
+    const from = scene.camera;
+    const [s, c] = [Math.sin(o.turn), Math.cos(o.turn)];
+    const up = this.homeView!.isUpstairs;
+    const mid = up ? UP - 3 : 0;
+    // The plot in the town is smaller than the garden: walking moves the view only a little
+    const [px, pz] = [(from.position.x - mid) * 0.12, (from.position.z + (up ? 5 : 14)) * 0.12];
+    g.cam.copy(from, false);
+    g.cam.near = 4;
+    g.cam.far = 6000;
+    g.cam.updateProjectionMatrix();
+    g.cam.position.set(o.at.x + px * c + pz * s, o.at.y - 1.7 + Math.max(0.5, from.position.y), o.at.z + pz * c - px * s);
+    g.cam.quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, o.turn).multiply(from.quaternion);
+    g.cam.updateMatrixWorld();
+    const [bright, shadows] = [renderer.toneMappingExposure, renderer.shadowMap.needsUpdate];
+    renderer.toneMappingExposure = this.homeExposure;
+    renderer.shadowMap.needsUpdate = false;
+    g.cam.getWorldDirection(g.look).setY(0).normalize().multiplyScalar(7).add(g.cam.position).setY(0);
+    this.view.update(Math.min(0.1, gap / 1000), g.look);
+    this.homeExposure = renderer.toneMappingExposure;
+    this.view.pins = false;
+    this.view.hideLot(this.homeView!.home.cell);
+    this.view.render(g.cam, true);
+    renderer.toneMappingExposure = bright;
+    renderer.shadowMap.needsUpdate = shadows;
+    return true;
   }
 
   private frameHome(dt: number, time: number): void {

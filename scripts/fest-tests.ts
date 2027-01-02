@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { applyCommand, bigFest, contestRivals, createCity, DAY_TICKS, FEST_INFO, festCells, festFireworks, festProblem, parseCommand, ServiceKind, climateAt, isBeach, isWater, isRoad, type CityState, type Command } from "../shared/src/index.ts";
 import { stepFests } from "../shared/src/fests.ts";
 
-const city: CityState = createCity(48, 48);
+const city: CityState = createCity(48, 48, { seed: 4242 });
 city.funds = 50_000;
 const run = (command: Command) => applyCommand(city, command);
 const free = city.levels.findIndex((_, i) => i % 48 > 4 && i % 48 < 30 && i > 48 * 6 && [0, 1, 2, 3, 48, 49, 50, 51].every((d) => !isWater(city, i + d) && !isBeach(city, i + d) && !isRoad(city, i + d)));

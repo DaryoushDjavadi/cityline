@@ -30,6 +30,8 @@ export interface HomeHost {
   city(): CityState;
   low(): boolean;
   night(): number;
+  /** Draws the real town behind the garden, seen from this camera. false = not now. */
+  around(scene: HomeScene): boolean;
   avatar(): AvatarConfig;
   sign(name: string): THREE.Sprite;
   save(home: Home): void;
@@ -127,7 +129,6 @@ export class HomeView {
       rescue: (x, z) => this.freeSpot(x, z),
       pick: (x, y) => this.tapped(x, y),
       solid: (x, z, y) => {
-        if (y > WALL_H - 0.2 && !isOpen(roomAt(x, z))) return true;
         const seat = this.walk?.seat;
         return homeBlocked(
           x,
@@ -141,6 +142,7 @@ export class HomeView {
           0.12,
         );
       },
+      roof: (x, z) => (isOpen(roomAt(x, z)) ? Infinity : WALL_H - 0.22),
       body: () => (this.scene ? { parent: this.scene.people, avatar: host.avatar() } : null),
       gestures: true,
       onOffer: () => this.takeOffer(),
@@ -1170,7 +1172,7 @@ export class HomeView {
     }
     if (this.dirty && performance.now() > this.saveAt && !this.drag) this.flushSave();
     scene.update(dt, this.host.canvas.clientWidth, this.host.canvas.clientHeight);
-    scene.render();
+    scene.render(this.host.around(scene));
   }
 
   exit(): void {

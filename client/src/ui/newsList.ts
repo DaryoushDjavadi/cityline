@@ -30,6 +30,7 @@ export const HIGHLIGHTS: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.84", shot: "garten-stadt", title: "Garten mitten in der Stadt", text: "Rund um deinen Garten siehst du jetzt deine echte Stadt, mit Verkehr und Mitspielern." },
   { version: "0.303.83", shot: "insel-besuch", title: "Andere Inseln besuchen", text: "Auf der Seekarte zu Freunden fahren, umschauen und mit ihrer Erlaubnis mitbauen." },
   { version: "0.303.82", shot: "gartenskate", title: "Skaten im eigenen Garten", text: "Betonplatz, Rails und Miniramps in drei Größen. Im Haus kannst du springen und klettern." },
   { version: "0.303.81", shot: "seekarte", title: "Seekarte: auf zu den Inseln", text: "Experiment: Vom Boot aus zu Händlern, Piraten und wilden Tieren fahren." },
