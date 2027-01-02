@@ -1,4 +1,5 @@
 import { TERRAIN_CHUNK_TILES, TERRAIN_SUB_DIV, chunkGridSize } from "./terraforming.ts";
+import { sameBytes } from "./sameBytes.ts";
 import type { CityState } from "./types.ts";
 
 /** Same 16×16 tiles as terrain chunks: one house click dirties 1–4 of these, not the whole island. */
@@ -26,7 +27,7 @@ export function dirtyViewChunks(city: CityState, prev: Uint8Array[] | null, halo
   const { chunksX, chunksY } = chunkGridSize(city);
   const nChunks = chunksX * chunksY;
   const dirty = new Uint8Array(nChunks);
-  const layers: StaticLayer[] = [city.roads, city.zones, city.levels, city.utility, city.services, city.lines, city.pipes, city.skills, city.terrain];
+  const layers: Uint8Array[] = [city.roads, city.zones, city.levels, city.utility, city.services, city.lines, city.pipes, city.skills, city.terrain];
   let any = false;
   const mark = (index: number): void => {
     any = true;
@@ -41,13 +42,15 @@ export function dirtyViewChunks(city: CityState, prev: Uint8Array[] | null, halo
       }
     }
   };
-  for (let index = 0; index < count; index += 1) {
-    for (let li = 0; li < 9; li += 1) {
-      if (layers[li]![index] === prev[li]![index]) continue;
+  for (let li = 0; li < 9; li += 1) {
+    const now = layers[li]!;
+    const before = prev[li]!;
+    if (sameBytes(now, before)) continue;
+    for (let index = 0; index < count; index += 1) {
+      if (now[index] === before[index]) continue;
       // Power and water reach whole districts at once, but only a building shows whether it has them
       if (li === 3 && city.levels[index] === 0 && city.services[index] === 0) continue;
       mark(index);
-      break;
     }
   }
   for (const index of also) if (index >= 0 && index < count) mark(index);

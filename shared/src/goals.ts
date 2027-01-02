@@ -1,8 +1,7 @@
 import { isPlant } from "./power.ts";
-import { cellsWith } from "./cells.ts";
+import { cellsWith, filledCells } from "./cells.ts";
 import { RANKS } from "./progress.ts";
 import { isBridge, isRoad } from "./city.ts";
-import { BRIDGE_FLAG } from "./grid.ts";
 import { nearBeach } from "./people.ts";
 import { logisticsPartner } from "./trade.ts";
 import { POWER_BIT, ServiceKind, WATER_BIT, Zone, type CityState } from "./types.ts";
@@ -72,30 +71,26 @@ function countGoals(city: CityState): GoalCounts {
   let population = 0;
   let commercial = false;
   let industrial = false;
-  let park = false;
-  let school = false;
+  const has = (kind: number): boolean => city.services.includes(kind);
+  const park = has(ServiceKind.Park);
+  const school = has(ServiceKind.School);
   let bridge = false;
-  let harbor = false;
-  let airport = false;
+  const harbor = has(ServiceKind.Harbor);
+  const airport = has(ServiceKind.Airport);
   let beachHome = false;
-  let police = false;
-  let logisticsDepot = false;
-  for (let index = 0; index < city.zones.length; index += 1) {
-    if (isRoad(city, index) && !isBridge(city, index)) roads += 1;
-    if ((city.roads[index] & BRIDGE_FLAG) !== 0) bridge = true;
-    if (city.services[index] === ServiceKind.Park) park = true;
-    if (city.services[index] === ServiceKind.School) school = true;
-    if (city.services[index] === ServiceKind.Harbor) harbor = true;
-    if (city.services[index] === ServiceKind.Airport) airport = true;
-    if (city.services[index] === ServiceKind.Police) police = true;
-    if (city.services[index] === ServiceKind.Logistics) logisticsDepot = true;
-    const level = city.levels[index];
-    if (level <= 0) continue;
+  const police = has(ServiceKind.Police);
+  const logisticsDepot = has(ServiceKind.Logistics);
+  for (const index of filledCells(city.roads)) {
+    if (isBridge(city, index)) bridge = true;
+    else if (isRoad(city, index)) roads += 1;
+  }
+  for (const index of filledCells(city.levels)) {
+    const level = city.levels[index]!;
     if (city.zones[index] === Zone.Residential) {
       homes += 1;
       population += level * 12;
       if ((city.utility[index] & (POWER_BIT | WATER_BIT)) === (POWER_BIT | WATER_BIT)) lit = true;
-      if (nearBeach(city, index)) beachHome = true;
+      if (!beachHome && nearBeach(city, index)) beachHome = true;
     } else if (city.zones[index] === Zone.Commercial) commercial = true;
     else if (city.zones[index] === Zone.Industrial) industrial = true;
   }

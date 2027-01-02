@@ -56,10 +56,8 @@ interface Finding {
 }
 
 function findService(city: CityState, kind: number): number | null {
-  for (let index = 0; index < city.services.length; index += 1) {
-    if (city.services[index] === kind) return index;
-  }
-  return null;
+  const index = city.services.indexOf(kind);
+  return index < 0 ? null : index;
 }
 
 function countService(city: CityState, kind: number): number {
@@ -114,18 +112,19 @@ export function cityNoticeSpot(city: CityState): { cell: number; yaw: number } |
   const road = roadTarget(city);
   if (!road) return null;
   const { x: rx, y: ry } = cellCoords(city, road.tile);
-  const roads: { cell: number; d: number }[] = [];
+  let best: { cell: number; yaw: number } | null = null;
+  let bestD = Infinity;
   for (let cell = 0; cell < city.width * city.height; cell += 1) {
     if (!isRoad(city, cell)) continue;
     const { x, y } = cellCoords(city, cell);
-    roads.push({ cell, d: Math.abs(x - rx) + Math.abs(y - ry) });
+    const d = Math.abs(x - rx) + Math.abs(y - ry);
+    if (d >= bestD) continue;
+    const spot = neighborSpot(city, cell);
+    if (!spot) continue;
+    best = spot;
+    bestD = d;
   }
-  roads.sort((a, b) => a.d - b.d || a.cell - b.cell);
-  for (const entry of roads) {
-    const spot = neighborSpot(city, entry.cell);
-    if (spot) return spot;
-  }
-  return null;
+  return best;
 }
 
 /** A cell the board may stand on: dry, empty and not part of any road, line or rail. */

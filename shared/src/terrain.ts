@@ -1,6 +1,7 @@
 import { DIRS, ROAD_FLAG, cellIndex, inBounds } from "./grid.ts";
 import { fbm, hash2, mulberry, valueNoise } from "./noise.ts";
 import { RELIEF_MAX, genKey, hasRelief, reliefPlan, reliefSnowLine } from "./relief.ts";
+import { sameBytes } from "./sameBytes.ts";
 import { ServiceKind, type BiomeId, type CityState, type MapGen } from "./types.ts";
 
 export const TERRAIN_LAND = 0;
@@ -1046,7 +1047,7 @@ function rememberedHeights(city: CityState): HeightMemory {
   const row = city.width + 1;
   // The distance to the water shapes the hills around a changed shore, as far as waterDistance looks
   const reach = (hasRelief(city.gen) ? 4 : WATER_SCAN_RADIUS) + 1;
-  for (let i = 0; i < terrain.length; i += 1) {
+  if (!sameBytes(terrain, city.terrain)) for (let i = 0; i < terrain.length; i += 1) {
     if (terrain[i] === city.terrain[i]) continue;
     terrain[i] = city.terrain[i]!;
     const x = i % city.width;
@@ -1058,6 +1059,7 @@ function rememberedHeights(city: CityState): HeightMemory {
       sands.fill(NaN, from, to);
     }
   }
+  if (sameBytes(roads, city.roads) && sameBytes(levels, city.levels) && sameBytes(services, city.services) && sameBytes(sculpt, city.sculpt)) return known;
   for (let i = 0; i < roads.length; i += 1) {
     if (roads[i] === city.roads[i] && levels[i] === city.levels[i] && services[i] === city.services[i] && sculpt[i] === city.sculpt[i]) continue;
     roads[i] = city.roads[i]!;

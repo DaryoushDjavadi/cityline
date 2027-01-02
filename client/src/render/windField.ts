@@ -3,7 +3,7 @@
  * is coloured by it. Everybody works out the same wind from the time of the city, so nothing has to be sent.
  */
 import * as THREE from "three";
-import { CELL_SIZE, windAt, windDirAt, windShare, type CityState } from "../../../shared/src/index.ts";
+import { CELL_SIZE, windAt, windDirAt, occupancyStamp, windShare, type CityState } from "../../../shared/src/index.ts";
 
 /** Rows of cells that are worked out per frame: a new building never costs a frame. */
 const ROWS = 4;
@@ -21,6 +21,7 @@ export class WindField {
   private data = new Uint8Array(0);
   private row = -1;
   private seen = -1;
+  private ground = NaN;
   private rest = 0;
   private city: CityState | null = null;
   private side = 0;
@@ -46,9 +47,16 @@ export class WindField {
       u.uWindSize.value.set((city.width * CELL_SIZE) / 2, (city.height * CELL_SIZE) / 2);
       this.row = 0;
       this.seen = city.revision;
+      this.ground = groundOf(city);
     } else if (this.row < 0 && this.seen !== city.revision && this.rest <= 0) {
-      this.row = 0;
+      // The revision also moves with every step of the city: only hills and houses change the wind
       this.seen = city.revision;
+      const ground = groundOf(city);
+      if (ground === this.ground) this.rest = 6;
+      else {
+        this.ground = ground;
+        this.row = 0;
+      }
     }
     if (this.row < 0) return;
     const end = Math.min(city.height, this.row + ROWS);
@@ -62,6 +70,13 @@ export class WindField {
       u.uWindMap.value.needsUpdate = true;
     }
   }
+}
+
+/** Everything `windShare` looks at: the ground with what levels it, and houses high enough to stand in the way. */
+function groundOf(city: CityState): number {
+  let hash = occupancyStamp(city) ^ Math.imul(city.terrainDeltas?.rev ?? 0, 31) ^ Math.imul(city.gen?.seed ?? 0, 131);
+  for (let i = 0; i < city.levels.length; i += 1) hash = Math.imul(hash, 31) + (city.levels[i]! > 2 ? 1 : 0) | 0;
+  return hash;
 }
 
 function blank(): THREE.DataTexture {
