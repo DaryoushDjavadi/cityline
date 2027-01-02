@@ -6,6 +6,7 @@ import { VoyageScene } from "../render/voyageScene.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
 import { WalkMode } from "./walkMode.ts";
 
+export interface OtherIsland { code: string; name: string; note: string; image?: string }
 export interface VoyageHost {
   renderer: THREE.WebGLRenderer;
   canvas: HTMLCanvasElement;
@@ -17,6 +18,9 @@ export interface VoyageHost {
   /** Hide the change of scenery, then call back. */
   wipe(then: () => void): void;
   started(): void;
+  /** Cities of other players to sail to. */
+  others(): Promise<OtherIsland[]>;
+  visit(code: string): void;
   left(): void;
 }
 
@@ -181,7 +185,23 @@ export class VoyageView {
       if (this.log.seen.includes(n.id)) spot.classList.add("seen");
       sea.append(spot);
     }
-    sheet.append(head, sea, card, make("p", "vy-foot", "Deine Stadt bleibt dabei unverändert."));
+    const more = make("div", "vy-more");
+    sheet.append(head, sea, card, make("p", "vy-foot", "Deine Stadt bleibt dabei unverändert."), more);
+    void this.host.others().then((islands) => {
+      if (!islands.length) return;
+      more.append(make("h3", "", "Inseln anderer Spieler"), make("p", "", "Fahr hin und schau dich um. Mitbauen darfst du, sobald es dir dort jemand erlaubt."));
+      const list = make("div", "vy-list");
+      for (const island of islands) {
+        const tile = button("vy-other", "", () => {
+          this.closeMap();
+          this.host.visit(island.code);
+        });
+        tile.append(island.image ? Object.assign(new Image(), { src: island.image, alt: "", loading: "lazy" }) : make("i", ""));
+        tile.append(make("b", "", island.name), make("small", "", island.note));
+        list.append(tile);
+      }
+      more.append(list);
+    }, () => undefined);
     this.map.replaceChildren(sheet);
     this.map.hidden = false;
     choose(around.find((n) => !this.log.seen.includes(n.id)) ?? around[0]!);

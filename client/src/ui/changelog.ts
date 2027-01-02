@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.83",
+    at: "02. Jan 2027, 00:00 Uhr",
+    title: "Zu Besuch auf anderen Inseln",
+    items: [
+      "Die Seekarte zeigt jetzt auch die Inseln anderer Spieler. Fahr hin und schau dich um.",
+      "Mitbauen mit Erlaubnis: Als Gast fragst du, und wer dort zu Hause ist, erlaubt es mit einem Tipp. Mit „Nach Hause“ geht es zurück.",
+      "Gebäude-Übersicht unter „Stadt-Übersicht“: was in deiner Stadt steht und wie oft. Antippen bringt dich hin.",
+      "Im Baumenü steht auf jeder Karte, wie viele du davon schon hast.",
+      "Behoben: Im Jagdladen ausgegebene Taler kamen nach kurzer Zeit zurück.",
+      "Behoben: Auf der Seekarte am PC war der Knopf „Hinfahren“ verdeckt.",
+    ],
+  },
+  {
     version: "0.303.82",
     at: "02. Jan 2027, 01:57 Uhr",
     title: "Zuhause und Straßen nach deinem Geschmack",

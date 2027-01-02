@@ -1,3 +1,4 @@
+import { guestMay } from "../../shared/src/guest.ts";
 import { cleanHuntingCoopMessage } from "../../shared/src/hunting.ts";
 import { cleanWakePose, emptyWakeSeats, leaveWakeSeat, swapWakeSeats, takeWakeSeat, type WakeSeats } from "../../shared/src/wakeCoop.ts";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -57,6 +58,9 @@ interface Player {
   focus: string;
   rideId: number;
   rideSeat: number;
+  /** Visiting by boat: looks and plays, builds only after somebody here said so. */
+  guest?: boolean;
+  askedAt?: number;
   avatar?: Record<string, string | number>;
   /** This client understands map changes (`patch`); older tabs always get the whole map. */
   patches: boolean;
@@ -84,6 +88,8 @@ interface Room {
   /** Dev menu: waves, time of day and weather as the players set them. Never saved. */
   dev?: DevTune;
   emptyAt: number | null;
+  /** Guests who were allowed to build, as long as the room is open. */
+  helpers?: Set<string>;
   /** Photo for the main menu, taken by whoever played here last. */
   thumb?: string;
   /**
@@ -367,6 +373,7 @@ export function attachCityServer(io: Server): {
       seated.patches = body?.patches === true;
       seated.cellSeq = -1;
       seated.avatar = cleanAvatar((body as { avatar?: unknown })?.avatar) ?? seated.avatar;
+      seated.guest = (body as { guest?: unknown })?.guest === true && !room.level && !room.helpers?.has(profileId ?? clientId) ? true : undefined;
       joined = { room, player: seated };
       connection.lastSeen = Date.now();
       connections.set(socket, connection);
@@ -394,7 +401,7 @@ export function attachCityServer(io: Server): {
     // A client whose local save is bigger than this (empty) room hands it over. Only an empty
     // room accepts it, so nobody's live progress can be replaced this way.
     on("seed", (payload: unknown) => {
-      if (!joined || joined.room.level) return;
+      if (!joined || joined.room.level || joined.player.guest) return;
       const { room } = joined;
       if (citySubstance(room.city) >= EMPTY_SUBSTANCE) {
         socket.emit("seedResult", { ok: false, reason: "not_empty" });
@@ -424,7 +431,7 @@ export function attachCityServer(io: Server): {
       joined.room.thumb = shot;
     });
     on("speed", (payload: unknown) => {
-      if (!joined) return;
+      if (!joined || joined.player.guest) return;
       const speed = cleanSpeed((payload as { speed?: unknown })?.speed);
       if (speed === null) return;
       setRoomSpeed(joined.room, speed, joined.player.name);
@@ -861,6 +868,23 @@ export function attachCityServer(io: Server): {
       broadcastLocks(joined.room);
     });
 
+    // A guest asks; whoever belongs here can allow it
+    on("askBuild", () => {
+      if (!joined?.player.guest || Date.now() - (joined.player.askedAt ?? 0) < 8000) return;
+      const { player, room } = joined;
+      player.askedAt = Date.now();
+      for (const other of room.players) if (!other.guest) other.socket.emit("guestAsks", { id: player.id, name: player.name });
+    });
+    on("letBuild", (payload: unknown) => {
+      if (!joined || joined.player.guest) return;
+      const { room } = joined;
+      const guest = room.players.find((player) => player.guest && player.id === (payload as { id?: unknown } | null)?.id);
+      if (!guest) return;
+      guest.guest = undefined;
+      (room.helpers ??= new Set()).add(guest.profileId ?? guest.clientId);
+      broadcastPlayers(room);
+    });
+
     on("command", (payload: unknown) => {
       if (!joined) return;
       const body = payload as { id?: unknown; command?: unknown };
@@ -868,6 +892,10 @@ export function attachCityServer(io: Server): {
       const command = parseCommand(body?.command);
       if (!id || !command) {
         socket.emit("commandResult", { id, ok: false, reason: "rejected", spent: 0, rejected: [] });
+        return;
+      }
+      if (joined.player.guest && !guestMay(command)) {
+        socket.emit("commandResult", { id, ok: false, reason: "guest", spent: 0, rejected: [] });
         return;
       }
       if (joined.room.level && joined.room.level.outcome !== "playing") {
@@ -1239,6 +1267,7 @@ function publicPlayers(room: Room): PublicPlayer[] {
     focus: player.focus,
     rideId: player.rideId,
     rideSeat: player.rideSeat,
+    ...(player.guest ? { guest: true } : {}),
     ...(player.avatar ? { avatar: player.avatar } : {}),
   }));
 }

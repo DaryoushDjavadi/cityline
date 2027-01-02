@@ -198,6 +198,8 @@ export interface RosterPlayer {
   doing?: string;
   /** 0.140: the camera follows this player. */
   following?: boolean;
+  /** A guest who may not build yet, and somebody here could allow it. */
+  mayAllow?: boolean;
 }
 
 export type InspectKind = "field" | "home" | "work" | "car" | "power" | "water" | "airport" | "harbor" | "farm" | "mine" | "lumber" | "logistics" | "truck" | "construction";
@@ -486,6 +488,7 @@ export interface HudControls {
   onFocusPlayer: (id: string) => void;
   /** 0.140: follow a teammate's camera (toggle). */
   onFollowPlayer: (id: string) => void;
+  onLetBuild: (id: string) => void;
   /** 0.140: send a short reaction (index into REACTIONS). */
   onReact: (id: number) => void;
   onNameReady: (name: string) => void;
@@ -1935,6 +1938,11 @@ export function createHud(events: HudControls): Hud {
           follow.setAttribute("aria-pressed", String(Boolean(player.following)));
           follow.addEventListener("click", () => events.onFollowPlayer(player.id));
           row.append(look, follow);
+          if (player.mayAllow) {
+            const allow = Object.assign(document.createElement("button"), { type: "button", textContent: "Mitbauen erlauben" });
+            allow.addEventListener("click", () => events.onLetBuild(player.id));
+            row.append(allow);
+          }
         }
         return row;
       }));

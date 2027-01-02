@@ -105,3 +105,4 @@ export * from "./roadStyle.ts";
 export * from "./fishingSpot.ts";
 export * from "./storm.ts";
 export * from "./stormDamage.ts";
+export * from "./guest.ts";
