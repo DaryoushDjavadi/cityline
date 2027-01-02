@@ -7,6 +7,14 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.89",
+    at: "02. Jan 2027, 19:04 Uhr",
+    title: "Flüssigere Stadt",
+    items: [
+      "Die Stadt rechnet jede Sekunde deutlich weniger. Die kleinen Hänger dabei sind viel kürzer, vor allem am Handy.",
+    ],
+  },
+  {
     version: "0.303.88",
     at: "02. Jan 2027, 16:03 Uhr",
     title: "Tapeten und das Haus des Tages",
