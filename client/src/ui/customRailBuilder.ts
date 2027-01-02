@@ -144,7 +144,7 @@ export class CustomRailBuilder extends PointEditor<PointHost> {
   protected refuse(): string | null { return null; }
 
   protected hint(text = ""): void {
-    const keys = window.matchMedia("(pointer: coarse)").matches ? "" : " Q und E ändern die Höhe.";
+    const keys = window.matchMedia("(pointer: coarse)").matches ? " +/− = Höhe." : " Q und E ändern die Höhe.";
     this.part("hint").textContent = text || (this.chosen >= 0
       ? `Ziehen verschiebt den Punkt. Daneben tippen lässt ihn los.${keys}`
       : this.count === 0 ? "Tippe auf die Karte: Hier fängt die Stange an." : this.count < CUSTOM_RAIL_MIN_POINTS ? "Tippe dorthin, wo es weitergeht." : `Weiter tippen, Punkte ziehen, oder auf die Stange tippen für einen Punkt dazwischen.${keys}`);

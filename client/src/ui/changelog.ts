@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.81",
-    at: "02. Jan 2027, 01:37 Uhr",
+    at: "02. Jan 2027, 01:24 Uhr",
     title: "Seekarte: Inseln in der Nähe",
     items: [
       "Experiment: Tippe auf dein Forschungsboot und öffne die Seekarte. Drei Inseln liegen um deine Stadt, und du steuerst selbst hinüber.",
