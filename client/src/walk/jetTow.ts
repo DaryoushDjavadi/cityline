@@ -19,6 +19,12 @@ export function jetHook(lead: { x: number; y: number; z: number; yaw: number }, 
   return out.set(lead.x - Math.sin(lead.yaw) * 1.3, lead.y + 0.62, lead.z - Math.cos(lead.yaw) * 1.3);
 }
 
+/** In front of the chest, towards the rope: there the surfer holds the handle. */
+export function ropeHand(board: { x: number; y: number; z: number }, hook: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  out.set(board.x, board.y + 1.02, board.z);
+  return out.lerp(hook, Math.min(1, 0.6 / (out.distanceTo(hook) || 1)));
+}
+
 /** "An die Leine" while a jetski is close, "Loslassen" while hanging on. */
 export class JetTowCard {
   private card: HTMLElement | null = null;

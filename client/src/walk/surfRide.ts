@@ -31,7 +31,7 @@ import { BoardTrail } from "./wakeTrail.ts";
 import { RiderAnimator } from "../render/riderRig.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { TowLine } from "../render/towLine.ts";
-import { jetHook, JetTowCard, type JetTowHost } from "./jetTow.ts";
+import { jetHook, JetTowCard, ropeHand, type JetTowHost } from "./jetTow.ts";
 import {
   faceWidth,
   SURF_WATER_Y,
@@ -1531,7 +1531,8 @@ export class SurfRide {
     const lead = !this.towed && p?.mode === "paddling" ? this.host?.tow?.near(p.x, p.z) : null;
     if (!lead) return;
     this.towed = lead.id;
-    this.waveHere = 0;
+    this.waveHere = this.towLean = 0;
+    this.towYaw = p!.yaw;
     this.showCallout("FESTHALTEN! " + lead.name.toUpperCase() + " ZIEHT DICH");
     playSfx("whoosh");
   }
@@ -1540,12 +1541,15 @@ export class SurfRide {
   private towed = "";
   private dropRope = false;
   private towWait = 0;
+  private towYaw = 0;
+  private towLean = 0;
   /** Seconds since a wave that carries was last under the board on the rope. */
   private waveHere = 0;
   private rope: TowLine | null = null;
   private readonly towCard = new JetTowCard();
   private readonly hookAt = new THREE.Vector3();
   private readonly handAt = new THREE.Vector3();
+  private readonly gripAt = new THREE.Vector3();
 
   /** Behind the jetski of a friend: fast enough for the giants. Letting go is up to the surfer, then the wave takes over. */
   private pullAlong(dt: number, steer: number, letGo: boolean): void {
@@ -1587,14 +1591,18 @@ export class SurfRide {
     p.x += dx;
     p.z += dz;
     p.y = this.host!.sim.heightAt(p.x, p.z);
-    p.yaw += wrapAngle(lead.yaw - p.yaw) * Math.min(1, dt * 4);
+    // The rope steers the board, not the slope of the water
+    this.towYaw += wrapAngle(lead.yaw - steer * 0.4 - this.towYaw) * Math.min(1, dt * 4);
+    this.towLean += (steer * 0.45 - this.towLean) * Math.min(1, dt * 6);
+    p.yaw = this.towYaw;
+    p.yawRate = 0;
+    p.carveLean = this.towLean;
     p.speed = p.trim = Math.max(3, Math.abs(lead.speed));
     p.vx = fx * p.speed;
     p.vz = fz * p.speed;
     if (!this.rope) this.host!.scene.add((this.rope = new TowLine()).line);
     this.rope.line.visible = true;
-    this.handAt.set(p.x + fx * 0.45, p.y + 1.15, p.z + fz * 0.45);
-    this.rope.set(jetHook(lead, this.hookAt), this.handAt, Math.max(0, Math.min(0.6, (12 - far) * 0.15)), () => -99);
+    this.rope.set(jetHook(lead, this.hookAt), ropeHand(p, this.hookAt, this.handAt), Math.max(0, Math.min(0.6, (12 - far) * 0.15)), () => -99);
   }
 
   step(dt: number): void {
@@ -1904,7 +1912,12 @@ export class SurfRide {
     );
 
     // Body, arms, knees and gaze come from the procedural rider rig
+    if (this.towed) {
+      rig.avatar.updateWorldMatrix(true, false);
+      rig.avatar.worldToLocal(this.gripAt.copy(this.handAt));
+    }
     rig.animator.update(Math.max(0.001, dt), {
+      handle: this.towed ? this.gripAt : null,
       mode: p.mode === "wipeout" ? "crash" : "ride",
       boardY: p.y,
       lean: clamp(p.carveLean * 1.1, -1, 1),

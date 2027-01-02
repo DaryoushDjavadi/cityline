@@ -26,7 +26,7 @@ import type { GuestSeat } from "../walk/landGuestRide.ts";
 import { GUEST_ROOM, LAND_SIZE, LandCraft, LandGuest } from "./landCraft.ts";
 import { makeTowSled, placeSled, sledHook, type TowFriend } from "../walk/snowTow.ts";
 import { TowLine } from "./towLine.ts";
-import { jetHook, type JetLead } from "../walk/jetTow.ts";
+import { jetHook, ropeHand, type JetLead } from "../walk/jetTow.ts";
 import { knownDesign, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
@@ -163,14 +163,17 @@ export class PeerFigures {
   }
 
   /** The rope from a jetski to a surfer. */
-  private pullSurfer(peer: Peer): void {
+  private pullSurfer(peer: Peer): THREE.Vector3 | null {
     const host = peer.pose.tow?.host;
     const lead = host ? this.jet(host) : null;
-    if (!lead) return this.dropTow(peer);
+    if (!lead) {
+      this.dropTow(peer);
+      return null;
+    }
     const { rope, hand } = (peer.tow ??= this.takeTow(null, lead));
     jetHook(lead, this.hook);
-    hand.set(peer.pos.x + Math.sin(peer.yaw) * 0.45, peer.pos.y + 1.15, peer.pos.z + Math.cos(peer.yaw) * 0.45);
-    rope.set(this.hook, hand, 0.25, () => -99);
+    rope.set(this.hook, ropeHand(peer.pos, this.hook, hand), 0.25, () => -99);
+    return this.want.copy(hand);
   }
 
   /** The snowmobile of a friend close by, to hold on to. */
@@ -573,8 +576,7 @@ export class PeerFigures {
           peer.surfer.rotation.set(Math.PI * 0.47 * (1 - s), -Math.PI * 0.5 * s, 0);
           peer.stride += dt * 3.4;
         }
-        if (peer.surfer) this.pullSurfer(peer);
-        const hand = peer.gear === "snow" ? this.pullPeer(peer, dt) : null;
+        const hand = peer.surfer ? this.pullSurfer(peer) : peer.gear === "snow" ? this.pullPeer(peer, dt) : null;
         if (hand) {
           peer.animator!.avatar.updateWorldMatrix(true, false);
           peer.animator!.avatar.worldToLocal(hand);
