@@ -31,7 +31,7 @@ import { BoardTrail } from "./wakeTrail.ts";
 import { RiderAnimator } from "../render/riderRig.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { TowLine } from "../render/towLine.ts";
-import { jetHook, JetTowCard, ropeHand, type JetTowHost } from "./jetTow.ts";
+import { jetHook, JetTowCard, ropeHand, TowedBoard, type JetTowHost } from "./jetTow.ts";
 import {
   faceWidth,
   SURF_WATER_Y,
@@ -612,13 +612,23 @@ export function stepSurfPhysics(
         st.rideScore = 0;
         st.event = "wipeout";
       } else if (st.offWaveTimer > SLOW_STAND_GRACE || st.slowStandTimer > SLOW_STAND_GRACE) {
-        st.mode = "paddling";
         st.offWaveTimer = 0;
         st.slowStandTimer = 0;
-        st.score += Math.round(st.rideScore);
-        st.rideScore = 0;
-        st.event = st.weak ? "lie_down" : "wave_end";
-        st.weak = false;
+        if (input.takeoff !== undefined) {
+          // A player stays on the feet until the button says otherwise. The ride is counted, the next wave starts a new one
+          if (!st.weak && !(sample.onFace && !waveEnding)) {
+            st.score += Math.round(st.rideScore);
+            st.rideScore = 0;
+            st.event = "wave_end";
+            st.weak = true;
+          }
+        } else {
+          st.mode = "paddling";
+          st.score += Math.round(st.rideScore);
+          st.rideScore = 0;
+          st.event = st.weak ? "lie_down" : "wave_end";
+          st.weak = false;
+        }
       }
     }
   }
@@ -835,6 +845,8 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   let want: number;
   if (push > 0.18) want = Math.atan2(aim!.up, aim!.along);
   // Under the lip the line runs closer to the wall, that is where the push is
+  // Hands off: the board keeps its height and runs along. Only at the very edge it eases back down
+  else if (aim) want = sample.inBarrel ? clamp((TRIM_LINE + 0.7 - rel) * 0.3, -0.6, 0.5) : Math.min(0, (-0.9 - rel) * 0.5);
   else want = clamp((TRIM_LINE + (sample.inBarrel ? 0.7 : 0) - rel) * 0.3, -0.6, 0.5);
   // Too slow for a jump the surfer turns along under the lip instead of slipping off the back,
   // and out on the flat water comes round to the wave again
@@ -845,7 +857,7 @@ function carveWave(st: SurfPhysicsState, sim: SurfWaveSim, sample: SurfSurfaceSa
   const holds = !aim && !byRail && throttle > 0.3;
   // Slipped over the edge: turn back in while the wave is still there
   if (rel > 0.15) want = -0.9;
-  const foot = clamp((-3.7 - rel) * 0.55, -Math.PI, 0.5);
+  const foot = clamp((-3.7 - rel) * 0.55, -Math.PI, aim ? 0 : 0.5);
   if (rel < -2.6 && want < foot && want > -2.2) want = foot;
 
   // 2. Which way must the nose point for that? The wave lifts the board all the time, the nose holds against it
@@ -1533,6 +1545,7 @@ export class SurfRide {
     this.towed = lead.id;
     this.waveHere = this.towLean = 0;
     this.towYaw = p!.yaw;
+    this.towBoard.reset();
     this.showCallout("FESTHALTEN! " + lead.name.toUpperCase() + " ZIEHT DICH");
     playSfx("whoosh");
   }
@@ -1545,6 +1558,7 @@ export class SurfRide {
   private towLean = 0;
   /** Seconds since a wave that carries was last under the board on the rope. */
   private waveHere = 0;
+  private readonly towBoard = new TowedBoard();
   private rope: TowLine | null = null;
   private readonly towCard = new JetTowCard();
   private readonly hookAt = new THREE.Vector3();
@@ -1552,7 +1566,7 @@ export class SurfRide {
   private readonly gripAt = new THREE.Vector3();
 
   /** Behind the jetski of a friend: fast enough for the giants. Letting go is up to the surfer, then the wave takes over. */
-  private pullAlong(dt: number, steer: number, letGo: boolean): void {
+  private pullAlong(dt: number, steer: number, letGo: boolean, sample: SurfSurfaceSample, ducked: boolean): void {
     const p = this.phys!;
     const tow = this.host!.tow;
     if (!tow) return;
@@ -1590,7 +1604,36 @@ export class SurfRide {
     }
     p.x += dx;
     p.z += dz;
-    p.y = this.host!.sim.heightAt(p.x, p.z);
+    const sim = this.host!.sim;
+    const shore = sim.spot;
+    const against = -(fx * shore.shoreDirX + fz * shore.shoreDirZ);
+    const water = sim.heightAt(p.x, p.z);
+    const sea = this.towBoard.step(dt, water, sample.foam, sample.relDepth, water - SURF_WATER_Y, against, ducked, sportLevel.ease);
+    p.y = this.towBoard.y;
+    if (sample.foam > 0.45 && !this.towBoard.air && sample.relDepth < 1.1) {
+      // The white water holds the board back while the rope goes on
+      const shove = 9 * sample.foam * dt * (ducked ? 0.5 : 1);
+      p.x += shore.shoreDirX * shove;
+      p.z += shore.shoreDirZ * shove;
+    }
+    if (sea === "jump" && this.towBoard.vy > 3) this.showCallout("ABGEHOBEN!");
+    else if (sea === "land" || sea === "hit") {
+      this.burstSpray(p.x, p.y + 0.3, p.z, sea === "hit" ? 26 : 14, sea === "hit" ? 4.2 : 3);
+      playSfx(sea === "hit" ? "splash" : "whoosh");
+      if (sea === "hit" && !ducked) this.showCallout("WEISSWASSER: IN DIE KNIE!");
+    } else if (sea === "thrown") {
+      // Too much white water: off the board, the jetski goes on alone
+      this.towed = "";
+      this.towWait = 2.5;
+      this.towCard.hide();
+      if (this.rope) this.rope.line.visible = false;
+      p.mode = "wipeout";
+      p.weak = false;
+      p.wipeoutTimer = 1.15;
+      p.rideScore = 0;
+      p.event = "wipeout";
+      return;
+    }
     // The rope steers the board, not the slope of the water
     this.towYaw += wrapAngle(lead.yaw - steer * 0.4 - this.towYaw) * Math.min(1, dt * 4);
     this.towLean += (steer * 0.45 - this.towLean) * Math.min(1, dt * 6);
@@ -1604,6 +1647,22 @@ export class SurfRide {
     this.rope.line.visible = true;
     this.rope.set(jetHook(lead, this.hookAt), ropeHand(p, this.hookAt, this.handAt), Math.max(0, Math.min(0.6, (12 - far) * 0.15)), () => -99);
   }
+
+  /** What the stick means on the wave: up and down the face, left and right as seen in the picture. */
+  private onTheWave(steer: number, throttle: number): { along: number; up: number } {
+    const { spot } = this.host!.sim;
+    const look = this.host!.camera.getWorldDirection(this.lookDir);
+    const flat = Math.max(0.001, Math.hypot(look.x, look.z));
+    // Right in the picture, seen from the line of the wave and from the sea
+    const [rx, rz] = [-look.z / flat, look.x / flat];
+    const along = (rx * spot.alongDirX + rz * spot.alongDirZ) * spot.peelDir;
+    const up = -(rx * spot.shoreDirX + rz * spot.shoreDirZ);
+    if (this.view === "ich") return { along: steer * along, up: clamp(throttle + steer * up, -1, 1) };
+    // Hardly changes its mind while the camera looks straight along the wave
+    if (Math.abs(along) > 0.15) this.rightIs = Math.sign(along);
+    return { along: steer * this.rightIs, up: throttle };
+  }
+  private rightIs = 1;
 
   step(dt: number): void {
     if (!this.host || !this.phys || !this.rig) return;
@@ -1684,6 +1743,12 @@ export class SurfRide {
     const letGo = this.towed !== "" && (this.takeoffPressed || this.actionPressed || this.dropRope);
     this.dropRope = false;
     if (this.towed) this.takeoffPressed = this.actionPressed = false;
+    if (p.mode === "surfing" && this.takeoffPressed) {
+      // The button that stood up gets off again
+      this.takeoffPressed = false;
+      this.actionPressed = true;
+    }
+    const way = p.mode === "surfing" && !this.towed && !p.air && !p.grind ? this.onTheWave(steer, this.diveHeld ? 0 : throttle) : null;
     const prevX = p.x;
     const prevZ = p.z;
     const pylons = pierPylons(host.city);
@@ -1692,7 +1757,9 @@ export class SurfRide {
       host.sim,
       {
         steer,
-        throttle,
+        // On the wave up and down are directions, only the weight on the tail brakes
+        throttle: way ? (this.diveHeld ? -1 : 0) : throttle,
+        ...(way ? { aim: way } : {}),
         actionHeld: this.actionHeld,
         actionPressed: this.actionPressed,
         diveHeld: this.diveHeld || under,
@@ -1716,7 +1783,7 @@ export class SurfRide {
     this.actionPressed = false;
     this.takeoffPressed = false;
     this.findBreak(cdt);
-    this.pullAlong(cdt, steer, letGo);
+    this.pullAlong(cdt, steer, letGo, sample, crouch > 0);
 
     // Handle physics events (callouts + spray bursts + cues)
     if (p.event) this.countGoals(p);
@@ -1799,7 +1866,7 @@ export class SurfRide {
       this.showCallout("WIPEOUT! KURZ DURCHATMEN...");
       this.burstSpray(p.x, p.y + 0.3, p.z, 18, 3.5);
     } else if (p.event === "wave_end") {
-      this.showCallout("WELLE BEENDET — PADDLE WIEDER RAUS!");
+      this.showCallout("WELLE VORBEI — WARTE AUF DIE NÄCHSTE ODER STEIG AB");
     }
 
     if (p.grind) {
@@ -2224,7 +2291,7 @@ export class SurfRide {
     let words: (string | undefined)[];
     // On the wave the stick belongs to the board: up is where the surfer looks
     if (surfing && p.air) words = ["Frontflip", "Spin", "Backflip", "Spin"];
-    else if (surfing) words = ["Tempo", "Rechts", "Bremse", "Links"];
+    else if (surfing) words = ["Hoch", "Rechts", "Runter", "Links"];
     else if (this.steersByPicture) {
       const quarter = (dx: number, dz: number): number => (Math.round(pictureAngle(cam, dx, dz) / (Math.PI / 2)) + 4) % 4;
       const sea = quarter(-spot.shoreDirX, -spot.shoreDirZ);
@@ -2280,12 +2347,17 @@ export class SurfRide {
       if (this.spotEl.textContent !== text) this.spotEl.textContent = text;
     }
     if (this.actionBtnEl) {
-      const label = p.mode === "surfing" ? "Kick-out" : "Paddel-Boost";
-      if (this.actionBtnEl.textContent !== label) this.actionBtnEl.textContent = label;
+      this.actionBtnEl.hidden = p.mode === "surfing";
     }
     const up = this.takeoffBtnEl;
     if (up) {
-      up.hidden = p.mode !== "paddling";
+      // The same button gets off again
+      up.hidden = p.mode === "wipeout" || this.towed !== "";
+      const off = p.mode === "surfing";
+      if (up.classList.contains("off") !== off) {
+        up.classList.toggle("off", off);
+        up.querySelector("b")!.textContent = off ? "Absteigen" : "Take-off";
+      }
       const now = p.takeoffOpen ? takeoffTiming(sample.relDepth) : "off";
       if (up.dataset.now !== now) up.dataset.now = now;
       // The bar runs from the foot of the wave to the lip, the bright part is the best moment
@@ -2328,7 +2400,7 @@ export class SurfRide {
       '  <span class="surf-guide-dial"><i class="surf-guide-from"></i><b data-role="gsec"></b></span>',
       '  <span class="surf-guide-text"><strong data-role="gtitle"></strong><small data-role="gnote"></small></span>',
       '</div>',
-      '<div class="sk-keys"><span><kbd>W A S D</kbd> lenken</span><span><kbd>Leertaste</kbd> Take-off, auf der Welle halten: Knie, loslassen: Ollie</span><span><kbd>Umschalt</kbd> Duckdive</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Flip</span><span><kbd>E I K</kbd> Grab</span><span><kbd>J L</kbd> Brett quer</span><span><kbd>X</kbd> Kick-out</span><span><kbd>C</kbd> Kamera</span></div>',
+      '<div class="sk-keys"><span><kbd>W S</kbd> Welle hoch, runter</span><span><kbd>A D</kbd> links, rechts</span><span><kbd>Leertaste</kbd> Take-off, auf der Welle halten: Knie, loslassen: Ollie</span><span><kbd>Umschalt</kbd> Duckdive</span><span>in der Luft:</span><span><kbd>A D</kbd> Spin</span><span><kbd>W S</kbd> Flip</span><span><kbd>E I K</kbd> Grab</span><span><kbd>J L</kbd> Brett quer</span><span><kbd>X</kbd> Absteigen</span><span><kbd>C</kbd> Kamera</span></div>',
       '<div class="wb-bottom">',
       '  <div class="wb-stick-wrap">',
       '    <div class="wb-stick-base" data-role="stick" aria-label="Paddeln & Carven Joystick">',
@@ -2527,7 +2599,8 @@ export class SurfRide {
         // One key for both: near the wave it stands up, elsewhere it paddles harder
         const g = this.guide;
         const p = this.phys;
-        if (p?.mode === "surfing") this.kneesAt = 0;
+        if (p?.mode === "surfing" && p.weak && p.rideTime > 1) this.takeoffPressed = true;
+        else if (p?.mode === "surfing") this.kneesAt = 0;
         else if (p?.mode === "paddling" && (p.takeoffOpen || g.phase === "up" || (g.phase === "paddle" && g.eta < 0.7))) this.takeoffPressed = true;
         else this.actionPressed = true;
       }

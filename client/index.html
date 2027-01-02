@@ -288,9 +288,9 @@
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M10.4 3.2h3.2l.5 2.5 1.7.7 2.1-1.4 2.3 2.3-1.4 2.1.7 1.7 2.5.5v3.2l-2.5.5-.7 1.7 1.4 2.1-2.3 2.3-2.1-1.4-1.7.7-.5 2.5h-3.2l-.5-2.5-1.7-.7-2.1 1.4-2.3-2.3 1.4-2.1-.7-1.7-2.5-.5v-3.2l2.5-.5.7-1.7-1.4-2.1 2.3-2.3 2.1 1.4 1.7-.7Z" transform="translate(12 12) scale(.88) translate(-12 -13.2)"/></svg>
           <span class="hud-text">Einstellungen</span>
         </button>
-        <button id="open-players" class="hud-btn" type="button" aria-label="Spieler" title="Spieler">
+        <button id="open-players" class="hud-btn" type="button" aria-label="Freunde" title="Freunde">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="2.4"/><circle cx="16" cy="9" r="2"/><path d="M4 19c.8-2.6 2.4-4 5-4s4.2 1.4 5 4"/><path d="M13 19c.6-2 1.8-3.2 3.8-3.2 1.6 0 2.8.8 3.4 2.2"/></svg>
-          <span class="hud-text">Spieler</span>
+          <span class="hud-text">Freunde</span>
         </button>
         <button id="open-chat" class="hud-btn" type="button" aria-label="Chat" title="Chat">
           <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v10H9l-4 3V6Z"/></svg>
@@ -640,14 +640,16 @@
     <aside id="roster" hidden>
       <header class="insp-head">
         <div>
-          <h2>Spieler</h2>
+          <h2>Freunde</h2>
         </div>
         <button id="roster-close" type="button" aria-label="Schließen">×</button>
       </header>
       <p id="roster-note" class="insp-note">Du spielst allein.</p>
-      <button id="roster-ping" type="button" class="roster-ping" title="Setzt für alle eine Markierung dort, wo du gerade hinschaust">Schau hier!</button>
-      <div id="roster-react" class="roster-react" aria-label="Kurze Reaktion an alle"></div>
       <div id="roster-list"></div>
+      <div id="roster-all"><b>An alle in dieser Stadt</b>
+        <button id="roster-ping" type="button" class="roster-ping" title="Setzt für alle eine Markierung dort, wo du gerade hinschaust">Schau hier!</button>
+        <div id="roster-react" class="roster-react" aria-label="Kurze Reaktion an alle"></div>
+      </div>
     </aside>
     <aside id="chat" hidden>
       <header class="insp-head">

@@ -1916,38 +1916,7 @@ export function createHud(events: HudControls): Hud {
     },
     setRoster(players, note) {
       rosterNote.textContent = note;
-      rosterList.replaceChildren(...players.map((player) => {
-        const row = document.createElement("div");
-        row.className = "roster-row";
-        const copy = document.createElement("div");
-        const who = document.createElement("b");
-        who.textContent = player.self ? `${player.name} (du)` : player.name;
-        const state = document.createElement("span");
-        state.textContent = player.doing
-          ? player.doing
-          : player.present ? "verbunden" : "nicht da";
-        copy.append(who, state);
-        row.append(copy);
-        if (!player.self) {
-          const look = document.createElement("button");
-          look.type = "button";
-          look.textContent = "Anschauen";
-          look.addEventListener("click", () => events.onFocusPlayer(player.id));
-          const follow = document.createElement("button");
-          follow.type = "button";
-          follow.className = "roster-follow";
-          follow.textContent = player.following ? "Folgst du" : "Folgen";
-          follow.setAttribute("aria-pressed", String(Boolean(player.following)));
-          follow.addEventListener("click", () => events.onFollowPlayer(player.id));
-          row.append(look, follow);
-          if (player.mayAllow) {
-            const allow = Object.assign(document.createElement("button"), { type: "button", textContent: player.mayAllow === "give" ? "Mitbauen erlauben" : "Mitbauen beenden" });
-            allow.addEventListener("click", () => events.onLetBuild(player.id, player.mayAllow === "give"));
-            row.append(allow);
-          }
-        }
-        return row;
-      }));
+      required("#roster-all").hidden = players.length < 2;
     },
     setAway(friends) {
       const stamp = friends.map((friend) => friend.name + lastPlayedText(friend)).join("|");

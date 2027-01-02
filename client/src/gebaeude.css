@@ -182,8 +182,8 @@
 @keyframes coop-toast { from { opacity: 0; transform: translate(-50%, 10px); } }
 #lobby .city-foot span { font: inherit; color: inherit; }
 
-/* Lobby: eine einzige Stadt online nimmt die ganze Breite */
-#live-rooms .live-card:only-child { grid-column: 1 / -1; }
+/* Lobby: eine einzige Stadt online nimmt am Handy die ganze Breite, am PC bleibt sie so groß wie die anderen */
+@media (max-width: 720px) { #live-rooms .live-card:only-child { grid-column: 1 / -1; } }
 #live-rooms .live-card:only-child .live-chip, #live-rooms .live-chip { font-size: 14px; color: var(--ls-tinte); background: var(--ls-karte-3); }
 @media (max-width: 760px) {
   #lobby .profile-panel, #lobby .profile-chip { width: 100%; }

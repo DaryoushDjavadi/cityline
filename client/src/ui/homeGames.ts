@@ -25,6 +25,12 @@ const BALL_INK = [0xfffaf0, 0xf0b428, 0x2b5fae, 0xd13a26, 0x6a3f86, 0xe8752d, 0x
 const NEIGHBOUR = ["Rosa", "Emil", "Frida", "Anton", "Hanne", "Karl"];
 const coarse = (): boolean => window.matchMedia("(pointer: coarse)").matches;
 const RECORD = "cityline-automat";
+/** Where one watches the pool table from. */
+const CAMS = [["cue", "Queue"], ["top", "Oben"], ["side", "Schräg"], ["free", "Frei"]] as const;
+type Cam = (typeof CAMS)[number][0];
+const CAM_KEY = "cityline-billard-blick";
+const OWN_LINE = 0xfff6e0;
+const THEIR_LINE = 0x7fe0e0;
 
 export class HomeGames {
   kind: Kind | null = null;
@@ -58,6 +64,11 @@ export class HomeGames {
   private ghost: THREE.Mesh | null = null;
   private lead: THREE.Mesh | null = null;
   private turned = 0;
+  /** Where the friend aims right now, and how far back the cue is. */
+  private theirs: { angle: number; pull: number } | null = null;
+  private told = { angle: 0, pull: 0 };
+  private cam: Cam = CAMS.find(([id]) => id === localStorage.getItem(CAM_KEY))?.[0] ?? "cue";
+  private orbit = { yaw: 0.5, pitch: 0.95, far: 1.9 };
 
   private foosball = new Kicker();
   private rods: THREE.Group[] = [];
@@ -76,11 +87,16 @@ export class HomeGames {
       const act = (event.target as HTMLElement).closest("button")?.dataset.game;
       if (act === "quit") this.close();
       else if (act === "again") this.again(true);
+      else if (act && CAMS.some(([id]) => id === act)) this.setCam(act as Cam);
     });
     this.box.addEventListener("pointerdown", (event) => this.press(event));
     this.box.addEventListener("pointermove", (event) => this.move(event));
     for (const type of ["pointerup", "pointercancel"] as const) this.box.addEventListener(type, (event) => this.release(event));
     this.box.addEventListener("contextmenu", (event) => event.preventDefault());
+    this.box.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      if (this.kind === "billard" && this.cam === "free") this.orbit.far = Math.max(1, Math.min(2.6, this.orbit.far * Math.exp(event.deltaY * 0.001)));
+    }, { passive: false });
   }
 
   get active(): boolean { return this.kind !== null; }
@@ -105,7 +121,8 @@ export class HomeGames {
       <div class="hg-top"><button type="button" data-game="again">Neues Spiel</button><button type="button" data-game="quit">Aufhören</button></div>
       <p class="hg-hint">${hint}</p>
       ${piece.k === "automat" ? `<div class="hg-screen"><canvas width="${ARCADE_W * 3}" height="${ARCADE_H * 3}"></canvas></div>` : ""}
-      ${piece.k === "billard" ? '<div class="hg-shot"><div class="hm-bar"><i></i><u></u></div><button type="button" data-hit>Stoßen</button></div>' : ""}
+      ${piece.k === "billard" ? '<div class="hg-shot"><div class="hm-bar"><i></i><u></u></div><button type="button" data-hit>Stoßen</button></div><p class="hg-turn" role="status"></p>' : ""}
+      ${piece.k === "billard" ? `<div class="hg-cams" role="group" aria-label="Kamera">${CAMS.map(([id, name]) => `<button type="button" data-game="${id}">${name}</button>`).join("")}</div><div class="hg-turns"><button type="button" data-aim="-1" aria-label="Nach links zielen">‹</button><button type="button" data-aim="1" aria-label="Nach rechts zielen">›</button></div>` : ""}
       ${piece.k === "kicker" ? '<button type="button" class="hg-kick" data-hit>Schuss</button>' : ""}`;
     const key = (event: KeyboardEvent): void => this.key(event);
     window.addEventListener("keydown", key, true);
@@ -116,7 +133,10 @@ export class HomeGames {
     this.table.position.set(piece.x, 0, piece.z);
     this.table.rotation.y = (piece.r * Math.PI) / 2;
     scene.scene.add(this.table);
-    if (piece.k === "billard") this.setPool();
+    if (piece.k === "billard") {
+      this.setPool();
+      this.setCam(this.cam);
+    }
     else if (piece.k === "kicker") this.setKicker();
     else this.setArcade();
     if (piece.k !== "automat") this.tell("hi", [this.seed]);
@@ -179,7 +199,14 @@ export class HomeGames {
     if (this.mate?.id !== id) return;
     if (t === "bye") return this.lost();
     if (t === "new") return this.again(false);
+    if (t === "aim" && this.kind === "billard" && d.length === 2) {
+      // The friend still thinks: cue and lines swing along
+      this.theirs = { angle: d[0]!, pull: Math.max(0, Math.min(1, d[1]!)) };
+      return;
+    }
     if (t === "shot" && this.kind === "billard" && d.length === 2) {
+      this.theirs = null;
+      this.angle = d[0]!;
       this.pool.settle();
       this.pool.shoot(d[0]!, d[1]!);
       this.waiting = null;
@@ -212,6 +239,7 @@ export class HomeGames {
     this.power = null;
     this.plan = null;
     this.waiting = null;
+    this.theirs = null;
     this.angle = 0;
     this.foosball.restart();
     if (this.kind === "automat") this.arcade.start();
@@ -260,13 +288,13 @@ export class HomeGames {
     this.cue = new THREE.Group();
     this.cue.add(stick, tip, grip);
     const mark = (width: number, alpha: number): THREE.Mesh => {
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, width).rotateX(-Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: 0xfff6e0, transparent: true, opacity: alpha, depthWrite: false }));
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, width).rotateX(-Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: OWN_LINE, transparent: true, opacity: alpha, depthWrite: false }));
       mesh.renderOrder = 3;
       return mesh;
     };
     this.line = mark(0.007, 0.75);
     this.lead = mark(0.007, 0.5);
-    this.ghost = new THREE.Mesh(new THREE.RingGeometry(POOL_R * 0.82, POOL_R, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xfff6e0, transparent: true, opacity: 0.85, depthWrite: false }));
+    this.ghost = new THREE.Mesh(new THREE.RingGeometry(POOL_R * 0.82, POOL_R, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: OWN_LINE, transparent: true, opacity: 0.85, depthWrite: false }));
     this.table.add(this.cue, this.line, this.lead, this.ghost);
   }
 
@@ -328,6 +356,14 @@ export class HomeGames {
       event.preventDefault();
       return this.hit();
     }
+    const aim = target.closest<HTMLElement>("[data-aim]");
+    if (aim) {
+      event.preventDefault();
+      aim.setPointerCapture(event.pointerId);
+      this.drag = null;
+      this.nudge = Number(aim.dataset.aim);
+      return;
+    }
     if (target.closest("button")) return;
     event.preventDefault();
     this.box.setPointerCapture(event.pointerId);
@@ -356,11 +392,22 @@ export class HomeGames {
     if (this.drag?.id !== event.pointerId) return;
     const by = event.clientX - this.drag.from;
     this.drag.from = event.clientX;
+    if (this.cam === "free") {
+      // Here the finger turns the view; the arrows aim
+      this.orbit.yaw -= by * 0.006;
+      this.orbit.pitch = Math.max(0.35, Math.min(1.45, this.orbit.pitch + (event.clientY - this.drag.y) * 0.005));
+      this.drag.y = event.clientY;
+      return;
+    }
+    if (!this.myTurn()) return;
     // Slow fingers aim finely
     this.angle += by * (Math.abs(by) < 3 ? 0.0016 : 0.0042);
   }
 
+  private nudge = 0;
+
   private release(event: PointerEvent): void {
+    this.nudge = 0;
     if (this.drag?.id === event.pointerId) this.drag = null;
     if (this.finger === event.pointerId) {
       this.finger = null;
@@ -419,10 +466,13 @@ export class HomeGames {
     const { pool } = this;
     const mine = this.myTurn();
     if (mine) {
-      const turn = this.held("KeyD", "ArrowRight") - this.held("KeyA", "ArrowLeft");
+      const turn = (this.held("KeyD", "ArrowRight") - this.held("KeyA", "ArrowLeft")) || this.nudge;
       this.turned = turn ? this.turned + dt : 0;
       this.angle += turn * dt * (this.held("ShiftLeft", "ShiftRight") ? 0.12 : Math.min(1.5, 0.15 + this.turned * 1.1));
       if (this.power !== null) this.power += dt;
+      this.showAim();
+    } else if (this.mate && this.theirs) {
+      this.angle += Math.atan2(Math.sin(this.theirs.angle - this.angle), Math.cos(this.theirs.angle - this.angle)) * (1 - Math.exp(-dt * 12));
     }
     // The neighbour takes a look, turns the cue and shoots
     if (!this.mate && !pool.moving && pool.winner === null && pool.turn === 1) {
@@ -440,6 +490,7 @@ export class HomeGames {
         this.shoot(angle, power);
       }
     }
+    if (pool.moving) this.theirs = null;
     const before = pool.moving;
     const shooter = pool.turn;
     const from = this.balls.map((_, n) => ({ x: pool.balls[n]!.x, z: pool.balls[n]!.z }));
@@ -475,15 +526,15 @@ export class HomeGames {
       mesh.position.set(ball.x, POOL_TOP + POOL_R, ball.z);
     });
     const cue = pool.balls[0]!;
-    const aims = !pool.moving && pool.winner === null && (mine || !this.mate);
+    const aims = !pool.moving && pool.winner === null && (mine || !this.mate || this.theirs !== null);
     for (const part of [this.cue, this.line, this.ghost, this.lead]) part!.visible = aims;
-    if (!mine) this.line!.visible = this.ghost!.visible = this.lead!.visible = false;
     if (aims) {
-      const pull = mine && this.power !== null ? barAt(this.power * 1.2, 0) : 0.12 + Math.sin(this.time * 2) * 0.03;
+      const pull = mine && this.power !== null ? barAt(this.power * 1.2, 0) : !mine && this.theirs?.pull ? this.theirs.pull : 0.12 + Math.sin(this.time * 2) * 0.03;
       this.cue!.position.set(cue.x - Math.cos(this.angle) * (0.01 + pull * 0.24), POOL_TOP + POOL_R + 0.012, cue.z - Math.sin(this.angle) * (0.01 + pull * 0.24));
       this.cue!.rotation.set(0, -this.angle, -0.075, "YXZ");
-      if (mine) {
-        const at = pool.aim(this.angle);
+      {
+        const at = this.aimed(this.angle);
+        for (const part of [this.line, this.ghost]) (part!.material as THREE.MeshBasicMaterial).color.setHex(mine ? OWN_LINE : THEIR_LINE);
         this.ghost!.position.set(at.x, POOL_TOP + 0.004, at.z);
         this.line!.position.set(cue.x, POOL_TOP + 0.003, cue.z);
         this.line!.rotation.y = -this.angle;
@@ -491,8 +542,8 @@ export class HomeGames {
         this.lead!.visible = at.to !== null;
         if (at.to) {
           const ball = pool.balls[at.hit]!;
-          const good = pool.targets(this.side).includes(at.hit);
-          (this.lead!.material as THREE.MeshBasicMaterial).color.setHex(good ? 0xffd35e : 0xff5a3c);
+          const good = pool.targets(pool.turn).includes(at.hit);
+          (this.lead!.material as THREE.MeshBasicMaterial).color.setHex(!good ? 0xff5a3c : mine ? 0xffd35e : THEIR_LINE);
           this.lead!.position.set(ball.x, POOL_TOP + 0.003, ball.z);
           this.lead!.rotation.y = -Math.atan2(at.to.z, at.to.x);
           this.lead!.scale.x = 0.34;
@@ -511,12 +562,46 @@ export class HomeGames {
 
     // Behind the cue ball while aiming, from above while they roll
     const tall = innerWidth < innerHeight * 0.8;
-    if (mine) {
+    if (this.cam === "top") this.view(dt, tall ? -0.3 : 0, tall ? 3.7 : 2.6, tall ? 0 : 0.3, 0, 0, 5);
+    else if (this.cam === "side") tall ? this.view(dt, -2.1, 2.9, 0.4, 0.1, 0, 5) : this.view(dt, 0.25, 1.9, 1.5, 0, 0.02, 5);
+    else if (this.cam === "free") {
+      const { yaw, pitch } = this.orbit;
+      const [turned, far] = tall ? [yaw - Math.PI / 2, this.orbit.far * 1.5] : [yaw, this.orbit.far];
+      this.view(dt, Math.sin(turned) * Math.cos(pitch) * far, 0.8 + Math.sin(pitch) * far * 0.9, Math.cos(turned) * Math.cos(pitch) * far, 0, 0, 12);
+    } else if (aims) {
+      // Over the cue of whoever has it
       const [c, s] = [Math.cos(this.angle), Math.sin(this.angle)];
       this.view(dt, cue.x - c * (tall ? 1.05 : 0.82), 1.42, cue.z - s * (tall ? 1.05 : 0.82), cue.x + c * 0.5, cue.z + s * 0.5, 7);
     } else if (tall) this.view(dt, -1.62, 2.55, 0, 0.02, 0, 3); // upright phone: along the table
     else this.view(dt, 0, 2.35, 1.15, 0, 0.04, 3);
   }
+  /** Way of the cue ball, worked out again only when the cue has turned or the balls lie differently. */
+  private aimed(angle: number): ReturnType<Pool["aim"]> {
+    const cue = this.pool.balls[0]!;
+    const key = `${angle.toFixed(5)}|${cue.x}|${cue.z}|${this.pool.balls.reduce((sum, ball) => sum + (ball.in ? 0 : ball.x + ball.z * 3), 0)}`;
+    if (key !== this.aimKey) [this.aimKey, this.aimWay] = [key, this.pool.aim(angle)];
+    return this.aimWay!;
+  }
+  private aimKey = "";
+  private aimWay: ReturnType<Pool["aim"]> | null = null;
+
+  /** Lets the friend see where the own cue points, a few times a second and only when it moved. */
+  private showAim(): void {
+    if (!this.mate || this.time < this.sendAt) return;
+    const pull = this.power === null ? 0 : Math.round(barAt(this.power * 1.2, 0) * 100) / 100;
+    if (Math.abs(this.angle - this.told.angle) < 0.002 && Math.abs(pull - this.told.pull) < 0.04 && this.time - this.sendAt < 2) return;
+    this.sendAt = this.time + 0.12;
+    this.told = { angle: this.angle, pull };
+    this.tell("aim", [Math.round(this.angle * 1e4) / 1e4, pull]);
+  }
+
+  private setCam(cam: Cam): void {
+    this.cam = cam;
+    try { localStorage.setItem(CAM_KEY, cam); } catch { /* private mode */ }
+    this.box.dataset.cam = cam;
+    for (const [id] of CAMS) this.box.querySelector(`[data-game="${id}"]`)?.setAttribute("aria-pressed", String(id === cam));
+  }
+
   private readonly roll = new THREE.Quaternion();
   private readonly axis = new THREE.Vector3();
   private readonly spot = new THREE.Vector3();
@@ -645,8 +730,12 @@ export class HomeGames {
       const own = pool.groupFor(this.side);
       const names = ["", "Volle", "Halbe"];
       const left = own === 0 ? 0 : pool.left(own);
-      title.textContent = pool.winner !== null ? (pool.winner === this.side ? "Gewonnen!" : `${this.other} gewinnt`) : pool.turn === this.side ? "Du bist dran" : `${this.other} ist dran`;
-      line.textContent = own === 0 ? `Gegen ${this.other} · noch offen: Volle oder Halbe` : left ? `Du: ${names[own]}, noch ${left} · ${this.other}: noch ${pool.left(own === 1 ? 2 : 1)}` : `Jetzt die Schwarze · ${this.other}: noch ${pool.left(own === 1 ? 2 : 1)}`;
+      title.textContent = "Billard";
+      const turn = this.box.querySelector<HTMLElement>(".hg-turn")!;
+      const mine = (pool.winner ?? pool.turn) === this.side;
+      turn.textContent = pool.winner !== null ? (mine ? "Gewonnen!" : `${this.other} gewinnt`) : mine ? "Du bist dran" : `${this.other} ist dran`;
+      turn.classList.toggle("mine", mine);
+      line.textContent = own === 0 ? `Gegen ${this.other} · Volle oder Halbe?` : left ? `Du: ${names[own]}, noch ${left} · ${this.other}: noch ${pool.left(own === 1 ? 2 : 1)}` : `Jetzt die Schwarze · ${this.other}: noch ${pool.left(own === 1 ? 2 : 1)}`;
     }
   }
 }

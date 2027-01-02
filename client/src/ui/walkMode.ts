@@ -160,7 +160,7 @@ export class WalkMode {
     this.hud.className = "walk-hud";
     this.hud.hidden = true;
     this.hud.innerHTML = `
-      ${where === "city" ? '<div class="walk-bar" role="group" aria-label="Zu Fuß"></div>' : ""}
+      ${where === "city" || where === "home" ? '<div class="walk-bar" role="group" aria-label="Zu Fuß"></div>' : ""}
       <button type="button" class="walk-exit" aria-label="${host.exitLabel ?? "Zu Fuß beenden"}"><b>${host.swim ? "↑" : "×"}</b><span>${host.exitLabel ?? "Beenden"}</span></button>
       ${host.onCallPitbike ? '<button type="button" class="walk-pitbike-btn" aria-label="Fahrzeug rufen">Fahrzeuge</button>' : ""}
       ${host.onToggleHunt ? '<button type="button" class="walk-hunt-btn" aria-pressed="false">Jagen</button>' : ""}

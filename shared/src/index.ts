@@ -108,3 +108,5 @@ export * from "./fishingSpot.ts";
 export * from "./storm.ts";
 export * from "./stormDamage.ts";
 export * from "./guest.ts";
+export * from "./friends.ts";
+export * from "./npcTowns.ts";

@@ -24,6 +24,65 @@ export function ropeHand(board: { x: number; y: number; z: number }, hook: THREE
   return out.lerp(hook, Math.min(1, 0.6 / (out.distanceTo(hook) || 1)));
 }
 
+/** What the sea does to a board on the rope: up the face, off its back into the air, and the white water hits. */
+export class TowedBoard {
+  y = NaN;
+  vy = 0;
+  air = false;
+  /** Seconds the white water has been beating on it. */
+  beaten = 0;
+  private hitWait = 0;
+
+  reset(): void {
+    this.y = NaN;
+    this.vy = this.beaten = this.hitWait = 0;
+    this.air = false;
+  }
+
+  /**
+   * `foam` 0..1 white water under the board, `rel` place on the wave (0 = crest), `high` its height there in metres,
+   * `against` 1 = straight into the wave … -1 = with it, `ease` > 1 forgives more.
+   */
+  step(dt: number, water: number, foam: number, rel: number, high: number, against: number, ducked: boolean, ease = 1): "" | "jump" | "land" | "hit" | "thrown" {
+    this.hitWait -= dt;
+    if (!Number.isFinite(this.y)) this.y = water;
+    const before = this.y;
+    let event: "" | "jump" | "land" | "hit" | "thrown" = "";
+    if (this.air) {
+      this.vy -= 9.2 * dt;
+      this.y += this.vy * dt;
+      if (this.y <= water) {
+        event = this.vy < -2.5 ? "land" : "";
+        this.y = water;
+        this.air = false;
+        this.vy = 0;
+      }
+    } else {
+      // The water falls away behind the crest faster than the board can
+      const fall = this.vy - 9.2 * dt;
+      if (this.vy > 1.4 && water < before + fall * dt - 0.002) {
+        this.air = true;
+        this.vy = Math.min(6.5, fall);
+        this.y = before + this.vy * dt;
+        return "jump";
+      }
+      this.y = water;
+      this.vy = Math.max(-8, Math.min(6.5, (water - before) / Math.max(dt, 0.001)));
+    }
+    const breaking = foam > 0.45 && rel > -2.6 && rel < 1.1 && high > 0.35 && this.y < water + 0.5;
+    if (!breaking || against < -0.35) {
+      this.beaten = Math.max(0, this.beaten - dt * 0.8);
+      return event;
+    }
+    // Knees bent, the board takes a lot more; a small one only shakes it
+    this.beaten += dt * foam * Math.min(2.2, high) * (0.7 + 0.5 * Math.max(0, against)) * (ducked ? 0.4 : 1);
+    if (this.beaten > 0.62 * ease) return "thrown";
+    if (this.hitWait > 0) return event;
+    this.hitWait = 0.7;
+    return "hit";
+  }
+}
+
 /** "An die Leine" while a jetski is close, "Loslassen" while hanging on. */
 export class JetTowCard {
   private card: HTMLElement | null = null;

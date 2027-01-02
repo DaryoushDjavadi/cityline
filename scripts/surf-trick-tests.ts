@@ -1,5 +1,6 @@
 /** Two-stick surfing: crouched turns are tighter, ollies from anywhere, flips and grabs, grinding on the lip, standing up without a wave. */
 import assert from "node:assert/strict";
+import { TowedBoard } from "../client/src/walk/jetTow.ts";
 import { createCity } from "../shared/src/index.ts";
 import { SURF_WATER_Y, SurfWaveSim, faceWidth, findSurfSpots } from "../client/src/render/surfWaves.ts";
 import { createSurfPhysicsState, stepSurfPhysics, type SurfPhysicsInput, type SurfPhysicsState } from "../client/src/walk/surfRide.ts";
@@ -105,7 +106,7 @@ function q0(s: SurfPhysicsState): { along: number; up: number } {
   return s.rideTime % 3 < 1 ? { along: 0.8, up: -0.6 } : { along: 0.9, up: 0.3 };
 }
 
-// Take-off on calm water: stands up at once and lies down again soon
+// Take-off on calm water: stands up at once and stays on the feet until the button is pressed again
 {
   const at = findSurfSpots(createCity(128, 128, { seed: 7 }))[0]!;
   const sim = new SurfWaveSim(at);
@@ -116,11 +117,52 @@ function q0(s: SurfPhysicsState): { along: number; up: number } {
   const pad = { steer: 0, throttle: 1, actionHeld: false, actionPressed: false };
   stepSurfPhysics(s, sim, { ...pad, takeoff: true }, dt);
   assert.equal(s.mode, "surfing", "Take-off must work everywhere");
-  let t = 0;
-  while (s.mode === "surfing" && t < 5) { sim.step(dt); stepSurfPhysics(s, sim, { ...pad, takeoff: false }, dt); t += dt; }
-  assert.equal(s.event, "lie_down");
-  assert.ok(t > 0.7 && t < 2.5, `Without a wave the surfer lies down again soon, ${t.toFixed(1)} s`);
+  for (let t = 0; t < 6; t += dt) { sim.step(dt); stepSurfPhysics(s, sim, { ...pad, throttle: 0, aim: { along: 0, up: 0 }, takeoff: false }, dt); }
+  assert.equal(s.mode, "surfing", "Too slow is no reason to get off");
   assert.equal(s.waveCount, 0, "That was no wave");
+  stepSurfPhysics(s, sim, { ...pad, actionPressed: true, takeoff: false }, dt);
+  assert.equal(s.mode, "paddling", "The button gets off");
+}
+
+// The stick on the wave: up climbs, down drops, hands off does not climb by itself
+{
+  const at = findSurfSpots(createCity(128, 128, { seed: 7 }))[0]!;
+  const ride = (along: number, up: number): { rel: number; run: number } => {
+    const { sim, s, go } = onWave(at);
+    const first = sim.sampleSurface(s.x, s.z).relDepth;
+    const from = sim.worldToLocal(s.x, s.z).along;
+    let high = -9;
+    for (let t = 0; t < 1.2; t += dt) {
+      go({ aim: { along, up }, takeoff: false });
+      high = Math.max(high, sim.sampleSurface(s.x, s.z).relDepth);
+    }
+    return { rel: (up > 0 ? high : sim.sampleSurface(s.x, s.z).relDepth) - first, run: (sim.worldToLocal(s.x, s.z).along - from) * at.peelDir };
+  };
+  const [none, high, low, ahead, back] = [ride(0, 0), ride(0, 1), ride(0, -1), ride(1, 0), ride(-1, 0)];
+  console.log([none, high, low, ahead, back].map((r) => `${r.rel.toFixed(2)}/${r.run.toFixed(1)}`).join("  "));
+  soft(Math.abs(none.rel) < 0.7, `hands off keeps the height, ${none.rel.toFixed(2)}`);
+  soft(high.rel > none.rel + 0.5, `up climbs, ${high.rel.toFixed(2)}`);
+  soft(low.rel < none.rel - 0.5, `down drops, ${low.rel.toFixed(2)}`);
+  soft(ahead.run > back.run + 3, `left and right, ${ahead.run.toFixed(1)} ${back.run.toFixed(1)}`);
+}
+
+// On the rope: over a wave into the air, white water shakes the board, a big one throws it off
+{
+  const wave = (t: number): number => 1.6 * Math.exp(-(((t - 1) * 3.2) ** 2));
+  const go = (foam: number, high: number, ducked = false): string[] => {
+    const board = new TowedBoard();
+    const seen: string[] = [];
+    for (let t = 0; t < 2; t += 1 / 60) {
+      const event = board.step(1 / 60, wave(t) * high, Math.abs(t - 1) < 0.3 ? foam : 0, (t - 1) * 6, wave(t) * high, 1, ducked);
+      if (event) seen.push(event);
+      if (event === "thrown") break;
+    }
+    return seen;
+  };
+  assert.ok(go(0, 1).includes("jump") && go(0, 1).includes("land"), `a green wave lifts the board, ${go(0, 1).join()}`);
+  assert.ok(go(1, 0.35).includes("hit") && !go(1, 0.35).includes("thrown"), `small white water only shakes, ${go(1, 0.35).join()}`);
+  assert.ok(go(1, 1.4).includes("thrown"), `big white water throws off, ${go(1, 1.4).join()}`);
+  assert.ok(!go(1, 1, true).includes("thrown"), `bent knees hold, ${go(1, 1, true).join()}`);
 }
 
 assert.deepEqual(fails, []);

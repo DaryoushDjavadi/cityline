@@ -34,6 +34,9 @@ import { avatarOfLook } from "../render/personLook.ts";
 import { allNews, showIntro, showNews, skipNews } from "../ui/news.ts";
 import { checkForUpdate, updateComing, watchForUpdate } from "../ui/updateBanner.ts";
 import { showCoopInvite } from "../ui/coopInvite.ts";
+import { IsleBook } from "../ui/isleBook.ts";
+import { closeIsleCard, showIsleCard } from "../ui/isleCard.ts";
+import { FriendsList, type FriendRow } from "../ui/friendsList.ts";
 import { RaceDirector } from "../race/raceDirector.ts";
 import { RaceBuilder } from "../race/raceBuilder.ts";
 import { lineMiddle, TrainBuilder } from "../train/trainBuilder.ts";
@@ -180,7 +183,7 @@ import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
 import { VoyageView, type OtherIsland } from "../ui/voyageView.ts";
 import { showGuestBar } from "../ui/guestBar.ts";
-import { DEV_COINS } from "../../../shared/src/index.ts";
+import { applyBarter, cleanAsk, dealAt, DEALS_A_DAY, DEV_COINS, goodsText, ISLE_SIZES, ISLE_STAGES, isleName, parseIsle, type Errand, type AskFrom, type AskKind, type FriendOnline } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
 import { HouseBoardView, heartsText } from "../ui/houseBoard.ts";
 import type { Honours } from "../render/trophies.ts";
@@ -388,7 +391,6 @@ import {
   homeStands,
   barterProblem,
   cleanMarket,
-  dealsOf,
   goodStock,
   type MarketMove,
   cleanBoard,
@@ -723,6 +725,11 @@ const STREET_VIEW = 58;
 /** Closer in the camera looks flat along the street and houses hide the new piece. */
 const NEW_PIECE_VIEW = 96;
 
+/** What friends call each other to. */
+const MEET_NAMES: Record<AskKind, string> = {
+  here: "Komm zu mir", surf: "Surfen", wake: "Wakeboard", jetski: "Jetski", snow: "Snowboard", skate: "Skaten", pitbike: "Pitbike", bmx: "BMX",
+  house: "Zu mir nach Hause", billard: "Billard bei mir", mine: "Mine", seaworld: "Meereswelt", msg: "", yes: "", no: "",
+};
 const HINTS: Partial<Record<ToolId, string>> = {
   inspect: "Lupe: Straßen, Häuser und fahrende Autos anklicken.",
   road: `Straße ziehen. Gerade oder eine rechtwinklige Ecke. ${COST.road} € pro Feld, über Wasser automatisch eine Brücke für ${COST.bridge} €.`,
@@ -4063,6 +4070,8 @@ export class Game {
     this.emitWaves(time);
     this.emitStreets(time);
     this.offerCompany(time);
+    this.stepFriends(time);
+    this.stepErrands(time);
     this.view.powerFocus = this.focus === "cell" && this.selected >= 0 && (isPlant(this.city.services[this.selected]) || this.city.services[this.selected] === ServiceKind.Battery) ? this.selected : -1;
     const updateStart = performance.now();
     const figures = this.view.peerFigures;
@@ -8306,16 +8315,14 @@ export class Game {
       });
       while (items.length > 6) more.unshift(items.pop()!);
     }
-    const mate = this.mode === "multi" ? this.peers.find((peer) => peer.id !== this.playerId) : undefined;
-    // Seven fields at most, so pictures and names stay large
-    if (mate) (items.length < (water ? 6 : 5) ? items : more).push({ id: "friend", label: mate.name, image: "friend", note: "Hinspringen", onPick: () => this.jumpToMate(mate.id) });
+    const friends: WheelItem = { id: "friends", label: "Freunde", image: "friend", note: "Einladen, schreiben, hinspringen", onPick: () => this.setRosterOpen(true) };
     const signal: WheelItem = { id: "signal", label: "Signal", image: "signal", note: this.mode === "multi" ? "Alle sehen es" : "Feuerwerk", onPick: () => this.sendSignal(at.x, at.z) };
     const land: WheelItem = { id: "land", label: "Landschaft", image: "tf_land", note: "Alle Landschaftswerkzeuge", items: this.landTools() };
     if (water) more.unshift(...(this.guest ? [] : [{ id: "isles", label: "Inseln", image: "boat", note: "Zu anderen Inseln fahren", onPick: () => this.sailAway() }]), land);
     else items.push(land);
     // Eight fields at most with the signal and the rest, so pictures and names stay large
-    while (items.length > 6) more.unshift(items.splice(items.at(-1) === land ? -2 : -1, 1)[0]!);
-    items.push(signal);
+    while (items.length > 5) more.unshift(items.splice(items.at(-1) === land ? -2 : -1, 1)[0]!);
+    items.push(signal, friends);
     more.push(
       { id: "race", label: "Rennen", image: "race", note: "Strecken und Duelle", onPick: () => this.races.show() },
       { id: "place", label: "Ort", image: "place", note: "Namen geben", onPick: () => {
@@ -8566,6 +8573,8 @@ export class Game {
 
   private cityLabel(): string {
     const id = this.activeCityId;
+    const isle = id ? parseIsle(id) : null;
+    if (isle) return isleName(isle);
     return (id && (readyTown(id)?.name || loadCitySlot(id, localStorage)?.name || id)) || "Cityline";
   }
 
@@ -10556,6 +10565,7 @@ export class Game {
     this.persistActiveCity(undefined, true);
     const home = this.homePort ?? this.activeCityId;
     if (code === home) return this.sailHome();
+    if (!this.homePort && !this.guest && home) this.packStore();
     this.pendingVoyageId = code;
     if (!this.beginLobbyLoad(code)) return;
     playSfx("splash");
@@ -10568,15 +10578,113 @@ export class Game {
 
   private sailHome(): void {
     const home = this.homePort;
+    closeIsleCard();
     if (!home) return this.openLobby();
     this.persistActiveCity(undefined, true);
     playSfx("splash");
     void this.openCoopCity(home);
   }
 
+  // ---------------------------------------------------------------- islands of computer people
+  private isles: IsleBook | null = null;
+  /** What the own store held when the boat left, so that trading works over there. */
+  private homeStore: CityState | null = null;
+  private errandAt = 0;
+  private readonly errandBest = new Map<string, number>();
+  private errandFrom: { x: number; z: number } | null = null;
+
+  /** While away it stays the map of the own city. */
+  private isleBook(): IsleBook {
+    const seed = this.guest ? this.isles?.home ?? 0 : this.city.gen?.seed ?? 1;
+    return this.isles?.home === seed ? this.isles : (this.isles = new IsleBook(seed, localStorage));
+  }
+  private packStore(): void {
+    const { gen, funds, wood, ore, progress } = this.city;
+    this.isleBook();
+    this.homeStore = { gen, funds, wood, ore, progress: structuredClone(progress) } as unknown as CityState;
+  }
+  private cargoKey(): string { return `cityline.cargo.${this.homePort ?? this.activeCityId ?? ""}`; }
+  private loadCargo(day: number, deal: number): number | null {
+    if (!this.homeStore || !applyBarter(this.homeStore, day, deal)) return null;
+    try {
+      const list = JSON.parse(localStorage.getItem(this.cargoKey()) ?? "[]") as unknown[];
+      localStorage.setItem(this.cargoKey(), JSON.stringify([...list, { day, deal }]));
+    } catch {
+      return null;
+    }
+    this.isleBook().favour(Math.floor(deal / DEALS_A_DAY));
+    return 0;
+  }
+  /** Back home: what was swapped over there goes into the store. */
+  private unloadCargo(): void {
+    if (this.guest || this.homePort || !localStorage.getItem(this.cargoKey())) return;
+    let list: { day: number; deal: number }[] = [];
+    try { list = JSON.parse(localStorage.getItem(this.cargoKey())!) as typeof list; } catch { /* unreadable: nothing on board */ }
+    localStorage.removeItem(this.cargoKey());
+    const got: string[] = [];
+    for (const { day, deal } of Array.isArray(list) ? list : []) {
+      const swap = Number.isInteger(day) && Number.isInteger(deal) ? dealAt(this.city, day, deal) : undefined;
+      if (!swap || !this.applyLocal({ type: "barter", day, deal }).ok) continue;
+      if (swap.get.good !== "taler") got.push(goodsText(swap.get as Parameters<typeof goodsText>[0]));
+      else {
+        const paid = wallet.earn("goal", swap.get.n);
+        if (paid > 0) got.push(`${paid} Taler`);
+      }
+    }
+    if (got.length) {
+      playSfx("cash");
+      this.flash(`Ladung ist da: ${got.join(", ")}.`);
+    }
+  }
+
+  private openIsleCard(): void {
+    const spec = parseIsle(this.room);
+    if (!spec) return;
+    const book = this.isleBook();
+    const isle = book.at(spec);
+    playSfx("toggle");
+    showIsleCard({
+      name: isleName(spec), title: ISLE_SIZES[spec.size].title,
+      grown: spec.size === "w" ? "Hier ist alles Natur." : spec.stage >= ISLE_STAGES ? "Sie ist ausgewachsen." : `Sie wächst mit jedem Tag, mit Handel und mit erledigten Aufträgen (Stufe ${spec.stage} von ${ISLE_STAGES}).`,
+      trade: spec.size === "w" ? null : () => this.ensureVoyage().stall.show(true, "", { seed: spec.seed, name: isleName(spec) }),
+      errands: book.errands(isle.seed).map((one, k) => ({ ...one, now: this.errandBest.get(`${spec.seed}:${k}`) ?? 0 })),
+      start: ({ sport }) => this.meet({ kind: ({ foot: "here", bike: "pitbike" } as Partial<Record<Errand["sport"], AskKind>>)[sport] ?? (sport as AskKind), x: this.camera.target.x, z: this.camera.target.z, cell: -1, id: "", name: "", text: "", code: this.room, city: "", here: true }),
+    });
+  }
+
+  private stepErrands(time: number): void {
+    if (time - this.errandAt < 500) return;
+    this.errandAt = time;
+    const spec = this.mode === "multi" && this.cityReady ? parseIsle(this.room) : null;
+    if (!spec) return void (this.errandFrom = null);
+    const now = this.meetNow();
+    const foot = now === "here" && this.walk.active;
+    const moved = foot && this.errandFrom ? Math.hypot(this.walk.x - this.errandFrom.x, this.walk.z - this.errandFrom.z) : 0;
+    this.errandFrom = foot ? { x: this.walk.x, z: this.walk.z } : null;
+    const book = this.isleBook();
+    book.at(spec);
+    book.errands(spec.seed).forEach(({ errand, done }, k) => {
+      if (done) return;
+      const key = `${spec.seed}:${k}`;
+      const best = this.errandBest.get(key) ?? 0;
+      const value = errand.sport === "foot" ? best + (moved < 12 ? moved : 0) : now === (errand.sport === "bike" ? "pitbike" : errand.sport) ? Math.max(best, sportGoals.total) : best;
+      if (value === best) return;
+      this.errandBest.set(key, value);
+      if (value < errand.need || !book.finish(spec.seed, k)) return;
+      const paid = wallet.earn("goal", errand.pay);
+      playSfx("goal");
+      coopSays(isleName(spec), `Auftrag erledigt! ${paid > 0 ? `+${paid} Taler` : "Vielen Dank!"}`, () => this.openIsleCard());
+    });
+  }
+
   private askerId = "";
   private paintGuestBar(): void {
     const asker = this.netPeers.find((player) => player.id === this.askerId && player.guest);
+    const isle = this.mode === "multi" ? parseIsle(this.room) : null;
+    if (isle) {
+      const boat = this.boatVisit?.spot && !this.waterRide.active && !this.boatVisit.hopping ? [{ label: "Ins Boot", act: () => this.boardAgain() }] : [];
+      return showGuestBar(`${isleName(isle)} · ${ISLE_SIZES[isle.size].title}`, [{ label: isle.size === "w" ? "Aufträge" : "Aufträge und Handel", main: true, act: () => this.openIsleCard() }, ...boat, { label: "Nach Hause", act: () => this.sailHome() }]);
+    }
     if (this.mode !== "multi") showGuestBar("");
     else if (!this.guest && asker) showGuestBar(`${asker.name} ist zu Besuch und möchte mitbauen.`, [
       { label: "Erlauben", main: true, act: () => this.letBuild(asker.id) },
@@ -10745,6 +10853,13 @@ export class Game {
           this.pendingHouse = -1;
           window.setTimeout(() => { if (this.visiting && this.looksFromAbove) this.enterHome(this.homeAt(cell)); }, 60);
         }
+        window.setTimeout(() => this.unloadCargo(), 1500);
+        const meet = this.pendingMeet;
+        this.pendingMeet = null;
+        if (meet && meet.code === this.room) {
+          this.arriveByBoat = false;
+          window.setTimeout(() => { if (this.mode === "multi") this.meet(meet); }, 60);
+        }
         if (this.arriveByBoat) {
           this.arriveByBoat = false;
           window.setTimeout(() => { if (this.visiting && this.looksFromAbove) this.startVisit(); }, 60);
@@ -10755,6 +10870,11 @@ export class Game {
       else show();
     });
     socket.on("speed", (payload: SpeedClock) => applyRoomClock(payload, true));
+    socket.on("friends", (payload: { list?: unknown } | null) => { if (Array.isArray(payload?.list)) this.online = (payload.list as FriendOnline[]).filter((one) => typeof one?.id === "string" && typeof one.name === "string"); });
+    socket.on("ask", (payload: unknown) => this.gotAsk(payload));
+    socket.on("askDone", (payload: { ok?: unknown; why?: unknown } | null) => {
+      if (payload?.ok !== true) this.flash(payload?.why === "fast" ? "Kurz warten, dann geht es wieder." : "Diese Person ist gerade nicht mehr da.");
+    });
     socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
     socket.on("heart", (payload: unknown) => { if (payload && typeof payload === "object") this.gotHeart(payload); });
     socket.on("market", (payload: { ok?: unknown; why?: unknown; sold?: unknown; id?: unknown } | null) => {
@@ -11239,6 +11359,178 @@ export class Game {
 
   private wavesAt = 0;
 
+  // ---------------------------------------------------------------- friends: calling over and writing
+  private online: FriendOnline[] = [];
+  private friendsAt = 0;
+  private readonly words = new Map<string, { mine: boolean; text: string }[]>();
+  private friendCall: { from: AskFrom; at: number } | null = null;
+  /** Said yes to somebody in another city: what to do once it is on screen. */
+  private pendingMeet: AskFrom | null = null;
+  private readonly friends = new FriendsList(document.querySelector<HTMLElement>("#roster-list")!, {
+    rows: () => this.friendRows(),
+    choices: () => this.meetChoices(),
+    invite: (id, kind, label) => this.callFriend(id, kind, label),
+    write: (id, text) => {
+      if (!this.socket) return;
+      this.socket.emit("ask", { to: id, kind: "msg", text, x: 0, z: 0, cell: -1 });
+      this.keepWord(id, true, text);
+    },
+    words: (id) => this.words.get(id) ?? [],
+    jump: (row) => {
+      this.setRosterOpen(false);
+      if (row.here) this.jumpToMate(row.id);
+      else this.sailTo(row.code);
+    },
+    follow: (id) => this.toggleFollow(id),
+    allow: (id, on) => this.letBuild(id, on),
+  });
+
+  private keepWord(id: string, mine: boolean, text: string): void {
+    const list = this.words.get(id) ?? [];
+    this.words.set(id, [...list, { mine, text }].slice(-30));
+  }
+
+  /** The server knows everybody in every city; who is in this one comes live. */
+  private friendRows(): FriendRow[] {
+    const here = this.peers.filter((peer) => !this.isSelfPlayer(peer.id)).map((peer): FriendRow => ({
+      id: peer.id, name: peer.name, city: "", code: this.room, doing: peer.doing ?? "", players: this.peers.length, here: true,
+      following: this.followId === peer.id, build: this.buildRight(peer.id),
+    }));
+    return [...here, ...this.online.filter((one) => !one.here && !here.some((row) => row.id === one.id))];
+  }
+
+  private stepFriends(time: number): void {
+    if (!this.rosterOpen) return;
+    if (this.mode === "multi" && this.socket && time - this.friendsAt > 3000) {
+      this.friendsAt = time;
+      this.socket.emit("friends");
+    }
+    this.friends.paint();
+  }
+
+  /** What I do right now comes first: the friend lands right in the middle of it. */
+  private meetChoices(): { kind: AskKind; label: string }[] {
+    const now = this.meetNow();
+    const home = this.ownHomes.find((one) => homeStands(this.city, one));
+    const list: { kind: AskKind; label: string }[] = [{ kind: now, label: now === "here" ? "Komm zu mir" : `Mitmachen: ${MEET_NAMES[now]}` }];
+    if (now !== "here") list.push({ kind: "here", label: "Komm zu mir" });
+    const more: AskKind[] = ["surf", "wake", "jetski", ...(this.city.services.includes(ServiceKind.SkiLift) ? ["snow" as const] : []), "skate", "pitbike", "bmx"];
+    if (home) more.unshift("house", ...(home.pieces.some((piece) => piece.k === "billard") ? ["billard" as const] : []));
+    return [...list, ...more.filter((kind) => kind !== now).map((kind) => ({ kind, label: MEET_NAMES[kind] }))];
+  }
+
+  private meetNow(): AskKind {
+    if (this.homeView?.active) return this.homeView.playing === "billard" ? "billard" : "house";
+    if (this.mineScene?.active) return "mine";
+    if (this.seaworld?.active) return "seaworld";
+    if (this.surfRide.active) return "surf";
+    if (this.wakeboardRide.active) return "wake";
+    if (this.waterRide.active) return "jetski";
+    if (this.snowboardRide.active) return "snow";
+    if (this.skateRide.active) return "skate";
+    if (this.pitbikeRide.active) return "pitbike";
+    if (this.landRide.active) return this.landRide.body.kind === "bmx" ? "bmx" : "here";
+    return "here";
+  }
+
+  private callFriend(id: string, kind: AskKind, label: string): void {
+    if (this.mode !== "multi" || !this.socket) return this.flash("Einladen geht, sobald du online bist.");
+    const at = this.ridePose() ?? (this.walk.active ? this.walk : this.camera.target);
+    const home = this.ownHomes.find((one) => homeStands(this.city, one));
+    const cell = this.homeView?.active ? this.homeView.home.cell : kind === "mine" ? this.mineCell : home?.cell ?? -1;
+    this.socket.emit("ask", { to: id, kind, text: "", x: at.x, z: at.z, cell });
+    this.flash(`Einladung ist raus: ${label.replace("Mitmachen: ", "")}.`);
+  }
+
+  private gotAsk(raw: unknown): void {
+    const ask = cleanAsk(raw);
+    const { id, name, code, city, here } = (raw ?? {}) as Partial<AskFrom>;
+    if (!ask || typeof id !== "string" || typeof name !== "string") return;
+    const from: AskFrom = { ...ask, id, name: name.slice(0, 24), code: typeof code === "string" ? code : "", city: typeof city === "string" ? city.slice(0, 48) : "", here: here === true };
+    if (from.kind === "msg") {
+      this.keepWord(id, false, from.text);
+      if (!this.rosterOpen) coopSays(from.name, from.text, () => {
+        if (!this.cityHudShown()) return;
+        this.setRosterOpen(true);
+        this.friends.talk(id);
+      });
+      else playSfx("event");
+    } else if (from.kind === "no") this.flash(`${from.name} kann gerade nicht.`);
+    else if (from.kind === "yes") {
+      this.flash(`${from.name} kommt!`);
+      // Both start together, unless I am at it already
+      const about = from.about ?? "here";
+      if (about !== "here" && about !== this.meetNow()) this.meet({ ...from, kind: about });
+    } else {
+      this.friendCall = { from, at: performance.now() };
+      playSfx("event");
+      this.bell.add({ key: `ask-${id}-${Math.round(this.friendCall.at)}`, icon: "friend", title: `${from.name} lädt dich ein`, text: this.askText(from), open: () => this.sayYes(from) });
+    }
+  }
+  private askText(from: AskFrom): string {
+    return `${from.kind === "here" ? "Komm zu mir" : MEET_NAMES[from.kind]}${from.here ? "" : ` in ${from.city}`}`;
+  }
+
+  private sayYes(from: AskFrom): void {
+    this.friendCall = null;
+    showCoopInvite(null);
+    this.socket?.emit("ask", { to: from.id, kind: "yes", about: from.kind, text: "", x: from.x, z: from.z, cell: from.cell });
+    if (from.here) return this.meet(from);
+    if (!from.code) return this.flash("Dorthin kann man gerade nicht.");
+    this.exitSpecialModes({ closePark: true });
+    this.sailTo(from.code);
+    this.pendingMeet = this.pendingVoyageId === from.code || this.lobbyBusy ? from : null;
+  }
+
+  /** Right over to them, and into the same thing. */
+  private meet({ kind, x, z, cell, id }: AskFrom): void {
+    const beside = cityStreetStart(this.city, x, z, id ? 14 : 70);
+    const at = { x: beside?.x ?? x, z: beside?.z ?? z, yaw: beside?.yaw ?? 0 };
+    const house = this.homeAt(cell);
+    if ((kind === "house" || kind === "billard") && house) {
+      if (this.homeView?.active) return;
+      this.exitSpecialModes({ closePark: true });
+      this.enterHome(house, true);
+    } else if (kind === "mine" && this.city.zones[cell] === Zone.Mine) this.enterMine(cell);
+    else if (kind === "seaworld" && hasSeaworld(this.city)) this.enterSeaworld();
+    else if (kind === "surf") this.startSurfing(-1, { x, z });
+    else if (kind === "wake") this.startWakeboarding(-1, "rider", { x, z });
+    else if (kind === "jetski") this.startWaterRide("jetski", { x, z });
+    else if (kind === "snow") {
+      const lift = this.city.services.indexOf(ServiceKind.SkiLift);
+      if (snowUnder(this.city, x, z) > 0.1) this.startSnowboarding(-1, false, { x, z });
+      else if (lift >= 0) this.startSnowboarding(lift);
+      else this.flash("Hier liegt kein Schnee.");
+    }
+    else if (kind === "skate") this.startSkating(at.x, at.z, at.yaw);
+    else if (kind === "pitbike") this.startCityPitbike(at);
+    else if (kind === "bmx") this.startLandRide("bmx", at);
+    else {
+      this.exitSpecialModes({ closePark: true });
+      if (beside) this.commitWalkStart(at.x, at.z, at.yaw);
+      else if (!id) this.strollHere(x, z);
+      else if (this.peers.some((peer) => peer.id === id)) this.jumpToMate(id);
+      else this.camera.focusNear(x, z, 138);
+    }
+  }
+
+  /** On foot on the nearest dry ground, where there are no streets. */
+  private strollHere(x: number, z: number): void {
+    let best = -1;
+    let least = Infinity;
+    for (let cell = 0; cell < this.city.terrain.length; cell += 1) {
+      if (isWater(this.city, cell)) continue;
+      const at = cellCoords(this.city, cell);
+      const world = cellToWorld(this.city, at.x, at.y);
+      const far = Math.hypot(world.x - x, world.z - z);
+      if (far < least) [best, least] = [cell, far];
+    }
+    if (best < 0) return;
+    const at = cellCoords(this.city, best);
+    const world = cellToWorld(this.city, at.x, at.y);
+    this.commitWalkStart(world.x, world.z, 0);
+  }
+
   private liftInviteAt = 0;
   /** A friend celebrates at home. */
   private partyCall: { name: string; cell: number; at: number } | null = null;
@@ -11250,6 +11542,16 @@ export class Game {
     const pair = this.mode === "multi" ? coupleOf(this.city.progress?.couples, this.profileId) : null;
     const dear = pair && partnerOf(pair, this.profileId!).name;
     wallet.pair = dear && this.netPeers.some((player) => player.name === dear && !this.isSelfPlayer(player.id)) ? PAIR_BONUS : 0;
+    const friendly = this.friendCall;
+    if (friendly && performance.now() - friendly.at > 45_000) this.friendCall = null;
+    else if (friendly) {
+      const { from } = friendly;
+      showCoopInvite({ key: `ask:${Math.round(friendly.at)}`, text: `${from.name}: ${this.askText(from)}`, button: "Hin", stay: true, join: () => this.sayYes(from), away: () => {
+        this.friendCall = null;
+        this.socket?.emit("ask", { to: from.id, kind: "no", text: "", x: 0, z: 0, cell: -1 });
+      } });
+      return;
+    }
     const race = this.raceCall;
     if (race && (performance.now() > race.until || this.races.riding)) this.raceCall = null;
     else if (race) {
@@ -11729,6 +12031,8 @@ export class Game {
   private arrivalName(key: string): string {
     const ready = readyTown(key);
     if (ready) return ready.name;
+    const isle = parseIsle(key);
+    if (isle) return isleName(isle);
     const slot = this.currentProfileCities().find((entry) => entry.id === key);
     const raw = slot?.name || key.replace(/^level-/, "Level ");
     return raw.length > 28 ? raw.slice(0, 27) + "…" : raw;
@@ -16396,7 +16700,7 @@ export class Game {
     const voyage = this.ensureVoyage();
     if (!this.seaBoat(boat)) return;
     playSfx("toggle");
-    voyage.openMap(this.city.gen?.seed ?? 1, "");
+    voyage.openMap(this.city.gen?.seed ?? 1, this.cityLabel());
   }
 
   private ensureVoyage(): VoyageView {
@@ -16417,15 +16721,24 @@ export class Game {
       },
       others: () => this.otherIslands(),
       visit: (code) => this.sailTo(code),
+      online: () => this.mode === "multi",
+      book: () => this.isleBook(),
       market: {
         seed: () => this.city.gen?.seed ?? 1,
-        problem: (day, deal) => (this.guest ? "Nur in deiner eigenen Stadt" : barterProblem(this.city, day, deal)),
+        problem: (day, deal) => {
+          const store = this.guest ? this.homeStore : this.city;
+          return store ? barterProblem(store, day, deal) : "Geht wieder, wenn du von zuhause losfährst";
+        },
+        away: () => this.guest,
         swap: (day, deal) => {
-          const { get } = dealsOf(this.city.gen?.seed ?? 1, day)[deal]!;
+          const town = Math.floor(deal / DEALS_A_DAY);
+          if (this.guest) return this.loadCargo(day, deal);
+          const { get } = dealAt(this.city, day, deal)!;
           if (this.guest || !this.applyLocal({ type: "barter", day, deal }).ok) return null;
+          if (town) this.isleBook().favour(town);
           return get.good === "taler" ? wallet.earn("goal", get.n) : 0;
         },
-        stock: (good) => goodStock(this.city, good),
+        stock: (good) => goodStock((this.guest && this.homeStore) || this.city, good),
         code: () => (this.mode === "multi" && !this.guest ? this.activeCityId : null),
         offers: () => this.marketOffers(),
         move: (move) => this.marketMove(move),

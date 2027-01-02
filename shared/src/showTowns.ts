@@ -7,6 +7,7 @@
  */
 import { skateSlope, skateparkCells } from "./skatepark.ts";
 import { cleanRoom } from "./protocol.ts";
+import { ISLE_SIZES, isleCode, isleName, type IsleSpec } from "./npcTowns.ts";
 import { MONEYTOWN_ID } from "./moneytown.ts";
 import { inBounds } from "./grid.ts";
 import { applyCommand, canPlace, clearRuns, createCity, isRoad, isWater, nearRoad, skateparkProblem, tierparkCells } from "./city.ts";
@@ -717,8 +718,14 @@ class Builder {
     for (const s of fish) for (let k = 0; k < (s.school[1] > 4 ? 2 : 1); k += 1) sea.tank.push({ id: sea.seq++, species: s.id, by: "Tauchschule" });
   }
 
-  services(): void {
+  services(small = false): void {
     const S = ServiceKind;
+    if (small) {
+      const near = (want: number) => (lot: { i: number; area: Area; d: number }) => (lot.area === AREA.core ? -Math.abs(lot.d - want) : -500 - lot.d);
+      for (const [kind, want] of [[S.Supermarket, 2], [S.Clinic, 4], [S.Park, 3], [S.GasStation, 5], [S.Power, 9], [S.Water, 8]] as const) this.place(kind, "", 1, near(want));
+      this.putBest(S.TackleShop, "", (i) => (isBeach(this.city, i) ? 8 : isCoastalLand(this.city, i, this.ocean) ? 4 : this.free(i) ? 1 : -999) - this.dist(i) * 0.05);
+      return;
+    }
     const core = (want: number) => (lot: { i: number; area: Area; d: number }) => (lot.area === AREA.core ? -Math.abs(lot.d - want) : -999);
     const works = (lot: { i: number; area: Area; d: number }) => (lot.area === AREA.works ? -this.roll(lot.i, 3) : -500 - lot.d);
     const coast = (lot: { i: number; area: Area; d: number }) => (lot.area === AREA.coast ? -lot.d : -400 - lot.d);
@@ -1148,5 +1155,57 @@ export function createShowTown(id: string, report?: ShowTownReport): CityState {
   for (let i = 0; i < city.services.length; i += 1) {
     if (isFunparkService(city.services[i]!)) applyCommand(city, { type: "funpark", index: i, tune: { yaw: funparkYaw(city, i) } });
   }
+  return city;
+}
+
+/** An island of computer people (npcTowns.ts). Small ones only get what a small place has. */
+export function createIsle(spec: IsleSpec): CityState {
+  const size = ISLE_SIZES[spec.size];
+  if (spec.size === "w") {
+    const city = createCity(undefined, undefined, { v: 2, biome: spec.biome, seed: spec.seed });
+    ensureProgress(city);
+    city.relaxed = true;
+    city.snowDepth = spec.biome === "alpine" ? 80 : 0;
+    return city;
+  }
+  const grown = 1 + spec.stage * 0.06;
+  const streets = [[3, 4, 5], [4, 3, 6], [4], [5, 3], [3, 5, 4]];
+  const rank = "vsmlx".indexOf(spec.size);
+  const b = new Builder({
+    id: isleCode(spec), biome: spec.biome, name: isleName(spec), blurb: "", seed: spec.seed, cols: streets[spec.seed % 5]!, rows: streets[(spec.seed >>> 4) % 5]!,
+    rx: Math.round(size.rx * grown), ry: Math.round(size.ry * grown), tall: Math.min(1, size.tall + spec.stage * 0.04), green: size.green * (1 - spec.stage * 0.08), gaps: size.gaps,
+  });
+  const { city } = b;
+  b.core();
+  if (rank >= 2 && spec.biome === "alpine") b.ski();
+  b.coast();
+  if (rank >= 3) b.park();
+  if (rank >= 1) b.works();
+  if (rank >= 3) b.airport();
+  if (rank >= 3) b.village([]);
+  b.tidyRoads();
+  if (rank >= 1) b.skatepark();
+  if (rank >= 3) b.seaworld();
+  b.services(rank < 2);
+  if (rank >= 1) b.country();
+  b.houses();
+  b.plantsForDemand();
+  if (b.parkAt >= 0) b.put(ServiceKind.Tierpark, b.parkAt);
+  b.energy();
+  b.supply();
+  b.lamps();
+  if (rank >= 3) b.train();
+  b.deco();
+  b.crews();
+  b.jobs();
+  city.food = 80;
+  city.ore = 30;
+  city.relaxed = true;
+  city.snowDepth = spec.biome === "alpine" ? 80 : 0;
+  for (let k = 0; k < 2; k += 1) stepSimulation(city);
+  if (rank >= 2) layRuns(city);
+  clearRuns(city);
+  city.funds = SHOW_TOWN_FUNDS;
+  city.revision += 1;
   return city;
 }

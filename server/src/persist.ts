@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseIsle } from "../../shared/src/npcTowns.ts";
 import { cleanRoom } from "../../shared/src/protocol.ts";
 import { SAVE_VERSION, cityToSave, saveToCity, type CitySave } from "../../shared/src/save.ts";
 import { MONEYTOWN_ID, MONEYTOWN_NAME, createMoneytownCity } from "../../shared/src/moneytown.ts";
@@ -243,7 +244,8 @@ function previousMeta(safe: string): SaveMeta | null {
 
 export function saveCity(code: string, city: CityState, name?: string, options: SaveOptions = {}): string | null {
   const safe = cleanRoom(code);
-  if (!safe) return null;
+  // Islands of computer people follow from their code: nothing to keep
+  if (!safe || parseIsle(safe)) return null;
   mkdirSync(directory, { recursive: true });
   const previous = previousMeta(safe);
   const label = (name && name.trim()) || previous?.name || safe;

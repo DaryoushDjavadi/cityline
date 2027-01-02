@@ -1,6 +1,6 @@
 /** The market: swaps of the day in the village, and offers between the islands of the players. */
 import {
-  barterDay, dealsOf, goodInfo, GOODS, goodsText, OFFERS_MAX, type Deal, type Good, type Goods, type MarketMove, type MarketOffer,
+  barterDay, dealsOf, goodInfo, GOODS, goodsText, OFFERS_MAX, townDeal, type Deal, type Good, type Goods, type MarketMove, type MarketOffer,
 } from "../../../shared/src/index.ts";
 
 export interface MarketHost {
@@ -9,6 +9,8 @@ export interface MarketHost {
   problem(day: number, deal: number): string | null;
   /** Taler that came with it, or null when it did not work. */
   swap(day: number, deal: number): number | null;
+  /** Trading over there: the goods come home with the boat. */
+  away?(): boolean;
   stock(good: Good): number;
   /** The own city on the server, null = nobody else can trade with it. */
   code(): string | null;
@@ -35,6 +37,8 @@ export class MarketBoard {
   private readonly root = make("div", "vy-map mk-board");
   private readonly say = make("p", "mk-say");
   private village = false;
+  /** The town that trades here, null = the own village. */
+  private town: { seed: number; name: string } | null = null;
   private word = "";
   private offers: MarketOffer[] | null = null;
   private failed = false;
@@ -56,8 +60,9 @@ export class MarketBoard {
 
   get open(): boolean { return !this.root.hidden; }
 
-  show(village: boolean, word = ""): void {
+  show(village: boolean, word = "", town: { seed: number; name: string } | null = null): void {
     this.village = village;
+    this.town = town;
     this.word = word;
     this.say.textContent = "";
     this.root.hidden = false;
@@ -111,7 +116,7 @@ export class MarketBoard {
     const head = make("header");
     const close = button("vy-x", "×", () => this.close());
     close.setAttribute("aria-label", "Schließen");
-    head.append(make("h2", "", this.village ? "Dorfmarkt" : "Markt der Inseln"), close);
+    head.append(make("h2", "", this.town ? `Handel mit ${this.town.name}` : this.village ? "Dorfmarkt" : "Markt der Inseln"), close);
     const stock = make("p", "mk-stock");
     for (const { id, name } of GOODS) {
       const chip = make("span", "", `${name} `);
@@ -122,7 +127,7 @@ export class MarketBoard {
     sheet.append(head, stock, this.say);
     if (this.village) sheet.append(this.deals());
     const code = this.host.code();
-    if (code) sheet.append(this.islands(code));
+    if (this.town) { /* only what this town offers */ } else if (code) sheet.append(this.islands(code));
     else if (!this.village) sheet.append(make("p", "", "Handeln geht nur mit einer Stadt, die du mit anderen teilst."));
     const at = this.root.firstElementChild?.scrollTop ?? 0;
     this.root.replaceChildren(sheet);
@@ -133,12 +138,14 @@ export class MarketBoard {
     const part = make("div", "mk-part");
     if (this.word) part.append(make("p", "mk-word", `„${this.word}“`));
     const day = barterDay(Date.now());
-    dealsOf(this.host.seed(), day).forEach((deal, i) => {
+    const town = this.town?.seed ?? 0;
+    dealsOf(town || this.host.seed(), day).forEach((deal, k) => {
+      const i = townDeal(town, k);
       const why = this.host.problem(day, i);
       const act = button("mk-go", why === "Heute schon getauscht" ? "Erledigt" : "Tauschen", () => {
         const got = this.host.swap(day, i);
         this.host.sound(got === null ? "no" : "cash");
-        this.tell(got === null ? "Das hat nicht geklappt." : `Getauscht! ${got > 0 ? `+${got} Taler` : deal.get.good === "taler" ? "Mehr Taler gibt es heute nicht." : `${dealText(deal)} ist in deiner Stadt.`}`, got !== null);
+        this.tell(got === null ? "Das hat nicht geklappt." : this.host.away?.() ? "Getauscht! Abgeladen wird, sobald du wieder zuhause bist." : `Getauscht! ${got > 0 ? `+${got} Taler` : deal.get.good === "taler" ? "Mehr Taler gibt es heute nicht." : `${dealText(deal)} ist in deiner Stadt.`}`, got !== null);
         this.paint();
       });
       act.disabled = why !== null;

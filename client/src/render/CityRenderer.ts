@@ -4028,7 +4028,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   /** Small JPEG of the current view for lobby city cards. Keep under ~48 kB. */
-  captureThumb(camera: THREE.Camera, width = 320, height = 200): string | null {
+  captureThumb(camera: THREE.Camera, width = 480, height = 300): string | null {
     if (!this.shown) return null;
     try {
       this.render(camera, true);
@@ -4044,9 +4044,10 @@ gl_Position = projectionMatrix * mvPosition;`,
       const dh = src.height * scale;
       ctx.fillStyle = "#161c12";
       ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(src, (width - dw) / 2, (height - dh) / 2, dw, dh);
-      let url = dst.toDataURL("image/jpeg", 0.55);
-      if (url.length > 40_000) url = dst.toDataURL("image/jpeg", 0.32);
+      let url = "";
+      for (const quality of [0.66, 0.5, 0.36, 0.22]) if ((url = dst.toDataURL("image/jpeg", quality)).length <= 47_000) break;
       if (!url.startsWith("data:image/jpeg") || url.length > 48_000) return null;
       return url;
     } catch {

@@ -5,6 +5,8 @@ export interface CoopInvite {
   text: string;
   button: string;
   join: () => void;
+  /** Put away with the cross. */
+  away?: () => void;
   /** Does not shrink: it is over in a moment anyway. */
   stay?: boolean;
 }
@@ -44,6 +46,7 @@ export function showCoopInvite(offer: CoopInvite | null): void {
   shrink();
   later!.addEventListener("click", () => {
     putAway = offer.key;
+    offer.away?.();
     showCoopInvite(offer);
   });
   document.body.appendChild(el);

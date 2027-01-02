@@ -48,6 +48,11 @@ export interface Deal { give: Goods; /** Taler go to the player, all else to the
 /** What was swapped on which day. */
 export interface BarterState { day: number; done: number[] }
 export const DEALS_A_DAY = 4;
+/** Towns on the islands around trade too: their number counts on, `town * 4 + deal`. 0 = the own village. */
+export const SWAPS_A_DAY = 12;
+export const townDeal = (town: number, deal: number): number => town * DEALS_A_DAY + deal;
+export const isDeal = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 1e7 * DEALS_A_DAY;
+export const dealAt = (city: CityState, day: number, index: number): Deal | undefined => dealsOf(Math.floor(index / DEALS_A_DAY) || (city.gen?.seed ?? 1), day)[index % DEALS_A_DAY];
 export const barterDay = (now: number): number => Math.floor(now / 86_400_000);
 const DEALS: readonly Deal[] = ([
   ["fish", 3, "wood", 30], ["fish", 2, "taler", 15], ["fish", 4, "ore", 20], ["fish", 3, "money", 3000],
@@ -78,14 +83,15 @@ export const barterDone = (state: BarterState | undefined, day: number): readonl
 export function cleanBarter(raw: unknown): BarterState | undefined {
   const { day, done } = (raw && typeof raw === "object" ? raw : {}) as Partial<BarterState>;
   if (!Number.isInteger(day) || day! < 0 || !Array.isArray(done)) return undefined;
-  return { day: day!, done: [...new Set(done.filter((n) => Number.isInteger(n) && n >= 0 && n < DEALS_A_DAY))] };
+  return { day: day!, done: [...new Set(done.filter(isDeal))] };
 }
 /** Why this swap is not possible, or null. */
 export function barterProblem(city: CityState, day: number, index: number): string | null {
-  const deal = dealsOf(city.gen?.seed ?? 1, day)[index];
+  const deal = dealAt(city, day, index);
   const state = city.progress?.barter;
   if (!deal || (state && state.day > day)) return "Das Angebot gibt es nicht mehr";
   if (barterDone(state, day).includes(index)) return "Heute schon getauscht";
+  if (barterDone(state, day).length >= SWAPS_A_DAY) return "Genug getauscht für heute";
   if (goodStock(city, deal.give.good) < deal.give.n) return `Es fehlt noch ${goodInfo(deal.give.good)!.name}`;
   if (deal.get.good !== "taler" && goodRoom(city, deal.get.good) < deal.get.n) return "Dein Lager ist voll";
   return null;
@@ -93,7 +99,7 @@ export function barterProblem(city: CityState, day: number, index: number): stri
 /** The progress has to be there; false = not possible. */
 export function applyBarter(city: CityState, day: number, index: number): boolean {
   if (!city.progress || barterProblem(city, day, index)) return false;
-  const deal = dealsOf(city.gen?.seed ?? 1, day)[index]!;
+  const deal = dealAt(city, day, index)!;
   moveGoods(city, deal.give, -1);
   if (deal.get.good !== "taler") moveGoods(city, deal.get as Goods, 1);
   city.progress.barter = { day, done: [...barterDone(city.progress.barter, day), index] };

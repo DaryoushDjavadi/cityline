@@ -2,7 +2,7 @@
 import type * as THREE from "three";
 import {
   FIXED, HELPERS_MAX, UP, hasUpper, isOpen, isUp, solids, HOME_DOOR, HOME_FLOORS, HOME_PAPERS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, freePaint, paintOf, RECIPES, recipeById, loot, hasMade, STATION_HOURS, STATION_LEVELS, stationCoins, stationRate, stationRoom, hangAt, shopItem, buildAnnex, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
-  cleanHomeBall, cleanHomeGame, cleanHomeRoom, type CityState, type Home, type HomeKind, type HomePiece, type HomeRoom, type RoomId, type SnowboardPosePayload,
+  cleanHomeBall, cleanHomeGame, cleanHomeRoom, type CityState, type Home, type HomeKind, type HomePiece, type HomeRoom, type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { getAudioSettings, playRecord, playSfx, playSound, recordLevel } from "../audio/sfx.ts";
 import { SONGS, songSeconds } from "../audio/songs.ts";
@@ -63,8 +63,15 @@ export const HOME_TAG = "Zuhause:";
 const EYE = 1.7;
 const mixButton = (what: string, hex: number | null): string => `<button type="button" class="mix" data-mixer="${what}" aria-label="Eigene Farbe" title="Eigene Farbe" aria-pressed="${hex !== null}"${hex === null ? "" : ` style="--c:${cssHex(hex)}"`}></button>`;
 const RIDES: readonly [HomeRide, string][] = [["car", "Auto fahren"], ["pitbike", "Pitbike fahren"], ["bmx", "BMX fahren"], ["sled", "Schneemobil fahren"]];
-const TABS: readonly [HomeKind["group"] | "farben" | "freunde" | "ausbau", string][] = [["ausbau", "Ausbau"], ["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["werkstatt", "Werkstatt"], ["kino", "Kino"], ["wand", "Wand"], ["garten", "Garten"], ["skate", "Skaten"], ["farben", "Farben"], ["freunde", "Freunde"]];
-const PLACES: readonly [RoomId, string][] = [["living", "Wohnen"], ["bed", "Schlafen"], ["hall", "Flur"], ["garage", "Garage"], ["annex", "Anbau"], ["garden", "Garten"], ["loft", "Oben"], ["balcony", "Balkon"]];
+type Tab = HomeKind["group"] | "farben" | "freunde" | "ausbau";
+/** Four groups, and what is in them only after a tap. */
+const GROUPS: readonly { name: string; tabs: readonly [Tab, string][] }[] = [
+  { name: "Möbel", tabs: [["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"]] },
+  { name: "Haus", tabs: [["farben", "Farben"], ["wand", "Wand"], ["ausbau", "Ausbau"]] },
+  { name: "Draußen", tabs: [["garten", "Garten"], ["skate", "Skaten"]] },
+  { name: "Mehr", tabs: [["werkstatt", "Werkstatt"], ["kino", "Kino"], ["freunde", "Freunde"]] },
+];
+const PAINTS = [["wand", "Wände"], ["muster", "Muster"], ["boden", "Boden"], ["fenster", "Vorhänge"]] as const;
 const WORDS: Record<string, [on: string, off: string]> = { light: ["Licht aus", "Licht an"], screen: ["Ausschalten", "Einschalten"], fire: ["Feuer aus", "Feuer an"], music: ["Musik aus", "Musik an"], piano: ["Klavier spielen", "Klavier spielen"], taler: ["Taler-Station öffnen", "Taler-Station öffnen"], cook: ["Kochen", "Kochen"], craft: ["Basteln", "Basteln"], punch: ["Boxen", "Boxen"], cat: ["Katze streicheln", "Katze streicheln"], dog: ["Hund streicheln", "Hund streicheln"] };
 /** Steps of the house in the order they are built; `h` is the field of the home that counts them. */
 const STEPS: readonly { h: "annex" | "garage"; step: number; name: string; text: string }[] = [
@@ -78,7 +85,8 @@ const SWITCHES = new Set(["light", "screen", "fire"]);
 const HOOP_REACH = 11;
 const FLOOR_LOOK = ["#d2a05c", "#6d4534", "#c4644a", "#dcc6a6"];
 const taler = (n: number): string => `<span class="coins">${n.toLocaleString("de-DE")}</span>`;
-const coarse = (): boolean => window.matchMedia("(pointer: coarse)").matches;
+/** A phone, or a window as narrow as one: no keys in the hints there. */
+const coarse = (): boolean => window.matchMedia("(pointer: coarse), (max-width: 560px)").matches;
 
 export class HomeView {
   active = false;
@@ -95,7 +103,7 @@ export class HomeView {
   private peers: PeerFigures | null = null;
   private pictures: HomePictures | null = null;
   private readonly hud = document.createElement("div");
-  private tab: (typeof TABS)[number][0] = "wohnen";
+  private tab: Tab = "wohnen";
   private chosen: HomePiece | null = null;
   /** Tapped once in the shop; the next tap buys. */
   private sure = "";
@@ -169,20 +177,21 @@ export class HomeView {
     this.hud.innerHTML = `
       <div class="hm-veil" aria-hidden="true"></div>
       <div class="hm-plate"><b></b><span></span></div>
-      <div class="hm-top"><button type="button" class="hm-edit" data-act="edit" title="Einrichten (B)">Einrichten</button><button type="button" class="hm-out" data-act="out">Rausgehen</button></div>
+      <div class="hm-top"><button type="button" class="hm-edit" data-act="edit" title="Einrichten (B)">Einrichten</button></div>
       <button type="button" class="hm-heart" data-act="heart" hidden></button>
-      <div class="hm-places" role="group" aria-label="Ansicht">${PLACES.map(([id, name]) => `<button type="button" data-room="${id}">${name}</button>`).join("")}</div>
+      <div class="hm-head"><span class="hm-coins"></span><button type="button" class="hm-undo" data-act="undo">Zurück</button><button type="button" class="hm-done" data-act="edit">Fertig</button></div>
       <p class="hm-say" role="status"></p>
       <div class="hm-ring" role="alert" hidden><b></b><button type="button" data-act="let">Aufmachen</button><button type="button" data-act="later">Gerade nicht</button></div>
       <div class="hm-music" role="dialog" aria-label="Musik" hidden></div>
       <div class="hm-card-box" role="dialog" hidden></div>
       <div class="hm-throw" hidden><b></b><div class="hm-bar"><i></i><u></u></div></div>
       <div class="hm-tools" hidden><b></b><div class="hm-paints"></div><button type="button" data-act="turn">Drehen</button><button type="button" data-act="other">Anderes</button><button type="button" data-act="away">Weg</button></div>
-      <div class="hm-shop"><div class="hm-tabs" role="tablist">${TABS.map(([id, name]) => `<button type="button" role="tab" data-tab="${id}">${name}</button>`).join("")}</div>
-        <span class="hm-coins"></span><button type="button" class="hm-undo" data-act="undo">Zurück</button><button type="button" class="hm-done" data-act="edit">Fertig</button>
+      <div class="hm-shop"><div class="hm-tabs"></div>
         <div class="hm-list" role="tabpanel"></div></div>`;
     this.hud.append(this.mixer.root);
     document.body.append(this.hud);
+    // The tools for a piece stand right above the menu, however tall it is
+    new ResizeObserver(() => this.hud.style.setProperty("--shop", `${this.el(".hm-shop").offsetHeight}px`)).observe(this.el(".hm-shop"));
     this.games = new HomeGames({
       scene: () => this.scene!,
       tell: (message) => host.tell("game", message),
@@ -196,6 +205,8 @@ export class HomeView {
   }
 
   private el<T extends HTMLElement = HTMLElement>(selector: string): T { return this.hud.querySelector<T>(selector)!; }
+  /** The game at the table, "" = none. */
+  get playing(): string { return this.games.active ? this.games.piece.k : ""; }
   get editing(): boolean { return this.scene?.editing ?? false; }
 
   enter(home: Home, mine: boolean, may: boolean, honours: Honours): void {
@@ -230,8 +241,6 @@ export class HomeView {
     this.settle();
     this.hud.hidden = false;
     this.el(".hm-edit").hidden = !may;
-    this.el("[data-tab=freunde]").hidden = this.el("[data-tab=ausbau]").hidden = !mine;
-    for (const room of ["loft", "balcony"]) this.el(`[data-room=${room}]`).hidden = !hasUpper(home);
     this.el(".hm-plate b").textContent = homeTitle(home, mine ? home.owner : null);
     this.el(".hm-heart").hidden = true;
     this.host.heart(home.cell, false);
@@ -331,7 +340,7 @@ export class HomeView {
     if (this.games.active) this.games.close(true);
     const at = this.freeSpot(x, z) ?? { x, z };
     this.walk.enter(at.x, at.z, yaw);
-    this.walk.say(coarse() ? "Links laufen · rechts springen · Sachen antippen" : `WASD laufen · Leertaste springen · V Ansicht${this.may ? " · B Einrichten" : ""} · Esc raus`);
+    this.walk.say(coarse() ? "Links laufen · rechts springen · Sachen antippen" : "WASD laufen · Leertaste springen");
   }
 
   private freeSpot(x: number, z: number): { x: number; z: number } | null {
@@ -855,8 +864,10 @@ export class HomeView {
       this.back = { x, z, yaw };
       const room = roomAt(x, z)?.id ?? "living";
       scene.look(room);
-      this.tab = isOpen(roomAt(x, z)) ? "garten" : room === "bed" || room === "guest" ? "schlafen" : "wohnen";
-      this.say(coarse() ? "Möbel antippen und schieben · zwei Finger drehen und zoomen" : "Möbel ziehen · R drehen · Entf weg · rechte Maustaste dreht die Ansicht");
+      // It opens where one stands
+      this.tab = isOpen(roomAt(x, z)) ? "garten" : room === "garage" ? "werkstatt" : room === "bed" || room === "guest" ? "schlafen" : "wohnen";
+      this.group = GROUPS.findIndex((group) => group.tabs.some(([id]) => id === this.tab));
+      this.say(coarse() ? "Möbel antippen und schieben" : "Möbel ziehen · R drehen · Entf weg");
     }
     scene.setEditing(on);
     this.applyRoom(off);
@@ -1025,7 +1036,7 @@ export class HomeView {
 
   private click(button: HTMLButtonElement | null): void {
     if (!button) return;
-    const { act, tab, room, step, piece, paint, wall, paper, floor, friend, song, mixer, craft } = button.dataset;
+    const { act, tab, group, paints, step, piece, paint, wall, paper, floor, friend, song, mixer, craft } = button.dataset;
     if (act === "edit") this.setEditing(!this.editing);
     else if (act === "out") this.exit();
     else if (act === "let") this.letIn();
@@ -1048,7 +1059,15 @@ export class HomeView {
       this.changed();
     } else if (act === "away") this.away();
     else if (act === "undo") this.undo();
-    else if (room) this.scene?.look(room as RoomId);
+    else if (group) {
+      this.group = Number(group);
+      if (this.group >= 0) this.tab = this.tabsOf(this.group)[0]![0];
+      this.sure = "";
+      this.paint();
+    } else if (paints) {
+      this.paints = paints as typeof this.paints;
+      this.paint();
+    }
     else if (tab) {
       this.tab = tab as typeof this.tab;
       this.sure = "";
@@ -1134,10 +1153,14 @@ export class HomeView {
   }
 
   private listKey = "";
+  private group = 0;
+  private paints: (typeof PAINTS)[number][0] = "wand";
+  private tabsOf(group: number): readonly [Tab, string][] {
+    return GROUPS[group]!.tabs.filter(([id]) => this.mine || (id !== "freunde" && id !== "ausbau"));
+  }
   private paint(): void {
     const edit = this.editing;
     this.hud.dataset.edit = String(edit);
-    this.el("[data-room=annex]").hidden = !this.home.annex;
     const count = this.home.pieces.length;
     this.el(".hm-plate span").textContent = edit ? `${count} von ${PIECES_MAX} Sachen` : this.mine ? "" : this.may ? "Du darfst mit einrichten" : "Zu Besuch";
     const tools = this.el(".hm-tools");
@@ -1154,9 +1177,18 @@ export class HomeView {
     if (!edit) return void (this.listKey = "");
     this.el<HTMLButtonElement>(".hm-undo").disabled = this.past.length === 0;
     this.el(".hm-coins").innerHTML = taler(wallet.coins);
-    for (const button of this.hud.querySelectorAll<HTMLElement>("[data-tab]")) button.setAttribute("aria-selected", String(button.dataset.tab === this.tab));
+    const open = GROUPS[this.group];
+    const row = this.el(".hm-tabs");
+    const tabs = open
+      ? `<button type="button" class="hm-back" data-group="-1" aria-label="Alle Gruppen">‹<span> ${open.name}</span></button>${this.tabsOf(this.group).map(([id, name]) => `<button type="button" data-tab="${id}" aria-pressed="${id === this.tab}">${name}</button>`).join("")}`
+      : GROUPS.map(({ name }, i) => `<button type="button" class="hm-group" data-group="${i}">${name}</button>`).join("");
+    if (row.dataset.html !== tabs) {
+      row.dataset.html = tabs;
+      row.innerHTML = tabs;
+    }
+    this.el(".hm-list").hidden = !open;
     const kinds = PIECES.filter((kind) => kind.group === this.tab);
-    const key = `${this.tab}|${this.sure}|${this.tab === "ausbau" ? `${this.home.annex}${this.home.garage}|${wallet.coins}|${this.mine}` : this.tab === "farben" ? `${this.home.wall}${this.home.floor}|${this.home.paper}|${this.home.tint}|${this.home.curtain}` : this.tab === "freunde" ? `${this.home.helpers}|${this.host.friends()}` : kinds.map((kind) => (wallet.owns(`h_${kind.id}`) ? 1 : wallet.coins >= kind.price ? 2 : 3)).join("")}`;
+    const key = `${this.tab}|${this.paints}|${this.sure}|${this.tab === "ausbau" ? `${this.home.annex}${this.home.garage}|${wallet.coins}|${this.mine}` : this.tab === "farben" ? `${this.home.wall}${this.home.floor}|${this.home.paper}|${this.home.tint}|${this.home.curtain}` : this.tab === "freunde" ? `${this.home.helpers}|${this.host.friends()}` : kinds.map((kind) => (wallet.owns(`h_${kind.id}`) ? 1 : wallet.coins >= kind.price ? 2 : 3)).join("")}`;
     if (key === this.listKey) return;
     this.listKey = key;
     const list = this.el(".hm-list");
@@ -1185,10 +1217,13 @@ export class HomeView {
       return;
     }
     if (this.tab === "farben") {
-      list.innerHTML = `<div class="hm-colours"><b>Wände</b><div>${HOME_WALLS.map((hex, i) => `<button type="button" data-wall="${i}" aria-label="Wandfarbe ${i + 1}" aria-pressed="${i === this.home.wall}" style="--c:#${hex.toString(16).padStart(6, "0")}"></button>`).join("") + mixButton("wall", this.home.wall >= HOME_WALLS.length ? paintOf(this.home.wall, HOME_WALLS) : null)}</div></div>
-        <div class="hm-colours"><b>Muster</b><div>${HOME_PAPERS.map((name, i) => `<button type="button" class="word" data-paper="${i}" aria-pressed="${i === (this.home.paper ?? 0)}" style="--c:#8a6f5c">${name}</button>`).join("")}</div></div>
-        <div class="hm-colours"><b>Boden</b><div>${HOME_FLOORS.map((name, i) => `<button type="button" class="word" data-floor="${i}" aria-pressed="${i === this.home.floor}" style="--c:${FLOOR_LOOK[i]}">${name}</button>`).join("") + mixButton("floor", this.home.tint ?? null)}</div></div>
-        <div class="hm-colours"><b>Fenster von außen</b><div><button type="button" class="word" data-act="curtain" aria-pressed="${!!this.home.curtain}" style="--c:${this.home.curtain ? "#d9482c" : "#2f7f7f"}">${this.home.curtain ? "Vorhänge zu" : "Vorhänge offen"}</button></div></div>`;
+      const row = {
+        wand: () => `${HOME_WALLS.map((hex, i) => `<button type="button" data-wall="${i}" aria-label="Wandfarbe ${i + 1}" aria-pressed="${i === this.home.wall}" style="--c:#${hex.toString(16).padStart(6, "0")}"></button>`).join("") + mixButton("wall", this.home.wall >= HOME_WALLS.length ? paintOf(this.home.wall, HOME_WALLS) : null)}`,
+        muster: () => `${HOME_PAPERS.map((name, i) => `<button type="button" class="word" data-paper="${i}" aria-pressed="${i === (this.home.paper ?? 0)}" style="--c:#8a6f5c">${name}</button>`).join("")}`,
+        boden: () => `${HOME_FLOORS.map((name, i) => `<button type="button" class="word" data-floor="${i}" aria-pressed="${i === this.home.floor}" style="--c:${FLOOR_LOOK[i]}">${name}</button>`).join("") + mixButton("floor", this.home.tint ?? null)}`,
+        fenster: () => `<button type="button" class="word" data-act="curtain" aria-pressed="${!!this.home.curtain}" style="--c:${this.home.curtain ? "#d9482c" : "#2f7f7f"}">${this.home.curtain ? "Vorhänge zu" : "Vorhänge offen"}</button>`,
+      }[this.paints]();
+      list.innerHTML = `<div class="hm-colours"><nav>${PAINTS.map(([id, name]) => `<button type="button" data-paints="${id}" aria-pressed="${id === this.paints}">${name}</button>`).join("")}</nav><div>${row}</div></div>`;
       return;
     }
     this.pictures ??= new HomePictures(this.host.renderer);

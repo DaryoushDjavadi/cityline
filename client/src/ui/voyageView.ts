@@ -5,6 +5,8 @@ import { IslandShape, ISLAND_INFO, neighbours, PirateCrew, PIRATES, readLog, Voy
 import { VoyageScene } from "../render/voyageScene.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
 import { MarketBoard, type MarketHost } from "./marketBoard.ts";
+import { ISLE_SIZES, ISLE_STAGES } from "../../../shared/src/index.ts";
+import { KEEP_MAX, type Isle, type IsleBook } from "./isleBook.ts";
 import { WalkMode } from "./walkMode.ts";
 
 export interface OtherIsland { code: string; name: string; note: string; image?: string }
@@ -22,6 +24,9 @@ export interface VoyageHost {
   /** Cities of other players to sail to. */
   others(): Promise<OtherIsland[]>;
   visit(code: string): void;
+  online(): boolean;
+  /** The islands around the own city. */
+  book(): IsleBook;
   left(): void;
   market: MarketHost;
 }
@@ -59,6 +64,10 @@ export class VoyageView {
   readonly walk: WalkMode;
   readonly stall: MarketBoard;
   private seed = 0;
+  private town = "";
+  private book: IsleBook | null = null;
+  private picked = 0;
+  private mapNote: HTMLElement | null = null;
   private log: VoyageLog = { seen: [], paid: {} };
   private shape: IslandShape | null = null;
   private found = 0;
@@ -150,8 +159,23 @@ export class VoyageView {
   openMap(seed: number, town: string): void {
     this.seed = seed;
     this.log = readLog(seed, localStorage);
-    const around = neighbours(seed);
-    const at = (n: Neighbour): [number, number] => [200 + Math.sin(n.angle) * n.far * 145, 150 - Math.cos(n.angle) * n.far * 105];
+    this.book = this.host.book();
+    this.town = town;
+    this.picked = this.book.near.find((isle) => !isle.seen)?.seed ?? this.book.near[0]!.seed;
+    this.map.hidden = false;
+    this.paintMap();
+  }
+
+  private paintMap(): void {
+    const { seed, book } = this;
+    if (!book) return;
+    const around = book.near;
+    const turn = (seed % 60) / 60;
+    const at = (isle: Isle, i: number): [number, number] => {
+      const angle = ((i + turn) / around.length) * Math.PI * 2;
+      const far = 0.86 + (isle.seed % 15) / 100;
+      return [200 + Math.sin(angle) * far * 145, 150 - Math.cos(angle) * far * 106];
+    };
     const blot = (x: number, y: number, s: number, r: number): string => {
       const shape = new IslandShape("wild", s);
       return Array.from({ length: 28 }, (_, i) => {
@@ -160,10 +184,15 @@ export class VoyageView {
         return `${(x + Math.cos(a) * d).toFixed(1)},${(y + Math.sin(a) * d * 0.8).toFixed(1)}`;
       }).join(" ");
     };
-    const sign = { village: "M-9 8V-1L0-9L9-1V8Z", pirates: "M-8 9V-9M-8-9H8L4-4L8 1H-8", wild: "M0-10L8 5H-8ZM0 5V10" } as const;
-    const mark = around.map((n) => {
-      const [x, y] = at(n);
-      return `<path class="way" d="M200 150L${x} ${y}"/><polygon class="sand" points="${blot(x, y, n.seed, 31)}"/><polygon class="land" points="${blot(x, y, n.seed, 25)}"/><path class="sign ${n.kind}" transform="translate(${x} ${y})" d="${sign[n.kind]}"/>`;
+    const house = "M-9 8V-1L0-9L9-1V8Z";
+    const small = "M-13 8V0L-7-6L-1 0V8ZM1 8V-1L7-8L13-1V8Z";
+    const tall = "M-15 9V-4H-7V9ZM-5 9V-13H4V9ZM6 9V-7H14V9Z";
+    const sign: Record<Isle["size"], string> = { p: "M-8 9V-9M-8-9H8L4-4L8 1H-8", w: "M0-10L8 5H-8ZM0 5V10", v: house, s: small, m: "M-13 8V0L-7-6L-1 0V8ZM2 8V-10H12V8Z", l: tall, x: "M-22 9V-3H-14V9ZM-12 9V-11H-4V9ZM-2 9V-17H7V9ZM9 9V-8H16V9ZM18 9V-2H24V9Z" };
+    const reach: Record<Isle["size"], number> = { p: 20, w: 25, v: 19, s: 23, m: 27, l: 32, x: 38 };
+    const mark = around.map((isle, i) => {
+      const [x, y] = at(isle, i);
+      const r = reach[isle.size];
+      return `<path class="way" d="M200 150L${x} ${y}"/><polygon class="sand" points="${blot(x, y, isle.seed, r + 5)}"/><polygon class="land" points="${blot(x, y, isle.seed, r)}"/><path class="sign ${isle.size === "p" ? "pirates" : isle.size === "w" ? "wild" : ""}" transform="translate(${x} ${y})" d="${sign[isle.size]}"/>`;
     }).join("");
     const sheet = make("section", "vy-sheet");
     sheet.setAttribute("role", "dialog");
@@ -171,37 +200,88 @@ export class VoyageView {
     const head = make("header", "");
     const close = button("vy-x", "×", () => this.closeMap());
     close.setAttribute("aria-label", "Schließen");
-    head.append(make("h2", "", "Seekarte"), make("em", "", "Experiment"), close);
+    head.append(make("h2", "", "Seekarte"), close);
     const sea = make("div", "vy-sea");
-    sea.innerHTML = `<svg viewBox="0 0 400 300" aria-hidden="true"><g class="waves">${Array.from({ length: 14 }, (_, i) => `<path d="M${(i * 97) % 380} ${20 + ((i * 53) % 265)}q5-5 10 0t10 0"/>`).join("")}</g>${mark}<polygon class="sand" points="${blot(200, 150, seed + 3, 43)}"/><polygon class="land" points="${blot(200, 150, seed + 3, 37)}"/><path class="home" d="M186 158V146H194V158ZM196 158V136H205V158ZM207 158V143H215V158Z"/></svg>`;
-    const home = make("span", "vy-home", town || "Deine Stadt");
-    sea.append(home);
+    sea.innerHTML = `<svg viewBox="0 0 400 300" aria-hidden="true"><g class="waves">${Array.from({ length: 14 }, (_, i) => `<path d="M${(i * 97) % 380} ${20 + ((i * 53) % 265)}q5-5 10 0t10 0"/>`).join("")}</g>${mark}<polygon class="sand" points="${blot(200, 150, seed + 3, 37)}"/><polygon class="land" points="${blot(200, 150, seed + 3, 32)}"/><path class="home" d="M186 158V146H194V158ZM196 158V136H205V158ZM207 158V143H215V158Z"/></svg>`;
+    sea.append(make("span", "vy-home", this.town || "Deine Stadt"));
     const card = make("div", "vy-card");
-    const choose = (n: Neighbour): void => {
-      for (const el of sea.querySelectorAll<HTMLElement>("button")) el.setAttribute("aria-pressed", String(el.dataset.id === String(n.id)));
-      const info = ISLAND_INFO[n.kind];
+    const kept = make("div", "vy-kept");
+    const choose = (isle: Isle): void => {
+      this.picked = isle.seed;
+      for (const el of sheet.querySelectorAll<HTMLElement>("[data-isle]")) el.setAttribute("aria-pressed", String(el.dataset.isle === String(isle.seed)));
+      const info = isle.size === "p" ? ISLAND_INFO.pirates : ISLE_SIZES[isle.size];
+      const stage = book.stage(isle);
       const text = make("div", "");
-      text.append(make("h3", "", n.name), make("b", "", info.title), make("p", "", info.text + (this.log.paid[n.id] === day() ? " Die Belohnung von heute hast du schon." : "")));
-      card.replaceChildren(text, button("vy-sail", "Hinfahren", () => this.sail(n)));
-    };
-    for (const n of around) {
-      const [x, y] = at(n);
-      const spot = button("vy-spot", n.name, () => {
+      text.append(make("h3", "", book.name(isle)), make("b", "", info.title), make("p", "", info.text + (stage > 0 ? ` Seit du sie kennst, ist sie gewachsen (Stufe ${stage} von ${ISLE_STAGES}).` : "")));
+      const on = book.isKept(isle);
+      const pin = button("vy-pin", on ? "Behalten ✓" : "Behalten", () => {
+        if (!book.keep(isle, !on)) return this.tellMap(`Mehr als ${KEEP_MAX} Inseln passen nicht auf die Karte. Lass erst eine los.`);
         this.host.sound("click");
-        choose(n);
+        this.paintMap();
       });
-      spot.dataset.id = String(n.id);
+      pin.setAttribute("aria-pressed", String(on));
+      const acts = make("div", "vy-acts");
+      acts.append(button("vy-sail", "Hinfahren", () => this.sailIsle(isle)), pin);
+      if (isle.size !== "p" && isle.size !== "w") acts.append(button("vy-pin", "Handeln", () => {
+        this.host.sound("click");
+        this.stall.show(true, "", { seed: isle.seed, name: book.name(isle) });
+      }));
+      card.replaceChildren(text, acts);
+    };
+    around.forEach((isle, i) => {
+      const [x, y] = at(isle, i);
+      const spot = button("vy-spot", book.name(isle), () => {
+        this.host.sound("click");
+        choose(isle);
+      });
+      spot.dataset.isle = String(isle.seed);
       spot.style.left = `${x / 4}%`;
       spot.style.top = `${y / 3}%`;
-      if (this.log.seen.includes(n.id)) spot.classList.add("seen");
+      if (isle.seen) spot.classList.add("seen");
+      if (book.isKept(isle)) spot.classList.add("kept");
       sea.append(spot);
+    });
+    const away = book.kept.filter((isle) => !around.some((one) => one.seed === isle.seed));
+    if (away.length) {
+      kept.append(make("h3", "", `Behalten (${book.kept.length} von ${KEEP_MAX})`));
+      for (const isle of away) {
+        const one = button("vy-pin", book.name(isle), () => {
+          this.host.sound("click");
+          choose(isle);
+        });
+        one.dataset.isle = String(isle.seed);
+        kept.append(one);
+      }
     }
+    const dice = make("div", "vy-dice");
+    dice.append(button("vy-market", "Inseln neu würfeln", () => {
+      book.roll();
+      this.host.sound("splash");
+      this.picked = book.near[0]!.seed;
+      this.paintMap();
+    }));
+    if (book.kept.length) {
+      const all = button("vy-market", "Alles neu", () => {
+        if (!all.dataset.sure) {
+          all.dataset.sure = "1";
+          all.textContent = "Auch die behaltenen weg?";
+          return;
+        }
+        book.roll(true);
+        this.host.sound("splash");
+        this.picked = book.near[0]!.seed;
+        this.paintMap();
+      });
+      dice.append(all);
+    }
+    this.mapNote = make("p", "vy-foot", "Deine Stadt bleibt dabei unverändert. Würfeln kostet nichts.");
+    this.mapNote.setAttribute("role", "status");
     const more = make("div", "vy-more");
     const market = button("vy-market", "Markt der Inseln", () => {
       this.host.sound("click");
       this.stall.show(false);
     });
-    sheet.append(head, sea, card, make("p", "vy-foot", "Deine Stadt bleibt dabei unverändert."), market, more);
+    sheet.append(head, sea, card, kept, dice, this.mapNote, market, more);
     void this.host.others().then((islands) => {
       if (!islands.length) return;
       more.append(make("h3", "", "Inseln anderer Spieler"), make("p", "", "Fahr hin und schau dich um. Mitbauen darfst du, sobald es dir dort jemand erlaubt."));
@@ -217,9 +297,23 @@ export class VoyageView {
       }
       more.append(list);
     }, () => undefined);
+    const top = this.map.firstElementChild?.scrollTop ?? 0;
     this.map.replaceChildren(sheet);
-    this.map.hidden = false;
-    choose(around.find((n) => !this.log.seen.includes(n.id)) ?? around[0]!);
+    sheet.scrollTop = top;
+    choose(book.find(this.picked) ?? around[0]!);
+  }
+
+  private tellMap(text: string): void { if (this.mapNote) this.mapNote.textContent = text; }
+
+  /** Pirates are a small scene of their own, all else is a whole island on the server. Offline the two old scenes stay. */
+  private sailIsle(isle: Isle): void {
+    const book = this.book!;
+    const scene = isle.size === "p" ? "pirates" : this.host.online() ? null : isle.size === "w" ? "wild" : isle.size === "v" ? "village" : undefined;
+    if (scene === undefined) return this.tellMap("Zu dieser Stadt kommst du, sobald du online bist.");
+    book.saw(isle.seed);
+    if (scene) return this.sail({ id: book.near.indexOf(isle) < 0 ? 9 : book.near.indexOf(isle), kind: scene, name: book.name(isle), seed: isle.seed, angle: 0, far: 1 });
+    this.closeMap();
+    this.host.visit(book.code(isle));
   }
 
   closeMap(): void { this.map.hidden = true; }

@@ -4,7 +4,7 @@ import { cleanWakePose, emptyWakeSeats, leaveWakeSeat, swapWakeSeats, takeWakeSe
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import { OPEN_PROFILES } from "../../shared/src/cloudCode.ts";
-import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
+import { createIsle, createShowTown, readyTown } from "../../shared/src/showTowns.ts";
 import { barterDay, cleanMarketMove, playMarket } from "../../shared/src/barter.ts";
 import { ensureProgress } from "../../shared/src/progressState.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
@@ -19,6 +19,8 @@ import { applyBrawlAction, createBrawlMatch, forfeitBrawlFighter, joinBrawlFight
 import { cleanStreetNews, CHAT_HISTORY, cleanChat, cleanClientId, cleanDoing, cleanFocus, cleanName, cleanProfileId, cleanRideId, cleanRideSeat, cleanRoom, commandCells, parseCommand, type ChatMessage, type LevelSync } from "../../shared/src/protocol.ts";
 import { cleanDevTune, isPlainTune, type DevTune } from "../../shared/src/devTune.ts";
 import { STREET_CELL, cleanSkateDraft } from "../../shared/src/skatePieces.ts";
+import { cleanAsk, type AskFrom, type FriendOnline } from "../../shared/src/friends.ts";
+import { isleName, parseIsle } from "../../shared/src/npcTowns.ts";
 import { cleanWoo } from "../../shared/src/couples.ts";
 import { HOME_ACTS, cleanHomeBall, cleanHomeGame, cleanHomeRoom } from "../../shared/src/homeRoom.ts";
 import { buildMeta, refreshUtilities, stepSimulation } from "../../shared/src/sim.ts";
@@ -389,7 +391,8 @@ export function attachCityServer(io: Server): {
       seated.patches = body?.patches === true;
       seated.cellSeq = -1;
       seated.avatar = cleanAvatar((body as { avatar?: unknown })?.avatar) ?? seated.avatar;
-      seated.guest = (body as { guest?: unknown })?.guest === true && !room.level && !room.helpers?.has(profileId ?? clientId) ? true : undefined;
+      // Nobody builds on an island of the computer people
+      seated.guest = parseIsle(room.code) || ((body as { guest?: unknown })?.guest === true && !room.level && !room.helpers?.has(profileId ?? clientId)) ? true : undefined;
       // Came over by boat and was allowed to build along: whoever belongs here can take that back
       seated.helper = !room.level && !seated.guest && ((body as { helper?: unknown })?.helper === true || room.helpers?.has(profileId ?? clientId) === true) ? true : undefined;
       joined = { room, player: seated };
@@ -473,6 +476,42 @@ export function attachCityServer(io: Server): {
         joined.room.chat.splice(0, joined.room.chat.length - CHAT_HISTORY);
       }
       for (const player of joined.room.players) player.socket.emit("chat", message);
+    });
+
+    // Everybody online, whatever city they are in
+    let listedAt = 0;
+    on("friends", () => {
+      if (!joined || Date.now() - listedAt < 700) return;
+      listedAt = Date.now();
+      const { room: own, player: self } = joined;
+      const list: FriendOnline[] = [];
+      for (const room of rooms.values()) for (const player of room.players) {
+        if (player === self || list.length >= 60) continue;
+        list.push({
+          id: player.id, name: player.name, city: room.level ? "Im Level" : room.name || room.code, code: room.level ? "" : room.code, doing: player.doing, players: room.players.length,
+          ...(room === own ? { here: true } : room.level || room.players.length >= MAX_PLAYERS ? { shut: true } : {}),
+        });
+      }
+      socket.emit("friends", { list });
+    });
+    /** Words and invitations to one person: a handful at once, then one every two seconds. */
+    let asks = { left: 6, at: Date.now() };
+    on("ask", (payload: unknown) => {
+      if (!joined) return;
+      const ask = cleanAsk(payload);
+      const to = (payload as { to?: unknown } | null)?.to;
+      if (!ask || typeof to !== "string") return;
+      asks = { left: Math.min(6, asks.left + (Date.now() - asks.at) / 2000), at: Date.now() };
+      if (asks.left < 1) return void socket.emit("askDone", { ok: false, why: "fast" });
+      asks.left -= 1;
+      const { room, player } = joined;
+      for (const other of rooms.values()) {
+        const friend = other.players.find((entry) => entry.id === to);
+        if (!friend || friend === player) continue;
+        friend.socket.emit("ask", { ...ask, id: player.id, name: player.name, code: room.level ? "" : room.code, city: room.name || room.code, here: other === room } satisfies AskFrom);
+        return void socket.emit("askDone", { ok: true });
+      }
+      socket.emit("askDone", { ok: false, why: "gone" });
     });
 
     on("lock", (payload: unknown) => {
@@ -1182,7 +1221,7 @@ export function attachCityServer(io: Server): {
     listRooms() {
       const listed: RoomListing[] = savedRooms().filter((entry) => !isLevelRoom(entry.code));
       for (const room of rooms.values()) {
-        if (room.pristine && room.players.length === 0) continue;
+        if ((room.pristine && room.players.length === 0) || parseIsle(room.code)) continue;
         const existing = listed.find((entry) => entry.code === room.code);
         const summary = {
           code: room.code,
@@ -1253,6 +1292,8 @@ function createRoom(code: string): Room {
       pristine: false,
     };
   }
+  const isle = parseIsle(code);
+  if (isle) return { code, name: isleName(isle), city: createIsle(isle), players: [], locks: new Map(), level: null, chat: [], emptyAt: null, pristine: false };
   const saved = peekSave(code);
   const loaded = loadCityDetailed(code);
   // Nobody may ever land on an empty island when they open a ready-made town

@@ -17,7 +17,7 @@ import { OWNER, cleanHome } from "./home.ts";
 import { cleanBond } from "./bonds.ts";
 import { isPassOwner, isStamp } from "./passes.ts";
 import { cleanRoadStyle, ROAD_STYLE_CELLS } from "./roadStyle.ts";
-import { barterDay, DEALS_A_DAY } from "./barter.ts";
+import { barterDay, isDeal } from "./barter.ts";
 import { recipeById } from "./craft.ts";
 import { baitById, fishSpeciesById } from "./fishing.ts";
 import { cleanCouple } from "./couples.ts";
@@ -383,7 +383,7 @@ export function parseCommand(raw: unknown): Command | null {
   if (command.type === "barter") {
     const { day, deal } = raw as { day?: unknown; deal?: unknown };
     const today = barterDay(Date.now());
-    return Number.isInteger(day) && Math.abs((day as number) - today) <= 1 && Number.isInteger(deal) && (deal as number) >= 0 && (deal as number) < DEALS_A_DAY ? { type: "barter", day: day as number, deal: deal as number } : null;
+    return Number.isInteger(day) && Math.abs((day as number) - today) <= 1 && isDeal(deal) ? { type: "barter", day: day as number, deal: deal as number } : null;
   }
   if (command.type === "fishing") {
     const { op, bait, species, cm, kg } = raw as { op?: unknown; bait?: unknown; species?: unknown; cm?: unknown; kg?: unknown };
