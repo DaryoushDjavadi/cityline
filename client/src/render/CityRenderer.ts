@@ -38,6 +38,7 @@ import { SeaAnimals } from "./seaAnimals.ts";
 import { avatarKey, defaultAvatarForSeed, type AvatarConfig } from "../ui/avatarConfig.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
+import { FarIsles } from "./farIsles.ts";
 import { SurfWavesLayer } from "./surfWaves.ts";
 import { SurfForecast } from "./surfForecast.ts";
 import { JetskiLayer, type JetskiSpot } from "./jetskiLayer.ts";
@@ -1685,7 +1686,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       new THREE.Vector3(0.5, 0, 0.5),
       new THREE.Vector3(-0.5, 0, 0.5),
     ]);
-    this.scene.add(this.peerFigures.group, this.surfForecast.group, this.wallTags.group);
+    this.scene.add(this.farIsles.group, this.peerFigures.group, this.surfForecast.group, this.wallTags.group);
     this.hover = new THREE.LineLoop(loop, new THREE.LineBasicMaterial({ color: 0xf3e2b0 }));
     this.hover.scale.set(CELL_SIZE * 0.96, 1, CELL_SIZE * 0.96);
     this.hover.visible = false;
@@ -1693,6 +1694,8 @@ gl_Position = projectionMatrix * mvPosition;`,
   }
 
   readonly surfForecast = new SurfForecast();
+  /** Islands of other players on the horizon. */
+  readonly farIsles = new FarIsles(nameSign);
   readonly peerFigures = new PeerFigures(nameSign, (cell) => this.skiResort.liftAt(cell));
 
   /** Players without a figure of their own right now (in the mine, in a vehicle …) stand on the map and wave. */
@@ -3932,6 +3935,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     else this.treeFade.value.set(0, 0);
     // 0.166: Subtle atmospheric distance haze that softens the far horizon without washing out near/mid city.
     const foggy = this.skyExtra === "fog";
+    this.farIsles.update(foggy || this.skyExtra === "storm", this.atmosphere.skyMaterial.uniforms.uHorizon.value as THREE.Color, this.atmosphere.skyMaterial.uniforms.uNight.value as number, near, this.peerFigures.nameless);
     this.fog.near = foggy ? (near < 40 ? 4 : near * 0.55) : Math.max(210, near * 1.48);
     this.fog.far = foggy ? Math.max(100, near * 2.3) : Math.max(780, near * 3.85);
     // 0.303.48: heavy storm pulls the fog in so the ground looks grey and gloomy even close up.

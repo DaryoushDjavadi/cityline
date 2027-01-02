@@ -7,6 +7,15 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.87",
+    at: "02. Jan 2027, 15:37 Uhr",
+    title: "Nachbarinseln am Horizont",
+    items: [
+      "Draußen auf dem Meer siehst du jetzt bis zu drei Inseln anderer Spieler, mit ihrer echten Form, ihren Bergen und ihrer Stadt.",
+      "Vom Ufer und vom Boot aus steht der Name darüber, nachts leuchten dort die Häuser. Bei Nebel und Sturm sind sie verschwunden.",
+    ],
+  },
+  {
     version: "0.303.86",
     at: "02. Jan 2027, 15:09 Uhr",
     title: "An der Leine, mit dem Boot zu Besuch und ein größeres Zuhause",
