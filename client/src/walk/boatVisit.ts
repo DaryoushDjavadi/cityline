@@ -6,6 +6,7 @@ import type { ShownCar } from "../render/callLayer.ts";
 import { disposeObject3D } from "../render/dispose3d.ts";
 import { BOAT_DECK, emptyBoat } from "../render/waterCraft.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
+import { coastPlan } from "../render/coastPlan.ts";
 
 export interface BoatSpot { x: number; z: number; yaw: number }
 /** Kind of a moored boat on the wire, above those of pickups and chases. */
@@ -21,6 +22,17 @@ const isLand = (city: CityState, x: number, z: number): boolean => {
   return Boolean(c && inBounds(city, c.x, c.y)) && !isWater(city, cellIndex(city, c!.x, c!.y));
 };
 
+/** In one of the big rocks on the shore: nobody gets out into stone, or jumps over it. */
+function inCliff(city: CityState, x: number, z: number): boolean {
+  return coastPlan(city).spots.some((spot) => {
+    if (spot.kind !== "cliff") return false;
+    const [dx, dz] = [x - spot.x, z - spot.z];
+    if (Math.abs(dx) > 12 || Math.abs(dz) > 12) return false;
+    const [c, s] = [Math.cos(spot.yaw), Math.sin(spot.yaw)];
+    return Math.abs(dx * c - dz * s) < 7 * spot.size + 0.6 && Math.abs(dx * s + dz * c) < 3.6 * spot.size + 0.6;
+  });
+}
+
 /** Closest free place on the shore to get out at, the side of the bow first. */
 export function landingAt(city: CityState, boat: BoatSpot, water: number, reach = REACH): { x: number; z: number } | null {
   for (let r = 3; r <= reach; r += 1) for (let i = 0; i < 24; i += 1) {
@@ -30,6 +42,7 @@ export function landingAt(city: CityState, boat: BoatSpot, water: number, reach 
     if (!isLand(city, x, z) || cityBlocked(city, x, z, 0.5)) continue;
     const y = cityGroundY(city, x, z);
     if (y < water - 0.3 || y > water + 4.5) continue;
+    if (inCliff(city, x, z) || inCliff(city, x - dx * 1.5, z - dz * 1.5)) continue;
     return { x, z };
   }
   return null;

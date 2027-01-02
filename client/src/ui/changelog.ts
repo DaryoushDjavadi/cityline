@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.86",
-    at: "02. Jan 2027, 00:00 Uhr",
+    at: "02. Jan 2027, 15:32 Uhr",
     title: "An der Leine, mit dem Boot zu Besuch und ein größeres Zuhause",
     items: [
       "An die Leine: Fährt ein Freund mit dem Jetski neben dir, kannst du dich mit Surfbrett oder Wakeboard anhängen. Kommt die Welle, lass los und surf sie.",

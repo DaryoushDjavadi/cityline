@@ -3,7 +3,6 @@ import * as THREE from "three";
 import type { WakeBoatPose } from "../../../shared/src/index.ts";
 import { WAKE_WATER_Y, type WakeBoatController, type WakeBoatState } from "./wakeboardBoat.ts";
 import { wrapAngle } from "./wakeboardDrive.ts";
-import "./carService.css";
 
 /** A jetski as it is at this moment. */
 export interface JetLead { id: string; name: string; x: number; y: number; z: number; yaw: number; speed: number }
