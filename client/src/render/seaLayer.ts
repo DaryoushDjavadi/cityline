@@ -595,6 +595,13 @@ export class SeaLayer {
     label.scale.set(5.2, 1.46, 1);
     label.position.set(0, 4.35, 0);
     label.renderOrder = 20;
+    // From far up the sign grows, so the boat can still be found
+    label.onBeforeRender = (_renderer, _scene, camera) => {
+      const size = Math.max(5.2, camera.position.distanceTo(group.position) * 0.075);
+      if (Math.abs(size - label.scale.x) < label.scale.x * 0.02) return;
+      label.scale.set(size, size * 0.28, 1);
+      label.position.y = 4.35 + (size - 5.2) * 0.14;
+    };
 
     // Animated research pennant at masthead (clears mast cylinder cleanly to prevent clipping/Z-fighting)
     const pennantGeo = new THREE.PlaneGeometry(0.72, 0.3);

@@ -30,6 +30,7 @@ export const HIGHLIGHTS: readonly Pick<News, "shot" | "title" | "text">[] = [
 
 /** Newest first. Every release with something to look at gets one or two entries. */
 export const NEWS: readonly News[] = [
+  { version: "0.303.90", shot: "insel-springen", title: "Springen auf jeder Insel", text: "Auch im Händlerdorf und bei den Piraten springst du jetzt, kletterst auf Dächer und machst Saltos." },
   { version: "0.303.88", shot: "tapeten", title: "Tapeten mit Mustern", text: "Streifen, Blumen, Karos, Punkte, Holz oder Ziegel, immer passend zu deiner Wandfarbe." },
   { version: "0.303.88", shot: "haus-des-tages", title: "Haus des Tages", text: "Gib anderen ein Herz für ihr Zuhause. Das beliebteste Haus findest du über die Lupe." },
   { version: "0.303.87", shot: "nachbarinseln", title: "Nachbarn am Horizont", text: "Weit draußen siehst du jetzt echte Inseln anderer Spieler. Nachts leuchten ihre Häuser." },

@@ -89,6 +89,13 @@ export class VoyageView {
       groundY: (x, z) => this.scene?.groundY(x, z) ?? 0,
       pose: (x, y, z, yaw, pitch) => this.scene?.pose(x, y, z, yaw, pitch),
       rescue: () => this.shape?.ashore(this.boat?.x ?? 0, this.boat?.z ?? 1) ?? null,
+      parkour: {
+        ground: (x, z) => this.scene?.groundY(x, z) ?? 0,
+        top: (x, z) => this.scene?.roofAt(x, z) ?? -Infinity,
+        blocked: (x, z) => this.scene?.solidAt(x, z) ?? false,
+        water: (x, z) => this.scene?.wet(x, z) ?? false,
+      },
+      camera: () => this.scene!.camera,
       body: () => (this.scene ? { parent: this.scene.people, avatar: host.avatar() } : null),
       pick: () => {
         if (this.island?.kind === "pirates" && !coarse()) this.throwBall();
@@ -269,8 +276,9 @@ export class VoyageView {
       writeLog(this.seed, this.log, localStorage);
     }
     const kind = this.island.kind;
-    this.say(kind === "pirates" ? (coarse() ? "Zur Lichtung in der Mitte! Mit „Werfen“ triffst du die Bande." : "Zur Lichtung in der Mitte! Klick wirft Farbbeutel.")
-      : kind === "village" ? "Das Dorf liegt auf der Lichtung in der Mitte." : "Finde sechs Muscheln am Strand. Tiere laufen weg, wenn du zu nah kommst.", 7);
+    const jump = coarse() ? "" : " Leertaste springt.";
+    this.say(kind === "pirates" ? (coarse() ? "Zur Lichtung in der Mitte! Mit „Werfen“ triffst du die Bande." : "Zur Lichtung in der Mitte! Klick wirft Farbbeutel, Leertaste springt.")
+      : kind === "village" ? `Das Dorf liegt auf der Lichtung in der Mitte.${jump}` : `Finde sechs Muscheln am Strand. Tiere laufen weg, wenn du zu nah kommst.${jump}`, 7);
     this.refresh();
   }
 

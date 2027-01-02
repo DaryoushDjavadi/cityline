@@ -12,6 +12,7 @@ import { attachHearts } from "./hearts.ts";
 import { attachMarket } from "./market.ts";
 import { attachUpdates } from "./updates.ts";
 import { attachBugReports } from "./bugReports.ts";
+import { attachPerfLog } from "./perfLog.ts";
 import { storageInfo } from "./persist.ts";
 import { attachProfiles } from "./profiles.ts";
 import type { attachCityServer } from "./rooms.ts";
@@ -223,6 +224,8 @@ export function attachRoutes(app: Express, city: ReturnType<typeof attachCitySer
       return false;
     }
   }
+
+  attachPerfLog(app, { directory: FEEDBACK_DATA_DIR, allow: (request) => allowFeedbackHit(feedbackClientKey(request), Date.now()) });
 
   attachBugReports(app, {
     directory: FEEDBACK_DATA_DIR,

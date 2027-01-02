@@ -13,13 +13,15 @@ export interface DevPrefs {
   zoom: number;
   look: number;
   stats: boolean;
+  /** "Performance aufzeichnen": see perfRecorder.ts. */
+  record: boolean;
 }
 
 /** The default orbit is calmer than before 0.137 (this factor sits under the 1.00× slider). */
 export const ORBIT_BASE = 0.72;
 
 const KEY = "cityline.dev";
-export const DEV_DEFAULTS: DevPrefs = { orbit: 1, pan: 1, zoom: 1, look: 1, stats: false };
+export const DEV_DEFAULTS: DevPrefs = { orbit: 1, pan: 1, zoom: 1, look: 1, stats: false, record: false };
 
 function load(): DevPrefs {
   try {
@@ -31,6 +33,7 @@ function load(): DevPrefs {
       zoom: num(raw.zoom, 1),
       look: num(raw.look, 1),
       stats: raw.stats === true,
+      record: raw.record === true,
     };
   } catch {
     return { ...DEV_DEFAULTS };

@@ -2154,6 +2154,8 @@ body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-event
 @keyframes vy-paint { from { opacity: 0.75; } to { opacity: 0; } }
 #walk-hud-voyage :is(.walk-exit, .walk-note) { display: none; }
 #walk-hud-voyage .walk-cam-btn { top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: max(12px, env(safe-area-inset-right)); }
+/* Above „Werfen“ */
+#walk-hud-voyage .walk-tricks { bottom: calc(max(28px, env(safe-area-inset-bottom)) + 112px); }
 @media (pointer: coarse) {
   .vy-hud[data-view="boat"] .vy-pad { display: block; }
   .vy-hud .vy-toss:not([hidden]) { display: block; }

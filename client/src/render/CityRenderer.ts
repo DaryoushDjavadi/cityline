@@ -3882,6 +3882,13 @@ gl_Position = projectionMatrix * mvPosition;`,
     return this.lastNightAmt;
   }
 
+  /** Graphics chip as far as the browser tells. */
+  gpuName(): string {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? "");
+  }
+
   getScene(): THREE.Scene {
     return this.scene;
   }

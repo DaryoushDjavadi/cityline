@@ -8,7 +8,7 @@ const ROTATE_TAP = 0.18;
 export const MIN_DISTANCE = 6;
 /** What the city shows while one walks: as detailed as from this far. */
 const WALK_DISTANCE = 10;
-export const MAX_DISTANCE = 1350;
+export const MAX_DISTANCE = 2800;
 /** Below this distance the view flattens towards a side view (Cities: Skylines style). */
 const CLOSE_START = 105;
 const CLOSE_POLAR = 1.36;
@@ -333,6 +333,7 @@ export class RtsCamera {
     if (Math.abs(this.camera.fov - wantFov) > 0.05 || Math.abs(this.camera.near - 0.08) > 0.005) {
       this.camera.fov = wantFov;
       this.camera.near = 0.08;
+      this.camera.far = 3600;
       this.camera.updateProjectionMatrix();
     }
     this.target.set(x, 0, z);
@@ -357,6 +358,7 @@ export class RtsCamera {
     this.distance = saved.distance;
     this.camera.fov = saved.fov;
     this.camera.near = saved.near;
+    this.camera.far = 3600 + Math.max(0, this.distance - 1350) * 2.4;
     this.camera.updateProjectionMatrix();
     this.smoothGround = null;
     this.smoothFar = null;
@@ -498,10 +500,13 @@ export class RtsCamera {
     this.smoothCamY = camY;
     this.camera.position.set(camX, camY, camZ);
     this.camera.lookAt(this.target.x, lookY, this.target.z);
-    // Near plane follows the zoom so nothing close is cut off; far stays for the sky dome.
-    const near = clamp(this.distance * 0.012, 0.12, 0.8);
+    // Near plane follows the zoom so nothing close is cut off; far stays for the sky dome, and from very high
+    // up both move out together: the sea reaches the horizon and depth stays exact.
+    const high = Math.max(0, this.distance - 1350);
+    const near = clamp(this.distance * 0.012, 0.12, 0.8) + high * 0.004;
     if (Math.abs(near - this.camera.near) > 0.005) {
       this.camera.near = near;
+      this.camera.far = 3600 + high * 2.4;
       this.camera.updateProjectionMatrix();
     }
   }

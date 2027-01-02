@@ -452,6 +452,8 @@ export interface HudControls {
   onFocusDepot?: (cell: number) => void;
   onStartPlaneFlight?: (kind: PlaneKind, airportCell: number) => void;
   onEnterMine?: (mineCell: number) => void;
+  /** The sea map with the other islands. */
+  onSeaMap?: () => void;
   onSelectHarborBoat?: (boatId: number) => void;
   onStartWakeboarding?: (harborCell: number, role: "driver" | "rider") => void;
   onStartSurfing?: (harborCell: number) => void;
@@ -2451,6 +2453,7 @@ export function createHud(events: HudControls): Hud {
               (id) => events.onSelectHarborBoat?.(id),
               (role) => events.onStartWakeboarding?.(hs.cell, role),
               () => events.onStartSurfing?.(hs.cell),
+              () => events.onSeaMap?.(),
             ),
           );
         }
@@ -4042,6 +4045,7 @@ function harborSeaPanel(
   onSelectBoat: (id: number) => void,
   onStartWakeboarding: (role: "driver" | "rider") => void,
   onStartSurfing: () => void,
+  onSeaMap: () => void,
 ): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "insp-harbor";
@@ -4060,8 +4064,8 @@ function harborSeaPanel(
   const desc = document.createElement("p");
   desc.className = "insp-harbor-desc";
   desc.textContent = boats > 0
-    ? "Wähle dein Forschungsboot im Wasser, fahr aufs Meer hinaus und tauch nach Fischen, Schätzen & Seeungeheuern."
-    : "Bau unten im Handel ein Forschungsboot, schick es aufs offene Meer und tauch selbst mit der Harpune ab.";
+    ? "Mit dem Forschungsboot fährst du zu anderen Inseln oder tauchst nach Fischen und Schätzen."
+    : "Bau unten im Handel ein Forschungsboot. Damit fährst du zu anderen Inseln und tauchst mit der Harpune.";
   wrap.append(desc);
 
   const actions = document.createElement("div");
@@ -4096,6 +4100,12 @@ function harborSeaPanel(
     btn.textContent = "Zum Forschungsboot";
     btn.addEventListener("click", () => onSelectBoat(firstBoatId));
     actions.append(btn);
+    const isles = document.createElement("button");
+    isles.type = "button";
+    isles.className = "insp-harbor-launch";
+    isles.textContent = "Zu anderen Inseln fahren";
+    isles.addEventListener("click", () => onSeaMap());
+    actions.append(isles);
   }
   wrap.append(actions);
   return wrap;

@@ -37,8 +37,8 @@ export class ActionWheel {
   private downX = 0;
   private downY = 0;
   private slid = false;
-  /** The group that is open, null = first level. */
-  private group: WheelItem | null = null;
+  /** The groups that are open, one inside the other; empty = first level. */
+  private path: WheelItem[] = [];
 
   constructor(private readonly sound: () => void) {
     this.el.id = "action-wheel";
@@ -52,6 +52,10 @@ export class ActionWheel {
     return this.view !== null;
   }
 
+  private get group(): WheelItem | null {
+    return this.path[this.path.length - 1] ?? null;
+  }
+
   private get items(): readonly WheelItem[] {
     return this.group?.items ?? this.view?.items ?? [];
   }
@@ -59,7 +63,7 @@ export class ActionWheel {
   show(x: number, y: number, view: WheelView): void {
     this.hide();
     this.view = view;
-    this.group = null;
+    this.path = [];
     this.radius = Math.floor(Math.min(innerWidth - 16, innerHeight - 16, 348) / 2);
     this.cx = wheelPlace(x, this.radius, innerWidth);
     this.cy = wheelPlace(y, this.radius, innerHeight);
@@ -100,9 +104,16 @@ export class ActionWheel {
     this.mark(-1, true);
   }
 
+  /** Opens a group, null = one level back. */
   private enter(group: WheelItem | null): void {
-    this.group = group;
+    if (group) this.path.push(group);
+    else this.path.pop();
     this.draw();
+    // Each level pops up over the one before, out of the middle
+    this.el.style.transformOrigin = "50% 50%";
+    this.el.style.animation = "none";
+    void this.el.offsetWidth;
+    this.el.style.animation = "";
   }
 
   hide(): void {

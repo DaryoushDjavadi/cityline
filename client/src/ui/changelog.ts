@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.90",
+    at: "02. Jan 2027, 19:45 Uhr",
+    title: "Springen auf jeder Insel",
+    items: [
+      "Auf den kleinen Inseln läufst du jetzt wie in der Stadt: springen, klettern, Saltos, aufs Dach.",
+      "Im Radialmenü der Karte gibt es „Landschaft“ mit allen Landschaftswerkzeugen. Das Skateboard steht bei den Fahrzeugen, das Signal gleich im ersten Menü.",
+      "Du kannst doppelt so weit herauszoomen und siehst die ganze Insel mit dem Meer drumherum.",
+      "Dein Forschungsboot findest du über die Lupe, und sein Schild siehst du auch von weit oben. Zu anderen Inseln geht es vom Hafen, vom Wasser und über die Lupe.",
+      "Am Handy zoomst du beim Bauen von Liften, Wakeboard-Anlagen und Piers wieder mit zwei Fingern, ohne dass etwas verrutscht.",
+      "Im Entwicklermenü lässt sich die Performance aufzeichnen.",
+    ],
+  },
+  {
     version: "0.303.89",
     at: "02. Jan 2027, 19:04 Uhr",
     title: "Flüssigere Stadt",

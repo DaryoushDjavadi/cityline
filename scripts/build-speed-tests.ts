@@ -66,9 +66,16 @@ if (partner !== null) {
   const c2 = cellCoords(city, a.summit);
   const w1 = cellToWorld(city, c1.x, c1.y);
   const w2 = cellToWorld(city, c2.x, c2.y);
-  // Water on the cable itself (cell-index midpoint can miss a diagonal span).
-  const hit = worldToCell(city, (w1.x + w2.x) / 2, (w1.z + w2.z) / 2);
-  const mid = hit ? hit.y * city.width + hit.x : Math.round((c1.y + c2.y) / 2) * city.width + Math.round((c1.x + c2.x) / 2);
+  // Water right under the cable: where it runs through the middle of a cell, not along its edge or over a corner
+  let mid = -1;
+  let inside = -1;
+  for (let t = 0.3; t <= 0.7; t += 0.01) {
+    const [x, z] = [w1.x + (w2.x - w1.x) * t, w1.z + (w2.z - w1.z) * t];
+    const hit = worldToCell(city, x, z)!;
+    const at = cellToWorld(city, hit.x, hit.y);
+    const room = 5 - Math.max(Math.abs(x - at.x), Math.abs(z - at.z));
+    if (room > inside) [inside, mid] = [room, hit.y * city.width + hit.x];
+  }
   const before = city.terrain[mid];
   city.terrain[mid] = 1;
   ok(/Wasser/.test(validateSkiLiftSpan(city, a.valley, a.summit).reason ?? ""), "no lift across water");

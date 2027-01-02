@@ -687,7 +687,9 @@ import {
 } from "../ui/profiles.ts";
 import { listSeenPlayers, rememberPlayers } from "../ui/seenPlayers.ts";
 import { isCompactHud, onCompactHudChange } from "../ui/layout.ts";
-import { devTune, setDevPreview, setDevTune, viewSeason, zoomSens } from "./devPrefs.ts";
+import { filledCells } from "../../../shared/src/cells.ts";
+import { PerfRecorder } from "./perfRecorder.ts";
+import { devPrefs, devTune, setDevPreview, setDevTune, viewSeason, zoomSens } from "./devPrefs.ts";
 import { cleanDevTune, isPlainTune, plainTune, type DevTune } from "../../../shared/src/devTune.ts";
 import { applyRoomClock, gameSpeed, resetSpeed, setLocalSpeed, setSpeedRequester } from "./gameSpeed.ts";
 import { mountTimeBar } from "../ui/timeBar.ts";
@@ -1185,6 +1187,7 @@ export class Game {
       }
       if (this.focus === "cell" && this.selected >= 0) this.showCell(cellCoords(this.city, this.selected));
     },
+    onSeaMap: () => this.sailAway(),
     onSelectHarborBoat: (boatId) => {
       const boat = this.seaBoat(boatId);
       if (!boat) return;
@@ -1793,6 +1796,8 @@ export class Game {
     onExit: () => this.exitFishing(),
   });
   private pierDraft: { startX: number; startZ: number; endX: number; endZ: number; forcedDir?: number; heightC: number; plan: PierPlan; dragging: boolean; pointerId: number } | null = null;
+  /** What lay there before the finger came down; a second finger brings it back. */
+  private pierBefore: typeof this.pierDraft = null;
   private pierHeightC = 0;
   private pierDragFrame = 0;
   private pierDragPoint: { x: number; y: number } | null = null;
@@ -3818,6 +3823,7 @@ export class Game {
 
   private frame(time: number): void {
     if (this.canvasSize?.take()) this.resize();
+    this.perf.frame(time, devPrefs().record);
     this.tickPeerPresence();
     const realDt = Math.max(0, Math.min(1, (time - this.lastFrame) / 1000));
     const dt = Math.max(0, Math.min(0.05, (time - this.lastFrame) / 1000));
@@ -5591,6 +5597,11 @@ export class Game {
 
   /** All terrain work in one wheel: right click, or the button beside the brush sizes. */
   private openLandWheel(x: number, y: number): void {
+    this.wheel.show(x, y, { title: "Landschaft", note: BRUSH_NAMES[this.terraformModeOf(this.tool) ?? "raise"], items: this.landTools() });
+  }
+
+  /** The fields of that wheel, also behind "Landschaft" in the wheel of the map. */
+  private landTools(): WheelItem[] {
     const brush = (tool: ToolId): WheelItem => {
       const item = LAND_TOOLS.find((entry) => entry.tool === tool)!;
       return { id: tool, label: item.label, image: tool, note: item.name === item.label ? undefined : item.name, onPick: () => this.setTool(tool) };
@@ -5599,19 +5610,15 @@ export class Game {
       const items = tools.map(brush);
       return { id, label, image, note: items.map((item) => item.label).join(", "), items };
     };
-    this.wheel.show(x, y, {
-      title: "Landschaft",
-      note: BRUSH_NAMES[this.terraformModeOf(this.tool) ?? "raise"],
-      items: [
-        group("up", "Hoch", "tf_raise", ["tf_raise", "tf_peak", "tf_ridge"]),
-        group("flat", "Glatt", "tf_smooth", ["tf_smooth", "tf_flatten", "tf_terrace"]),
-        { ...brush("tf_clear"), note: "Bäume, Steine, Gestrüpp weg" },
-        { ...brush("tf_grow"), note: "Wieder wachsen lassen" },
-        { id: "soil", label: "Boden", image: "tf_paint", note: SOILS.map(([, label]) => label).join(", "), items: SOILS.map(([mat, label]) => ({ id: `mat${mat}`, label, image: `tf_mat_${mat}`, onPick: () => { this.tfMaterial = mat; this.setTool("tf_paint"); } })) },
-        { id: "size", label: "Größe", image: "tf_size_large", note: BRUSH_SIZES.find(([id]) => id === this.tfBrushSize)![1], items: BRUSH_SIZES.map(([size, label]) => ({ id: size, label, image: `tf_size_${size}`, onPick: () => { this.tfBrushSize = size; this.paintTerraformBar(); } })) },
-        group("down", "Runter", "tf_lower", ["tf_lower", "tf_waterpit"]),
-      ],
-    });
+    return [
+      group("up", "Hoch", "tf_raise", ["tf_raise", "tf_peak", "tf_ridge"]),
+      group("flat", "Glatt", "tf_smooth", ["tf_smooth", "tf_flatten", "tf_terrace"]),
+      { ...brush("tf_clear"), note: "Bäume, Steine, Gestrüpp weg" },
+      { ...brush("tf_grow"), note: "Wieder wachsen lassen" },
+      { id: "soil", label: "Boden", image: "tf_paint", note: SOILS.map(([, label]) => label).join(", "), items: SOILS.map(([mat, label]) => ({ id: `mat${mat}`, label, image: `tf_mat_${mat}`, onPick: () => { this.tfMaterial = mat; this.setTool("tf_paint"); } })) },
+      { id: "size", label: "Größe", image: "tf_size_large", note: BRUSH_SIZES.find(([id]) => id === this.tfBrushSize)![1], items: BRUSH_SIZES.map(([size, label]) => ({ id: size, label, image: `tf_size_${size}`, onPick: () => { this.tfBrushSize = size; if (!this.terraformModeOf(this.tool)) this.setTool("tf_raise"); this.paintTerraformBar(); } })) },
+      group("down", "Runter", "tf_lower", ["tf_lower", "tf_waterpit"]),
+    ];
   }
 
   /** 0.208: Place #tf-brush-bar cleanly above #city-build-banner, #city-confirm, #rail, and #dock with zero overlap. */
@@ -7266,6 +7273,15 @@ export class Game {
 
   private bindInput(): void {
     this.canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    // The editors for lifts, cable parks and the like keep a finger to themselves when it holds a point or taps: two
+    // fingers still zoom, so every finger is counted before them and forgotten after them
+    window.addEventListener("pointerdown", (event) => {
+      if (this.laying && event.target === this.canvas && !this.isNearDockUi(event.clientX, event.clientY, event.pointerType !== "mouse"))
+        this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    }, true);
+    for (const kind of ["pointerup", "pointercancel"] as const) window.addEventListener(kind, (event) => {
+      if (this.pointers.has(event.pointerId)) window.setTimeout(() => this.forgetFinger(event.pointerId));
+    }, true);
     this.canvas.addEventListener("pointerdown", (event) => this.onPointerDown(event));
     this.canvas.addEventListener("pointermove", (event) => this.onPointerMove(event));
     window.addEventListener("pointerup", (event) => this.onPointerUp(event));
@@ -7503,6 +7519,15 @@ export class Game {
       if (this.cityMove) this.cityMoveEnd(false);
       if (this.liftDrag) this.endLiftDrag();
       if (this.fenceDraft) this.endFence(false);
+      if (this.pierDraft?.dragging) {
+        // The first finger was part of the pinch: the pier stays as it was before
+        cancelAnimationFrame(this.pierDragFrame);
+        this.pierDragFrame = 0;
+        this.pierDraft = this.pierBefore;
+        this.view.piers.setPreview(this.pierDraft?.plan.pieces ?? null, this.pierDraft?.plan.ok ?? true);
+        if (this.pierDraft) this.renderCityConfirmBar();
+        else this.cityConfirmBar?.hide();
+      }
       this.cancelStroke(false);
       this.camera.end();
       this.pinched = true;
@@ -7521,6 +7546,7 @@ export class Game {
       const pt = this.pickWorldPoint(event.clientX, event.clientY);
       if (pt) {
         const plan = planPier(this.city, pt.x, pt.z, pt.x, pt.z);
+        this.pierBefore = this.pierDraft && !this.pierDraft.dragging ? this.pierDraft : null;
         this.pierDraft = { startX: pt.x, startZ: pt.z, endX: pt.x, endZ: pt.z, heightC: this.pierHeightC, plan: planPier(this.city, pt.x, pt.z, pt.x, pt.z, undefined, this.pierHeightC), dragging: true, pointerId: event.pointerId };
         this.view.piers.setPreview(plan.pieces, plan.ok);
         this.renderCityConfirmBar();
@@ -7600,6 +7626,18 @@ export class Game {
     this.denied.clear();
     this.updateStroke(cell);
     this.canvas.setPointerCapture(event.pointerId);
+  }
+
+  /** A lifted finger that no other handler took back: without this the next pinch would reckon with it. */
+  private forgetFinger(id: number): void {
+    if (!this.pointers.delete(id)) return;
+    if (this.pointers.size < 2) this.twoFinger.reset();
+    if (this.pointers.size > 0) return;
+    this.pinched = false;
+    this.tapDownAt = null;
+    this.inspectDown = null;
+    this.clearWalkHold();
+    this.camera.end();
   }
 
   private onPointerMove(event: PointerEvent): void {
@@ -8270,9 +8308,15 @@ export class Game {
     }
     const mate = this.mode === "multi" ? this.peers.find((peer) => peer.id !== this.playerId) : undefined;
     // Seven fields at most, so pictures and names stay large
-    if (mate) (items.length < 6 ? items : more).push({ id: "friend", label: mate.name, image: "friend", note: "Hinspringen", onPick: () => this.jumpToMate(mate.id) });
+    if (mate) (items.length < (water ? 6 : 5) ? items : more).push({ id: "friend", label: mate.name, image: "friend", note: "Hinspringen", onPick: () => this.jumpToMate(mate.id) });
+    const signal: WheelItem = { id: "signal", label: "Signal", image: "signal", note: this.mode === "multi" ? "Alle sehen es" : "Feuerwerk", onPick: () => this.sendSignal(at.x, at.z) };
+    const land: WheelItem = { id: "land", label: "Landschaft", image: "tf_land", note: "Alle Landschaftswerkzeuge", items: this.landTools() };
+    if (water) more.unshift(...(this.guest ? [] : [{ id: "isles", label: "Inseln", image: "boat", note: "Zu anderen Inseln fahren", onPick: () => this.sailAway() }]), land);
+    else items.push(land);
+    // Eight fields at most with the signal and the rest, so pictures and names stay large
+    while (items.length > 6) more.unshift(items.splice(items.at(-1) === land ? -2 : -1, 1)[0]!);
+    items.push(signal);
     more.push(
-      { id: "signal", label: "Signal", image: "signal", note: this.mode === "multi" ? "Alle sehen es" : "Feuerwerk", onPick: () => this.sendSignal(at.x, at.z) },
       { id: "race", label: "Rennen", image: "race", note: "Strecken und Duelle", onPick: () => this.races.show() },
       { id: "place", label: "Ort", image: "place", note: "Namen geben", onPick: () => {
         const road = cell && !water && this.city.roads[cellIndex(this.city, cell.x, cell.y)];
@@ -8301,6 +8345,7 @@ export class Game {
   private garage(at: { x: number; z: number; yaw: number }): WheelItem[] {
     const snow = snowUnder(this.city, at.x, at.z);
     return [
+      { id: "skate", label: "Skateboard", image: "skate", note: "Hier losrollen", onPick: () => this.startSkating(at.x, at.z, at.yaw + Math.PI) },
       { id: "car", label: "Auto", image: "car", note: "Driften, Freunde mitnehmen", onPick: () => this.startLandRide("car", at) },
       { id: "bmx", label: "BMX", image: "bmx", note: "Rampen und Tricks", onPick: () => this.startLandRide("bmx", at) },
       { id: "pitbike", label: "Pitbike", image: "pitbike", note: "Gelände und Whips", onPick: () => this.startCityPitbike(at) },
@@ -8314,8 +8359,7 @@ export class Game {
     const off = start ? undefined : "Hier ist kein Platz";
     const items: WheelItem[] = [
       { id: "walk", label: "Zu Fuß", image: "walk", note: "Hier loslaufen", off, onPick: () => { if (start) this.commitWalkStart(start.x, start.z, start.yaw); } },
-      { id: "skate", label: "Skateboard", image: "skate", note: "Hier losrollen", off, onPick: () => { if (start) this.startSkating(start.x, start.z, start.yaw + Math.PI); } },
-      { id: "drive", label: "Fahrzeuge", image: "car", note: "Auto, BMX, Pitbike", off, items: start ? this.garage(start) : [] },
+      { id: "drive", label: "Fahrzeuge", image: "car", note: "Auto, Skateboard, BMX", off, items: start ? this.garage(start) : [] },
     ];
     if (snowUnder(this.city, at.x, at.z) >= 0.15) {
       const ride = (ski: boolean) => (): void => {
@@ -9130,8 +9174,12 @@ export class Game {
     ];
     list.push({ title: "Haus des Tages", also: "Herz Herzen Bewertung bestes schönstes Zuhause Besuch andere Spieler", note: "Das beliebteste Zuhause auf allen Inseln", run: () => this.openHouseBoard() });
     if (!this.guest) list.push({ title: "Markt der Inseln", also: "Handel handeln Händler tauschen Tausch verkaufen anbieten Angebot Ware Holz Erz Fisch Wild", note: "Mit anderen Inseln handeln", run: () => this.ensureVoyage().stall.show(false) });
-    const boat = (this.city.progress?.sea?.boats ?? []).find((one) => one.owner === this.myName() && this.city.tick >= one.readyAt);
-    if (boat) list.push({ title: "Tauchen", also: "Harpune Fische Unterwasser Meer Schatz Forschungsboot", note: "Von deinem Boot aus", run: () => this.startDive(boat.id) }, { title: "Seekarte", also: "Händlerdorf Dorfmarkt Handel Inseln Piraten Überfahrt Reise", note: "Mit dem Boot zu anderen Inseln", run: () => this.openSeaMap(boat.id) });
+    if (!this.guest) list.push(
+      { title: "Andere Inseln besuchen", also: "Seekarte Insel Händlerdorf Dorfmarkt Handel Piraten Überfahrt Reise Boot Forschungsboot Meer Freunde besuchen", note: "Mit dem Forschungsboot hinfahren", run: () => this.sailAway() },
+      { title: "Zum Forschungsboot", also: "Boot finden wo ist mein Schiff Meer", note: "Zeigt, wo es liegt", run: () => this.findBoat() },
+    );
+    const boat = this.ownBoat();
+    if (boat) list.push({ title: "Tauchen", also: "Harpune Fische Unterwasser Meer Schatz Forschungsboot", note: "Von deinem Boot aus", run: () => this.startDive(boat.id) });
     const lift = services.indexOf(ServiceKind.SkiLift);
     if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Abfahrt Berg", note: "Oben am Gipfel starten", run: () => { pickSort(false); this.startSnowboarding(lift); } }, { title: "Ski fahren", also: "Piste Abfahrt Berg Snowblades", note: "Oben am Gipfel starten", run: () => { pickSort(true); this.startSnowboarding(lift); } }, { title: "Vom Schneemobil ziehen lassen", also: "Snowboard Ski Seil Motorschlitten", note: "Ein Fahrer kommt zu dir auf die Piste", run: () => {
       this.startSnowboarding(lift);
@@ -15270,11 +15318,23 @@ export class Game {
     return this.hud.playerName() || "Du";
   }
 
-  /** What is going on right now, for a bug report. */
-  private bugScene(): BugScene {
-    const flags = { ...document.body.dataset };
+  private readonly perf = new PerfRecorder(() => {
+    const life = this.view.lifeStats();
+    const stats = this.lastStats;
+    return {
+      doing: this.activity(), level: this.view.gfxLevel().level,
+      draw: this.view.lastFrameMs, update: this.view.lastUpdateMs, calls: this.view.drawCalls, triangles: this.view.triangles,
+      people: stats?.population ?? 0, money: this.city.funds, buildings: filledCells(this.city.zones).length, roads: filledCells(this.city.roads).length,
+      cars: life.cars, walkers: life.pedestrians + life.residents, players: this.mode === "multi" ? this.remoteCursors.size + 1 : 1,
+      far: this.camera.distance, hour: ((this.city.tick % DAY_TICKS) / DAY_TICKS) * 24,
+    };
+  }, () => this.view.gpuName());
+
+  /** What the player is doing, in one or two words. */
+  private activity(): string {
+    const flags = document.body.dataset;
     const classes = document.body.className;
-    const activity =
+    return (
       /snowboard/.test(classes) ? "Snowboard"
       : /train-mode/.test(classes) ? "Einschienenbahn"
       : /land-mode/.test(classes) ? (this.landGuest.active ? "Mitfahren" : { car: "Auto", bmx: "BMX", sled: "Schneemobil" }[this.landRide.body.kind])
@@ -15288,7 +15348,14 @@ export class Game {
       : flags.park === "on" ? "Erlebnispark"
       : flags.walk === "on" ? "Zu Fuß"
       : this.tool !== "inspect" ? `Stadt, ${this.toolLabel()}`
-      : "Stadt";
+      : "Stadt");
+  }
+
+  /** What is going on right now, for a bug report. */
+  private bugScene(): BugScene {
+    const flags = { ...document.body.dataset };
+    const classes = document.body.className;
+    const activity = this.activity();
     const players = this.mode === "multi" ? this.remoteCursors.size + 1 : 1;
     const { x, y, z } = this.camera.camera.position;
     const quality = document.querySelector<HTMLSelectElement>("#gfx-quality")?.value ?? "";
@@ -15353,7 +15420,7 @@ export class Game {
     playSfx("horn");
     this.hud.hideInspect();
     this.focus = null;
-    this.flash(`Forschungsboot im Bau, fertig in ${BOAT_BUILD_TICKS / 2} s. Dann aufs Wasser tippen, um hinzufahren.`);
+    this.flash(`Forschungsboot im Bau, fertig in ${BOAT_BUILD_TICKS / 2} s. Damit kommst du auch zu anderen Inseln.`);
     this.seaPanel.show(id);
     // 0.139.2: leave any build tool / pan mode so the next tap on the boat can select it.
     if (this.tool !== "inspect") this.setTool("inspect");
@@ -16287,6 +16354,42 @@ export class Game {
       gift: null,
       canRotate: false,
     });
+  }
+
+  /** A boat of one's own that is built and not out with divers. */
+  private ownBoat(): ResearchBoat | null {
+    const own = (this.city.progress?.sea?.boats ?? []).filter((one) => one.owner === this.myName() && this.city.tick >= one.readyAt);
+    return own.find((one) => !one.divers.length) ?? own[0] ?? null;
+  }
+
+  /** What is missing for a trip, or false when a boat is ready. */
+  private noBoat(): boolean {
+    if (this.ownBoat()) return false;
+    const building = (this.city.progress?.sea?.boats ?? []).some((one) => one.owner === this.myName());
+    const harbor = this.city.services.indexOf(ServiceKind.Harbor);
+    this.flash(building ? "Dein Forschungsboot ist noch im Bau, gleich geht es los." : harbor >= 0 ? "Dafür brauchst du ein Forschungsboot. Bau es hier am Hafen." : "Dafür brauchst du einen Hafen und ein Forschungsboot.");
+    if (!building && harbor >= 0) {
+      const cell = cellCoords(this.city, harbor);
+      const at = cellToWorld(this.city, cell.x, cell.y);
+      this.camera.focusNear(at.x, at.z);
+      this.showCell(cell);
+    }
+    return true;
+  }
+
+  /** The sea map, from wherever one looks for the other islands. */
+  private sailAway(): void {
+    if (!this.noBoat()) this.openSeaMap(this.ownBoat()!.id);
+  }
+
+  private findBoat(): void {
+    if (this.noBoat()) return;
+    const boat = this.ownBoat()!;
+    const at = this.seaLayer.boatAt(boat.id) ?? boat;
+    this.hud.hideInspect();
+    this.focus = null;
+    this.camera.focusNear(at.x, at.z, 90);
+    this.seaPanel.show(boat.id);
   }
 
   private openSeaMap(boat: number): void {

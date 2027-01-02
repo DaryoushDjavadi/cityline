@@ -55,7 +55,7 @@ const PRESETS: { name: string; wave: Partial<WaveTune> }[] = [
   { name: "Riesen", wave: { height: 1.2, rough: 0.7, kind: WAVE_KINDS.length - 1 } },
   { name: "Sturm", wave: { height: 1.35, steep: 1.2, hollow: 0.7, pace: 1.2, gap: 0.7, rough: 2 } },
 ];
-const FEEL: { key: keyof Omit<DevPrefs, "stats">; label: string }[] = [
+const FEEL: { key: keyof Omit<DevPrefs, "stats" | "record">; label: string }[] = [
   { key: "orbit", label: "Drehen" },
   { key: "pan", label: "Schieben" },
   { key: "zoom", label: "Zoom" },
@@ -167,6 +167,8 @@ export function mountDevMenu(hooks: DevHooks): void {
         <button type="button" class="dev-btn dev-main primary" data-dev="money">+50.000 €</button>
         <button type="button" class="dev-btn dev-main primary" data-dev="coins">+1.000 Taler</button>
         <label class="dev-check"><input type="checkbox" data-dev="stats" /> Bildrate und Zahlen anzeigen</label>
+        <label class="dev-check"><input type="checkbox" data-dev="record" /> Performance aufzeichnen</label>
+        <p class="dev-note">Misst Bildrate und Ruckler und schickt sie mit Gerät, Bewohnern und Stadtgröße an den Spielserver. Ohne Namen.</p>
       </section>
       <p class="dev-note" data-dev="note" role="status"></p>
     </div>`;
@@ -189,6 +191,7 @@ export function mountDevMenu(hooks: DevHooks): void {
       q<HTMLElement>(`[data-val="${key}"]`).textContent = fmt(prefs[key]);
     }
     q<HTMLInputElement>('[data-dev="stats"]').checked = prefs.stats;
+    q<HTMLInputElement>('[data-dev="record"]').checked = prefs.record;
     stats.hidden = !prefs.stats;
     watch();
   };
@@ -269,6 +272,10 @@ export function mountDevMenu(hooks: DevHooks): void {
   p.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement;
     if (input.dataset.dev === "stats") setDevPrefs({ stats: input.checked });
+    if (input.dataset.dev === "record") {
+      setDevPrefs({ record: input.checked });
+      say(input.checked ? "Aufzeichnung läuft, bis du den Haken wegnimmst." : "Aufzeichnung beendet.");
+    }
     // Keys belong to the game again
     if (input.type === "range") input.blur();
   });

@@ -13,6 +13,8 @@ import { buildRockModels, buildTreeModels, compose, type Part } from "./models.t
 const GRID = 96;
 const FOLK = 1.12;
 const BOAT = 1.75;
+/** Roofs and rocks are measured at places this far apart. */
+const ROOF_GRID = 0.2;
 const SKY = { top: 0x5fa9d6, low: 0xf3e3c3 };
 
 const part = (shape: Part["shape"], x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number, more: Partial<Part> = {}): Part => ({ shape, x, y, z, sx, sy, sz, color, ...more });
@@ -87,7 +89,10 @@ export class VoyageScene {
   readonly chestAt = { x: SITE.x, z: SITE.z - 3 };
   readonly shells: { x: number; z: number; mesh: THREE.Mesh }[] = [];
   readonly kind: IslandKind;
-  private readonly things: { x: number; z: number; r: number }[] = [];
+  /** What stands around; with `mesh` its drawn shape can be climbed and stood on. */
+  private readonly things: { x: number; z: number; r: number; mesh?: THREE.Mesh; reach: number }[] = [];
+  private readonly roofs = new Map<number, number>();
+  private readonly ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
   private readonly solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, flatShading: true });
   private readonly sea: THREE.ShaderMaterial;
   private readonly captain: THREE.Group;
@@ -228,7 +233,12 @@ export class VoyageScene {
     mesh.scale.setScalar(scale);
     mesh.castShadow = mesh.receiveShadow = true;
     this.scene.add(mesh);
-    if (r > 0) this.things.push({ x, z, r });
+    if (r > 0) {
+      // Houses, tents, stalls and the chest: everything but fires and the thin pole of a flag
+      mesh.geometry.computeBoundingSphere();
+      const climb = r >= 1 && parts !== fire;
+      this.things.push({ x, z, r, reach: mesh.geometry.boundingSphere!.radius * scale, ...(climb ? { mesh } : {}) });
+    }
     return mesh;
   }
 
@@ -259,7 +269,7 @@ export class VoyageScene {
         const a = Math.PI * (0.72 + (i / 39) * 1.56);
         const [x, z] = around(a, 20);
         stakes.push(part("cyl", x - SITE.x, 1.1 + (i % 3) * 0.14, z - SITE.z, 0.42, 2.6, 0.42, i % 2 ? 0x7a5532 : 0x8a6138), part("cone", x - SITE.x, 2.6 + (i % 3) * 0.14, z - SITE.z, 0.42, 0.5, 0.42, 0xb58a58));
-        this.things.push({ x, z, r: 1.5 });
+        this.things.push({ x, z, r: 1.5, reach: 0 });
       }
       this.stand(stakes, SITE.x, SITE.z, 0, 0);
       this.chestMesh = this.stand(chest(false), this.chestAt.x, this.chestAt.z, 0, 1);
@@ -280,10 +290,11 @@ export class VoyageScene {
     const trees = buildTreeModels();
     const pick = this.kind === "pirates" ? [6, 6, 5, 7] : this.kind === "wild" ? [0, 2, 3, 4, 5, 6] : [0, 1, 2, 6];
     const sets = new Map<THREE.BufferGeometry, THREE.Matrix4[]>();
-    const put = (geo: THREE.BufferGeometry, x: number, z: number, size: number, sink: number): void => {
+    const put = (geo: THREE.BufferGeometry, x: number, z: number, size: number, sink: number): THREE.Matrix4 => {
       const list = sets.get(geo) ?? [];
       list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, this.shape.height(x, z) - sink, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.roll() * 6.28), new THREE.Vector3(size, size * (0.9 + this.roll() * 0.25), size)));
       sets.set(geo, list);
+      return list[list.length - 1]!;
     };
     const want = (this.kind === "wild" ? 260 : 130) * (this.low ? 0.6 : 1);
     for (let n = 0, k = 0; n < want && k < 4000; k += 1) {
@@ -296,7 +307,7 @@ export class VoyageScene {
       // Palms near the beach
       const which = y < 2.3 && this.roll() < 0.7 ? 6 : pick[Math.floor(this.roll() * pick.length)]!;
       put(trees[which]!.geometry, x, z, 1.7 + this.roll() * 1.1, 0.1);
-      this.things.push({ x, z, r: 0.55 });
+      this.things.push({ x, z, r: 0.55, reach: 0 });
       n += 1;
     }
     const rocks = buildRockModels();
@@ -306,8 +317,15 @@ export class VoyageScene {
       const [x, z] = [Math.cos(a) * d, Math.sin(a) * d];
       if (Math.hypot(x - SITE.x, z - SITE.z) < SITE.r + 2 || (z > SITE.z && Math.abs(x) < 9) || this.shells.some((s) => Math.hypot(s.x - x, s.z - z) < 4)) continue;
       const size = 1 + this.roll() * 1.8;
-      put(rocks[Math.floor(this.roll() * rocks.length)]!.geometry, x, z, size, 0.25);
-      this.things.push({ x, z, r: size * 0.7 });
+      const geo = rocks[Math.floor(this.roll() * rocks.length)]!.geometry;
+      const at = put(geo, x, z, size, 0.25);
+      // Never drawn itself, only to know how high the rock is at a place
+      const mesh = new THREE.Mesh(geo, this.solid);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(at);
+      mesh.matrixWorld.copy(at);
+      geo.computeBoundingSphere();
+      this.things.push({ x, z, r: size * 0.7, mesh, reach: geo.boundingSphere!.radius * size });
     }
     for (const [geo, list] of sets) {
       const mesh = new THREE.InstancedMesh(geo, this.solid, list.length);
@@ -351,6 +369,33 @@ export class VoyageScene {
   blocked(x: number, z: number): boolean {
     if (this.shape.height(x, z) < -0.45) return true;
     return this.things.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < (t.r + 0.35) ** 2);
+  }
+
+  /** Top of the house, tent or rock drawn here, -Infinity where nothing can be stood on. Worked out once per place. */
+  roofAt(x: number, z: number): number {
+    if (!this.things.some((t) => t.mesh && (t.x - x) ** 2 + (t.z - z) ** 2 < t.reach ** 2)) return -Infinity;
+    const [ix, iz] = [Math.round(x / ROOF_GRID), Math.round(z / ROOF_GRID)];
+    const key = (ix + 4096) * 8192 + iz + 4096;
+    const known = this.roofs.get(key);
+    if (known !== undefined) return known;
+    this.ray.ray.origin.set(ix * ROOF_GRID, 60, iz * ROOF_GRID);
+    let top = -Infinity;
+    for (const t of this.things) {
+      if (!t.mesh || (t.x - x) ** 2 + (t.z - z) ** 2 >= (t.reach + ROOF_GRID) ** 2) continue;
+      if (t.mesh.matrixAutoUpdate) t.mesh.updateMatrixWorld();
+      const hit = this.ray.intersectObject(t.mesh, false)[0];
+      if (hit) top = Math.max(top, hit.point.y);
+    }
+    this.roofs.set(key, top);
+    return top;
+  }
+
+  wet(x: number, z: number): boolean { return this.shape.height(x, z) < -0.45; }
+
+  /** For jumping and climbing: this very point is a wall, a trunk or water. */
+  solidAt(x: number, z: number): boolean {
+    if (this.wet(x, z) || this.roofAt(x, z) > this.groundY(x, z) + 0.5) return true;
+    return this.things.some((t) => !t.mesh && (t.x - x) ** 2 + (t.z - z) ** 2 < t.r ** 2);
   }
 
   /** Aboard or away on foot. */
