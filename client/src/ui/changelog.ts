@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.83",
-    at: "02. Jan 2027, 00:00 Uhr",
+    at: "02. Jan 2027, 02:26 Uhr",
     title: "Zu Besuch auf anderen Inseln",
     items: [
       "Die Seekarte zeigt jetzt auch die Inseln anderer Spieler. Fahr hin und schau dich um.",
