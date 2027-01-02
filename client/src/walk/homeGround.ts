@@ -28,7 +28,7 @@ export class HomeGround implements ParkourWorld {
     this.slabs = pieces.filter((piece) => piece.k === "platte" || piece.k === "platz");
     this.things = pieces.flatMap((piece) => {
       const kind = homeKind(piece.k);
-      if (!kind || kind.flat || kind.area === "pool" || piece.k === "lichterkette" || (kind.ramp && SKATE_SHAPES[kind.ramp].profile)) return [];
+      if (!kind || kind.flat || kind.area === "pool" || kind.area === "wall" || piece.k === "lichterkette" || (kind.ramp && SKATE_SHAPES[kind.ramp].profile)) return [];
       const box = piece.k === "schirm" ? { x0: piece.x - 0.2, z0: piece.z - 0.2, x1: piece.x + 0.2, z1: piece.z + 0.2 } : pieceBox(piece);
       return [{ ...box, top: TOPS[piece.k] ?? -Infinity }];
     });

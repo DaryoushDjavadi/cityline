@@ -1,6 +1,6 @@
 /** Search and wheel: words find what is meant, near before far, and the wheel reads the finger right. */
 import assert from "node:assert/strict";
-import { completion, nearly, personHits, placeHits, plain, search, helpHits, buildHits, type SearchHit } from "../client/src/game/searchIndex.ts";
+import { browse, completion, nearly, personHits, placeHits, plain, search, helpHits, buildHits, type SearchHit } from "../client/src/game/searchIndex.ts";
 import { wheelField, wheelPlace } from "../client/src/game/wheelMath.ts";
 import { BUILD_MENU } from "../client/src/ui/buildMenu.ts";
 import { ServiceKind, cellToWorld, createShowTown } from "../shared/src/index.ts";
@@ -43,4 +43,17 @@ assert.deepEqual([[0, -80], [70, -40], [70, 40], [0, 80], [-70, 40], [-70, -40]]
 assert.equal(wheelField(0, -20, 100, 6), -1);
 assert.equal(wheelField(0, -200, 100, 6), -1);
 assert.deepEqual([wheelPlace(5, 170, 390), wheelPlace(200, 170, 390), wheelPlace(385, 170, 390), wheelPlace(10, 170, 340)], [178, 200, 212, 170]);
+// The magnifier helps with everything: what one can do in the game leads to an explanation, whole questions too
+for (const [q, want] of [
+  ["angeln", "Angeln"], ["Wie kann ich angeln?", "Angeln"], ["tauchen", "Tauchen"], ["jagd", "Jagen"], ["handel", "Handeln und tauschen"], ["tauschen", "Handeln und tauschen"], ["ballon", "Ballon fahren und Fallschirm"], ["katze", "Haustiere"], ["hund", "Haustiere"],
+  ["möbel", "Zuhause einrichten"], ["fliegen", "Flugzeug fliegen"], ["vorhang", "Vorhänge zuziehen"], ["kochen", "Werkbank und Küche"], ["piraten", "Seekarte und andere Inseln"], ["taler", "Taler bekommen"], ["bagger", "Mit dem Bagger fahren"], ["warum habe ich kein wasser", "Warum fehlt Wasser?"], ["berg", "Landschaft formen"],
+] as const) assert.ok(search(all, q, "help").hits.slice(0, 4).some((hit) => hit.title === want), `${q}: ${search(all, q, "help").hits.slice(0, 4).map((hit) => hit.title)}`);
+for (const [q, want] of [["skilift", "ski_lift"], ["lift bauen", "ski_lift"], ["kicker", "fp_kicker"], ["schanze", "fp_kicker"], ["halfpipe", "fp_pipe"], ["krankenhaus", "clinic"], ["hafen", "harbor"], ["villa", "own_villa"], ["straße", "road"], ["zaun", "fence_"], ["kann ich einen neuen skilift bauen", "ski_lift"]] as const) {
+  const hits = search(all, q, null).hits.filter((hit) => hit.kind === "build").slice(0, 3);
+  assert.ok(hits.some((hit) => hit.tool!.startsWith(want)), `${q}: ${hits.map((hit) => hit.tool)}`);
+}
+assert.ok(helpHits(true).every((hit) => !/am pc|taste [a-z]\b|leertaste/i.test(hit.text!)), "no keys on the phone");
+assert.ok(new Set(helpHits().map((hit) => hit.title)).size === helpHits().length);
+assert.ok(buildHits(BUILD_MENU, () => null).every((hit) => hit.about), "every building says what it is good for");
+assert.equal(browse(all, "help").length, helpHits().length);
 console.log("search-tests ok");

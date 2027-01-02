@@ -2236,3 +2236,33 @@ body.skate-mode #home-hud :is(.hm-plate, .hm-top), body.skate-mode #walk-hud-hom
 .vy-other :is(img, i) { display: block; width: 100%; height: 78px; object-fit: cover; margin-bottom: 4px; background: #4fa3a5; }
 .vy-other :is(b, small) { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 .vy-other small { font-size: 14px; }
+/* Markt: Dorf und andere Inseln */
+.mk-board { z-index: 62; }
+.vy-sheet.mk-sheet { grid-template-columns: minmax(0, 1fr); align-items: start; width: min(560px, 100%); }
+.mk-sheet > * { grid-column: 1 !important; }
+.mk-stock { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.mk-stock span { padding: 5px 10px; border-radius: 9px; background: rgb(56 45 54 / 0.08); font-size: 14px; }
+.mk-say { margin: 0; padding: 9px 12px; border-radius: 10px; background: #5b4c58; color: #fff; font-size: 15px; }
+.mk-say[data-good="true"] { background: #2f6a48; }
+.mk-say:empty { display: none; }
+.mk-part { display: grid; gap: 8px; }
+.mk-part h3 { margin: 6px 0 0; font: 400 18px/1.15 var(--cl-sign); }
+.mk-part p { margin: 0; }
+.mk-part small { font-size: 14px; }
+.mk-word { font-style: italic; }
+.mk-row { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--ls-karte-3); }
+.mk-row > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.mk-row b { font-size: 16px; }
+.mk-row b i { margin: 0 6px; font-weight: 500; font-size: 14px; font-style: normal; }
+.mk-board :is(.mk-go, .mk-back) { flex: none; padding: 0 16px; border-radius: 11px; background: #2f7f7f; color: #fff; }
+.mk-board .mk-back { background: rgb(56 45 54 / 0.12); color: var(--ls-tinte); }
+.mk-board .mk-go:disabled { background: rgb(56 45 54 / 0.14); color: var(--ls-tinte); cursor: default; }
+.mk-form { display: grid; gap: 8px; padding: 10px 12px 12px; border-radius: 12px; border: 2px dashed rgb(56 45 54 / 0.25); }
+.mk-form h3 { margin: 0; }
+.mk-side { display: grid; grid-template-columns: 88px minmax(0, 1fr) 44px 64px 44px; align-items: center; gap: 6px; }
+.mk-side select { min-width: 0; height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--ls-karte-3); color: inherit; font: 700 16px/1 var(--cl-text); }
+.mk-side output { text-align: center; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
+.mk-board .mk-step { border-radius: 10px; background: rgb(56 45 54 / 0.12); font-size: 22px; }
+.mk-board .mk-step:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 420px) { .mk-side { grid-template-columns: 74px minmax(0, 1fr) 44px 54px 44px; gap: 4px; } }
+.vy-map .vy-market { padding: 0 16px; border-radius: 12px; background: #2f7f7f; color: #fff; }

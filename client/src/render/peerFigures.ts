@@ -11,6 +11,7 @@ import { parkourPose, walkGait } from "../walk/walkBody.ts";
 import type { ParkourMode } from "../walk/parkour.ts";
 import { AirFigure } from "./airFigure.ts";
 import { AngelFigure } from "./angelFigure.ts";
+import { ANGLER_TAG, holdRod } from "../walk/fishingMode.ts";
 import { buildAvatarRig } from "./avatarBuilder.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { DiverFigure } from "./diverFigure.ts";
@@ -42,6 +43,8 @@ const PARKOUR: readonly ParkourMode[] = ["air", "climb", "hang", "mantle", "wall
 const BIKE_PAINT = 0xd94b26;
 
 interface Peer {
+  /** In the hands of somebody fishing. */
+  rod?: THREE.Group;
   gear: Gear;
   look: string;
   name: string;
@@ -502,6 +505,9 @@ export class PeerFigures {
         continue;
       }
       if (peer.walker) {
+        const fishes = pose.trick === ANGLER_TAG;
+        if (fishes && !peer.rod) peer.rod = holdRod(peer.walker);
+        if (peer.rod) peer.rod.visible = fishes;
         const mode = PARKOUR.find((m) => m === pose.trick);
         const gesture = mode ? null : gestureOf(pose.trick);
         const doing = mode ?? gesture ?? "";
@@ -513,6 +519,13 @@ export class PeerFigures {
         } else if (mode) {
           peer.stride += dt;
           parkourPose(peer.walker, { mode, flip: peer.pitch, time: peer.stride, vy: (pos.y - fromY) / Math.max(dt, 0.001), side: 1, quick: false }, dt);
+        } else if (pose.trick === ANGLER_TAG) {
+          peer.walker.rotation.set(0, 0, 0);
+          peer.walker.position.set(0, 0, 0);
+          walkGait(peer.walker, peer, 0, dt);
+          const { rightArm, leftArm } = peer.walker.userData as Record<string, THREE.Object3D | undefined>;
+          rightArm?.rotation.set(-0.85, 0, 0);
+          leftArm?.rotation.set(-0.45, 0, 0);
         } else {
           peer.walker.rotation.set(0, 0, 0);
           peer.walker.position.set(0, 0, 0);

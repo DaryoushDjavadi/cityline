@@ -5,6 +5,8 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { Server, Socket } from "socket.io";
 import { OPEN_PROFILES } from "../../shared/src/cloudCode.ts";
 import { createShowTown, readyTown } from "../../shared/src/showTowns.ts";
+import { cleanMarketMove, playMarket } from "../../shared/src/barter.ts";
+import { ensureProgress } from "../../shared/src/progressState.ts";
 import { applyCommand, createCity, tierparkCells } from "../../shared/src/city.ts";
 import { cleanDiveMessage } from "../../shared/src/diveCoop.ts";
 import { cleanMineMessage } from "../../shared/src/mine.ts";
@@ -23,6 +25,7 @@ import { diffCells } from "../../shared/src/cellDelta.ts";
 import { packCells, ServiceKind, writeCity, type CityState, type Command, type PublicPlayer } from "../../shared/src/types.ts";
 import { EMPTY_SUBSTANCE, citySubstance, saveSubstance } from "../../shared/src/saveGuard.ts";
 import { saveToCity } from "../../shared/src/save.ts";
+import { createMarket, type MarketDesk } from "./market.ts";
 import { readThumb, thumbUrl, cityWasDeleted, deleteCity, loadCityDetailed, peekAuth, peekSave, saveCity, savedRooms, type OnlinePlayerListing, type RoomListing } from "./persist.ts";
 
 const MAX_PLAYERS = ROOM_MAX_PLAYERS;
@@ -223,6 +226,7 @@ function sameHash(key: string | undefined, owner: string): boolean {
 }
 
 export function attachCityServer(io: Server): {
+  market: MarketDesk;
   listRooms: () => RoomListing[];
   /** The photo of a city as a data URL. */
   thumbOf: (code: string) => string | null;
@@ -234,6 +238,7 @@ export function attachCityServer(io: Server): {
   removeCity: (code: string, ownerKey?: string) => "ok" | "missing" | "in_use" | "forbidden";
   saveAll: () => number;
 } {
+  const market = createMarket();
   const rooms = new Map<string, Room>();
   const connections = new Map<Socket, Connection>();
 
@@ -885,6 +890,27 @@ export function attachCityServer(io: Server): {
       broadcastPlayers(room);
     });
 
+    // Offers between the islands: only the own city changes here, the other side fetches its price later
+    on("market", (payload: unknown) => {
+      if (!joined) return;
+      const { room, player } = joined;
+      const move = cleanMarketMove(payload);
+      const fail = (why: string): void => void socket.emit("market", { ok: false, why });
+      if (!move || room.level || readyTown(room.code)) return fail("Das geht hier nicht.");
+      if (player.guest) return fail("Als Gast kannst du hier nicht handeln.");
+      ensureProgress(room.city);
+      const out = playMarket(market.list(), room.city, { code: room.code, town: room.name || room.code }, move, randomUUID().slice(0, 12), Date.now());
+      if ("why" in out) return fail(out.why);
+      market.save(out.list);
+      room.city.revision += 1;
+      room.pristine = false;
+      emitState(room);
+      saveCity(room.code, room.city, room.name, { thumb: room.thumb });
+      socket.emit("market", { ok: true });
+      const taken = move.op === "take" ? out.list.find((offer) => offer.id === move.id) : undefined;
+      if (taken) for (const other of rooms.get(taken.code)?.players ?? []) other.socket.emit("market", { sold: taken.sold, id: taken.id });
+    });
+
     on("command", (payload: unknown) => {
       if (!joined) return;
       const body = payload as { id?: unknown; command?: unknown };
@@ -961,7 +987,7 @@ export function attachCityServer(io: Server): {
       broadcastLocks(joined.room);
       const seaSave = command.type === "sea" && result.ok && command.sea.op !== "move" && command.sea.op !== "home" && command.sea.op !== "dive";
       // Rails, ramps and routes may lie on open water: no cell is touched, but the change has to stay
-      const freeSave = result.ok && (command.type === "customRail" || command.type === "fence" || command.type === "street" || command.type === "route" || command.type === "craft");
+      const freeSave = result.ok && (command.type === "customRail" || command.type === "fence" || command.type === "street" || command.type === "route" || command.type === "craft" || command.type === "barter");
       if (result.applied.length > 0 || seaSave || freeSave) {
         if (joined.room.level) syncLevel(joined.room);
         else {
@@ -1014,6 +1040,7 @@ export function attachCityServer(io: Server): {
   });
 
   return {
+    market,
     removeCity(code, ownerKey) {
       const live = rooms.get(code);
       if (live && live.players.length > 0) return "in_use";
@@ -1352,7 +1379,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
   // Changes to a skate park are merged, so two may build at once
   if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "reef" || command.type === "street" || command.type === "customRail" || command.type === "fence" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "stamp" || command.type === "fuel" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
-  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife" || command.type === "fishing" || command.type === "stormDamage" || command.type === "hunting" || command.type === "craft") return { command, blocked: [] };
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife" || command.type === "fishing" || command.type === "stormDamage" || command.type === "hunting" || command.type === "craft" || command.type === "barter") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle" || command.type === "liftEdit") {
     // Erlebnispark and Meereswelt cover 3×3 cells: a lock on any of them blocks placing them.
     if (command.type === "service" && (command.kind === ServiceKind.Tierpark || command.kind === ServiceKind.Seaworld)) {

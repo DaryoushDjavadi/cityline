@@ -14,6 +14,7 @@ import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cleanCalls, type CallBoard } from "./callState.ts";
 import { cleanRoadStyles } from "./roadStyle.ts";
+import { cleanBarter, type BarterState } from "./barter.ts";
 import { cleanCraft, type CraftState } from "./craft.ts";
 import { cleanFishing, type FishingState } from "./fishing.ts";
 import { cleanHunting, type HuntingSaveState } from "./hunting.ts";
@@ -196,6 +197,8 @@ export interface CityProgress {
   roads?: Record<number, number>;
   /** Loot used up at the workbench and the stove (craft.ts). Missing on old saves. */
   craft?: CraftState;
+  /** Swaps in the village across the water (barter.ts). Missing on old saves. */
+  barter?: BarterState;
   /** Player hunting: unlocked gear, records/trophies and wildlife stock (hunting.ts). Missing on old saves. */
   hunting?: HuntingSaveState;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
@@ -280,12 +283,14 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
 }
 
 /** What came later: only there when it is used. */
-function newer(p: Partial<CityProgress>): Pick<CityProgress, "roads" | "craft"> {
-  const out: Pick<CityProgress, "roads" | "craft"> = {};
+function newer(p: Partial<CityProgress>): Pick<CityProgress, "roads" | "craft" | "barter"> {
+  const out: Pick<CityProgress, "roads" | "craft" | "barter"> = {};
   const roads = cleanRoadStyles(p.roads);
   const craft = cleanCraft(p.craft);
   if (roads) out.roads = roads;
   if (craft) out.craft = craft;
+  const barter = cleanBarter(p.barter);
+  if (barter) out.barter = barter;
   return out;
 }
 

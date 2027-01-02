@@ -359,6 +359,8 @@ export type Command =
   | { type: "hunting"; op: "catch"; kind: string; kg: number; cm: number; points: number; stock: number }
   /** At the workbench or the stove at home, see craft.ts. */
   | { type: "craft"; id: string }
+  /** A swap in the village across the water, see barter.ts. */
+  | { type: "barter"; day: number; deal: number }
   /** Trees, lanterns and surface of streets, packed as in roadStyle.ts; 0 = as built. */
   | { type: "roadStyle"; cells: number[]; style: number };
 

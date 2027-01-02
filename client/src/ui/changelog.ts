@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.85",
+    at: "02. Jan 2027, 13:36 Uhr",
+    title: "Handel, Trophäen und eine Lupe, die alles weiß",
+    items: [
+      "Handel: Im Händlerdorf gibt es jeden Tag vier Tauschangebote. Auf dem „Markt der Inseln“ tauschst du Fisch, Wild, Holz, Erz und Stadtgeld mit anderen Spielern.",
+      "Trophäenwand: Hänge im Haus deinen größten Fisch, dein Wild, Pokale und Bilder auf. Unter „Einrichten“, „Wand“.",
+      "Katzen laufen jetzt durchs Haus, schlafen auf dem Sofa und lassen sich streicheln.",
+      "Von der Stadt aus siehst du, was in den Gärten steht und wer zu Hause am Fenster ist. Wer das nicht will, zieht unter „Farben“ die Vorhänge zu.",
+      "Die Lupe erklärt jetzt alles, was man im Spiel machen kann, und versteht ganze Fragen. An jedem Treffer steht, was passiert: Hinfliegen, Bauen, Loslegen oder Erklärung.",
+      "Letzte Suchen lassen sich in der Lupe aufklappen und einzeln löschen. Am PC öffnet Strg+F die Lupe.",
+      "Behoben: Wer angelte, schwebte für Mitspieler als Engel über der Stadt. Jetzt steht er mit der Angel am Ufer.",
+    ],
+  },
+  {
     version: "0.303.84",
     at: "02. Jan 2027, 08:26 Uhr",
     title: "Die Stadt rund um deinen Garten",

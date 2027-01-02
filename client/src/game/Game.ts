@@ -112,7 +112,7 @@ import { ParkView } from "../ui/parkView.ts";
 import { WalkMode } from "../ui/walkMode.ts";
 import { BalloonRide } from "../walk/balloonRide.ts";
 import { PierWheelRide } from "../walk/pierWheelRide.ts";
-import { FishingMode } from "../walk/fishingMode.ts";
+import { ANGLER_TAG, FishingMode } from "../walk/fishingMode.ts";
 import { FishingUi } from "../ui/fishingUi.ts";
 import {
   InMemoryHuntingStore,
@@ -178,6 +178,7 @@ import { VoyageView, type OtherIsland } from "../ui/voyageView.ts";
 import { showGuestBar } from "../ui/guestBar.ts";
 import { DEV_COINS } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
+import type { Honours } from "../render/trophies.ts";
 import { HomePictures, type Cup, type HomeScene } from "../render/homeScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
 import { MAP_LONG_PRESS_MS, MAP_LONG_PRESS_SLOP } from "../ui/mapContextMenu.ts";
@@ -380,9 +381,16 @@ import {
   seaworldIncome,
   hasSeaworld,
   homeStands,
+  barterProblem,
+  cleanMarket,
+  dealsOf,
+  goodStock,
+  type MarketMove,
+  type MarketOffer,
   isOpen,
   roomAt,
   UP,
+  isUp,
   homeTitle,
   mayFurnish,
   HOME_KINDS,
@@ -7201,6 +7209,13 @@ export class Game {
     window.addEventListener("keyup", (event) => this.onKey(event, false));
   }
 
+  /** Only where the magnifier is on the screen and nothing is being typed. */
+  private searchFits(event: KeyboardEvent): boolean {
+    const target = event.target as HTMLElement | null;
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return false;
+    return !this.searchBox.open && !!document.querySelector<HTMLElement>("#open-search")?.checkVisibility() && this.playing && !document.querySelector("dialog[open]");
+  }
+
   /** City palette / Auftragstafel / Leitung must not steal I J K L while a ride is on. */
   private cityShortcutBlocked(): boolean {
     return this.waterRide.active || this.surfRide.active || this.wakeboardRide.active || this.snowboardRide.active
@@ -7208,6 +7223,11 @@ export class Game {
   }
 
   private onKey(event: KeyboardEvent, down: boolean): void {
+    // Ctrl+F or / opens the own search instead of the one of the browser
+    if (down && !event.repeat && (((event.ctrlKey || event.metaKey) && event.code === "KeyF") || event.key === "/") && this.searchFits(event)) {
+      event.preventDefault();
+      return this.searchBox.show();
+    }
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
     if (this.balloon.active || this.plane.active || this.mineScene?.active || this.seaworld?.active || this.voyage?.active || this.homeView?.active || this.dive?.active || this.parkView.isOpen) return;
@@ -8967,12 +8987,12 @@ export class Game {
       ...placeHits(this.city, tools, this.camera.target),
       ...buildHits([...BUILD_MENU, { id: "terrain", label: "Gelände", icon: "terrain", blurb: "", items: LAND_TOOLS }], (item) => this.hud.toolLock(item.tool)),
       ...mates,
-      ...this.searchActions().map(({ title, also, note }, i): SearchHit => ({ id: `a${i}`, kind: "action", title, also, note })),
-      ...helpHits(),
+      ...this.searchActions().map(({ title, also, note, does }, i): SearchHit => ({ id: `a${i}`, kind: "action", title, also, note, ...(does ? { does } : {}) })),
+      ...helpHits(isCompactHud()),
     ];
   }
 
-  private searchActions(): { title: string; also: string; note: string; run: () => void }[] {
+  private searchActions(): { title: string; also: string; note: string; /** Other word than "Loslegen". */ does?: string; run: () => void }[] {
     const press = (selector: string) => () => document.querySelector<HTMLElement>(selector)?.click();
     const view = (id: string) => press(`.ov-pick-btn[data-ov="${id}"]`);
     const settings = (id: string) => () => {
@@ -8981,7 +9001,7 @@ export class Game {
     };
     const services = this.city.services;
     const harbor = services.indexOf(ServiceKind.Harbor);
-    const list = [
+    const list: ReturnType<Game["searchActions"]> = [
       { title: "Surfen", also: "Welle Brett Meer Tube", note: "Sofort an die Wellen", run: () => this.startSurfing(harbor) },
       { title: "Wakeboard fahren", also: "Boot Wasser Brett", note: "Hinter dem Boot", run: () => this.startWakeboarding(harbor) },
       { title: "Bootsstrecken", also: "Wakeboard Kicker Rail Slider Hindernis Boot Runde Route Strecke bauen", note: "Eigene Runden mit Hindernissen", run: () => this.routeCard.show() },
@@ -8992,6 +9012,7 @@ export class Game {
       { title: "Pitbike fahren", also: "Motorrad Motocross", note: "Durch die Stadt", run: () => this.startCityPitbike() },
       { title: "Auto fahren", also: "Wagen Cabrio Pickup Motocross Tanken Sprit Driften Handbremse Donut mitnehmen Fahrzeug Garage", note: "Driften und Freunde mitnehmen", run: () => this.startLandRide("car") },
       { title: "BMX fahren", also: "Fahrrad Rad Tailwhip Bunny Hop Rampe", note: "Tricks auf Rampen", run: () => this.startLandRide("bmx") },
+      { title: "Bagger fahren", also: "graben Gelände Erde Digger", note: "Gelände von Hand formen", run: () => this.startCityExcavator() },
       { title: "Schneemobil fahren", also: "Motorschlitten Schnee ziehen Schlitten", note: "Über den Schnee, Freunde ziehen", run: () => this.startLandRide("sled") },
       { title: "Einschienenbahn", also: "Bahn Zug Monorail Linie Haltestelle Schwebebahn mitfahren fahren", note: "Linien bauen, mitfahren, selbst steuern", run: () => this.trainCard.show(null) },
       { title: "Foto machen", also: "Fotomodus Bild Screenshot Kamera Postkarte ausblenden", note: "Alles ausblenden und abdrücken", run: () => this.openPhoto() },
@@ -9027,6 +9048,9 @@ export class Game {
       { title: "Ansicht Verkehr", also: "Overlay Stau Straßen Autos frei", note: "Wo Autos stehen", run: view("traffic") },
       { title: "Ansicht aus", also: "Overlay Zonen ausblenden normal", note: "Stadt ohne Farben", run: view("off") },
     ];
+    if (!this.guest) list.push({ title: "Markt der Inseln", also: "Handel handeln Händler tauschen Tausch verkaufen anbieten Angebot Ware Holz Erz Fisch Wild", note: "Mit anderen Inseln handeln", run: () => this.ensureVoyage().stall.show(false) });
+    const boat = (this.city.progress?.sea?.boats ?? []).find((one) => one.owner === this.myName() && this.city.tick >= one.readyAt);
+    if (boat) list.push({ title: "Tauchen", also: "Harpune Fische Unterwasser Meer Schatz Forschungsboot", note: "Von deinem Boot aus", run: () => this.startDive(boat.id) }, { title: "Seekarte", also: "Händlerdorf Dorfmarkt Handel Inseln Piraten Überfahrt Reise", note: "Mit dem Boot zu anderen Inseln", run: () => this.openSeaMap(boat.id) });
     const lift = services.indexOf(ServiceKind.SkiLift);
     if (lift >= 0) list.push({ title: "Snowboard fahren", also: "Piste Abfahrt Berg", note: "Oben am Gipfel starten", run: () => { pickSort(false); this.startSnowboarding(lift); } }, { title: "Ski fahren", also: "Piste Abfahrt Berg Snowblades", note: "Oben am Gipfel starten", run: () => { pickSort(true); this.startSnowboarding(lift); } }, { title: "Vom Schneemobil ziehen lassen", also: "Snowboard Ski Seil Motorschlitten", note: "Ein Fahrer kommt zu dir auf die Piste", run: () => {
       this.startSnowboarding(lift);
@@ -9043,6 +9067,14 @@ export class Game {
     }
     if (hasSeaworld(this.city)) list.push({ title: "Meereswelt betreten", also: "Aquarium Fische", note: "Deine Fische ansehen", run: () => this.enterSeaworld() });
     if (this.mode === "multi") list.push({ title: "Chat", also: "schreiben Nachricht Koop", note: "Mit allen im Raum", run: press("#open-chat") });
+    // Nothing is played there, a card or a view opens
+    const cards = new Set(["Bootsstrecken", "Einschienenbahn", "Fotoalbum", "Atelier", "Orte", "Rennen", "Feste", "Rekorde der Stadt", "Städte und Hauptmenü", "Familien und Bewohner", "Einsätze", "Entdeckerpass", "Laden", "Aufträge", "Einstellungen", "Lautstärke ändern", "Grafik ändern", "Neu im Update", "Neuigkeiten", "Fehler melden", "Dev-Menü", "Markt der Inseln", "Seekarte", "Eigenes Zuhause", "Chat"]);
+    for (const entry of list) {
+      if (cards.has(entry.title)) entry.does = "Öffnen";
+      else if (entry.title.startsWith("Ansicht ")) entry.does = "Anzeigen";
+      else if (entry.title.startsWith("Nach Hause") || entry.title.endsWith(" besuchen") || entry.title === "Meereswelt betreten") entry.does = "Hineingehen";
+      else if (entry.title === "Erlebnispark betreten") entry.does = "Hinfliegen";
+    }
     return list;
   }
 
@@ -10321,6 +10353,30 @@ export class Game {
       }));
   }
 
+  private async marketOffers(): Promise<MarketOffer[]> {
+    const answer = await fetch(apiUrl("/api/market"), { cache: "no-store" });
+    if (!answer.ok) throw new Error(`market ${answer.status}`);
+    return cleanMarket(((await answer.json()) as { offers?: unknown }).offers);
+  }
+  private marketAnswer: ((answer: { ok: boolean; why?: string }) => void) | null = null;
+  private marketMove(move: MarketMove): Promise<{ ok: boolean; why?: string }> {
+    const { socket } = this;
+    if (this.mode !== "multi" || !socket?.connected) return Promise.resolve({ ok: false, why: "Gerade keine Verbindung." });
+    return new Promise((done) => {
+      const late = window.setTimeout(() => this.marketAnswer?.({ ok: false, why: "Keine Antwort vom Markt." }), 8000);
+      this.marketAnswer = (answer) => {
+        window.clearTimeout(late);
+        this.marketAnswer = null;
+        done(answer);
+      };
+      socket.emit("market", move);
+    });
+  }
+  /** An offer of this city was taken: the price waits at the market. */
+  private noteSold(offer: { id: string; sold: string }): void {
+    this.bell.add({ key: `market-${offer.id}`, icon: "friend", title: `${offer.sold} hat dein Angebot angenommen`, text: "Hol die Ware auf der Seekarte am Markt ab.", open: () => undefined });
+  }
+
   private sailTo(code: string): void {
     if (this.lobbyBusy) return;
     this.persistActiveCity(undefined, true);
@@ -10447,6 +10503,8 @@ export class Game {
       } else {
         this.clearLevel();
         this.activeCityId = payload.room;
+        // Sold while nobody was here
+        void this.marketOffers().then((offers) => { for (const offer of offers) if (offer.sold && offer.code === this.activeCityId) this.noteSold({ id: offer.id, sold: offer.sold }); }, () => undefined);
         this.cityReady = false;
         if (!this.guest) this.seedRoomFromLocal(payload);
         // From now on the server owns this city; a local copy is only a fork of it.
@@ -10494,6 +10552,10 @@ export class Game {
     });
     socket.on("speed", (payload: SpeedClock) => applyRoomClock(payload, true));
     socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
+    socket.on("market", (payload: { ok?: unknown; why?: unknown; sold?: unknown; id?: unknown } | null) => {
+      if (typeof payload?.sold === "string" && typeof payload.id === "string") this.noteSold({ id: payload.id, sold: payload.sold.slice(0, 40) });
+      else this.marketAnswer?.({ ok: payload?.ok === true, ...(typeof payload?.why === "string" ? { why: payload.why } : {}) });
+    });
     socket.on("guestAsks", (payload: { id?: unknown; name?: unknown }) => {
       if (typeof payload?.id !== "string") return;
       this.askerId = payload.id;
@@ -10568,11 +10630,18 @@ export class Game {
           this.homeView?.friendGone(p.playerId);
           // Whoever is out in the garden can be seen from the town as well
           const out = this.inGarden(p);
-          if (out) this.view.setPeerFigure(out, this.lookOf(p.playerId));
+          if (out) {
+            this.view.gardens.away(p.playerId);
+            this.view.setPeerFigure(out, this.lookOf(p.playerId));
+          } else {
+            const up = isUp(p.x);
+            this.view.gardens.inside(p.playerId, Number(p.trick.split(/[:@]/)[1]), Math.max(0, Math.min(1, ((up ? p.x - UP : p.x) + 9) / 12)), up, this.lookOf(p.playerId) ?? defaultAvatarForSeed(p.name), performance.now());
+          }
         }
         return;
       }
       this.homeView?.friendGone(p.playerId);
+      this.view.gardens.away(p.playerId);
       this.seaworld?.friendGone(p.playerId);
       const fresh = !this.view.peerFigures.has(p.playerId);
       this.view.setPeerFigure(p, this.lookOf(p.playerId));
@@ -10735,6 +10804,7 @@ export class Game {
   private forgetPeerVisuals(id: string): void {
     if (id === DEMO_BUDDY_ID || id === GHOST_ID || id === REPLAY_ID) return;
     this.view.removePeerFigure(id);
+    this.view.gardens.away(id);
     this.remoteCursors.delete(id);
     this.homeView?.friendGone(id);
     this.seaworld?.friendGone(id);
@@ -11149,6 +11219,7 @@ export class Game {
         const { at, yaw, host } = this.landGuest;
         pose = { ...flat, x: at.x, y: at.y, z: at.z, yaw, gear: "guest", host };
       } else if (this.walk.active) pose = { ...flat, x: this.walk.x, y: this.walk.y - WALK_EYE, z: this.walk.z, ...this.walk.move, gear: "walk" };
+      else if (this.fishingMode.active) pose = { ...flat, ...this.fishingMode.stand!, gear: "walk", trick: ANGLER_TAG };
       else if (this.looksFromAbove) pose = { ...flat, ...this.angelPlace(), gear: "angel" };
     }
     if (!pose) {
@@ -11188,6 +11259,7 @@ export class Game {
     if (this.excavatorRide.active) return { doing: "Im Bagger", focus: "city" };
     if (this.plane.active) return { doing: "Im Flugzeug", focus: "city" };
     if (this.mateCam.active) return { doing: "Schaut zu", focus: "city" };
+    if (this.fishingMode.active) return { doing: "Angelt", focus: "city" };
     if (this.walk.active) return { doing: "Zu Fuß in der Stadt", focus: "city" };
     if (this.tool !== "inspect") return { doing: `Baut ${this.toolLabel()}`, focus: "city" };
     return { doing: "Schaut sich um", focus: "city" };
@@ -15573,6 +15645,10 @@ export class Game {
     }).sort((a, b) => a.place - b.place);
   }
 
+  private honoursOf(home: Home): Honours {
+    return { cups: this.cupsOf(home), fish: this.city.progress?.fishing?.records ?? {}, game: this.city.progress?.hunting?.records ?? {} };
+  }
+
   /** Where one stands in front of the house. */
   private atHome(cell: number): { x: number; z: number; yaw: number } | null {
     const at = cellCoords(this.city, cell);
@@ -15865,10 +15941,10 @@ export class Game {
         home = this.ownHomes.find((one) => one.kind === home!.kind) ?? home;
       }
     }
-    this.ensureHome().enter(home, mine, mayFurnish(home, this.profileId, this.myName()), this.cupsOf(home), this.city.progress?.hunting?.records);
+    this.ensureHome().enter(home, mine, mayFurnish(home, this.profileId, this.myName()), this.honoursOf(home));
     const shown = home;
     void this.races.refresh().then(() => {
-      if (this.homeView?.active && this.homeView.home.cell === shown.cell) this.homeView.cups(this.cupsOf(shown));
+      if (this.homeView?.active && this.homeView.home.cell === shown.cell) this.homeView.show(this.honoursOf(shown));
     });
     setAudioMode("normal");
     playSfx("toggle");
@@ -15919,6 +15995,8 @@ export class Game {
   private homeLies(cell: number): { x: number; z: number; turn: number } {
     const spot = cellCoords(this.city, cell);
     const { x, z } = cellToWorld(this.city, spot.x, spot.y);
+    const drawn = this.view.gardens.turnOf(cell);
+    if (drawn !== null) return { x, z, turn: drawn };
     const street = this.atHome(cell);
     return { x, z, turn: street ? Math.round(Math.atan2(street.x - x, street.z - z) / (Math.PI / 2)) * (Math.PI / 2) : 0 };
   }
@@ -16024,7 +16102,14 @@ export class Game {
   }
 
   private openSeaMap(boat: number): void {
-    this.voyage ??= new VoyageView({
+    const voyage = this.ensureVoyage();
+    if (!this.seaBoat(boat)) return;
+    playSfx("toggle");
+    voyage.openMap(this.city.gen?.seed ?? 1, "");
+  }
+
+  private ensureVoyage(): VoyageView {
+    return (this.voyage ??= new VoyageView({
       renderer: this.view.renderer,
       canvas: this.canvas,
       low: () => this.view.gfxLevel().level === "low",
@@ -16041,6 +16126,20 @@ export class Game {
       },
       others: () => this.otherIslands(),
       visit: (code) => this.sailTo(code),
+      market: {
+        seed: () => this.city.gen?.seed ?? 1,
+        problem: (day, deal) => (this.guest ? "Nur in deiner eigenen Stadt" : barterProblem(this.city, day, deal)),
+        swap: (day, deal) => {
+          const { get } = dealsOf(this.city.gen?.seed ?? 1, day)[deal]!;
+          if (this.guest || !this.applyLocal({ type: "barter", day, deal }).ok) return null;
+          return get.good === "taler" ? wallet.earn("goal", get.n) : 0;
+        },
+        stock: (good) => goodStock(this.city, good),
+        code: () => (this.mode === "multi" && !this.guest ? this.activeCityId : null),
+        offers: () => this.marketOffers(),
+        move: (move) => this.marketMove(move),
+        sound: (cue) => playSfx(cue === "no" ? "reject" : cue === "cash" ? "cash" : "toggle"),
+      },
       started: () => {
         this.keptFrom = { boat: this.seaPanel.selected, distance: this.camera.distance };
         this.exitSpecialModes({ closePark: true });
@@ -16065,10 +16164,7 @@ export class Game {
         this.resize();
         this.backToBoat();
       },
-    });
-    if (!this.seaBoat(boat)) return;
-    playSfx("toggle");
-    this.voyage.openMap(this.city.gen?.seed ?? 1, "");
+    }));
   }
 
   private ensureSeaworld(): SeaworldView {

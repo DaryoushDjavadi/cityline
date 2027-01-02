@@ -12,9 +12,12 @@ export const HIT_KINDS: readonly { id: HitKind; label: string }[] = [
   { id: "place", label: "Gebaut" },
   { id: "build", label: "Bauen" },
   { id: "person", label: "Leute" },
-  { id: "action", label: "Aktionen" },
-  { id: "help", label: "Hilfe" },
+  { id: "action", label: "Loslegen" },
+  { id: "help", label: "Erklärungen" },
 ];
+
+/** What a tap on the hit does, said on the hit itself. */
+export const DOES: Record<HitKind, string> = { place: "Hinfliegen", person: "Hinfliegen", build: "Bauen", action: "Loslegen", help: "Erklärung" };
 
 export interface SearchHit {
   id: string;
@@ -37,8 +40,12 @@ export interface SearchHit {
   warn?: string;
   /** Metres from the middle of the picture. */
   far?: number;
+  /** One sentence on what it is good for. */
+  about?: string;
   /** Longer text that folds out. */
   text?: string;
+  /** Another word than DOES for what the tap does. */
+  does?: string;
   /** Prepared words. */
   words?: string[];
 }
@@ -108,16 +115,34 @@ export interface Found {
   count: Record<HitKind, number>;
 }
 
+const FILLERS = new Set("wie wo was wer wann warum wieso weshalb kann kannst koennen konnen man ich du wir mein meine meinen dein deine der die das den dem des ein eine einen einem einer ist sind gibt es im in am an auf zu zum zur und oder mit fuer fur bitte geht gehts mache machen macht finde finden komme komm hier ins nach von neuen neue neues neuer will moechte mochte".split(" "));
+
+/** All of one kind by name, for leafing through. */
+export const browse = (all: readonly SearchHit[], kind: HitKind): SearchHit[] => all.filter((hit) => hit.kind === kind).sort((a, b) => a.title.localeCompare(b.title, "de"));
+
 /** Best first, near before far. */
 export function search(all: readonly SearchHit[], query: string, only: HitKind | null, most = 60): Found {
   const count: Record<HitKind, number> = { place: 0, build: 0, person: 0, action: 0, help: 0 };
-  const wanted = split(plain(query));
+  const typed = split(plain(query));
+  // "Wie kann ich angeln?" means "angeln"
+  const meant = typed.filter((word) => !FILLERS.has(word));
+  const wanted = meant.length > 0 ? meant : typed;
   const scored: { hit: SearchHit; score: number }[] = [];
-  if (wanted.length > 0) for (const hit of all) {
-    const score = fits(hit, wanted);
-    if (score === 0) continue;
-    count[hit.kind] += 1;
-    if (!only || hit.kind === only) scored.push({ hit, score });
+  const look = (words: readonly string[]): void => {
+    for (const hit of all) {
+      const score = fits(hit, words);
+      if (score === 0) continue;
+      count[hit.kind] += 1;
+      if (!only || hit.kind === only) scored.push({ hit, score });
+    }
+  };
+  if (wanted.length > 0) look(wanted);
+  // Nothing has all the words: rather what fits the longest one than an empty list
+  if (wanted.length > 1 && Object.values(count).every((n) => n === 0)) {
+    for (const word of [...wanted].sort((a, b) => b.length - a.length)) {
+      if (word.length > 2) look([word]);
+      if (Object.values(count).some((n) => n > 0)) break;
+    }
   }
   scored.sort((a, b) => Math.round(b.score / 6) - Math.round(a.score / 6) || (a.hit.far ?? 0) - (b.hit.far ?? 0) || b.score - a.score || a.hit.title.localeCompare(b.hit.title, "de"));
   if (only) return { hits: scored.slice(0, most).map((s) => s.hit), count };
@@ -205,6 +230,12 @@ export function placeHits(city: CityState, tools: ReadonlyMap<number, string>, f
   return out;
 }
 
+/** Other words for what the build menu calls differently. */
+const SAME_TOOL: Record<string, string> = {
+  ...Object.fromEntries(([["clinic", ServiceKind.Clinic], ["police", ServiceKind.Police], ["fire", ServiceKind.Fire], ["cityhall", ServiceKind.CityHall], ["harbor", ServiceKind.Harbor], ["airport", ServiceKind.Airport], ["tierpark", ServiceKind.Tierpark], ["seaworld", ServiceKind.Seaworld], ["tackle_shop", ServiceKind.TackleShop], ["hunting_stand", ServiceKind.HuntingStand], ["dike", ServiceKind.Dike], ["lightning_rod", ServiceKind.LightningRod], ["skatepark", ServiceKind.Skatepark], ["ski_lodge", ServiceKind.SkiLodge], ["ski_rental", ServiceKind.SkiRental], ["construction", ServiceKind.Construction]] as const).map(([tool, kind]) => [tool, SAME_SERVICE[kind]!])),
+  ski_lift: "Skilift Sessellift Schlepplift Gondel Seilbahn Lift Piste", fp_kicker: "Schanze Sprungschanze Rampe Snowboard", fp_rail: "Geländer Snowboard", fp_box: "Snowboard Box", fp_pipe: "Snowboard", tf_raise: "Berg Hügel Gelände aufschütten graben", snow_cannon: "Kunstschnee",
+};
+
 export function buildHits(menu: readonly BuildCategory[], lock: (item: BuildItem) => string | null): SearchHit[] {
   const euro = new Intl.NumberFormat("de-DE");
   const seen = new Set<string>();
@@ -212,7 +243,8 @@ export function buildHits(menu: readonly BuildCategory[], lock: (item: BuildItem
     const closed = lock(item);
     return {
       id: `b${item.tool}`, kind: "build", title: `${item.name} bauen`, image: item.tool, tool: item.tool,
-      also: `${item.label} ${item.group ?? ""} ${category.label} ${SAME[item.tool as BuildingId] ?? ""}`,
+      also: `${item.label} ${item.group ?? ""} ${category.label} ${SAME[item.tool as BuildingId] ?? ""} ${SAME_TOOL[item.tool] ?? ""}`,
+      about: item.blurb,
       note: closed ? "" : `${item.cost > 0 ? `${euro.format(item.cost)} €${item.per ? ` ${item.per}` : ""}` : "Kostenlos"}${item.woodCost ? `, ${item.woodCost} Holz` : ""}`,
       ...(closed ? { warn: closed } : {}),
     };
@@ -235,4 +267,5 @@ export function personHits(city: CityState, from: { x: number; z: number }): Sea
   return out;
 }
 
-export const helpHits = (): SearchHit[] => HELP.map((topic, i) => ({ id: `h${i}`, kind: "help", title: topic.title, also: topic.also, note: "Kurz erklärt", text: topic.text }));
+/** On touch screens without the sentences about keys. */
+export const helpHits = (touch = false): SearchHit[] => HELP.map((topic, i) => ({ id: `h${i}`, kind: "help", title: topic.title, also: topic.also, note: "", text: touch ? topic.text.replace(/ ?Am PC [^.]*\./g, "") : topic.text }));

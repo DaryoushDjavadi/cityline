@@ -29,19 +29,19 @@ export const RECIPES: readonly Recipe[] = [
 export const recipeById = (id: unknown): Recipe | null => RECIPES.find((recipe) => recipe.id === id) ?? null;
 
 /** What was used up so far. */
-export interface CraftState { fish: number; game: number }
+export interface CraftState { fish: number; game: number; /** Swapped for (barter.ts), on top of what was caught. */ gotFish?: number; gotGame?: number }
 interface Progress { craft?: CraftState; fishing?: FishingState; hunting?: HuntingSaveState }
 
 export function cleanCraft(raw: unknown): CraftState | undefined {
-  const { fish, game } = (raw && typeof raw === "object" ? raw : {}) as Partial<CraftState>;
+  const { fish, game, gotFish, gotGame } = (raw && typeof raw === "object" ? raw : {}) as Partial<CraftState>;
   const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1e6, Math.floor(value))) : 0);
-  const state = { fish: count(fish), game: count(game) };
-  return state.fish + state.game > 0 ? state : undefined;
+  const state: CraftState = { fish: count(fish), game: count(game), ...(count(gotFish) ? { gotFish: count(gotFish) } : {}), ...(count(gotGame) ? { gotGame: count(gotGame) } : {}) };
+  return state.fish + state.game + (state.gotFish ?? 0) + (state.gotGame ?? 0) > 0 ? state : undefined;
 }
 
-export const loot = (progress: Progress | undefined): CraftState => ({
-  fish: Math.max(0, (progress?.fishing?.total ?? 0) - (progress?.craft?.fish ?? 0)),
-  game: Math.max(0, (progress?.hunting?.total ?? 0) - (progress?.craft?.game ?? 0)),
+export const loot = (progress: Progress | undefined): { fish: number; game: number } => ({
+  fish: Math.max(0, (progress?.fishing?.total ?? 0) + (progress?.craft?.gotFish ?? 0) - (progress?.craft?.fish ?? 0)),
+  game: Math.max(0, (progress?.hunting?.total ?? 0) + (progress?.craft?.gotGame ?? 0) - (progress?.craft?.game ?? 0)),
 });
 export const hasMade = (progress: Progress | undefined, recipe: Recipe): boolean =>
   (!!recipe.gear && !!progress?.hunting?.gear.includes(recipe.gear as never)) || (!!recipe.bait && !!progress?.fishing?.baits.includes(recipe.bait));
@@ -61,6 +61,6 @@ export function applyCraft(progress: Progress, id: string): boolean {
     if (!next) return false;
     progress.fishing = next;
   }
-  progress.craft = { fish: (progress.craft?.fish ?? 0) + recipe.fish, game: (progress.craft?.game ?? 0) + recipe.game };
+  progress.craft = { ...progress.craft, fish: (progress.craft?.fish ?? 0) + recipe.fish, game: (progress.craft?.game ?? 0) + recipe.game };
   return true;
 }

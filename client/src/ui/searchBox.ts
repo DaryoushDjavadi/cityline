@@ -1,6 +1,6 @@
 /** The magnifier: a slim search bar with suggestions, on touch screens with its own small keyboard so the map stays in view. */
 import { BASE_URL } from "../base.ts";
-import { HIT_KINDS, completion, search, type HitKind, type SearchHit } from "../game/searchIndex.ts";
+import { DOES, HIT_KINDS, browse, completion, search, type HitKind, type SearchHit } from "../game/searchIndex.ts";
 import "./searchBox.css";
 
 export interface SearchHooks {
@@ -14,8 +14,16 @@ export interface SearchHooks {
 }
 
 const LAST = "cityline.search.last";
+const LAST_MAX = 12;
 const ROWS = ["qwertzuiopü", "asdfghjklöä", "yxcvbnmß"];
-const IDEAS = ["Rathaus", "Schule", "Hafen", "Surfen", "Kraftwerk", "Klinik"];
+const IDEAS = ["Rathaus", "Surfen", "Angeln", "Handel", "Haustiere", "Strom"];
+const DOES_SIGN: Record<HitKind, string> = {
+  place: "M12 21s7-6.200 7-11.500A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21ZM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z",
+  person: "M12 21s7-6.200 7-11.500A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21ZM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z",
+  build: "M12 5v14M5 12h14",
+  action: "M8 5.500v13l11-6.500Z",
+  help: "M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18v.1",
+};
 const LETTER: Record<HitKind, string> = { place: "", build: "+", person: "", action: "›", help: "?" };
 
 const esc = (text: string): string => text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
@@ -23,10 +31,16 @@ const esc = (text: string): string => text.replace(/[&<>"]/g, (ch) => ({ "&": "&
 function readLast(): string[] {
   try {
     const list: unknown = JSON.parse(localStorage.getItem(LAST) ?? "[]");
-    return Array.isArray(list) ? list.filter((v): v is string => typeof v === "string").slice(0, 6) : [];
+    return Array.isArray(list) ? list.filter((v): v is string => typeof v === "string").slice(0, LAST_MAX) : [];
   } catch {
     return [];
   }
+}
+
+function keepLast(words: readonly string[]): void {
+  try {
+    localStorage.setItem(LAST, JSON.stringify(words.slice(0, LAST_MAX)));
+  } catch { /* storage off */ }
 }
 
 export class SearchBox {
@@ -42,6 +56,8 @@ export class SearchBox {
   private only: HitKind | null = null;
   private at = 0;
   private folded = "";
+  /** The list of the last searches is folded out. */
+  private lastOpen = false;
   private repeat = 0;
 
   constructor(private readonly hooks: SearchHooks) {
@@ -66,7 +82,7 @@ export class SearchBox {
     this.keys = this.el.querySelector(".sb-keys")!;
     this.input.addEventListener("input", () => this.typed());
     this.input.addEventListener("keydown", (event) => this.key(event));
-    this.el.querySelector(".sb-x")!.addEventListener("click", () => (this.input.value ? this.put("") : this.hide()));
+    this.el.querySelector(".sb-x")!.addEventListener("click", () => (this.input.value || this.only ? this.put("") : this.hide()));
     this.chips.addEventListener("click", (event) => {
       const chip = (event.target as HTMLElement).closest<HTMLElement>("button");
       if (!chip) return;
@@ -77,6 +93,21 @@ export class SearchBox {
       this.paint();
     });
     this.list.addEventListener("click", (event) => {
+      const last = (event.target as HTMLElement).closest<HTMLElement>("[data-last]");
+      if (last) {
+        this.hooks.sound();
+        const act = last.dataset.last!;
+        const word = last.dataset.word ?? "";
+        if (act === "use") return this.put(word);
+        if (act === "fold") this.lastOpen = !this.lastOpen;
+        else keepLast(act === "drop" ? readLast().filter((one) => one !== word) : []);
+        return this.paint();
+      }
+      if ((event.target as HTMLElement).closest("[data-browse]")) {
+        this.put("");
+        this.only = "help";
+        return this.paint();
+      }
       const row = (event.target as HTMLElement).closest<HTMLElement>("[data-at]");
       if (row) this.take(Number(row.dataset.at));
     });
@@ -113,6 +144,7 @@ export class SearchBox {
     this.all = this.hooks.collect();
     this.withPeople = false;
     this.only = null;
+    this.lastOpen = false;
     const touch = this.hooks.touch();
     // The own keyboard stands in for the one of the phone, that covers half the picture
     this.input.inputMode = touch ? "none" : "text";
@@ -140,6 +172,7 @@ export class SearchBox {
   }
 
   private put(value: string): void {
+    if (value === "") this.only = null;
     this.input.value = value;
     this.typed();
   }
@@ -175,7 +208,8 @@ export class SearchBox {
     const query = this.input.value;
     const empty = query.trim() === "";
     const found = search(this.all, query, this.only);
-    if (this.only && found.count[this.only] === 0) {
+    if (empty && this.only) found.hits = browse(this.all, this.only);
+    if (!empty && this.only && found.count[this.only] === 0) {
       this.only = null;
       return this.paint();
     }
@@ -184,20 +218,22 @@ export class SearchBox {
     this.ghost.dataset.rest = rest;
     this.ghost.innerHTML = rest ? `<i>${esc(query)}</i>${esc(rest)}` : "";
     this.keys.querySelector(".sb-done")!.textContent = rest ? query.trimStart() + rest : this.hits.length > 0 ? "Los" : "…";
-    if (empty) {
+    if (empty && !this.only) {
       const last = readLast();
-      this.chips.innerHTML = `<span>${last.length > 0 ? "Zuletzt" : "Zum Beispiel"}</span>${(last.length > 0 ? last : IDEAS).map((word) => `<button type="button" data-word="${esc(word)}">${esc(word)}</button>`).join("")}`;
-      this.list.innerHTML = "";
+      this.chips.innerHTML = `<button type="button" data-kind="help">Alle Erklärungen</button><button type="button" data-kind="action">Alles zum Loslegen</button>${IDEAS.map((word) => `<button type="button" data-word="${esc(word)}">${esc(word)}</button>`).join("")}`;
+      this.list.innerHTML = last.length === 0 ? "" : `<button type="button" class="sb-fold" data-last="fold" aria-expanded="${this.lastOpen}">Letzte Suchen <b>${last.length}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>${this.lastOpen ? `${last.map((word) => `<div class="sb-last"><button type="button" data-last="use" data-word="${esc(word)}">${esc(word)}</button><button type="button" data-last="drop" data-word="${esc(word)}" aria-label="${esc(word)} löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button></div>`).join("")}<button type="button" class="sb-clear" data-last="clear">Alle löschen</button>` : ""}`;
       return;
     }
+    if (empty) found.count[this.only!] = found.hits.length;
     const kinds = HIT_KINDS.filter((kind) => found.count[kind.id] > 0);
-    this.chips.innerHTML = kinds.length > 1 ? `<button type="button" data-kind="" aria-pressed="${this.only === null}">Alles</button>${kinds.map((kind) => `<button type="button" data-kind="${kind.id}" aria-pressed="${this.only === kind.id}">${kind.label} <b>${found.count[kind.id]}</b></button>`).join("")}` : "";
+    this.chips.innerHTML = empty ? `<button type="button" data-kind="">Zurück</button><span>${this.only === "help" ? "Alle Erklärungen" : "Alles zum Loslegen"}</span>` : kinds.length > 1 ? `<button type="button" data-kind="" aria-pressed="${this.only === null}">Alles</button>${kinds.map((kind) => `<button type="button" data-kind="${kind.id}" aria-pressed="${this.only === kind.id}">${kind.label} <b>${found.count[kind.id]}</b></button>`).join("")}` : "";
     const total = kinds.reduce((sum, kind) => sum + (this.only && this.only !== kind.id ? 0 : found.count[kind.id]), 0);
     this.list.innerHTML = this.hits.length === 0
-      ? '<p class="sb-none">Nichts gefunden. Probier ein kürzeres Wort.</p>'
+      ? '<p class="sb-none">Nichts gefunden. Probier ein anderes oder kürzeres Wort, oder blättere durch:</p><button type="button" class="sb-clear" data-browse>Alle Erklärungen</button>'
       : this.hits.map((hit, i) => `<button type="button" role="option" class="sb-hit" data-at="${i}" data-kind="${hit.kind}">
           ${hit.image ? `<img src="${BASE_URL}karten/${hit.image}.webp" alt="" width="44" height="44" loading="lazy" decoding="async" draggable="false">` : `<span class="sb-sign">${LETTER[hit.kind] || esc(hit.title.replace(/^Familie /, "").slice(0, 1))}</span>`}
-          <span class="sb-text"><strong>${esc(hit.title)}</strong>${hit.warn || hit.note ? `<small>${hit.warn ? `<em>${esc(hit.warn)}</em>` : ""}${esc(hit.note)}</small>` : ""}${hit.text ? `<span class="sb-help" hidden>${esc(hit.text)}</span>` : ""}</span></button>`).join("") + (total > this.hits.length ? `<p class="sb-none">Und ${total - this.hits.length} weitere. Tipp mehr ein.</p>` : "");
+          <span class="sb-text"><strong>${esc(hit.title)}</strong>${hit.warn || hit.note ? `<small>${hit.warn ? `<em>${esc(hit.warn)}</em>` : ""}${esc(hit.note)}</small>` : ""}${hit.about ? `<small class="sb-about">${esc(hit.about)}</small>` : ""}${hit.text ? `<span class="sb-help">${esc(hit.text)}</span>` : ""}</span>
+          <span class="sb-does"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${DOES_SIGN[hit.kind]}"/></svg>${hit.does ?? DOES[hit.kind]}</span></button>`).join("") + (total > this.hits.length ? `<p class="sb-none">Und ${total - this.hits.length} weitere. Tipp mehr ein.</p>` : "");
     this.list.scrollTop = 0;
     this.mark(false);
   }
@@ -216,14 +252,12 @@ export class SearchBox {
     this.hooks.sound();
     this.at = at;
     this.mark(false);
-    try {
-      localStorage.setItem(LAST, JSON.stringify([hit.title, ...readLast().filter((word) => word !== hit.title)].slice(0, 6)));
-    } catch { /* storage off */ }
+    keepLast([hit.title, ...readLast().filter((word) => word !== hit.title)]);
     if (hit.text) {
       this.folded = this.folded === hit.id ? "" : hit.id;
       this.list.querySelectorAll<HTMLElement>(".sb-hit").forEach((row, i) => {
         const text = row.querySelector<HTMLElement>(".sb-help");
-        if (text) text.hidden = this.hits[i]!.id !== this.folded;
+        text?.classList.toggle("open", this.hits[i]!.id === this.folded);
       });
       this.list.querySelector(`[data-at="${at}"]`)?.scrollIntoView({ block: "nearest" });
       return;

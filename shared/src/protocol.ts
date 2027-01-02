@@ -17,6 +17,7 @@ import { OWNER, cleanHome } from "./home.ts";
 import { cleanBond } from "./bonds.ts";
 import { isPassOwner, isStamp } from "./passes.ts";
 import { cleanRoadStyle, ROAD_STYLE_CELLS } from "./roadStyle.ts";
+import { barterDay, DEALS_A_DAY } from "./barter.ts";
 import { recipeById } from "./craft.ts";
 import { baitById, fishSpeciesById } from "./fishing.ts";
 import { cleanCouple } from "./couples.ts";
@@ -379,6 +380,11 @@ export function parseCommand(raw: unknown): Command | null {
     const recipe = recipeById((raw as { id?: unknown }).id);
     return recipe ? { type: "craft", id: recipe.id } : null;
   }
+  if (command.type === "barter") {
+    const { day, deal } = raw as { day?: unknown; deal?: unknown };
+    const today = barterDay(Date.now());
+    return Number.isInteger(day) && Math.abs((day as number) - today) <= 1 && Number.isInteger(deal) && (deal as number) >= 0 && (deal as number) < DEALS_A_DAY ? { type: "barter", day: day as number, deal: deal as number } : null;
+  }
   if (command.type === "fishing") {
     const { op, bait, species, cm, kg } = raw as { op?: unknown; bait?: unknown; species?: unknown; cm?: unknown; kg?: unknown };
     if (op === "buy" && baitById(bait)) return { type: "fishing", op: "buy", bait: bait as string };
@@ -705,7 +711,7 @@ export function parseCommand(raw: unknown): Command | null {
 }
 
 export function commandCells(command: Command): number[] {
-  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "reef" || command.type === "street" || command.type === "customRail" || command.type === "fence" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "stamp" || command.type === "fuel" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call" || command.type === "fishing" || command.type === "stormDamage" || command.type === "hunting" || command.type === "craft") return [];
+  if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "reef" || command.type === "street" || command.type === "customRail" || command.type === "fence" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "stamp" || command.type === "fuel" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call" || command.type === "fishing" || command.type === "stormDamage" || command.type === "hunting" || command.type === "craft" || command.type === "barter") return [];
   if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife") return command.type === "tourism" && command.action === "track" ? [command.home] : [];
   if (command.type === "service" && command.cells?.length) return command.cells;
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "skatepark" || command.type === "liftLight" || command.type === "liftStyle") return [command.index];

@@ -4,6 +4,7 @@ import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
 import { DirtPathLayer } from "./dirtPathLayer.ts";
 import { ParkingGates } from "./parkingGates.ts";
+import { GardenLayer } from "./gardenLayer.ts";
 import { FenceLayer } from "./fenceLayer.ts";
 import { SeasonFall } from "./seasonFall.ts";
 import { StormFxLayer } from "./stormFxLayer.ts";
@@ -1571,7 +1572,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.scene.add(instances);
     }
     this.avenues = new AvenueLayer(["tree2", "tree1", "tree0", "tree3", "tree7", "tree6"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
-    this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh, this.fences.group);
+    this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh, this.fences.group, this.gardens.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
     for (const mesh of [...this.treeMeshes.values(), ...this.rockMeshes.values(), this.beachStones, this.wildBushes, this.wildFlowers]) this.natureLod.add(mesh);
@@ -2061,6 +2062,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.syncNoticeBoard(city);
     this.rebuildGround(city);
     this.fences.sync(city, `${built}:${this.groundStamp}`);
+    this.gardens.sync(city, this.groundStamp);
     this.syncBoats(city);
     const stamp = this.staticSignature(city, overlays);
     this.syncAmbient(city, stamp);
@@ -3542,6 +3544,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     const flashed = this.storm.flash;
     this.storm.update(dt, this.skyExtra === "storm", tick, target, this.camPos);
     if (flashed > 0 || this.storm.flash > 0) this.renderer.toneMappingExposure = this.dayExposure * (1 + this.storm.flash * 0.85);
+    if (this.shown) this.gardens.update(dt, this.shown, this.camPos, performance.now());
     if (this.shown) this.fests.show(this.shown);
     this.fests.update(dt, this.atmosphere.skyMaterial.uniforms.uNight.value as number, tick, this.camPos);
     this.frameDt = dt;
@@ -6654,6 +6657,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
   removePeerFigure(playerId: string): void {
     this.peerFigures.remove(playerId);
+    this.gardens.away(playerId);
   }
 
   private readonly seasonFall = new SeasonFall();
@@ -6663,6 +6667,10 @@ gl_Position = projectionMatrix * mvPosition;`,
   private readonly dirtPaths = new DirtPathLayer();
   private readonly parkingGates = new ParkingGates();
   readonly fences = new FenceLayer();
+  readonly gardens = new GardenLayer((cell) => {
+    const op = this.staticCellOps[cell]?.find((entry) => entry.t === "model" && entry.key.startsWith("own"));
+    return op?.t === "model" ? op.rotY : null;
+  });
   /** Changes with houses and roads. */
   houses = "";
   /** The land follows the calendar; leaves, petals or snow fall around the player. */
@@ -8097,6 +8105,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     };
     if (this.hiddenLot >= 0 && this.hiddenLot !== cell) draw(this.hiddenLot, 1);
     this.hiddenLot = cell;
+    this.gardens.hidden = cell;
     if (cell >= 0) draw(cell, 0.0001);
   }
   private hiddenLot = -1;

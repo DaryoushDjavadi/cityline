@@ -4,6 +4,7 @@ import { PadStick } from "../walk/padStick.ts";
 import { IslandShape, ISLAND_INFO, neighbours, PirateCrew, PIRATES, readLog, VoyageBoat, writeLog, type Neighbour, type VoyageLog } from "../walk/voyage.ts";
 import { VoyageScene } from "../render/voyageScene.ts";
 import type { AvatarConfig } from "./avatarConfig.ts";
+import { MarketBoard, type MarketHost } from "./marketBoard.ts";
 import { WalkMode } from "./walkMode.ts";
 
 export interface OtherIsland { code: string; name: string; note: string; image?: string }
@@ -22,13 +23,14 @@ export interface VoyageHost {
   others(): Promise<OtherIsland[]>;
   visit(code: string): void;
   left(): void;
+  market: MarketHost;
 }
 
 const REWARD = { chest: 50, shells: 30, gift: 15 } as const;
 const TALK = [
   "Bei Ostwind riecht man die Frittenbude deiner Stadt bis hier.",
   "Auf der Pirateninsel liegt eine Kiste. Die Bande läuft weg, wenn man sie ordentlich mit Farbe trifft.",
-  "Bald wollen wir hier richtig handeln. Komm wieder vorbei!",
+  "Fisch, Holz, Erz: Irgendwer braucht immer etwas.",
   "Auf der wilden Insel gibt es Hirsche. Schleich dich leise an, sonst sind sie weg.",
   "Schönes Boot! Mein Großvater hatte auch so eins, nur ohne Motor.",
 ];
@@ -55,6 +57,7 @@ export class VoyageView {
   crew: PirateCrew | null = null;
   island: Neighbour | null = null;
   readonly walk: WalkMode;
+  readonly stall: MarketBoard;
   private seed = 0;
   private log: VoyageLog = { seen: [], paid: {} };
   private shape: IslandShape | null = null;
@@ -79,6 +82,7 @@ export class VoyageView {
   private busy = false;
 
   constructor(private readonly host: VoyageHost) {
+    this.stall = new MarketBoard(host.market);
     this.walk = new WalkMode({
       eye: 1.7, speed: 4.6, canvas: () => host.canvas,
       blocked: (x, z) => this.scene?.blocked(x, z) ?? false,
@@ -186,7 +190,11 @@ export class VoyageView {
       sea.append(spot);
     }
     const more = make("div", "vy-more");
-    sheet.append(head, sea, card, make("p", "vy-foot", "Deine Stadt bleibt dabei unverändert."), more);
+    const market = button("vy-market", "Markt der Inseln", () => {
+      this.host.sound("click");
+      this.stall.show(false);
+    });
+    sheet.append(head, sea, card, make("p", "vy-foot", "Deine Stadt bleibt dabei unverändert."), market, more);
     void this.host.others().then((islands) => {
       if (!islands.length) return;
       more.append(make("h3", "", "Inseln anderer Spieler"), make("p", "", "Fahr hin und schau dich um. Mitbauen darfst du, sobald es dir dort jemand erlaubt."));
@@ -299,7 +307,7 @@ export class VoyageView {
     const { scene, island, boat, walk } = this;
     if (!scene || !island || !boat) return null;
     const close = (at: { x: number; z: number }, r: number): boolean => Math.hypot(at.x - walk.x, at.z - walk.z) < r;
-    if (island.kind === "village" && close(scene.trader, 3.4)) return { key: "talk", text: "Reden", run: () => this.talk() };
+    if (island.kind === "village" && close(scene.trader, 3.4)) return { key: "talk", text: this.log.paid[island.id] === day() ? "Handeln" : "Reden", run: () => this.talk() };
     if (island.kind === "pirates" && !this.opened && close(scene.chestAt, 3)) {
       return this.crew!.left > 0 ? { key: "shut", text: "Erst die Bande vertreiben", run: () => undefined } : { key: "chest", text: "Schatz öffnen", run: () => {
         this.opened = true;
@@ -319,10 +327,12 @@ export class VoyageView {
   }
 
   private talk(): void {
-    if (this.log.paid[this.island!.id] !== day()) this.pay(REWARD.gift, "„Willkommen in unserem Dorf! Hier, ein kleines Geschenk.“");
+    if (this.log.paid[this.island!.id] !== day()) this.pay(REWARD.gift, "„Willkommen in unserem Dorf! Hier, ein kleines Geschenk. Sprich mich noch mal an, dann handeln wir.“");
     else {
       this.host.sound("click");
-      this.say(`„${TALK[this.talked % TALK.length]}“`, 6);
+      this.keys.clear();
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.stall.show(true, TALK[this.talked % TALK.length]);
       this.talked += 1;
     }
   }
@@ -417,6 +427,7 @@ export class VoyageView {
     this.walk.exit();
     this.switching = false;
     this.keys.clear();
+    this.stall.close();
     this.hud.hidden = true;
     this.offerKey = "";
     this.scene?.dispose();
