@@ -1,4 +1,4 @@
-import { applyCommand, createShowTown, canPlace, cityBuildingRot, cloneProgress, homeStands, mayFurnish, movableCell, parseCommand, ServiceKind, FIXED, HOME_DOOR, PIECES, POOL, ROOMS, freshUpper, hasUpper, isUp, LANDINGS, solids, STAIRS, UP, HOME_KINDS, changeHomes, cleanHome, cleanHomes, freshHome, freshPieces, homeBlocked, homeGround, inPool, homeProblem, snapHome, type Home, type HomePiece } from "../shared/src/index.ts";
+import { applyCommand, createShowTown, canPlace, cityBuildingRot, cloneProgress, homeStands, mayFurnish, movableCell, parseCommand, ServiceKind, FIXED, HOME_DOOR, PIECES, POOL, ROOMS, freshUpper, hasUpper, isUp, LANDINGS, solids, STAIRS, UP, HOME_KINDS, changeHomes, cleanHome, cleanHomes, freshHome, freshPieces, homeBlocked, homeGround, inPool, homeProblem, snapHome, hangAt, type Home, type HomePiece } from "../shared/src/index.ts";
 let count = 0;
 let bad = 0;
 const ok = (yes: boolean, what: string): void => { count += 1; if (!yes) { bad += 1; console.error("FEHLER:", what); } };
@@ -31,6 +31,20 @@ ok(homeGround(-1, -11.2) > homeGround(-1, -11.8) && homeGround(-1, -11.8) > POOL
 // Every piece fits somewhere, no door can be closed by any
 for (const kind of PIECES) {
   let spots = 0;
+  // What hangs on a wall goes to the wall next to where it is dropped, never in the way, never two on top of each other
+  if (kind.area === "wall") {
+    const hung = new Map<string, NonNullable<ReturnType<typeof hangAt>>>();
+    for (let x = -14.5; x <= 14.5; x += 1) for (let z = -24.5; z <= 9.5; z += 1) {
+      const spot = hangAt({ k: kind.id, x, z, r: 0, c: 0 }, []);
+      if (spot) hung.set(`${spot.x},${spot.z},${spot.r}`, spot);
+    }
+    for (const spot of hung.values()) {
+      ok(homeProblem(spot, []) === null, `${kind.id} hängt dort nicht`);
+      ok(homeProblem({ ...spot }, [spot]) !== null, `${kind.id} hängt doppelt`);
+    }
+    ok(hung.size > 3, `${kind.id} passt nirgends`);
+    continue;
+  }
   for (let x = -14.5; x <= 14.5; x += 0.5) for (let z = -24.5; z <= 9.5; z += 0.5) {
     if (homeProblem({ k: kind.id, x, z, r: 0, c: 0 }, [])) continue;
     spots += 1;
