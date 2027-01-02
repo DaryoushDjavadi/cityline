@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.81",
+    at: "02. Jan 2027, 01:24 Uhr",
+    title: "Seekarte: Inseln in der Nähe",
+    items: [
+      "Experiment: Tippe auf dein Forschungsboot und öffne die Seekarte. Drei Inseln liegen um deine Stadt, und du steuerst selbst hinüber.",
+      "Im Händlerdorf kannst du mit den Leuten reden, auf der wilden Insel Muscheln suchen und Tiere beobachten.",
+      "Im Piratenlager vertreibst du die Bande mit Farbbeuteln und holst dir den Schatz. Wirst du selbst bunt, wachst du am Boot wieder auf.",
+      "Deine Stadt bleibt bei den Ausflügen unverändert.",
+      "Die Werkzeuge für Schienen, Lifte und Pisten fühlen sich jetzt gleich an: Punkte ziehen, antippen, löschen und speichern geht überall auf dieselbe Art.",
+      "Im Skigebiet geht das Ziehen einer Piste und der Liftbau deutlich flüssiger.",
+    ],
+  },
+  {
     version: "0.303.80",
     at: "02. Jan 2027, 00:54 Uhr",
     title: "Wakeboard-Anlage",

@@ -90,7 +90,7 @@ export class LiftBuilder {
   private places: Array<{ draft: LiftEditDraft; index: number; x: number; z: number }> = [];
   private root: HTMLDivElement | null = null;
   private svg: SVGSVGElement | null = null;
-  private drag: { id: number; target: number | "summit" | "valley"; sx: number; sy: number; moved: boolean; from: LiftEditDraft } | null = null;
+  private drag: { id: number; target: number | "summit" | "valley"; sx: number; sy: number; dx: number; dy: number; moved: boolean; from: LiftEditDraft } | null = null;
   private tap: { id: number; x: number; y: number } | null = null;
   private readonly fingers = new Set<number>();
 
@@ -362,8 +362,8 @@ export class LiftBuilder {
     this.part("hint").textContent = this.mode
       ? HINTS[this.mode]
       : window.matchMedia("(pointer: coarse)").matches
-        ? "Stationen und Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Speichern oder Verwerfen beendet"
-        : "Stationen und Pfosten ziehen · Auf Seil tippen für neuen Pfosten · Rechtsklick beendet";
+        ? "Stationen und Pfosten ziehen · Auf das Seil tippen für einen Pfosten dazwischen · Speichern oder Verwerfen beendet"
+        : "Stationen und Pfosten ziehen · Auf das Seil tippen für einen Pfosten dazwischen · Esc verwirft";
 
     const sum = this.part("sum");
     if (check.ok) {
@@ -440,8 +440,23 @@ export class LiftBuilder {
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       this.undo();
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      if (e.target instanceof HTMLInputElement) return;
+      e.preventDefault();
+      this.removeNode();
     }
   };
+
+  private removeNode(): void {
+    if (typeof this.chosen !== "number") return;
+    const before = cloneDraft(this.draft);
+    const nodes = this.ensureEditableNodes();
+    if (this.chosen < 0 || this.chosen >= nodes.length) return;
+    this.pushHistory(before);
+    nodes.splice(this.chosen, 1);
+    this.chosen = -1;
+    this.paint();
+  }
 
   private undo(): void {
     const prev = this.history.pop();
@@ -505,13 +520,8 @@ export class LiftBuilder {
       this.paint();
       return;
     }
-    if (act === "remove" && typeof this.chosen === "number") {
-      const nodes = this.ensureEditableNodes();
-      if (this.chosen < 0 || this.chosen >= nodes.length) return;
-      this.pushHistory();
-      nodes.splice(this.chosen, 1);
-      this.chosen = -1;
-      this.paint();
+    if (act === "remove") {
+      this.removeNode();
       return;
     }
     if (act === "done") {
@@ -523,24 +533,26 @@ export class LiftBuilder {
   private onDown = (e: PointerEvent): void => {
     if (!this.active || !this.host) return;
     if (e.button === 2) return; // handled by contextmenu
-    if (e.pointerType === "touch") {
-      this.fingers.add(e.pointerId);
-      if (this.fingers.size > 1) {
-        this.drag = null;
-        this.tap = null;
-        return;
-      }
+    this.fingers.add(e.pointerId);
+    if (this.fingers.size > 1) {
+      // Second finger: camera, the lift stays as it was
+      if (this.drag?.moved) this.undo();
+      this.drag = null;
+      this.tap = null;
+      return;
     }
     const pts = this.onScreen();
     // Check if pointer grabbed a station or an interior node
     let hit: number | "summit" | "valley" | null = null;
     let best = GRAB;
+    let grip = { x: e.clientX, y: e.clientY };
     for (let i = 0; i < pts.length; i += 1) {
       const p = pts[i];
       if (!p) continue;
       const d = Math.hypot(p.x - e.clientX, p.y - e.clientY);
       if (d < best) {
         best = d;
+        grip = p;
         hit = i === 0 ? "valley" : i === pts.length - 1 ? "summit" : i - 1;
       }
     }
@@ -548,7 +560,7 @@ export class LiftBuilder {
       this.mode = "";
       e.stopPropagation();
       e.preventDefault();
-      this.drag = { id: e.pointerId, target: hit, sx: e.clientX, sy: e.clientY, moved: false, from: cloneDraft(this.draft) };
+      this.drag = { id: e.pointerId, target: hit, sx: e.clientX, sy: e.clientY, dx: e.clientX - grip.x, dy: e.clientY - grip.y, moved: false, from: cloneDraft(this.draft) };
       this.chosen = hit;
       this.paint();
       return;
@@ -571,7 +583,7 @@ export class LiftBuilder {
       this.pushHistory(this.drag.from);
     }
     if (this.drag.target === "summit" || this.drag.target === "valley") {
-      const cell = this.host.pickCell(e.clientX, e.clientY);
+      const cell = this.host.pickCell(e.clientX - this.drag.dx, e.clientY - this.drag.dy);
       if (cell === null) return;
       if (this.drag.target === "summit") {
         if (cell !== this.draft.summitCell) {
@@ -589,7 +601,7 @@ export class LiftBuilder {
       }
       return;
     }
-    const world = this.host.pick(e.clientX, e.clientY);
+    const world = this.host.pick(e.clientX - this.drag.dx, e.clientY - this.drag.dy);
     if (!world) return;
     const nodes = this.ensureEditableNodes();
     const n = nodes[this.drag.target];
@@ -648,6 +660,10 @@ export class LiftBuilder {
       this.pushHistory();
       nodes.splice(bestSeg, 0, { x: Math.round(world.x * 10) / 10, z: Math.round(world.z * 10) / 10, type: 0 });
       this.chosen = bestSeg;
+      this.paint();
+    } else if (this.chosen !== -1) {
+      // Beside the lift: lets go of the point, as in every editor
+      this.chosen = -1;
       this.paint();
     }
   };

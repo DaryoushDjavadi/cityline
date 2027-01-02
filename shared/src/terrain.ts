@@ -519,7 +519,9 @@ const oceanMemo = new WeakMap<object, OceanMemo>();
 export function oceanMask(city: CityState): Uint8Array {
   const { terrain, width, height } = city;
   const known = oceanMemo.get(terrain);
-  if (known && known.ocean.length === width * height && sameCells(known.land, terrain)) return known.ocean;
+  // Nothing changes during a draw pass: one look at the cells is enough
+  if (known && stillCity === city && stillOcean === known.ocean) return known.ocean;
+  if (known && known.ocean.length === width * height && sameCells(known.land, terrain)) return stillCity === city ? (stillOcean = known.ocean) : known.ocean;
   const ocean = new Uint8Array(width * height);
   const queue = new Int32Array(width * height);
   let tail = 0;
@@ -1023,6 +1025,8 @@ interface HeightMemory {
 }
 const heightMemory = new WeakMap<CityState, HeightMemory>();
 let stillCity: CityState | null = null;
+/** Sea mask that was already compared during this pass. */
+let stillOcean: Uint8Array | null = null;
 let stillHeights: Float64Array | null = null;
 let stillSands: Float64Array | null = null;
 
@@ -1081,6 +1085,7 @@ export function withStillTerrain<T>(city: CityState, work: () => T): T {
     return work();
   } finally {
     stillCity = null;
+    stillOcean = null;
   }
 }
 

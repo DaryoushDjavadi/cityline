@@ -97,7 +97,7 @@ export class RunBuilder {
           ${host.draft ? "" : host.remove ? `<button type="button" class="sk-tool sk-bad" data-a="drop">Piste löschen</button>` : `<button type="button" class="sk-tool" data-a="auto">Automatisch</button>`}
           <p data-r="sum"></p>
           ${host.draft || host.pendingLift ? "" : `<button type="button" class="sk-tool" data-a="ride">Probe fahren</button>`}
-          ${host.pendingLift ? "" : `<button type="button" class="sk-tool sk-ok" data-a="save">${host.draft ? "Piste bauen" : "Fertig"}</button>`}
+          ${host.pendingLift ? "" : `<button type="button" class="sk-tool sk-ok" data-a="save">Speichern</button>`}
         </div>
       </div>`;
     document.body.append(root);
@@ -365,7 +365,7 @@ export class RunBuilder {
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement) return;
-    const keys: Record<string, string> = { Escape: this.chosen >= 0 ? "done" : this.host?.draft || this.host?.pendingLift ? "cancel" : "save", Delete: "remove", Backspace: "remove", ArrowUp: "up", ArrowDown: "down" };
+    const keys: Record<string, string> = { Escape: "cancel", Delete: "remove", Backspace: "remove", ArrowUp: "up", ArrowDown: "down" };
     const act = e.code === "KeyZ" && (e.ctrlKey || e.metaKey) ? "undo" : keys[e.code];
     if (!act) return;
     this.act(act);
@@ -386,7 +386,7 @@ export class RunBuilder {
     const last = this.count - 1;
     this.part("piece").hidden = i < 0;
     const abort = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? "✕ bricht ab." : "Rechtsklick oder Esc bricht ab.";
-    this.part("hint").textContent = this.host.pendingLift && i < 0 ? `Punkte ziehen und Schnee aufschütten. Bauen stellt Lift und Piste hin. ${abort}` : this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Piste bauen“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
+    this.part("hint").textContent = this.host.pendingLift && i < 0 ? `Punkte ziehen und Schnee aufschütten. Bauen stellt Lift und Piste hin. ${abort}` : this.host.draft && i < 0 ? (this.count < 3 ? "Tippe von oben nach unten auf den Hang, wo die Piste langgehen soll." : "Weiter tippen oder Punkte ziehen. Dann „Speichern“.") : i < 0 ? "Punkt ziehen verschiebt ihn. Auf die Linie tippen setzt einen neuen." + (this.host.lifts.length > 1 ? " Andere Piste antippen wechselt." : "") : "Am Pfeil ziehen schüttet Schnee auf.";
     if (i >= 0) {
       this.part("name").textContent = i === 0 ? "Start" : i === last ? "Ziel" : `Punkt ${i}`;
       this.part("note").textContent = i === 0 || i === last ? "Bleibt in der Nähe der Liftstation." : "Unter und neben dem Punkt wächst der Schnee mit.";

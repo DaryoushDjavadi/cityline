@@ -1,6 +1,6 @@
 /**
  * Laying something out on the map with points: tap for the next one, drag to move it, tap the line to put one in
- * between. Races, boat routes and the monorail use it; each brings its own buttons.
+ * between. Races, boat routes, cable parks, custom rails and the monorail use it; each brings its own buttons.
  */
 export interface PointHost {
   canvas: HTMLCanvasElement;
@@ -58,7 +58,7 @@ export abstract class PointEditor<H extends PointHost> {
     root.innerHTML = html;
     document.body.append(root);
     this.root = root;
-    const input = root.querySelector("input");
+    const input = root.querySelector<HTMLInputElement>('input[type="text"]');
     if (input) {
       input.value = name;
       input.addEventListener("keydown", (event) => {

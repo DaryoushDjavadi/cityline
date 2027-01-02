@@ -216,23 +216,22 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 }
 
 /* Custom Rail editor */
-.sk-piece.cr-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; pointer-events: auto; }
-.cr-profiles { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.cr-prof { min-height: 36px; padding: 0 11px; font-size: 13px; flex: 0 0 auto; }
-.cr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
-.cr-height { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; }
-.cr-label { font-size: 13px; font-weight: 700; opacity: 0.85; }
-.cr-step { min-height: 34px; padding: 0 8px; font-size: 13px; }
-.cr-slider { flex: 1 1 90px; min-width: 70px; pointer-events: auto; accent-color: var(--ls-rot); }
-.cr-hval { min-width: 52px; text-align: right; font-size: 14px; }
-.cr-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cr-meta .sk-tool { min-height: 34px; padding: 0 10px; font-size: 13px; }
-.cr-swatches { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.cr-swatches button { width: 24px; height: 24px; border-radius: 7px; }
-@media (max-width: 520px) {
-  .sk-piece.cr-panel { padding: 8px; gap: 6px; }
-  .cr-profiles { gap: 4px; }
-  .cr-prof { min-height: 30px; padding: 0 7px; font-size: 12px; }
-  .cr-controls { gap: 6px; }
-  .cr-swatches button { width: 22px; height: 22px; }
+.cr-build .cr-height { gap: 8px; }
+.cr-build .cr-height span { font-size: 14px; font-weight: 700; }
+.cr-build .cr-height .sk-tool { min-width: 48px; font-size: 20px; }
+.cr-build .cr-height input { flex: 1 1 90px; min-width: 70px; height: 44px; margin: 0; padding: 0; accent-color: var(--ls-rot); }
+.cr-build .cr-height b { min-width: 60px; text-align: right; font-size: 15px; }
+.cr-build .cr-swatches { display: flex; flex-wrap: nowrap; gap: 5px; }
+.cr-build .cr-swatches button { flex: 1 1 44px; width: 44px; min-width: 0; height: 44px; }
+@media (max-width: 560px) { .race-build.cr-build .cr-picks > div { min-width: 0; width: 100%; } .cr-build .cr-swatches { flex: 1 1 100%; min-width: 0; } }
+/* Low screens: height and saving share a row, the map stays visible */
+@media (max-height: 520px) and (min-width: 561px) {
+  .cr-build .sk-build-low { display: grid; grid-template-columns: 1fr 1fr; }
+  .race-build.cr-build .cr-picks { grid-column: 1 / -1; flex-wrap: nowrap; }
+  .race-build.cr-build .cr-picks > div { flex-wrap: nowrap; }
+  .race-build.cr-build .cr-picks .sk-tool { padding: 0 8px; }
+  .cr-build .cr-swatches button { flex: 0 1 30px; }
+  .cr-build [data-a="save"] { margin-left: auto; }
+  .cr-build [data-r="sum"] { display: none; }
 }
+.sk-build-top .sk-btn { flex: none; }

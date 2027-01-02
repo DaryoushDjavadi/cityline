@@ -150,7 +150,7 @@ export class WalkMode {
   private readonly offerBtn: HTMLElement | null;
   private readonly listeners: { target: EventTarget; type: string; fn: (event: any) => void; options: AddEventListenerOptions }[] = [];
 
-  constructor(private readonly host: WalkHost, where: "city" | "park" | "dive" | "hall" | "tank" | "home") {
+  constructor(private readonly host: WalkHost, where: "city" | "park" | "dive" | "hall" | "tank" | "home" | "voyage") {
     this.hud = document.createElement("div");
     this.hud.id = `walk-hud-${where}`;
     this.hud.className = "walk-hud";

@@ -1,3 +1,4 @@
+import { cellsAtChangedStrips, type PisteStrip } from "./pisteStrips.ts";
 import { seasonCaps, seasonCompile, setSeasonLook } from "./seasonLook.ts";
 import { SeasonDecor } from "./seasonDecor.ts";
 import { AvenueLayer } from "./avenueLayer.ts";
@@ -1991,6 +1992,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
   }
 
+  private pisteStrips: PisteStrip[] = [];
+
   private syncAll(city: CityState, overlays: Overlays): void {
     if (this.laterCity !== city) this.later.clear();
     this.shown = city;
@@ -2067,7 +2070,7 @@ gl_Position = projectionMatrix * mvPosition;`,
 
     // 0.208: Suppress summer wildflowers, ferns, tall grass tufts & leafy bushes on snowy mountain slopes and ski pistes.
     const snowLineY = snowLineOf(city.gen);
-    const pisteSegments: Array<{ x0: number; z0: number; x1: number; z1: number; rSq: number }> = [];
+    const pisteSegments: PisteStrip[] = [];
     for (let i = 0; i < city.services.length; i += 1) {
       const sk = city.services[i];
       if (sk === ServiceKind.SkiLift) {
@@ -2125,8 +2128,9 @@ gl_Position = projectionMatrix * mvPosition;`,
     const greenCaps = this.quality.level === "low" ? { tufts: 420, bushes: 240, flowers: 180, ferns: 160 }
       : this.quality.level === "medium" ? { tufts: 1600, bushes: 800, flowers: 650, ferns: 700 }
       : { tufts: 1600, bushes: 1400, flowers: 1200, ferns: 1200 };
-    const alsoChanged = this.cellsThatLookNew(city);
-    this.greenery.refresh(city, `${this.islandStamp}:${this.quality.level}:${Math.round(citySnowDepth(city) / 20)}:${activeSnowCannonSignature(city)}:${JSON.stringify(pisteSegments)}`, alsoChanged);
+    const alsoChanged = [...this.cellsThatLookNew(city), ...cellsAtChangedStrips(city, this.pisteStrips, pisteSegments)];
+    this.pisteStrips = pisteSegments;
+    this.greenery.refresh(city, `${this.islandStamp}:${this.quality.level}:${Math.round(citySnowDepth(city) / 20)}:${activeSnowCannonSignature(city)}`, alsoChanged);
 
     this.paintOverlays(city, overlays);
     const paintMode = `${this.quality.level}:${this.nightLit ? 1 : 0}:${this.decorations ? 1 : 0}`;
