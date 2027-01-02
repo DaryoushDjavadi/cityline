@@ -30,9 +30,9 @@ import { knownDesign, wearBike, wearBoard } from "../walk/boardStyles.ts";
 import { addWinterGearToRig, snowRider, SNOW_RIDER_SCALE } from "./skiResortLayer.ts";
 
 type Gear = "lift" | "snow" | "skate" | "walk" | "surf" | "pitbike" | "angel" | "dive" | "air" | "guest" | "cable" | LandKind | WaterKind;
-const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, guest: 1.8, cable: 2.2, car: LAND_SIZE.car.top, bmx: LAND_SIZE.bmx.top, sled: LAND_SIZE.sled.top, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top };
+const TOP: Record<Gear, number> = { lift: 2.7, snow: 2.7, skate: 2.3, walk: 2.1, surf: 2.2, pitbike: 2.2, angel: 1.1, dive: 0.7, air: 1.9, guest: 1.8, cable: 2.2, car: LAND_SIZE.car.top, bmx: LAND_SIZE.bmx.top, sled: LAND_SIZE.sled.top, jetski: CRAFT_SIZE.jetski.top, dolphin: CRAFT_SIZE.dolphin.top, kite: CRAFT_SIZE.kite.top, sail: CRAFT_SIZE.sail.top, boat: CRAFT_SIZE.boat.top };
 /** Eyes above the feet, the board or the seat. */
-const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, guest: 1.2, cable: 1.6, car: LAND_SIZE.car.eye + 0.3, bmx: LAND_SIZE.bmx.eye, sled: LAND_SIZE.sled.eye, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye };
+const EYE: Record<Gear, number> = { lift: 1.75, snow: 1.75, skate: 1.5, walk: 1.55, surf: 1.5, pitbike: 1.6, angel: 1, dive: 0.3, air: 1.5, guest: 1.2, cable: 1.6, car: LAND_SIZE.car.eye + 0.3, bmx: LAND_SIZE.bmx.eye, sled: LAND_SIZE.sled.eye, jetski: CRAFT_SIZE.jetski.eye, dolphin: CRAFT_SIZE.dolphin.eye, kite: CRAFT_SIZE.kite.eye, sail: CRAFT_SIZE.sail.eye, boat: CRAFT_SIZE.boat.eye };
 const GONE_MS = 8000;
 /** Figure of a ride that was recorded in a race. */
 export const GHOST_ID = "geist";

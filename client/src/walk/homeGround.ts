@@ -8,6 +8,7 @@ const TOPS: Record<string, number> = {
   sofa: 0.5, sessel: 0.5, stuhl: 0.5, bett: 0.6, tisch: 0.76, couchtisch: 0.42, nachttisch: 0.55, billard: 0.85, kicker: 0.95,
   ecksofa: 0.5, zweisitzer: 0.5, hocker: 0.46, rundtisch: 0.76, einzelbett: 0.6, kommode: 0.9, gartentisch: 0.74, gartenstuhl: 0.5,
   plattenspieler: 0.95, schreibtisch: 0.76, bank: 0.46, werkbank: 0.91, liege: 0.4, whirlpool: 0.95,
+  toolwagen: 0.95, kinosessel: 0.5, kinoreihe: 0.5,
 };
 /** Head room over the feet. */
 const TALL = 1.85;
@@ -21,8 +22,11 @@ export class HomeGround implements ParkourWorld {
   private ramps: SkatePiece[] = [];
   private things: Thing[] = [];
   private slabs: HomePiece[] = [];
+  /** Only the note how big the annex is: walls are asked for without the furniture. */
+  private walls: HomePiece[] = [];
 
   learn(pieces: readonly HomePiece[]): void {
+    this.walls = pieces.filter((piece) => piece.x < -900);
     this.ramps = homeRamps(pieces).filter((ramp) => SKATE_SHAPES[ramp.k].profile);
     this.lines = skateLines(homeRamps(pieces));
     this.slabs = pieces.filter((piece) => piece.k === "platte" || piece.k === "platz");
@@ -47,7 +51,7 @@ export class HomeGround implements ParkourWorld {
     return ramp > 0 ? ramp : this.at(x, z)?.top ?? -Infinity;
   }
   blocked(x: number, z: number): boolean { return this.at(x, z) !== undefined || this.ramp(x, z) > 0.3; }
-  wall(x: number, z: number): boolean { return homeBlocked(x, z, [], 0.02); }
+  wall(x: number, z: number): boolean { return homeBlocked(x, z, this.walls, 0.02); }
   water(): boolean { return false; }
   ceiling(x: number, z: number): number { return isOpen(roomAt(x, z)) ? Infinity : WALL_H - TALL; }
 
@@ -55,7 +59,7 @@ export class HomeGround implements ParkourWorld {
 
   height(x: number, z: number): number { return this.ramp(x, z); }
   rough(x: number, z: number): boolean { return !homePaved(x, z, this.slabs) && this.ramp(x, z) === 0; }
-  solid(x: number, z: number): boolean { return homeBlocked(x, z, [], 0.25) || this.at(x, z, 0.15) !== undefined || inPool(x, z); }
+  solid(x: number, z: number): boolean { return homeBlocked(x, z, this.walls, 0.25) || this.at(x, z, 0.15) !== undefined || inPool(x, z); }
   underWheels(x: number, z: number): "rollWood" | "rollStreet" | "rollRough" { return this.ramp(x, z) > 0.06 ? "rollWood" : this.rough(x, z) ? "rollRough" : "rollStreet"; }
   /** The same place for the board: other things are in the way there than on foot. */
   get forBoard(): RidePlace {

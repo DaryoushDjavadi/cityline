@@ -4,7 +4,7 @@ body:not(.mate-cam) .mate-card { bottom: calc(var(--bottom-ui, 90px) + 14px); }
 .mate-card > div:first-child { display: grid; gap: 1px; min-width: 0; }
 .mate-card strong { font: 400 18px/1.15 var(--cl-sign); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .mate-card span { font-size: 15px; line-height: 1.25; }
-.mate-do { display: flex; gap: 8px; flex: none; }
+.mate-do { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; }
 .mate-do button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ls-karte-3); color: var(--ls-tinte); font: 700 15px/1.1 var(--cl-text); box-shadow: 0 3px 0 rgb(56 45 54 / 0.25); touch-action: manipulation; }
 .mate-do button.on, .mate-do button.go { background: var(--ls-gelb); box-shadow: 0 3px 0 var(--ls-gelb-tief); }
 .mate-do button.stop { background: var(--ls-rot); color: #fff; box-shadow: 0 3px 0 var(--ls-rot-tief); }
@@ -43,3 +43,5 @@ body.mate-cam :is(#peer-doing, #topbar, #rail, #dock, #demand, #zoom-rail, #time
   .sf-list span { display: none; }
   body:has(#overlay-legend[data-kind="surf"]:not([hidden])) #peer-doing { display: none; }
 }
+
+@media (max-width: 599px) { .mate-card { flex-direction: column; align-items: stretch; } .mate-do button { flex: 1 1 auto; } }

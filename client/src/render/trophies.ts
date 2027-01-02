@@ -18,6 +18,7 @@ export function choicesFor(k: string, has: Honours): number[] {
   if (k === "t_fisch") return FISH_SPECIES.flatMap((fish, i) => ((has.fish[fish.id]?.count ?? 0) > 0 ? [i] : []));
   if (k === "t_wild") return HUNTING_SPECIES_IDS.flatMap((id, i) => ((has.game[id]?.count ?? 0) > 0 ? [i] : []));
   if (k === "t_pokal") return has.cups.map((_, i) => i);
+  if (k === "filmplakat") return [0, 1, 2];
   return k === "bild" ? PICTURES.map((_, i) => i) : [];
 }
 

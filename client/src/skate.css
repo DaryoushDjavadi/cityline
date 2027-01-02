@@ -198,7 +198,9 @@ body[data-walk="on"][data-menu="open"] .walk-tricks { display: none; }
 /* Car, BMX, snowmobile: the horn sits above the big buttons, so the stick keeps its size */
 .land-mode .sk-stick { flex: none; }
 .land-mode .sk-right { flex-wrap: wrap; justify-content: flex-end; max-width: 206px; }
-.land-mode .sk-right [data-a="horn"] { margin-left: 40%; }
+@media (min-width: 561px) and (min-height: 481px) { .land-mode .sk-right [data-a="horn"] { margin-left: 40%; } }
+/* Phone held sideways: the horn beside the big button, the wind beside the points and not on the map */
+@media (max-height: 480px) { .land-mode .sk-right { flex-wrap: nowrap; max-width: none; } .water-mode .sk-top .sk-card { display: flex; align-items: center; gap: 10px; } }
 .land-mode .sk-top .sk-card .sk-best, .water-mode .sk-top .sk-card .sk-best { display: inline; }
 @media (min-width: 561px) { body.water-mode :is(#mini-map, #map-fold) { translate: 0 12px; } }
 @media (max-width: 430px) { .water-mode .sk-top .sk-card { padding: 6px 9px 7px; font-size: 13px; } .water-mode .sk-top .sk-card > b { font-size: 21px; } .water-mode .wr-wind { min-height: 36px; padding: 3px 9px 3px 5px; gap: 6px; } .water-mode .wr-compass, .water-mode .wr-wind svg { width: 28px; height: 28px; } .water-mode .wr-wind-copy b { font-size: 13px; } }

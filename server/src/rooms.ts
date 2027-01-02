@@ -63,6 +63,8 @@ interface Player {
   rideSeat: number;
   /** Visiting by boat: looks and plays, builds only after somebody here said so. */
   guest?: boolean;
+  /** Came over by boat and was allowed to build along. */
+  helper?: boolean;
   askedAt?: number;
   avatar?: Record<string, string | number>;
   /** This client understands map changes (`patch`); older tabs always get the whole map. */
@@ -379,6 +381,8 @@ export function attachCityServer(io: Server): {
       seated.cellSeq = -1;
       seated.avatar = cleanAvatar((body as { avatar?: unknown })?.avatar) ?? seated.avatar;
       seated.guest = (body as { guest?: unknown })?.guest === true && !room.level && !room.helpers?.has(profileId ?? clientId) ? true : undefined;
+      // Came over by boat and was allowed to build along: whoever belongs here can take that back
+      seated.helper = !room.level && !seated.guest && ((body as { helper?: unknown })?.helper === true || room.helpers?.has(profileId ?? clientId) === true) ? true : undefined;
       joined = { room, player: seated };
       connection.lastSeen = Date.now();
       connections.set(socket, connection);
@@ -617,7 +621,7 @@ export function attachCityServer(io: Server): {
         grinding: body.grinding === true,
         airborne: body.airborne === true,
         lookSeed: Number.isInteger(Number(body.lookSeed)) ? (Number(body.lookSeed) >>> 0) : 1,
-        ...(body.gear === "cable" || body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" || body.gear === "dive" || body.gear === "air" || body.gear === "jetski" || body.gear === "dolphin" || body.gear === "kite" || body.gear === "sail" || body.gear === "car" || body.gear === "bmx" || body.gear === "sled" ? { gear: body.gear } : {}),
+        ...(body.gear === "cable" || body.gear === "skate" || body.gear === "walk" || body.gear === "surf" || body.gear === "pitbike" || body.gear === "angel" || body.gear === "dive" || body.gear === "air" || body.gear === "jetski" || body.gear === "dolphin" || body.gear === "kite" || body.gear === "sail" || body.gear === "boat" || body.gear === "car" || body.gear === "bmx" || body.gear === "sled" ? { gear: body.gear } : {}),
         ...(body.gear === "guest" && cleanClientId(body.host) ? { gear: "guest", host: cleanClientId(body.host) } : {}),
         ...(body.gear === "lift" && cleanLiftSeat(body.lift) ? { gear: "lift", lift: cleanLiftSeat(body.lift) } : {}),
         ...(!body.gear && cleanTow(body.tow) ? { tow: cleanTow(body.tow) } : {}),
@@ -881,11 +885,22 @@ export function attachCityServer(io: Server): {
       for (const other of room.players) if (!other.guest) other.socket.emit("guestAsks", { id: player.id, name: player.name });
     });
     on("letBuild", (payload: unknown) => {
-      if (!joined || joined.player.guest) return;
+      if (!joined || joined.player.guest || joined.player.helper) return;
       const { room } = joined;
+      if ((payload as { on?: unknown } | null)?.on === false) {
+        const helper = room.players.find((player) => player.helper && player.id === (payload as { id?: unknown }).id);
+        if (!helper) return;
+        helper.helper = undefined;
+        helper.guest = true;
+        helper.askedAt = undefined;
+        room.helpers?.delete(helper.profileId ?? helper.clientId);
+        broadcastPlayers(room);
+        return;
+      }
       const guest = room.players.find((player) => player.guest && player.id === (payload as { id?: unknown } | null)?.id);
       if (!guest) return;
       guest.guest = undefined;
+      guest.helper = true;
       (room.helpers ??= new Set()).add(guest.profileId ?? guest.clientId);
       broadcastPlayers(room);
     });
@@ -1295,6 +1310,7 @@ function publicPlayers(room: Room): PublicPlayer[] {
     rideId: player.rideId,
     rideSeat: player.rideSeat,
     ...(player.guest ? { guest: true } : {}),
+    ...(player.helper ? { helper: true } : {}),
     ...(player.avatar ? { avatar: player.avatar } : {}),
   }));
 }

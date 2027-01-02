@@ -413,6 +413,8 @@ export interface PublicPlayer {
   rideSeat?: number;
   /** Came over by boat and may not build yet (guest.ts). */
   guest?: boolean;
+  /** Came over by boat and was allowed to build along. */
+  helper?: boolean;
   /** Looks of the character, so everybody sees each other as they made themselves. */
   avatar?: Record<string, string | number>;
 }

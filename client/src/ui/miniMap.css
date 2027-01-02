@@ -24,6 +24,8 @@ body.has-map #sport-goals { left: calc(160px + env(safe-area-inset-left)); top: 
 body.has-map:has(#mini-map.small) #sport-goals { left: calc(56px + env(safe-area-inset-left)); }
 @media (max-height: 520px) { body.has-map:not(:has(#mini-map.small)) #sport-goals { left: calc(114px + env(safe-area-inset-left)); } }
 @media (max-width: 560px) { body.has-map #sport-goals { left: max(12px, env(safe-area-inset-left)); top: calc(236px + env(safe-area-inset-top)); } body.has-map:has(#mini-map.small) #sport-goals { top: calc(176px + env(safe-area-inset-top)); left: 12px; } }
+/* Words in the middle leave the map alone */
+@media (max-width: 520px) { body.has-map:not(:has(#mini-map.small)) :is(.surf-hud .wb-callout, .excavator-hud .ex-status) { left: calc(50% + 58px); max-width: calc(100vw - 142px); } }
 
 .bm .rc { width: min(94vw, 720px); max-height: 96dvh; }
 .bm .rc-body { gap: 10px; }
@@ -51,3 +53,5 @@ body.has-map:has(#mini-map.small) #sport-goals { left: calc(56px + env(safe-area
   .bm-icon { width: 28px; height: 28px; }
 }
 @media (max-width: 560px) { body.has-map #sport-goals[data-view="list"] { max-height: calc(100dvh - 420px); } }
+/* The wind card is wider than the map below it */
+@media (max-height: 480px) { body.water-mode.has-map:not(:has(#mini-map.small)) #sport-goals { translate: 16px 0; } }

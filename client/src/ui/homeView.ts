@@ -1,7 +1,7 @@
 /** The own home from inside: walking through it, visiting friends and furnishing it from above. */
 import type * as THREE from "three";
 import {
-  FIXED, HELPERS_MAX, LANDINGS, STAIRS, UP, hasUpper, isOpen, isUp, solids, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, freePaint, paintOf, RECIPES, recipeById, loot, hasMade, STATION_HOURS, STATION_LEVELS, stationCoins, stationRate, stationRoom, hangAt, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
+  FIXED, HELPERS_MAX, UP, hasUpper, isOpen, isUp, solids, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, freePaint, paintOf, RECIPES, recipeById, loot, hasMade, STATION_HOURS, STATION_LEVELS, stationCoins, stationRate, stationRoom, hangAt, shopItem, buildAnnex, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
   cleanHomeBall, cleanHomeGame, cleanHomeRoom, type CityState, type Home, type HomeKind, type HomePiece, type HomeRoom, type RoomId, type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { getAudioSettings, playRecord, playSfx, playSound, recordLevel } from "../audio/sfx.ts";
@@ -16,6 +16,7 @@ import { seatText, seatsOf } from "../walk/homeSeats.ts";
 import { HomeFolks, type Housemate } from "../render/homeFolks.ts";
 import { HomeCat, HomeDog } from "../render/homePet.ts";
 import { choicesFor, NO_HONOURS, plateOf, type Honours } from "../render/trophies.ts";
+import { HomeStairs } from "../walk/homeStairs.ts";
 import { HomeGround } from "../walk/homeGround.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import { HomeWays } from "../walk/folkMind.ts";
@@ -59,9 +60,17 @@ export const HOME_TAG = "Zuhause:";
 const EYE = 1.7;
 const mixButton = (what: string, hex: number | null): string => `<button type="button" class="mix" data-mixer="${what}" aria-label="Eigene Farbe" title="Eigene Farbe" aria-pressed="${hex !== null}"${hex === null ? "" : ` style="--c:${cssHex(hex)}"`}></button>`;
 const RIDES: readonly [HomeRide, string][] = [["car", "Auto fahren"], ["pitbike", "Pitbike fahren"], ["bmx", "BMX fahren"], ["sled", "Schneemobil fahren"]];
-const TABS: readonly [HomeKind["group"] | "farben" | "freunde", string][] = [["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["wand", "Wand"], ["garten", "Garten"], ["skate", "Skaten"], ["farben", "Farben"], ["freunde", "Freunde"]];
-const PLACES: readonly [RoomId, string][] = [["living", "Wohnen"], ["bed", "Schlafen"], ["hall", "Flur"], ["garden", "Garten"], ["loft", "Oben"], ["balcony", "Balkon"]];
+const TABS: readonly [HomeKind["group"] | "farben" | "freunde" | "ausbau", string][] = [["ausbau", "Ausbau"], ["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["werkstatt", "Werkstatt"], ["kino", "Kino"], ["wand", "Wand"], ["garten", "Garten"], ["skate", "Skaten"], ["farben", "Farben"], ["freunde", "Freunde"]];
+const PLACES: readonly [RoomId, string][] = [["living", "Wohnen"], ["bed", "Schlafen"], ["hall", "Flur"], ["garage", "Garage"], ["annex", "Anbau"], ["garden", "Garten"], ["loft", "Oben"], ["balcony", "Balkon"]];
 const WORDS: Record<string, [on: string, off: string]> = { light: ["Licht aus", "Licht an"], screen: ["Ausschalten", "Einschalten"], fire: ["Feuer aus", "Feuer an"], music: ["Musik aus", "Musik an"], piano: ["Klavier spielen", "Klavier spielen"], taler: ["Taler-Station öffnen", "Taler-Station öffnen"], cook: ["Kochen", "Kochen"], craft: ["Basteln", "Basteln"], punch: ["Boxen", "Boxen"], cat: ["Katze streicheln", "Katze streicheln"], dog: ["Hund streicheln", "Hund streicheln"] };
+/** Steps of the house in the order they are built; `h` is the field of the home that counts them. */
+const STEPS: readonly { h: "annex" | "garage"; step: number; name: string; text: string }[] = [
+  { h: "annex", step: 1, name: "Anbau", text: "Ein neues Zimmer neben dem Wohnzimmer" },
+  { h: "annex", step: 2, name: "Großer Anbau", text: "Noch ein Zimmer dahinter" },
+  { h: "garage", step: 1, name: "Werkstattboden", text: "Karierter Boden und Wabenlicht" },
+  { h: "garage", step: 2, name: "Ständer und Hebebühne", text: "Crossmaschine, Rad und Auto stehen oben" },
+  { h: "garage", step: 3, name: "Rennstall", text: "Leuchtstreifen, Zielflagge und roter Rand" },
+];
 const SWITCHES = new Set(["light", "screen", "fire"]);
 const HOOP_REACH = 11;
 const FLOOR_LOOK = ["#d2a05c", "#6d4534", "#c4644a", "#dcc6a6"];
@@ -90,7 +99,7 @@ export class HomeView {
   private seen: unknown = null;
   private switching = false;
   private offerWait = 0;
-  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; stairs?: 0 | 1; throw?: true; skate?: true; mate?: Housemate; pet?: HomeDog | HomeCat } | null = null;
+  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; throw?: true; skate?: true; mate?: Housemate; pet?: HomeDog | HomeCat } | null = null;
   private wet = false;
   /** What plays and which lamps are off: the same for everybody in here. */
   private room = { at: 0, song: -1, start: 0, party: false };
@@ -120,6 +129,8 @@ export class HomeView {
   private readonly off: (() => void)[] = [];
   private stopWallet: (() => void) | null = null;
 
+  private readonly stairs = new HomeStairs();
+
   constructor(private readonly host: HomeHost) {
     this.walk = new WalkMode({
       canvas: () => host.canvas, ended: () => { if (!this.switching) this.exit(); }, eye: EYE, speed: 4.2,
@@ -135,7 +146,7 @@ export class HomeView {
         return homeBlocked(
           x,
           z,
-          solids(this.home).filter((piece) => {
+          (this.stairs.climbing ? this.home.pieces : solids(this.home)).filter((piece) => {
             const k = homeKind(piece.k)!;
             if (k.h <= y - 0.15 || piece.k === "korb") return false;
             if (seat && Math.hypot(piece.x - seat.x, piece.z - seat.z) < Math.max(k.w, k.d) * 0.75 + 0.4) return false;
@@ -144,7 +155,8 @@ export class HomeView {
           0.12,
         );
       },
-      roof: (x, z) => (isOpen(roomAt(x, z)) ? Infinity : WALL_H - 0.22),
+      rail: (dt, at, go) => (hasUpper(this.home) ? this.stairs.step(dt, at, go) : null),
+      roof: (x, z) => (this.stairs.climbing || isOpen(roomAt(x, z)) ? Infinity : WALL_H - 0.22),
       body: () => (this.scene ? { parent: this.scene.people, avatar: host.avatar() } : null),
       gestures: true,
       onOffer: () => this.takeOffer(),
@@ -214,7 +226,7 @@ export class HomeView {
     this.settle();
     this.hud.hidden = false;
     this.el(".hm-edit").hidden = !may;
-    this.el("[data-tab=freunde]").hidden = !mine;
+    this.el("[data-tab=freunde]").hidden = this.el("[data-tab=ausbau]").hidden = !mine;
     for (const room of ["loft", "balcony"]) this.el(`[data-room=${room}]`).hidden = !hasUpper(home);
     this.el(".hm-plate b").textContent = homeTitle(home, mine ? home.owner : null);
     this.listen();
@@ -295,6 +307,7 @@ export class HomeView {
   }
 
   private toWalk(x: number, z: number, yaw: number): void {
+    this.stairs.leave();
     this.place.learn(solids(this.home));
     this.switching = true;
     this.walk.exit();
@@ -361,10 +374,6 @@ export class HomeView {
         text = kind.use === "music" ? "Musik" : isGame(kind.id) ? GAME_TEXT[kind.id] : words ? words[this.scene!.isOn(piece) ? 0 : 1] : seat ?? "Körbe werfen";
       }
     }
-    if (hasUpper(this.home)) STAIRS.forEach((stairs, i) => {
-      const d = near({ x0: stairs.x - 0.7, x1: stairs.x + 0.7, z0: stairs.z - 0.7, z1: stairs.z + 0.7 }) - 0.2;
-      if (d < best) { best = d; this.offered = { stairs: i ? 0 : 1 }; text = i ? "Nach unten" : "Nach oben"; }
-    });
     for (const { mate, x: mx, z: mz, doing } of this.folks?.list ?? []) {
       const d = near({ x0: mx - 0.2, x1: mx + 0.2, z0: mz - 0.2, z1: mz + 0.2 }) - 0.35;
       if (d < best && this.host.talking() !== mate.id) {
@@ -387,21 +396,9 @@ export class HomeView {
 
   get isUpstairs(): boolean { return isUp(this.walk.x); }
 
-  /** Up or down the stairs: a short blink, then one stands on the other floor. */
-  private climb(to: 0 | 1): void {
-    const veil = this.el(".hm-veil");
-    veil.classList.remove("on");
-    void veil.offsetWidth;
-    veil.classList.add("on");
-    playSound(this.home.floor < 2 ? "stepWood" : "stepStreet", 0.8);
-    const { x, z, yaw } = LANDINGS[to];
-    this.toWalk(x, z, yaw);
-  }
-
   private takeOffer(): void {
     const offer = this.offered;
     if (offer?.rise) this.walk.rise();
-    else if (offer?.stairs !== undefined) this.climb(offer.stairs);
     else if (offer?.throw) this.throwBall();
     else if (offer?.mate) {
       if (document.pointerLockElement) document.exitPointerLock();
@@ -841,7 +838,7 @@ export class HomeView {
       this.switching = false;
       this.back = { x, z, yaw };
       const room = roomAt(x, z)?.id ?? "living";
-      scene.look(room === "garage" ? "living" : room);
+      scene.look(room);
       this.tab = isOpen(roomAt(x, z)) ? "garten" : room === "bed" || room === "guest" ? "schlafen" : "wohnen";
       this.say(coarse() ? "Möbel antippen und schieben · zwei Finger drehen und zoomen" : "Möbel ziehen · R drehen · Entf weg · rechte Maustaste dreht die Ansicht");
     }
@@ -924,6 +921,29 @@ export class HomeView {
     this.changed();
   }
 
+  /** The next step of garage or annex. Bought once, it can be built in each of the own houses. */
+  private extend(id: string): void {
+    const step = STEPS.find((entry) => `u_${entry.h}${entry.step}` === id);
+    if (!step || (this.home[step.h] ?? 0) !== step.step - 1) return;
+    const price = shopItem(id)!.price;
+    if (this.sure !== id) {
+      this.sure = id;
+      if (!wallet.owns(id) && wallet.coins < price) this.say(`Dafür fehlen dir noch ${(price - wallet.coins).toLocaleString("de-DE")} Taler. Die gibt es für Tricks und Fahrten.`);
+      return this.paint();
+    }
+    this.sure = "";
+    if (!wallet.owns(id) && wallet.buy(id) !== "ok") return void (playSfx("reject"), this.paint());
+    this.remember();
+    if (step.h === "annex") buildAnnex(this.home);
+    else this.home.garage = step.step;
+    playSfx("cash");
+    playSound("buildWood", 0.8);
+    this.scene?.look(step.h === "garage" ? "garage" : step.step > 1 ? "den" : "annex");
+    this.place.learn(solids(this.home));
+    this.say(`${step.name} ist fertig.`);
+    this.changed();
+  }
+
   private roomFor(piece: HomePiece): HomePiece | null {
     if (homeKind(piece.k)!.area === "wall") return hangAt(piece, solids(this.home));
     let best: HomePiece | null = null;
@@ -989,7 +1009,7 @@ export class HomeView {
 
   private click(button: HTMLButtonElement | null): void {
     if (!button) return;
-    const { act, tab, room, piece, paint, wall, floor, friend, song, mixer, craft } = button.dataset;
+    const { act, tab, room, step, piece, paint, wall, floor, friend, song, mixer, craft } = button.dataset;
     if (act === "edit") this.setEditing(!this.editing);
     else if (act === "out") this.exit();
     else if (act === "let") this.letIn();
@@ -1018,7 +1038,8 @@ export class HomeView {
       this.sure = "";
       this.el(".hm-list").scrollLeft = 0;
       this.paint();
-    } else if (piece) this.add(homeKind(piece)!);
+    } else if (step) this.extend(step);
+    else if (piece) this.add(homeKind(piece)!);
     else if (act === "closebox") this.showBox(null);
     else if (act === "take" || act === "up") this.useStation(act);
     else if (craft) this.make(craft);
@@ -1094,6 +1115,7 @@ export class HomeView {
   private paint(): void {
     const edit = this.editing;
     this.hud.dataset.edit = String(edit);
+    this.el("[data-room=annex]").hidden = !this.home.annex;
     const count = this.home.pieces.length;
     this.el(".hm-plate span").textContent = edit ? `${count} von ${PIECES_MAX} Sachen` : this.mine ? "" : this.may ? "Du darfst mit einrichten" : "Zu Besuch";
     const tools = this.el(".hm-tools");
@@ -1112,7 +1134,7 @@ export class HomeView {
     this.el(".hm-coins").innerHTML = taler(wallet.coins);
     for (const button of this.hud.querySelectorAll<HTMLElement>("[data-tab]")) button.setAttribute("aria-selected", String(button.dataset.tab === this.tab));
     const kinds = PIECES.filter((kind) => kind.group === this.tab);
-    const key = `${this.tab}|${this.sure}|${this.tab === "farben" ? `${this.home.wall}${this.home.floor}|${this.home.tint}|${this.home.curtain}` : this.tab === "freunde" ? `${this.home.helpers}|${this.host.friends()}` : kinds.map((kind) => (wallet.owns(`h_${kind.id}`) ? 1 : wallet.coins >= kind.price ? 2 : 3)).join("")}`;
+    const key = `${this.tab}|${this.sure}|${this.tab === "ausbau" ? `${this.home.annex}${this.home.garage}|${wallet.coins}|${this.mine}` : this.tab === "farben" ? `${this.home.wall}${this.home.floor}|${this.home.tint}|${this.home.curtain}` : this.tab === "freunde" ? `${this.home.helpers}|${this.host.friends()}` : kinds.map((kind) => (wallet.owns(`h_${kind.id}`) ? 1 : wallet.coins >= kind.price ? 2 : 3)).join("")}`;
     if (key === this.listKey) return;
     this.listKey = key;
     const list = this.el(".hm-list");
@@ -1127,6 +1149,17 @@ export class HomeView {
         button.setAttribute("aria-pressed", String(on));
         list.querySelector("div div")!.append(button);
       }
+      return;
+    }
+    if (this.tab === "ausbau") {
+      list.innerHTML = STEPS.map(({ h, step, name, text }) => {
+        const id = `u_${h}${step}`;
+        const now = this.home[h] ?? 0;
+        const got = wallet.owns(id);
+        const price = shopItem(id)!.price;
+        const tag = now >= step ? "Fertig ✓" : now < step - 1 ? "Erst den Schritt davor" : this.sure === id ? (got ? "Bauen?" : "Kaufen?") : got ? "Gehört dir" : taler(price);
+        return `<button type="button" class="hm-step${this.sure === id ? " sure" : ""}" data-step="${id}" ${now === step - 1 ? "" : "disabled"}><b>${name}</b><span>${text}</span><i>${tag}</i></button>`;
+      }).join("");
       return;
     }
     if (this.tab === "farben") {

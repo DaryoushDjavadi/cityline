@@ -22,6 +22,35 @@ const LOTS: readonly Lot[] = [
   { top: -2.3, taken: [[-1.2, -3.5, 2.05, 0.85]], pool: [-1.2, -3.5], panes: [{ x: -1.75, y: 1.5, z: 3.4, w: 1.46, h: 1.15 }, { x: -1.9, y: 1.6, z: -2.02, w: 1.16, h: 1.25 }, { x: 0.65, y: 4.15, z: 3.4, w: 1, h: 1.3, up: true }, { x: -1.9, y: 4.15, z: -2.02, w: 1.16, h: 1.25, up: true }] },
   { top: -2.9, taken: [[-1.7, -3.75, 2.35, 0.8]], pool: [-1.7, -3.75], panes: [{ x: -3.05, y: 1.85, z: 3.7, w: 1.06, h: 1.3 }, { x: 0.65, y: 1.85, z: 3.7, w: 1.06, h: 1.3 }, { x: -2.5, y: 1.75, z: -1.46, w: 2.5, h: 2 }, { x: 0.65, y: 4.75, z: 3.7, w: 1.06, h: 1.3, up: true }, { x: -2.5, y: 4.65, z: -1.46, w: 2.5, h: 2, up: true }] },
 ];
+/** Where the annex stands outside: behind the garage, in the colours of the house. `y`: its floor. */
+const ANNEX_LOOKS: readonly { x: number; z: number; w: number; d: number; wall: number; roof: number; trim: number }[] = [
+  { x: 2.95, z: -1.6, w: 2.7, d: 2.5, wall: 0xfaf0dd, roof: 0xe8652d, trim: 0xfbf5ea },
+  { x: 3.35, z: -1.95, w: 2.1, d: 2.5, wall: 0xa9dcd3, roof: 0xf5b83a, trim: 0xfbf5ea },
+  { x: 3.45, z: -1.2, w: 2, d: 2.5, wall: 0x8a5a36, roof: 0x4d4550, trim: 0xf6ebd9 },
+  { x: 3.05, z: -1.75, w: 2.5, d: 2.5, wall: 0xcf6a4a, roof: 0x2f9c9c, trim: 0xf6ebd9 },
+  { x: 3.1, z: -1.6, w: 2.6, d: 2.5, wall: 0xf6dfb0, roof: 0xb8452f, trim: 0xfbf5ea },
+];
+/** The bigger one reaches further into the garden. */
+const annexLook = (home: Home): (typeof ANNEX_LOOKS)[number] => {
+  const look = ANNEX_LOOKS[home.kind] ?? ANNEX_LOOKS[0]!;
+  return (home.annex ?? 0) > 1 ? { ...look, d: look.d + 1, z: look.z - 0.5 } : look;
+};
+function annexModel(home: Home): THREE.BufferGeometry {
+  const { x, z, w, d, wall, roof, trim } = annexLook(home);
+  const y = new Yard();
+  y.box([x, 0.14, z], [w + 0.1, 0.28, d + 0.1], 0x9b9082).box([x, 1.2, z], [w, 2, d], wall);
+  const [back, side] = [z - d / 2, x + w / 2];
+  // Glass to the garden and at the side
+  y.box([x, 1.2, back - 0.03], [w * 0.62 + 0.2, 1.5, 0.06], trim).box([x, 1.2, back - 0.06], [w * 0.62, 1.3, 0.06], 0x9fd4dc).box([x, 1.2, back - 0.09], [0.07, 1.3, 0.03], trim);
+  for (const dz of (home.annex ?? 0) > 1 ? [-0.85, 0.85] : [0]) y.box([side + 0.03, 1.35, z + dz], [0.06, 1.1, 1.2], trim).box([side + 0.06, 1.35, z + dz], [0.06, 0.9, 1], 0x9fd4dc);
+  // One slope down to the outside
+  const [lo, hi] = [x + w / 2 + 0.25, x - w / 2];
+  const [a, b] = [z - d / 2 - 0.25, z + d / 2 + 0.2];
+  y.box([x, 2.24, z], [w + 0.1, 0.1, d + 0.1], trim);
+  y.quad([hi, 2.95, b], [lo, 2.25, b], [lo, 2.25, a], [hi, 2.95, a], roof).quad([lo, 2.25, b], [lo, 2.13, b], [lo, 2.13, a], [lo, 2.25, a], trim);
+  y.tri([hi, 2.25, b], [lo, 2.25, b], [hi, 2.95, b], wall).tri([lo, 2.25, a], [hi, 2.25, a], [hi, 2.95, a], wall).quad([hi, 2.25, a], [hi, 2.25, b], [hi, 2.95, b], [hi, 2.95, a], wall);
+  return y.done();
+}
 const SIDE = 4.5;
 const BACK = -4.65;
 
@@ -31,6 +60,7 @@ export function lotPlan(home: Home): GardenSpot[] {
   const lot = LOTS[home.kind] ?? LOTS[0]!;
   const out: GardenSpot[] = [];
   const taken: [number, number, number, number][] = lot.taken.map(([x, z, w, d]) => [x, z, w, d]);
+  if (home.annex) { const { x, z, w, d } = annexLook(home); taken.push([x, z, w / 2 + 0.1, d / 2 + 0.1]); }
   const things = home.pieces
     .filter((piece) => !isUp(piece.x) && roomAt(piece.x, piece.z)?.id === "garden" && !homeKind(piece.k)?.flat)
     .map((piece) => ({ piece, box: pieceBox(piece) }))
@@ -90,7 +120,7 @@ export class GardenLayer {
     const here = new Map((homes ?? []).filter((home) => homeStands(city, home)).map((home) => [home.cell, home]));
     for (const [cell, plot] of this.plots) {
       const home = here.get(cell);
-      if (home && !ground && (home === plot.home || JSON.stringify([home.kind, home.curtain, home.pieces]) === plot.key)) plot.home = home;
+      if (home && !ground && (home === plot.home || JSON.stringify([home.kind, home.curtain, home.annex, home.pieces]) === plot.key)) plot.home = home;
       else this.drop(cell);
     }
     this.wait = 0;
@@ -115,6 +145,7 @@ export class GardenLayer {
     const solid: THREE.BufferGeometry[] = [];
     const glow: THREE.BufferGeometry[] = [];
     const m = new THREE.Matrix4();
+    if (home.annex) solid.push(annexModel(home));
     for (const { piece, x: px, z: pz, s: size } of lotPlan(home)) {
       const model = homeModel(piece.k, piece.c, piece.n);
       const pool = homeKind(piece.k)!.area === "pool";
@@ -137,7 +168,7 @@ export class GardenLayer {
     add(solid, this.solid);
     add(glow, this.bright);
     this.group.add(group);
-    this.plots.set(home.cell, { home, key: JSON.stringify([home.kind, home.curtain, home.pieces]), group, lit: null });
+    this.plots.set(home.cell, { home, key: JSON.stringify([home.kind, home.curtain, home.annex, home.pieces]), group, lit: null });
   }
 
   /** Somebody is in a room of this home. `side` 0..1 along the house. */
