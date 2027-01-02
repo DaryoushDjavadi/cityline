@@ -174,7 +174,8 @@ import { DiveScene, type DiveInfo } from "../render/diveScene.ts";
 import { MineScene, type MineFrameInfo } from "../render/mineScene.ts";
 import { SONAR_RANGE, SonarRadar } from "../render/sonarRadar.ts";
 import { SEAWORLD_TAG, SeaworldView } from "../ui/seaworldView.ts";
-import { VoyageView } from "../ui/voyageView.ts";
+import { VoyageView, type OtherIsland } from "../ui/voyageView.ts";
+import { showGuestBar } from "../ui/guestBar.ts";
 import { DEV_COINS } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
 import { HomePictures, type Cup } from "../render/homeScene.ts";
@@ -623,6 +624,7 @@ import {
   WALK_EYE,
   cityBlocked,
   cityPointBlocked,
+  guestMay,
   isBridge,
   TERRAIN_WATER_LEVEL,
   useDrawnSolids,
@@ -848,6 +850,7 @@ const REASONS: Record<string, string> = {
   sea_far: "Zu weit vom Boot entfernt.",
   sea_empty: "Nichts an Bord zum Verkaufen.",
   sea_not_home: "Verkaufen geht nur am Hafen. Fahr das Boot zurück.",
+  guest: "Du bist hier zu Gast. Frag unten, ob du mitbauen darfst.",
   sea_owner: "Das ist das Boot von jemand anderem. Tauchen darfst du trotzdem.",
   power_none: "Bau zuerst ein Kraftwerk.",
   power_fine: "Der Strom reicht gerade, Notstrom ist nicht nötig.",
@@ -1041,6 +1044,7 @@ export class Game {
     onSendChat: (text) => this.sendChat(text),
     onFocusPlayer: (id) => this.focusPlayer(id),
     onFollowPlayer: (id) => this.toggleFollow(id),
+    onLetBuild: (id) => this.letBuild(id),
     onReact: (id) => this.sendReaction(id),
     onNameReady: (value) => this.acceptName(value),
     onTogglePan: () => this.setPanMode(!this.panMode),
@@ -1643,7 +1647,7 @@ export class Game {
   private lobbyLoadTimer = 0;
   private room = "";
   private activeCityId: string | null = null;
-  private joinIntent: { room: string; name: string; level?: number } | null = null;
+  private joinIntent: { room: string; name: string; level?: number; guest?: boolean } | null = null;
   /** 0.141.1: room code of the city being opened, known before the join reply (early island outline). */
   private pendingVoyageId = "";
   private voyageKey = "";
@@ -1971,6 +1975,7 @@ export class Game {
     });
     this.initBuildModeUi();
     this.initTerraformBar();
+    new MutationObserver(() => this.paintHave()).observe(document.body, { attributes: true, attributeFilter: ["data-menu"] });
     this.life = new CityLife({
       choose: (event, option) => {
         playSfx("cash");
@@ -1987,6 +1992,14 @@ export class Game {
         this.setTool(tool);
       },
       staffCity: () => this.hireAll(-1),
+      have: () => {
+        const cells = this.buildingCells();
+        return BUILD_MENU.map((category) => ({
+          label: category.label,
+          items: category.items.flatMap((item) => (cells.has(item.tool) ? [{ tool: item.tool as string, name: item.name, count: cells.get(item.tool)!.length }] : [])),
+        })).filter((group) => group.items.length > 0);
+      },
+      goTo: (tool) => this.goToBuilding(tool as ToolId),
       note: (note) => this.bell.add(note),
       busy: () => !this.cityHudShown(),
       locks: (locks) => this.hud.setLockedTools(locks),
@@ -5824,7 +5837,7 @@ export class Game {
       this.equipHuntGear(id);
       return { ok: true };
     }
-    if (!wallet.spendLocal(def.price)) {
+    if (!wallet.spend(def.price)) {
       return { ok: false, reason: "Nicht genug Taler (" + def.price + " benötigt)." };
     }
     this.huntingStore.unlockGear(id);
@@ -6072,7 +6085,7 @@ export class Game {
     this.huntShotJustFired = false;
 
     if (attack && inWalk && this.huntActive) {
-      const lost = wallet.penalizeLocal(attack.penaltyCoins);
+      const lost = wallet.lose(attack.penaltyCoins);
       playSfx("land");
       const msg = lost > 0
         ? attack.name + " hat dich erwischt! -" + lost + " Taler"
@@ -10109,7 +10122,19 @@ export class Game {
       this.hud.hideInspect();
       document.body.dataset.looks = "on";
       playSfx("click");
-      return this.roadCard.show(cell);
+      this.roadCard.show(cell);
+      if (this.camera.walking) return;
+      // The street moves into the part of the picture that stays free
+      const at = cellCoords(this.city, cell);
+      const { x, z } = cellToWorld(this.city, at.x, at.y);
+      const card = this.roadCard.bounds();
+      const free = { left: -0.8, right: 0.8, bottom: -0.6, top: 0.6 };
+      if (card.width > window.innerWidth * 0.6) free.bottom = 1.1 - (card.top / window.innerHeight) * 2;
+      else if (card.left > window.innerWidth / 2) free.right = (card.left / window.innerWidth) * 2 - 1.1;
+      else free.bottom = 1.1 - (card.top / window.innerHeight) * 2;
+      const y = streetY(this.city, x, z);
+      this.camera.frame([-12, 12].flatMap((dx) => [-12, 12].map((dz) => new THREE.Vector3(x + dx, y, z + dz))), free, Math.min(90, this.camera.distance), Math.min(this.camera.polar, 0.95));
+      return;
     }
     if (!this.playing || !canLook(this.city, cell)) return;
     const own = this.homeAt(cell);
@@ -10157,6 +10182,49 @@ export class Game {
   }
 
   /** The build tool that makes what is inspected right now. */
+  private have: { city: CityState; revision: number; cells: Map<ToolId, number[]> } | null = null;
+  /** Where each kind of building stands. Counted once per change of the city, and only when somebody looks. */
+  private buildingCells(): Map<ToolId, number[]> {
+    const { city } = this;
+    if (this.have?.city === city && this.have.revision === city.revision) return this.have.cells;
+    const tools = new Map((Object.keys(SERVICES) as ToolId[]).map((tool) => [SERVICES[tool] as number, tool]).reverse() as [number, ToolId][]);
+    const zoned = Object.values(BUILDINGS).sort((a, b) => b.level - a.level);
+    const cells = new Map<ToolId, number[]>();
+    for (let cell = 0; cell < city.levels.length; cell += 1) {
+      const service = city.services[cell]!;
+      const level = city.levels[cell]!;
+      if (!service && !level) continue;
+      const tool = service ? tools.get(service) : zoned.find((kind) => kind.zone === city.zones[cell] && kind.level <= level)?.id;
+      if (!tool) continue;
+      const list = cells.get(tool);
+      if (list) list.push(cell);
+      else cells.set(tool, [cell]);
+    }
+    this.have = { city, revision: city.revision, cells };
+    return cells;
+  }
+  private haveShown: Map<ToolId, number[]> | null = null;
+  private paintHave(): void {
+    if (document.body.dataset.menu !== "open") return;
+    const cells = this.buildingCells();
+    if (cells === this.haveShown) return;
+    this.haveShown = cells;
+    this.hud.setHave((tool) => cells.get(tool)?.length ?? 0);
+  }
+  private haveNext = new Map<ToolId, number>();
+  /** To the next one of this kind, around and around. */
+  private goToBuilding(tool: ToolId): void {
+    const cells = this.buildingCells().get(tool);
+    if (!cells?.length) return;
+    const n = (this.haveNext.get(tool) ?? -1) + 1;
+    this.haveNext.set(tool, n % cells.length);
+    const at = cellCoords(this.city, cells[n % cells.length]!);
+    const { x, z } = cellToWorld(this.city, at.x, at.y);
+    if (!this.looksFromAbove) this.exitSpecialModes({ closePark: true });
+    this.camera.focusNear(x, z, 62, 1);
+    playSfx("click");
+  }
+
   private inspectedTool(): ToolId | null {
     const cell = this.selected;
     if (this.focus !== "cell" || cell < 0) return null;
@@ -10225,11 +10293,79 @@ export class Game {
     this.socket.emit("lock", { cells: this.stroke });
   }
 
-  private join(room: string, name: string, level?: number): void {
+  /** Visiting by boat and not allowed to build yet. */
+  private guest = false;
+  /** The own city to sail back to. */
+  private homePort: string | null = null;
+  private asked = false;
+
+  private async otherIslands(): Promise<OtherIsland[]> {
+    const rooms = await fetch(apiUrl("/api/rooms"), { cache: "no-store" }).then((answer) => answer.json() as Promise<RoomListEntry[]>);
+    this.lastRoomCodes = rooms.map((room) => room.code);
+    return rooms
+      .filter((room) => room.code !== this.activeCityId && !readyTown(room.code) && (room.population > 0 || room.players > 0))
+      .sort((a, b) => b.players - a.players || (b.savedAt ?? "").localeCompare(a.savedAt ?? ""))
+      .slice(0, 12)
+      .map((room) => ({
+        code: room.code, name: room.name ?? room.code,
+        note: room.players > 0 ? `Gerade ${room.players} da` : `${room.population.toLocaleString("de-DE")} Einwohner`,
+        ...(room.thumb ? { image: apiUrl(room.thumb) } : {}),
+      }));
+  }
+
+  private sailTo(code: string): void {
+    if (this.lobbyBusy) return;
+    this.persistActiveCity(undefined, true);
+    const home = this.homePort ?? this.activeCityId;
+    if (code === home) return this.sailHome();
+    this.pendingVoyageId = code;
+    if (!this.beginLobbyLoad(code)) return;
+    playSfx("splash");
+    // Whoever built there before needs no new permission
+    this.join(code, this.hud.playerName(), undefined, loadCitySlot(code, localStorage) === null);
+    this.homePort = home;
+  }
+
+  private sailHome(): void {
+    const home = this.homePort;
+    if (!home) return this.openLobby();
+    this.persistActiveCity(undefined, true);
+    playSfx("splash");
+    void this.openCoopCity(home);
+  }
+
+  private askerId = "";
+  private paintGuestBar(): void {
+    const asker = this.netPeers.find((player) => player.id === this.askerId && player.guest);
+    if (this.mode !== "multi") showGuestBar("");
+    else if (!this.guest && asker) showGuestBar(`${asker.name} ist zu Besuch und möchte mitbauen.`, [
+      { label: "Erlauben", main: true, act: () => this.letBuild(asker.id) },
+      { label: "Nicht jetzt", act: () => { this.askerId = ""; this.paintGuestBar(); } },
+    ]);
+    else if (this.homePort && this.homePort !== this.room) {
+      const home = { label: "Nach Hause", act: () => this.sailHome() };
+      if (!this.guest) return showGuestBar("", [home]);
+      const host = this.netPeers.some((player) => !player.guest && !this.isSelfPlayer(player.id));
+      showGuestBar(!host ? "Du bist zu Gast. Gerade ist niemand da, der dir das Mitbauen erlauben kann." : this.asked ? "Du hast gefragt, ob du mitbauen darfst." : "Du bist zu Gast. Schau dich um, oder frag, ob du mitbauen darfst.", [
+        ...(host && !this.asked ? [{ label: "Fragen", main: true, act: () => { this.asked = true; this.socket?.emit("askBuild"); this.paintGuestBar(); } }] : []), home,
+      ]);
+    } else showGuestBar("");
+  }
+
+  private letBuild(id: string): void {
+    this.socket?.emit("letBuild", { id });
+    playSfx("click");
+  }
+
+  private join(room: string, name: string, level?: number, guest = false): void {
     this.leaveSocket();
+    this.guest = guest;
+    this.homePort = null;
+    this.asked = false;
+    this.askerId = "";
     if (this.peerPresence.snapshot.length > 0 || this.netPeers.length > 0 || this.peers.length > 0) this.clearRemotePresence();
     this.view.peerFigures.keep(new Set(this.demoBuddy.enabled ? [DEMO_BUDDY_ID] : []));
-    this.joinIntent = { room, name, level };
+    this.joinIntent = { room, name, level, guest };
     const socket = openRoomSocket(socketUrl());
     this.socket = socket;
     socket.on("connect", () => {
@@ -10238,6 +10374,7 @@ export class Game {
         room: this.joinIntent.room,
         name: this.joinIntent.name,
         level: this.joinIntent.level,
+        guest: this.joinIntent.guest,
         clientId: this.clientId,
         profileId: this.profileId ?? undefined,
         patches: true,
@@ -10265,6 +10402,7 @@ export class Game {
               room: this.joinIntent.room,
               name: this.joinIntent.name,
               level: this.joinIntent.level,
+              guest: this.joinIntent.guest,
               clientId: this.clientId,
               profileId: this.profileId ?? undefined,
               patches: true,
@@ -10302,9 +10440,9 @@ export class Game {
         this.clearLevel();
         this.activeCityId = payload.room;
         this.cityReady = false;
-        this.seedRoomFromLocal(payload);
+        if (!this.guest) this.seedRoomFromLocal(payload);
         // From now on the server owns this city; a local copy is only a fork of it.
-        markCoopJoined(payload.room, localStorage);
+        if (!this.guest) markCoopJoined(payload.room, localStorage);
         this.hud.setMode(`Koop · ${payload.room}`);
         this.lastSave = performance.now();
       }
@@ -10348,6 +10486,12 @@ export class Game {
     });
     socket.on("speed", (payload: SpeedClock) => applyRoomClock(payload, true));
     socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
+    socket.on("guestAsks", (payload: { id?: unknown; name?: unknown }) => {
+      if (typeof payload?.id !== "string") return;
+      this.askerId = payload.id;
+      this.paintGuestBar();
+      this.bell.add({ key: `guest-${payload.id}`, icon: "friend", title: `${String(payload.name ?? "Gast").slice(0, 24)} möchte mitbauen`, text: "Unter „Spieler“ kannst du es erlauben", open: () => this.setRosterOpen(true) });
+    });
     socket.on("chat", (payload: unknown) => {
       const message = parseChatMessage(payload);
       if (message) this.receiveChat(message, false);
@@ -10466,7 +10610,10 @@ export class Game {
     // The city keeps running locally; its autosave must never be posted over the coop room.
     if (wasMulti && this.activeCityId) this.serverSyncBlocked.add(this.activeCityId);
     // The room never delivered its city: what is in memory is not this city, so stop saving it.
-    if (wasMulti && !this.cityReady) this.activeCityId = null;
+    if (wasMulti && (!this.cityReady || this.guest)) this.activeCityId = null;
+    this.guest = false;
+    this.homePort = null;
+    showGuestBar("");
     this.joinIntent = null;
     this.joinRetries = 0;
     this.leaveSocket();
@@ -10645,7 +10792,18 @@ export class Game {
     for (const player of this.peerPresence.snapshot) {
       if (this.isDuplicatePresence(player.id, player.name)) this.forgetPeerVisuals(player.id);
     }
+    const me = players.find((player) => player.id === this.playerId);
+    if (me && this.mode === "multi") {
+      const was = this.guest;
+      this.guest = me.guest === true;
+      if (was && !this.guest) {
+        if (this.joinIntent) this.joinIntent.guest = false;
+        this.flash("Du darfst hier jetzt mitbauen!");
+        playSfx("goal");
+      }
+    }
     this.netPeers = this.visibleNetPlayers();
+    this.paintGuestBar();
     // Left in the middle of building: what was not saved goes with them
     for (const [id, { cell, name }] of this.skateDrafts) if (!players.some((player) => player.id === id)) this.receiveSkateDraft(id, name, cell, null);
     if (this.mode === "multi") coopPresence(this.netPeers.filter((player) => !this.isSelfPlayer(player.id)));
@@ -10738,7 +10896,7 @@ export class Game {
       { id: selfId, name: this.hud.playerName(), slot: this.playerSlot },
     );
     const signature = players
-      .map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}:${player.rideId ?? -1}:${player.rideSeat ?? -1}`)
+      .map((player) => `${player.id}:${player.name}:${player.doing ?? ""}:${player.focus ?? ""}:${player.rideId ?? -1}:${player.rideSeat ?? -1}:${player.guest ? "g" : ""}${this.guest}`)
       .join("|");
     if (signature === this.rosterSig) return;
     this.rosterSig = signature;
@@ -10763,6 +10921,7 @@ export class Game {
         present: true,
         doing: (player.rideId ?? -1) >= 0 ? "Mitfahren" : player.doing || undefined,
         following: this.followId === player.id,
+        mayAllow: player.guest === true && !this.guest,
       })),
       hasDemo
         ? `${DEMO_BUDDY_NAME} ist lokal da — schaut Panels an und fährt mit, baut nie.`
@@ -11163,6 +11322,7 @@ export class Game {
     this.stepPass();
     this.syncWildlifeUi();
     this.life.update(this.city, meta);
+    this.paintHave();
     this.cityFb.update(this.city, this.view.policeStatus());
     this.familyDir.update(this.city);
     this.orders.update(this.city);
@@ -11904,7 +12064,8 @@ export class Game {
   }
 
   private persistActiveCity(displayName?: string, auto = false): boolean {
-    if (this.playKind === "level" || !this.activeCityId) return false;
+    // The island of somebody else is not for this device to keep
+    if (this.playKind === "level" || !this.activeCityId || this.guest) return false;
     // Joined a room whose city has not arrived yet: memory holds some other city.
     if (!this.cityReady) return false;
     if (!this.stormNetLoading) storeStormDamage(this.city, this.stormDamage);
@@ -15798,6 +15959,8 @@ export class Game {
           this.seaWipe(false);
         }, 560);
       },
+      others: () => this.otherIslands(),
+      visit: (code) => this.sailTo(code),
       started: () => {
         this.keptFrom = { boat: this.seaPanel.selected, distance: this.camera.distance };
         this.exitSpecialModes({ closePark: true });
@@ -17261,6 +17424,10 @@ export class Game {
   }
 
   private applyLocal(command: Command, quiet = false): ReturnType<typeof applyCommand> {
+    if (this.guest && !guestMay(command)) {
+      if (!quiet) this.flash(REASONS.guest!);
+      return { ok: false, reason: "guest", spent: 0, applied: [], rejected: [] };
+    }
     const result = applyCommand(this.city, command);
     if (result.applied.length > 0) {
       if (command.type !== "terraform" && command.type !== "look") refreshUtilities(this.city);

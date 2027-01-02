@@ -409,6 +409,8 @@ export interface PublicPlayer {
   rideId?: number;
   /** Seat index on that coaster (0 = front left, …); −1 when not riding. */
   rideSeat?: number;
+  /** Came over by boat and may not build yet (guest.ts). */
+  guest?: boolean;
   /** Looks of the character, so everybody sees each other as they made themselves. */
   avatar?: Record<string, string | number>;
 }

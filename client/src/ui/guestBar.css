@@ -1,0 +1,9 @@
+#guest-bar { position: fixed; z-index: 30; left: 10px; bottom: calc(max(var(--rail-h, 0px), 62px) + env(safe-area-inset-bottom, 0px) + 12px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: min(430px, calc(100vw - 86px)); padding: 10px 12px; border-radius: 14px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 4px 0 rgb(56 45 54 / 0.35); font: 600 15px/1.25 var(--cl-text); }
+#guest-bar p { flex: 1 1 100%; margin: 0; }
+#guest-bar button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: var(--ls-reiter); color: var(--ls-tinte); font: 700 15px/1 var(--cl-text); cursor: pointer; }
+#guest-bar button.main { background: #2f9c9c; color: #fff; }
+body:is([data-walk="on"], [data-park="on"], [data-mine="on"], [data-life="on"]) #guest-bar, body:has(#lobby:not([hidden])) #guest-bar, body:has(#sea-map:not([hidden])) #guest-bar { display: none; }
+@media (max-height: 520px) { #guest-bar { max-width: 360px; padding: 8px 10px; } }
+/* The phone needs the place for the build menu, the PC has room at the top */
+@media (max-width: 899px), (max-height: 520px) { body[data-menu="open"] #guest-bar { display: none; } }
+@media (min-width: 900px) and (min-height: 521px) { #guest-bar { left: 50%; top: 78px; bottom: auto; translate: -50% 0; max-width: 520px; } #guest-bar p { flex: 1 1 200px; } }

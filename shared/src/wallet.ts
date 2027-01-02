@@ -114,6 +114,8 @@ export type WalletOp =
   | { n: number; op: "earn"; kind: EarnKind; amount: number }
   | { n: number; op: "buy"; item: string }
   | { n: number; op: "gift" }
+  /** Gone for gear or after an accident while hunting. Never more than there is. */
+  | { n: number; op: "spend"; amount: number }
   /** Empty the machine, or make it better (what lies in it comes along). */
   | { n: number; op: "station"; act: "take" | "up" }
   /** From the dev menu, for trying things out. */
@@ -150,6 +152,7 @@ export function cleanWalletOps(raw: unknown): WalletOp[] {
     if (op.op === "earn" && typeof op.kind === "string" && Object.hasOwn(EARN_CAP, op.kind)) out.push({ n, op: "earn", kind: op.kind as EarnKind, amount: whole(op.amount, EARN_CAP[op.kind as EarnKind]) });
     else if (op.op === "buy" && shopItem(op.item)) out.push({ n, op: "buy", item: op.item as string });
     else if (op.op === "gift") out.push({ n, op: "gift" });
+    else if (op.op === "spend") out.push({ n, op: "spend", amount: whole(op.amount, 100_000) });
     else if (op.op === "station" && (op.act === "take" || op.act === "up")) out.push({ n, op: "station", act: op.act });
     else if (op.op === "dev") out.push({ n, op: "dev" });
     else if (op.op === "give" && typeof op.city === "string") out.push({ n, op: "give", city: op.city.slice(0, 40), amount: whole(op.amount, 100_000) });
@@ -212,6 +215,11 @@ export function applyWallet(wallet: Wallet, op: WalletOp, device: string, now: n
     wallet.today += op.amount;
     wallet.coins += paid;
     return { result: "ok", change: paid };
+  }
+  if (op.op === "spend") {
+    const gone = Math.max(0, Math.min(wallet.coins, op.amount));
+    wallet.coins -= gone;
+    return { result: "ok", change: -gone };
   }
   if (op.op === "dev") {
     wallet.coins += DEV_COINS;
