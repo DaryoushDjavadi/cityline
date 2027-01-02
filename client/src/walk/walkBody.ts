@@ -212,6 +212,8 @@ export class WalkBody {
   }
 
   private back = 0.4;
+  /** How high the camera may go at a place: below the ceiling of a room. */
+  roof: ((x: number, z: number) => number) | null = null;
   /** The camera turns around this point above the feet. */
   head = 1.8;
   private lastX: number;
@@ -324,16 +326,20 @@ export class WalkBody {
     for (let d = STEP; d <= distance; d += STEP) {
       const cx = x + bx * d;
       const cz = z + bz * d;
-      if (blocked(cx, cz, top + by * d) || top + by * d < groundY(cx, cz) + 0.3) break;
+      const cy = this.below(cx, top + by * d, cz);
+      if (blocked(cx, cz, cy) || cy < groundY(cx, cz) + 0.3) break;
       free = d;
     }
     this.back = free < this.back ? free : this.back + (free - this.back) * Math.min(1, dt * 5);
     this.eye.x = x + bx * this.back;
-    this.eye.y = top + by * this.back;
     this.eye.z = z + bz * this.back;
+    // Under a ceiling the camera slides along it instead of going through
+    this.eye.y = this.below(this.eye.x, top + by * this.back, this.eye.z);
     // Too close there is only the inside of the head to see
     this.root.visible = this.back > 0.7;
   }
+
+  private below(x: number, y: number, z: number): number { return this.roof ? Math.min(y, this.roof(x, z)) : y; }
 
   dispose(): void {
     this.root.removeFromParent();

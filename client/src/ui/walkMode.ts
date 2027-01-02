@@ -63,6 +63,8 @@ export interface WalkHost {
   onHuntStand?: () => boolean;
   /** Third person: where the own figure stands and how it looks. Without it there is only the view through the eyes. */
   body?(): { parent: Object3D; avatar: AvatarConfig } | null;
+  /** Highest place for the camera behind the figure, below the ceiling of a room. */
+  roof?(x: number, z: number): number;
   /** What stands in the way of the camera behind the figure (default: `blocked`). */
   solid?(x: number, z: number, y: number): boolean;
   /** Waving, dancing and so on. */
@@ -488,6 +490,7 @@ export class WalkMode {
     const own = this.third && this.active ? this.host.body?.() : null;
     this.body = own ? new WalkBody(own.parent, own.avatar, this.x, this.z, this.yaw) : null;
     if (this.body) {
+      this.body.roof = this.host.roof ?? null;
       this.body.carryBoard = this.boardCarry;
       this.body.carryRifle = this.huntOn;
       this.body.scoped = this.huntScoped;
@@ -934,7 +937,7 @@ export class WalkMode {
     const facing = this.wayFacing();
     if (this.body) {
       const move = p.mode === "ground" ? null : { mode: p.mode, flip: p.flip, spin: p.spin, time: p.time, vy: p.vy, side: p.side, quick: p.quick, facing };
-      this.body.update(dt * slow, this.x, this.y - host.eye, this.z, this.yaw, this.pitch, this.camBack, (x, z, y) => p.solid(x, z, y), host.groundY, move);
+      this.body.update(dt * slow, this.x, this.y - host.eye, this.z, this.yaw, this.pitch, this.camBack, host.roof && host.solid ? host.solid : (x, z, y) => p.solid(x, z, y), host.groundY, move);
       if (this.huntScoped) {
         host.pose(this.x, this.y, this.z, this.yaw, this.pitch + this.kick);
       } else {

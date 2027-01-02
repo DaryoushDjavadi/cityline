@@ -7,6 +7,19 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.84",
+    at: "02. Jan 2027, 08:26 Uhr",
+    title: "Die Stadt rund um deinen Garten",
+    items: [
+      "Im Garten und auf dem Balkon siehst du jetzt deine echte Stadt ringsherum, mit Verkehr, Leuten und Mitspielern.",
+      "Wer draußen vorbeikommt, sieht dich auch im Garten stehen.",
+      "Neue Gebäude wachsen etwa 10 Sekunden lang Stockwerk für Stockwerk in einem Gerüst. Sie zählen trotzdem sofort.",
+      "Behoben: Ein Mitspieler im Haus stand für andere riesengroß in der Stadt.",
+      "Behoben: Im Haus schaute die Kamera durch Decke und Wände.",
+      "Behoben: Wer in den Erlebnispark, in die Mine oder auf große Fahrt ging, blieb für andere noch kurz in der Stadt stehen.",
+    ],
+  },
+  {
     version: "0.303.83",
     at: "02. Jan 2027, 02:35 Uhr",
     title: "Zu Besuch auf anderen Inseln",
