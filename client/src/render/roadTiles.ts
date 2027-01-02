@@ -515,11 +515,14 @@ function groundCorner(city: CityState, vx: number, vy: number): number {
 
 /** How far the pavement of the tiles stands above their asphalt, and where the kerb runs (metres from the middle line). */
 const PAVEMENT = 0.1;
+/** Concrete lies just above the asphalt. */
+export const PLAZA_TOP = 0.03;
 const KERB_FROM = 3;
 const KERB_TO = 3.6;
 
 /** Extra height of the pavement at an offset from the middle of a road cell, 0 on the asphalt. */
 export function pavementAt(city: CityState, cx: number, cy: number, dx: number, dz: number): number {
+  if (isPlaza(city, cy * city.width + cx)) return PLAZA_TOP;
   const quarter = dx >= 0 ? (dz < 0 ? 1 : 2) : dz >= 0 ? 4 : 8;
   if (openQuarters(city, cx, cy) & quarter) return 0;
   const u = Math.abs(dx);
@@ -530,7 +533,7 @@ export function pavementAt(city: CityState, cx: number, cy: number, dx: number, 
   return PAVEMENT * Math.max(0, Math.min(1, (off - KERB_FROM) / (KERB_TO - KERB_FROM)));
 }
 
-import { streetTop } from "../../../shared/src/index.ts";
+import { isPlaza, streetTop } from "../../../shared/src/index.ts";
 
 /** What feet and wheels stand on: the ground with the ramps that stand free on it. */
 export const streetY = (city: CityState, wx: number, wz: number): number => streetGround(city, wx, wz) + streetTop(city, wx, wz);

@@ -82,6 +82,8 @@ import {
   isAvenue,
   isDirt,
   avenueLantern,
+  isPlaza,
+  roadLamp,
   populationOf,
   lifeActivity,
   hasRusticBridgeAt,
@@ -205,6 +207,8 @@ import {
   buildCarModels,
   buildCraneGeometry,
   buildWheelRimGeometry,
+  buildArmLampGeometry,
+  buildOldLampGeometry,
   buildStreetLampPoleGeometry,
   buildBeachGrassGeometry,
   buildBeachParasolGeometry,
@@ -608,6 +612,8 @@ export class CityRenderer {
   private readonly headlights: THREE.InstancedMesh;
   private readonly streetLamps: THREE.InstancedMesh;
   private readonly lampPoles: THREE.InstancedMesh;
+  /** Old town and arm, see ROAD_LAMPS. */
+  private readonly otherLamps: THREE.InstancedMesh[];
   private readonly nightGlows: THREE.InstancedMesh;
   /** 0.137: warm light pools on the street under powered lamps and headlight cones. */
   private readonly lampPools: THREE.InstancedMesh;
@@ -1203,6 +1209,7 @@ export class CityRenderer {
       320,
     );
     this.lampPoles = mesh(buildStreetLampPoleGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.22 }), 400);
+    this.otherLamps = [buildOldLampGeometry(), buildArmLampGeometry()].map((geometry) => mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.2 }), 64));
     this.streetLamps = mesh(
       new THREE.SphereGeometry(0.45, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -1558,7 +1565,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.shadowCasters.push(instances);
       this.scene.add(instances);
     }
-    this.avenues = new AvenueLayer(["tree2", "tree1", "tree0"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
+    this.avenues = new AvenueLayer(["tree2", "tree1", "tree0", "tree3", "tree7", "tree6"].map((key) => this.treeMeshes.get(key)!.geometry), treeMat);
     this.scene.add(this.avenues.group, this.dirtPaths.group, this.parkingGates.mesh, this.fences.group);
     this.natureLod = new NatureLod(this.scene);
     this.guestLod = new NatureLod(this.scene);
@@ -1627,6 +1634,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.headlights,
       this.carCones,
       this.lampPoles,
+      ...this.otherLamps,
       this.streetLamps,
       this.nightGlows,
       this.lampPools,
@@ -2320,6 +2328,8 @@ gl_Position = projectionMatrix * mvPosition;`,
         }
       } else if (isDirt(city, index)) {
         // Drawn by the layer of the paths
+      } else if (this.roadTilesReady && isPlaza(city, index)) {
+        // Concrete, drawn by the layer of the avenues
       } else if (isRoad(city, index)) {
         const mask = city.roads[index] & 0b1111;
         const bend = CORNER_ROT[mask];
@@ -6369,6 +6379,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   private paintLocalLights(): void {
     if (!this.shown) {
       this.finish(this.lampPoles, 0);
+      for (const mesh of this.otherLamps) this.finish(mesh, 0);
       this.finish(this.streetLamps, 0);
       this.finish(this.nightGlows, 0);
       this.finish(this.lampPools, 0);
@@ -6390,6 +6401,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.neonSigns.build(city);
     }
     let poles = 0;
+    const extra = [0, 0];
     let bulbs = 0;
     let glows = 0;
     for (let index = 0; index < count; index += 1) {
@@ -6423,15 +6435,26 @@ gl_Position = projectionMatrix * mvPosition;`,
         const crest = onRoad
           ? Math.max(cityGroundY(city, px, pz), roadSurfaceAt(roadCellCorners(city, x, y), ox, oz) - 0.08)
           : this.heightOf(index) + 0.02;
-        if (poles < 400) {
+        const kind = city.services[index] === ServiceKind.Lamp ? 2 : roadLamp(city, index);
+        // The arm reaches over the street
+        const [inX, inZ] = kind === 4 ? [-Math.sign(ox), -Math.sign(oz)] : [0, 0];
+        const inLong = Math.hypot(inX, inZ) || 1;
+        if (kind > 2) {
+          const other = this.otherLamps[kind - 3]!;
+          growInstances(other, extra[kind - 3]!);
+          this.put(other, extra[kind - 3]!, px, crest, pz, 1, 1, 1, kind === 4 ? Math.atan2(inX, inZ) : 0, 0xffffff);
+          extra[kind - 3]! += 1;
+        } else {
+          growInstances(this.lampPoles, poles);
           this.put(this.lampPoles, poles, px, crest + 2.1, pz, 1, 4.2, 1, 0, 0xffffff);
           poles += 1;
         }
-        if (bulbs < 400) {
+        {
+          growInstances(this.streetLamps, bulbs);
           // 0.137: powered lamps glow bright and warm at night; unpowered ones stay dark grey.
           const lit = powered && this.nightLit;
-          const s = lit ? 0.76 : 0.7;
-          this.put(this.streetLamps, bulbs, px, crest + 4.35, pz, s, s, s, 0, lit ? 0xffe6ae : powered ? 0xf3c57c : 0x5b4c58);
+          const s = (lit ? 0.76 : 0.7) * (kind === 3 ? 0.62 : 1);
+          this.put(this.streetLamps, bulbs, px + (inX / inLong) * 1.55, crest + (kind === 3 ? 4.05 : kind === 4 ? 5.17 : 4.35), pz + (inZ / inLong) * 1.55, s, kind === 4 ? s * 0.3 : s, s, 0, lit ? 0xffe6ae : powered ? 0xf3c57c : 0x5b4c58);
           bulbs += 1;
         }
         if (this.nightLit && powered && glows + 1 < 700) {
@@ -6581,6 +6604,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     }
     this.finish(this.lampPools, pools);
     this.finish(this.lampPoles, poles);
+    this.otherLamps.forEach((mesh, i) => this.finish(mesh, extra[i]!));
     this.finish(this.streetLamps, bulbs);
     this.finish(this.nightGlows, glows);
   }

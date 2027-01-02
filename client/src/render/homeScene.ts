@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { HomeParty, PARTY_LIGHTS } from "./homeParty.ts";
 import {
-  FIXED, HOME_WALLS, PIECE_PAINTS, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, hasUpper, isOpen, isUp, pieceBox, roomAt, STAIRS, UP, type Home, type HomePiece, type RoomId,
+  FIXED, HOME_WALLS, paintOf, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, hasUpper, isOpen, isUp, pieceBox, roomAt, STAIRS, UP, type Home, type HomePiece, type RoomId,
 } from "../../../shared/src/index.ts";
 import { styleCanvas, BOARD_STYLES } from "../walk/boardStyles.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
@@ -34,7 +34,7 @@ function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => voi
 }
 
 /** One tile is two world units wide. */
-function floorTexture(kind: number): THREE.CanvasTexture {
+function floorTexture(kind: number, tint?: number): THREE.CanvasTexture {
   const tex = canvas(256, 256, (c) => {
     const rand = ((seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(kind * 91 + 7);
     if (kind < 2) {
@@ -56,6 +56,18 @@ function floorTexture(kind: number): THREE.CanvasTexture {
       c.fillRect(0, 0, 256, 256);
       for (let i = 0; i < 9000; i += 1) { c.fillStyle = `hsl(32 38% ${68 + rand() * 18}%)`; c.fillRect(rand() * 256, rand() * 256, 2, 3); }
     }
+    if (tint === undefined) return;
+    // The pattern stays, light and dark around the chosen colour
+    const all = c.getImageData(0, 0, 256, 256);
+    const d = all.data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i]! * 0.3 + d[i + 1]! * 0.59 + d[i + 2]! * 0.11;
+    const mean = sum / (d.length / 4);
+    for (let i = 0; i < d.length; i += 4) {
+      const more = (d[i]! * 0.3 + d[i + 1]! * 0.59 + d[i + 2]! * 0.11) / mean;
+      d[i] = (tint >> 16) * more; d[i + 1] = ((tint >> 8) & 255) * more; d[i + 2] = (tint & 255) * more;
+    }
+    c.putImageData(all, 0, 0);
   });
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
@@ -101,6 +113,8 @@ export class HomeScene {
   private indoors = true;
   private dancing: { bpm: number } | null = null;
   readonly scene = new THREE.Scene();
+  /** Somebody else holds the camera. */
+  riding = false;
   readonly camera = new THREE.PerspectiveCamera(62, 1, 0.08, 260);
   readonly people = new THREE.Group();
   /** From above, walls cut low. */
@@ -134,7 +148,7 @@ export class HomeScene {
   private readonly mark: THREE.LineSegments;
   private readonly crafts: LandCraft[] = [];
   private houseKey = "";
-  private floorKind = -1;
+  private floorKind = "";
   private night = -1;
   private time = 0;
   private light = 1;
@@ -277,8 +291,8 @@ export class HomeScene {
 
   // ------------------------------------------------------------ building
 
-  private mesh(yard: Yard, into: THREE.Object3D, shadow = true): THREE.Mesh {
-    const mesh = new THREE.Mesh(yard.done(), this.solid);
+  private mesh(yard: Yard | THREE.BufferGeometry, into: THREE.Object3D, shadow = true): THREE.Mesh {
+    const mesh = new THREE.Mesh(yard instanceof THREE.BufferGeometry ? yard : yard.done(), this.solid);
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
     into.add(mesh);
@@ -288,10 +302,11 @@ export class HomeScene {
   /** Walls, floors and ceiling in the colours of the home. */
   private buildHouse(home: Home): void {
     const key = `${home.wall}`;
-    if (this.floorKind !== home.floor) {
-      this.floorKind = home.floor;
+    const floor = `${home.floor}|${home.tint}`;
+    if (this.floorKind !== floor) {
+      this.floorKind = floor;
       this.floorMat.map?.dispose();
-      this.floorMat.map = floorTexture(home.floor);
+      this.floorMat.map = floorTexture(home.floor, home.tint);
       this.floorMat.needsUpdate = true;
     }
     if (key === this.houseKey) return;
@@ -301,7 +316,7 @@ export class HomeScene {
       if ((child as THREE.Mesh).isMesh) (child as THREE.Mesh).geometry.dispose();
     }
     const [outside, ...tiles] = LOOKS[home.kind] ?? LOOKS[0];
-    const paint = HOME_WALLS[home.wall] ?? HOME_WALLS[0];
+    const paint = paintOf(home.wall, HOME_WALLS);
     const colour = (x: number, z: number): number => {
       const room = roomAt(x, z);
       return !room || isOpen(room) ? outside : room.id === "garage" ? 0xe2d6c4 : room.id === "bed" || room.id === "guest" ? shade(paint, 0.97) : paint;
@@ -723,7 +738,7 @@ export class HomeScene {
     const known = new Map<string, Standing[]>();
     for (const one of this.standing.values()) (known.get(one.key) ?? known.set(one.key, []).get(one.key)!).push(one);
     for (const piece of home.pieces) {
-      const key = `${piece.k}|${piece.x}|${piece.z}|${piece.r}|${piece.c}`;
+      const key = `${piece.k}|${piece.x}|${piece.z}|${piece.r}|${piece.c}|${piece.n ?? 0}`;
       const same = this.standing.get(piece);
       if (same) {
         left.delete(piece);
@@ -748,12 +763,12 @@ export class HomeScene {
   }
 
   private put(piece: HomePiece, key: string): Standing {
-    const model = homeModel(piece.k, piece.c);
+    const model = homeModel(piece.k, piece.c, piece.n);
     const group = new THREE.Group();
     group.position.set(piece.x, homeKind(piece.k)!.area === "pool" ? POOL.water : 0, piece.z);
     group.rotation.y = piece.r * H;
     const flat = homeKind(piece.k)!.flat === true;
-    this.mesh(model.solid, group, !flat);
+    this.mesh(model.shape ?? model.solid, group, !flat);
     const glowGeo = model.glow.done();
     let glow: THREE.Mesh | null = null;
     let glowMat: THREE.MeshBasicMaterial | null = null;
@@ -963,7 +978,7 @@ export class HomeScene {
       else if (how === "sway") mesh.rotation.x = Math.sin(t * 5) * one.kick * 0.55 + Math.sin(t * 0.8) * 0.012;
     }
     // Eyes get used to the light: brighter indoors by day
-    const eye = this.want.eye;
+    const eye = this.riding ? this.camera.position : this.want.eye;
     this.stand(isUp(this.editing ? this.orbit.x : eye.x));
     const inside = !this.editing && eye.z > -4 && (this.upstairs || eye.x < 12);
     if (inside !== this.indoors) {
@@ -981,7 +996,7 @@ export class HomeScene {
       e.x += (o.x - e.x) * k; e.z += (o.z - e.z) * k; e.far += (o.far - e.far) * k; e.turn += (o.turn - e.turn) * k; e.tilt += (o.tilt - e.tilt) * k;
       this.camera.position.set(e.x - Math.sin(e.turn) * Math.cos(e.tilt) * e.far, Math.sin(e.tilt) * e.far, e.z + Math.cos(e.turn) * Math.cos(e.tilt) * e.far);
       this.camera.lookAt(e.x, 0, e.z);
-    } else {
+    } else if (!this.riding) {
       this.camera.position.copy(this.want.eye);
       this.camera.rotation.set(this.want.pitch, this.want.yaw, 0, "YXZ");
     }
@@ -1041,7 +1056,7 @@ export class HomePictures {
     const solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
     const lit = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     const model = homeModel(id, color);
-    const parts: THREE.Mesh[] = [new THREE.Mesh(model.solid.done(), solid), new THREE.Mesh(model.glow.done(), lit)];
+    const parts: THREE.Mesh[] = [new THREE.Mesh(model.shape ?? model.solid.done(), solid), new THREE.Mesh(model.glow.done(), lit)];
     if (model.move) {
       const mesh = new THREE.Mesh(model.move.solid.done(), model.move.how === "flame" ? lit : solid);
       mesh.position.set(...model.move.at);
@@ -1085,4 +1100,4 @@ export class HomePictures {
     return url;
   }
 }
-export const paintHex = (index: number): string => `#${(PIECE_PAINTS[index] ?? PIECE_PAINTS[0]).toString(16).padStart(6, "0")}`;
+export const paintHex = (index: number): string => `#${paintOf(index).toString(16).padStart(6, "0")}`;

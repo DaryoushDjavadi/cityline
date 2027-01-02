@@ -456,6 +456,33 @@ function lampPost(x: number, z: number): Part[] {
 }
 
 /** Unit-height Parkschild street lantern post for CityRenderer's instanced street lamps (scaled by height ~4.2). */
+/** Old town: a black post with a glass box on top, in metres; the light sits at 4.1. */
+export function buildOldLampGeometry(): THREE.BufferGeometry {
+  const iron = 0x2f2a33;
+  const gold = 0xe2b15a;
+  return compose([
+    { shape: "cyl", x: 0, y: 0.14, z: 0, sx: 0.3, sy: 0.28, sz: 0.3, color: iron }, { shape: "cyl", x: 0, y: 0.42, z: 0, sx: 0.19, sy: 0.3, sz: 0.19, color: iron },
+    { shape: "cyl", x: 0, y: 0.6, z: 0, sx: 0.22, sy: 0.05, sz: 0.22, color: gold }, { shape: "cyl", x: 0, y: 2.1, z: 0, sx: 0.085, sy: 3, sz: 0.085, color: iron },
+    { shape: "cyl", x: 0, y: 3.2, z: 0, sx: 0.14, sy: 0.05, sz: 0.14, color: gold }, box(0, 3.3, 0, 0.9, 0.05, 0.05, iron), box(0, 3.3, 0, 0.05, 0.05, 0.9, iron),
+    box(0, 3.68, 0, 0.5, 0.08, 0.5, iron),
+    ...[-1, 1].flatMap((a) => [-1, 1].map((b) => box(a * 0.27, 4.08, b * 0.27, 0.05, 0.76, 0.05, iron))),
+    box(0, 4.48, 0, 0.74, 0.08, 0.74, iron), { shape: "cone", x: 0, y: 4.68, z: 0, sx: 0.5, sy: 0.34, sz: 0.5, color: iron }, { shape: "sphere", x: 0, y: 4.9, z: 0, sx: 0.08, sy: 0.08, sz: 0.08, color: gold },
+  ]);
+}
+
+/** Modern: a slim mast that bends over the street (+z); the light sits at 5.05, 1.55 in front. */
+export function buildArmLampGeometry(): THREE.BufferGeometry {
+  const steel = 0xb9b2ae;
+  const arc = Array.from({ length: 7 }, (_, i) => {
+    const a = (i / 6) * (Math.PI / 2);
+    return box(0, 4.3 + Math.sin(a) * 0.95, (1 - Math.cos(a)) * 0.95, 0.11, 0.3, 0.11, steel);
+  });
+  return compose([
+    { shape: "cyl", x: 0, y: 0.12, z: 0, sx: 0.22, sy: 0.24, sz: 0.22, color: 0x6b6468 }, { shape: "cyl", x: 0, y: 2.3, z: 0, sx: 0.085, sy: 4.3, sz: 0.085, color: steel },
+    ...arc, box(0, 5.28, 1.25, 0.1, 0.08, 0.7, steel), box(0, 5.27, 1.55, 0.4, 0.12, 0.8, 0x6b6468),
+  ]);
+}
+
 export function buildStreetLampPoleGeometry(): THREE.BufferGeometry {
   const iron = 0x273b32;
   return compose([

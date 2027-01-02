@@ -57,6 +57,7 @@ export const SHOP: readonly ShopItem[] = [
   { id: "h_lichterkette", kind: "home", name: "Lichterkette", price: 140 },
   { id: "h_feuerschale", kind: "home", name: "Feuerschale", price: 150 },
   { id: "h_boxsack", kind: "home", name: "Boxsack", price: 180 },
+  { id: "h_station", kind: "home", name: "Taler-Station", price: 150 },
   { id: "h_korb", kind: "home", name: "Basketballkorb", price: 200 },
   { id: "h_grill", kind: "home", name: "Grill", price: 200 },
   { id: "h_plattenspieler", kind: "home", name: "Plattenspieler", price: 220 },
@@ -89,8 +90,23 @@ export interface Wallet {
   /** Day of the last present, and how many there were so far. */
   giftDay: string;
   gifts: number;
+  /** The machine at home that makes money by itself. Missing = none. */
+  station?: TalerStation;
   /** Last number taken from each device, so nothing counts twice after a lost answer. */
   seen: Record<string, number>;
+}
+
+/** `level` 1..5, `since` = when it was last empty (ms). Nothing runs: what lies in it follows from the time alone. */
+export interface TalerStation { level: number; since: number }
+/** What each level makes in an hour, and what the step to it costs. The first one is the price in the shop. */
+export const STATION_LEVELS = [{ hour: 2, price: 150 }, { hour: 3, price: 300 }, { hour: 5, price: 600 }, { hour: 7, price: 1200 }, { hour: 10, price: 2000 }] as const;
+/** After so many hours it is full. */
+export const STATION_HOURS = 16;
+const HOUR = 3_600_000;
+export const stationRate = (level: number): number => STATION_LEVELS[Math.max(1, Math.min(STATION_LEVELS.length, level)) - 1]!.hour;
+export const stationRoom = (level: number): number => stationRate(level) * STATION_HOURS;
+export function stationCoins(station: TalerStation | undefined, now: number): number {
+  return station ? Math.max(0, Math.min(stationRoom(station.level), Math.floor(((now - station.since) / HOUR) * stationRate(station.level)))) : 0;
 }
 
 export const DEV_COINS = 1000;
@@ -98,6 +114,8 @@ export type WalletOp =
   | { n: number; op: "earn"; kind: EarnKind; amount: number }
   | { n: number; op: "buy"; item: string }
   | { n: number; op: "gift" }
+  /** Empty the machine, or make it better (what lies in it comes along). */
+  | { n: number; op: "station"; act: "take" | "up" }
   /** From the dev menu, for trying things out. */
   | { n: number; op: "dev" }
   | { n: number; op: "give"; city: string; amount: number };
@@ -118,6 +136,7 @@ export function cleanWallet(raw: unknown): Wallet {
     today: whole(from.today, 1_000_000),
     giftDay: typeof from.giftDay === "string" ? from.giftDay.slice(0, 10) : "",
     gifts: whole(from.gifts, 1_000_000),
+    ...(from.station && typeof from.station === "object" && typeof from.station.since === "number" ? { station: { level: Math.max(1, whole(from.station.level, STATION_LEVELS.length)), since: whole(from.station.since, 8e15) } } : {}),
     seen,
   };
 }
@@ -131,6 +150,7 @@ export function cleanWalletOps(raw: unknown): WalletOp[] {
     if (op.op === "earn" && typeof op.kind === "string" && Object.hasOwn(EARN_CAP, op.kind)) out.push({ n, op: "earn", kind: op.kind as EarnKind, amount: whole(op.amount, EARN_CAP[op.kind as EarnKind]) });
     else if (op.op === "buy" && shopItem(op.item)) out.push({ n, op: "buy", item: op.item as string });
     else if (op.op === "gift") out.push({ n, op: "gift" });
+    else if (op.op === "station" && (op.act === "take" || op.act === "up")) out.push({ n, op: "station", act: op.act });
     else if (op.op === "dev") out.push({ n, op: "dev" });
     else if (op.op === "give" && typeof op.city === "string") out.push({ n, op: "give", city: op.city.slice(0, 40), amount: whole(op.amount, 100_000) });
   }
@@ -209,12 +229,34 @@ export function applyWallet(wallet: Wallet, op: WalletOp, device: string, now: n
     wallet.coins += gift.coins;
     return { result: "ok", change: gift.coins };
   }
+  if (op.op === "station") {
+    if (!wallet.owned.includes("h_station")) return { result: "poor", change: 0 };
+    // Came as a present: it starts now
+    const station = wallet.station ??= { level: 1, since: now };
+    // A clock that ran ahead must not stop it for good
+    station.since = Math.min(station.since, now);
+    const got = stationCoins(station, now);
+    const next = STATION_LEVELS[station.level];
+    if (op.act === "up") {
+      if (!next) return { result: "owned", change: 0 };
+      if (wallet.coins + got < next.price) return { result: "poor", change: 0 };
+      wallet.coins += got - next.price;
+      wallet.station = { level: station.level + 1, since: now };
+      return { result: "ok", change: got - next.price };
+    }
+    if (got < 1) return { result: "owned", change: 0 };
+    // What is not a whole coin yet stays in it
+    station.since = got >= stationRoom(station.level) ? now : station.since + (got / stationRate(station.level)) * HOUR;
+    wallet.coins += got;
+    return { result: "ok", change: got };
+  }
   if (op.op === "buy") {
     const item = shopItem(op.item)!;
     if (wallet.owned.includes(item.id)) return { result: "owned", change: 0 };
     if (wallet.coins < item.price) return { result: "poor", change: 0 };
     wallet.coins -= item.price;
     wallet.owned.push(item.id);
+    if (item.id === "h_station") wallet.station = { level: 1, since: now };
     return { result: "ok", change: -item.price };
   }
   if (op.amount < 1 || wallet.coins < op.amount) return { result: "poor", change: 0 };

@@ -3,7 +3,7 @@
  * No runtime imports: progressState.ts needs this without cycles.
  */
 
-export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | DirtKind | WakeStreetKind | PierKind;
+export type SkateKind = "quarter" | "vert" | "spine" | "bowl" | "kicker" | "funbox" | "pyramid" | "stairs" | "rail" | "slant" | "rainbow" | "ledge" | "pad" | "bench" | "mini_s" | "mini_m" | "mini_l" | DirtKind | WakeStreetKind | PierKind;
 /** Pier at a wave beach: deck segments and Santa Monica end plaza (progress.street). */
 export type PierKind = "pier_seg" | "pier_end";
 /** Wakeboard obstacles standing free in the city, on water or on land (streetPieces.ts). */
@@ -80,6 +80,8 @@ export interface SkateShape {
   bars?: boolean;
   /** Railing on the far edge of the platform: nobody rolls off the back. */
   railing?: number;
+  /** The same railing at the near end as well. */
+  twoEnds?: boolean;
   /** Heaped up from earth. */
   dirt?: boolean;
   /** A wakeboard obstacle: free in the city, on water as well. */
@@ -103,6 +105,18 @@ function quarter(w: number, radius: number, deck: number): Pick<SkateShape, "w" 
   const d = run + deck;
   const lip = -d / 2 + run;
   return { w, d, profile: [...arc(-d / 2, radius, 72, 16), [d / 2, h], [d / 2, 0]], edges: [[-w / 2, h, lip, w / 2, h, lip]] };
+}
+
+/** Two quarter pipes facing each other with a flat between them. */
+function mini(w: number, radius: number, flat: number, deck: number): Pick<SkateShape, "w" | "d" | "profile" | "edges" | "railing" | "twoEnds"> {
+  const up = arc(flat / 2, radius, 72, 16);
+  const [lip, h] = up[up.length - 1]!;
+  const end = lip + deck;
+  const right: Point[] = [...up, [end, h], [end, 0]];
+  return {
+    w, d: end * 2, railing: 1, twoEnds: true, profile: [...right.map(([v, y]): Point => [-v, y]).reverse(), ...right],
+    edges: [[-w / 2, h, -lip, w / 2, h, -lip], [-w / 2, h, lip, w / 2, h, lip]],
+  };
 }
 
 function spine(): Pick<SkateShape, "w" | "d" | "profile" | "edges"> {
@@ -215,6 +229,9 @@ export const SKATE_SHAPES: Record<SkateKind, SkateShape> = {
   quarter: { name: "Quarterpipe", blurb: "Hochfahren und abspringen. Nach vorn drücken hält das Board oben auf dem Rohr.", cost: 650, ...quarter(4, 2.9, 1.4), railing: 1 },
   vert: { name: "Vert-Rampe", blurb: "Groß und steil für die höchsten Sprünge.", cost: 1400, ...quarter(6, 4.6, 1.8), railing: 1 },
   spine: { name: "Spine", blurb: "Zwei Rampen Rücken an Rücken. Nach vorn halten springt hinüber.", cost: 1100, ...spine() },
+  mini_s: { name: "Miniramp klein", blurb: "Hin und her zwischen zwei niedrigen Rampen. Gut zum Lernen.", cost: 900, ...mini(4, 1.5, 2.4, 0.8) },
+  mini_m: { name: "Miniramp mittel", blurb: "Hin und her mit genug Höhe für Sprünge.", cost: 1400, ...mini(5, 2, 3, 1) },
+  mini_l: { name: "Miniramp groß", blurb: "Breit und hoch für weite Sprünge von Rand zu Rand.", cost: 2100, ...mini(6, 2.6, 3.6, 1.2) },
   bowl: { name: "Bowl", blurb: "Runde Schüssel, von außen überall befahrbar.", cost: 3200, w: BOWL_OUT * 2, d: BOWL_OUT * 2, field: bowlHeight, edges: bowlLip() },
   kicker: { name: "Kicker", blurb: "Kleine Schanze für Flips über Lücken.", cost: 260, w: 2.6, d: 2.4, profile: [...arc(-1.2, 4.4, 33, 8), [1.2, 0]], edges: [] },
   funbox: { name: "Funbox", blurb: "Schräge hoch, oben drüber, Schräge runter. Die Kanten kann man grinden.", cost: 780, w: 3.5, d: 8.4, profile: [[-4.2, 0], [-1.5, 1], [1.5, 1], [4.2, 0]], edges: [[-1.75, 1, -1.5, -1.75, 1, 1.5], [1.75, 1, -1.5, 1.75, 1, 1.5]] },
@@ -277,7 +294,7 @@ export function shapeHeight(kind: SkateKind, u: number, v: number): number {
     const [a, ya] = p[i - 1]!;
     const [b, yb] = p[i]!;
     if (v > b || b - a < 1e-6) continue;
-    return ya + ((yb - ya) * (v - a)) / (b - a) + (s.railing && v > s.d / 2 - 0.12 ? s.railing : 0);
+    return ya + ((yb - ya) * (v - a)) / (b - a) + (s.railing && (v > s.d / 2 - 0.12 || (s.twoEnds && v < 0.12 - s.d / 2)) ? s.railing : 0);
   }
   return -1;
 }

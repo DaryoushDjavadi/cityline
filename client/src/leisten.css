@@ -2158,3 +2158,64 @@ body[data-hiring="on"] #inspector { opacity: 0; translate: 0 26px; pointer-event
   .vy-card { flex-direction: column; align-items: stretch; }
   .vy-sheet :is(.vy-card, .vy-foot) { grid-column: 2; }
 }
+
+/* Eigene Farbe im Zuhause: Rad, Felder, Paletten */
+#home-hud :is(.hm-colours, .hm-paints) .mix { background: conic-gradient(#f33, #fd3, #3c5, #3cf, #55f, #f3c, #f33); }
+#home-hud :is(.hm-colours, .hm-paints) .mix[aria-pressed="true"] { background: radial-gradient(circle, var(--c) 52%, transparent 54%), conic-gradient(#f33, #fd3, #3c5, #3cf, #55f, #f3c, #f33); }
+.cm { position: absolute; right: max(12px, env(safe-area-inset-right)); top: calc(max(12px, env(safe-area-inset-top)) + 56px); width: 340px; max-width: calc(100% - 20px); display: grid; gap: 10px; padding: 12px; border-radius: 16px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 5px 0 rgba(56, 45, 54, 0.28); pointer-events: auto; z-index: 6; }
+.cm[hidden], .cm:not([data-tab="rad"]) .cm-rad, .cm:not([data-tab="felder"]) .cm-felder, .cm:not([data-tab="paletten"]) .cm-paletten { display: none; }
+.cm button, .cm input { min-height: 44px; font: 600 15px/1.1 var(--cl-text); }
+.cm-head { display: flex; align-items: center; gap: 6px; }
+.cm-now { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--now); box-shadow: inset 0 0 0 2px rgba(56, 45, 54, 0.22); }
+.cm-tabs { display: flex; flex: 1; gap: 4px; }
+#home-hud .cm-tabs button { flex: 1; padding: 4px 6px; border-radius: 10px; background: transparent; box-shadow: none; }
+#home-hud .cm-tabs button[aria-selected="true"] { background: var(--ls-gelb); }
+#home-hud .cm-shut { flex: none; width: 44px; font-size: 24px; border-radius: 10px; background: transparent; box-shadow: none; }
+.cm-rad { display: grid; justify-items: center; gap: 8px; position: relative; }
+.cm-rad { grid-template-columns: auto 1fr; align-items: center; } .cm-rad canvas { width: 190px; height: 190px; border-radius: 50%; touch-action: none; cursor: crosshair; }
+.cm-rad { --r: 95px; }
+.cm-dot { position: absolute; left: var(--r); top: var(--r); width: 26px; height: 26px; margin: -13px; border: 3px solid #fff; border-radius: 50%; background: var(--now); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); pointer-events: none; transform: translate(calc(var(--x) * var(--r)), calc(var(--y) * var(--r))); }
+.cm-rad label { display: grid; gap: 2px; width: 100%; font-size: 14px; }
+.cm-rad input { width: 100%; margin: 0; appearance: none; background: none; }
+.cm-rad input::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; background: linear-gradient(90deg, #000, var(--full)); }
+.cm-rad input::-moz-range-track { height: 16px; border-radius: 8px; background: linear-gradient(90deg, #000, var(--full)); }
+.cm-rad input::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; margin-top: -7px; border: 3px solid #fff; border-radius: 50%; background: var(--now); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.cm-rad input::-moz-range-thumb { width: 24px; height: 24px; border: 3px solid #fff; border-radius: 50%; background: var(--now); }
+.cm-felder { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; max-height: 250px; overflow-y: auto; touch-action: pan-y; }
+#home-hud :is(.cm-felder, .cm-row > div) button { min-width: 0; min-height: 44px; padding: 0; border-radius: 10px; background: var(--c); color: #fff; text-shadow: 0 1px 2px #000; font-size: 20px; box-shadow: inset 0 0 0 2px rgba(56, 45, 54, 0.22); }
+.cm-paletten { display: grid; gap: 10px; max-height: 270px; overflow-y: auto; touch-action: pan-y; }
+.cm-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.cm-row input { min-width: 0; padding: 0 10px; border: 2px solid rgba(56, 45, 54, 0.2); border-radius: 10px; background: #fff; color: inherit; font-size: 16px; }
+.cm-row > div { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+#home-hud .cm-row > div .cm-add { background: transparent; color: inherit; text-shadow: none; box-shadow: inset 0 0 0 2px rgba(56, 45, 54, 0.35); }
+#home-hud :is(.cm-row > button, .cm-new) { padding: 4px 12px; border-radius: 10px; background: var(--ls-gelb); }
+#home-hud .cm-row > .cm-gone { grid-column: 1 / -1; background: var(--ls-rot); color: #fff; }
+@media (max-width: 700px) { .cm { right: 10px; top: calc(max(12px, env(safe-area-inset-top)) + 52px); } }
+@media (max-height: 800px) and (min-width: 701px) {
+  .cm-rad { --r: 65px; } .cm-rad canvas { width: 130px; height: 130px; }
+  .cm-felder, .cm-paletten { max-height: 142px; }
+}
+@media (max-height: 480px) {
+  .cm { top: max(6px, env(safe-area-inset-top)); padding: 4px 10px 8px; gap: 2px; }
+  .cm-rad { --r: 50px; } .cm-rad canvas { width: 100px; height: 100px; }
+  .cm-felder { grid-template-columns: repeat(7, 1fr); } .cm-felder, .cm-paletten { max-height: 102px; }
+}
+/* Beim Skaten im Garten gehören die Ränder dem Brett */
+body.skate-mode #home-hud :is(.hm-plate, .hm-top), body.skate-mode #walk-hud-home { display: none !important; }
+/* Taler-Station, Werkbank und Küche */
+.hm-card-box { position: absolute; left: 50%; bottom: max(18px, calc(env(safe-area-inset-bottom) + 12px)); z-index: 5; display: grid; gap: 10px; width: min(480px, calc(100vw - 20px)); max-height: calc(100% - 90px); overflow-y: auto; padding: 12px 14px 16px; transform: translateX(-50%); border-radius: 16px; background: var(--ls-karte); color: var(--ls-tinte); box-shadow: 0 6px 0 rgba(56, 45, 54, 0.28); pointer-events: auto; touch-action: pan-y; }
+.hm-card-box[hidden] { display: none; }
+.hm-card-box header { display: flex; align-items: center; gap: 10px; }
+.hm-card-box header b { flex: 1; font: 400 20px/1.1 var(--cl-sign); }
+.hm-card-box :is(span, p) { margin: 0; font-size: 14px; line-height: 1.3; }
+#home-hud .hm-card-box header button { width: 44px; min-height: 44px; border-radius: 12px; background: transparent; box-shadow: none; font-size: 24px; }
+.hm-fill { position: relative; height: 34px; border-radius: 12px; overflow: hidden; background: rgba(56, 45, 54, 0.14); display: grid; place-items: center; }
+.hm-fill i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--f)); background: var(--ls-gelb); }
+.hm-fill b { position: relative; font: 600 16px/1 var(--cl-text); }
+.hm-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+#home-hud .hm-acts button { flex: 1; min-height: 48px; padding: 8px 12px; border-radius: 12px; background: var(--ls-gelb); white-space: nowrap; }
+.hm-recipes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#home-hud .hm-recipes button { display: grid; gap: 3px; align-content: start; min-height: 64px; padding: 8px 10px; border-radius: 12px; background: #fff; text-align: left; }
+.hm-recipes b { font: 600 16px/1.15 var(--cl-text); } .hm-recipes i { font: 600 14px/1.2 var(--cl-text); color: #9a5b00; }
+#home-hud .hm-card-box button:disabled { opacity: 0.55; }
+@media (max-width: 420px) { .hm-recipes { grid-template-columns: 1fr; } .hm-recipes button { min-height: 52px; } }

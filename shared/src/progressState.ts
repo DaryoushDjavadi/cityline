@@ -13,6 +13,8 @@ import { cleanCouples, type Couple } from "./couples.ts";
 import { cleanRoutes, type BoatRoute } from "./boatRoutes.ts";
 import { cleanFests, type Fest } from "./festState.ts";
 import { cleanCalls, type CallBoard } from "./callState.ts";
+import { cleanRoadStyles } from "./roadStyle.ts";
+import { cleanCraft, type CraftState } from "./craft.ts";
 import { cleanFishing, type FishingState } from "./fishing.ts";
 import { cleanHunting, type HuntingSaveState } from "./hunting.ts";
 import { cloneFunpark, FUNPARK_COLORS, type FunparkTune } from "./funparkTune.ts";
@@ -190,6 +192,10 @@ export interface CityProgress {
   stormDamage?: DamagedBuilding[];
   /** Player fishing: unlocked baits and catch records (fishing.ts). Missing on old saves. */
   fishing?: FishingState;
+  /** Look of single streets: cell -> packed style (roadStyle.ts). Missing on old saves. */
+  roads?: Record<number, number>;
+  /** Loot used up at the workbench and the stove (craft.ts). Missing on old saves. */
+  craft?: CraftState;
   /** Player hunting: unlocked gear, records/trophies and wildlife stock (hunting.ts). Missing on old saves. */
   hunting?: HuntingSaveState;
   /** 0.211: 2-point chairlift endpoints keyed by valley station cell index. Optional `nodes` holds [x, z, type, ...] (type 0 = pylon, 1 = mid station). */
@@ -271,6 +277,16 @@ function cloneSkiLifts(raw: CityProgress["skiLifts"]): CityProgress["skiLifts"] 
     any = true;
   }
   return any ? out : undefined;
+}
+
+/** What came later: only there when it is used. */
+function newer(p: Partial<CityProgress>): Pick<CityProgress, "roads" | "craft"> {
+  const out: Pick<CityProgress, "roads" | "craft"> = {};
+  const roads = cleanRoadStyles(p.roads);
+  const craft = cleanCraft(p.craft);
+  if (roads) out.roads = roads;
+  if (craft) out.craft = craft;
+  return out;
 }
 
 export function cloneProgress(raw: unknown): CityProgress | undefined {
@@ -358,6 +374,7 @@ export function cloneProgress(raw: unknown): CityProgress | undefined {
     ...(p.fests?.length ? { fests: cleanFests(p.fests) } : {}),
     ...(p.calls ? { calls: cleanCalls(p.calls)! } : {}),
     ...(p.stormDamage !== undefined ? (() => { const stormDamage = cleanStormDamage(p.stormDamage); return stormDamage ? { stormDamage } : {}; })() : {}),
+    ...newer(p),
     ...(p.fishing ? (() => { const fishing = cleanFishing(p.fishing); return fishing ? { fishing } : {}; })() : {}),
     ...(p.hunting ? (() => { const hunting = cleanHunting(p.hunting); return hunting ? { hunting } : {}; })() : {}),
     ...(p.skiLifts ? (() => { const skiLifts = cloneSkiLifts(p.skiLifts); return skiLifts ? { skiLifts } : {}; })() : {}),
