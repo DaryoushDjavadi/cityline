@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.88",
-    at: "02. Jan 2027, 16:13 Uhr",
+    at: "02. Jan 2027, 16:03 Uhr",
     title: "Tapeten und das Haus des Tages",
     items: [
       "Deine Wände bekommen Muster: Streifen, Blumen, Karos, Punkte, Holz oder Ziegel. Jedes passt sich deiner Wandfarbe an. Zu finden unter Einrichten, Farben.",
