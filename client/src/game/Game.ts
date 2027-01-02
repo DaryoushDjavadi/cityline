@@ -182,6 +182,7 @@ import { VoyageView, type OtherIsland } from "../ui/voyageView.ts";
 import { showGuestBar } from "../ui/guestBar.ts";
 import { DEV_COINS } from "../../../shared/src/index.ts";
 import { HOME_TAG, HomeView } from "../ui/homeView.ts";
+import { HouseBoardView, heartsText } from "../ui/houseBoard.ts";
 import type { Honours } from "../render/trophies.ts";
 import { HomePictures, type Cup, type HomeScene } from "../render/homeScene.ts";
 import { SeaPanel, boatDepth, sonarText } from "../ui/seaPanel.ts";
@@ -390,6 +391,7 @@ import {
   dealsOf,
   goodStock,
   type MarketMove,
+  cleanBoard,
   type MarketOffer,
   isOpen,
   roomAt,
@@ -9126,6 +9128,7 @@ export class Game {
       { title: "Ansicht Verkehr", also: "Overlay Stau Straßen Autos frei", note: "Wo Autos stehen", run: view("traffic") },
       { title: "Ansicht aus", also: "Overlay Zonen ausblenden normal", note: "Stadt ohne Farben", run: view("off") },
     ];
+    list.push({ title: "Haus des Tages", also: "Herz Herzen Bewertung bestes schönstes Zuhause Besuch andere Spieler", note: "Das beliebteste Zuhause auf allen Inseln", run: () => this.openHouseBoard() });
     if (!this.guest) list.push({ title: "Markt der Inseln", also: "Handel handeln Händler tauschen Tausch verkaufen anbieten Angebot Ware Holz Erz Fisch Wild", note: "Mit anderen Inseln handeln", run: () => this.ensureVoyage().stall.show(false) });
     const boat = (this.city.progress?.sea?.boats ?? []).find((one) => one.owner === this.myName() && this.city.tick >= one.readyAt);
     if (boat) list.push({ title: "Tauchen", also: "Harpune Fische Unterwasser Meer Schatz Forschungsboot", note: "Von deinem Boot aus", run: () => this.startDive(boat.id) }, { title: "Seekarte", also: "Händlerdorf Dorfmarkt Handel Inseln Piraten Überfahrt Reise", note: "Mit dem Boot zu anderen Inseln", run: () => this.openSeaMap(boat.id) });
@@ -9146,7 +9149,7 @@ export class Game {
     if (hasSeaworld(this.city)) list.push({ title: "Meereswelt betreten", also: "Aquarium Fische", note: "Deine Fische ansehen", run: () => this.enterSeaworld() });
     if (this.mode === "multi") list.push({ title: "Chat", also: "schreiben Nachricht Koop", note: "Mit allen im Raum", run: press("#open-chat") });
     // Nothing is played there, a card or a view opens
-    const cards = new Set(["Bootsstrecken", "Einschienenbahn", "Fotoalbum", "Atelier", "Orte", "Rennen", "Feste", "Rekorde der Stadt", "Städte und Hauptmenü", "Familien und Bewohner", "Einsätze", "Entdeckerpass", "Laden", "Aufträge", "Einstellungen", "Lautstärke ändern", "Grafik ändern", "Neu im Update", "Neuigkeiten", "Fehler melden", "Dev-Menü", "Markt der Inseln", "Seekarte", "Eigenes Zuhause", "Chat"]);
+    const cards = new Set(["Bootsstrecken", "Einschienenbahn", "Fotoalbum", "Atelier", "Orte", "Rennen", "Feste", "Rekorde der Stadt", "Städte und Hauptmenü", "Familien und Bewohner", "Einsätze", "Entdeckerpass", "Laden", "Aufträge", "Einstellungen", "Lautstärke ändern", "Grafik ändern", "Neu im Update", "Neuigkeiten", "Fehler melden", "Dev-Menü", "Haus des Tages", "Markt der Inseln", "Seekarte", "Eigenes Zuhause", "Chat"]);
     for (const entry of list) {
       if (cards.has(entry.title)) entry.does = "Öffnen";
       else if (entry.title.startsWith("Ansicht ")) entry.does = "Anzeigen";
@@ -10477,7 +10480,30 @@ export class Game {
     this.bell.add({ key: `market-${offer.id}`, icon: "friend", title: `${offer.sold} hat dein Angebot angenommen`, text: "Hol die Ware auf der Seekarte am Markt ab.", open: () => undefined });
   }
 
-  private sailTo(code: string): void {
+  private houseBoard: HouseBoardView | null = null;
+  /** The home to step into once the other city is there. */
+  private pendingHouse = -1;
+  private openHouseBoard(): void {
+    (this.houseBoard ??= new HouseBoardView({
+      load: async () => {
+        const answer = await fetch(apiUrl("/api/houses"), { cache: "no-store" });
+        if (!answer.ok) throw new Error(`houses ${answer.status}`);
+        return cleanBoard(await answer.json());
+      },
+      visit: ({ code, cell }) => {
+        if (this.mode === "multi" && code === this.activeCityId) this.enterHome(this.homeAt(cell));
+        else this.sailTo(code, cell);
+      },
+    })).show();
+  }
+  private gotHeart({ cell, n, on, from, full }: { cell?: unknown; n?: unknown; on?: unknown; from?: unknown; full?: unknown }): void {
+    if (full === true) return this.flash("Für heute hast du alle Herzen verteilt.");
+    if (!Number.isInteger(cell) || !Number.isInteger(n)) return;
+    this.homeView?.hearts(cell as number, n as number, on === true);
+    if (typeof from === "string") this.bell.add({ key: `heart-${cell as number}-${from}`, icon: "friend", title: `${from} gibt deinem Zuhause ein Herz`, text: `Heute sind es ${heartsText(n as number)}.`, open: () => this.openHouseBoard() });
+  }
+
+  private sailTo(code: string, house = -1): void {
     if (this.lobbyBusy) return;
     this.persistActiveCity(undefined, true);
     const home = this.homePort ?? this.activeCityId;
@@ -10488,7 +10514,8 @@ export class Game {
     // Whoever built there before needs no new permission
     this.join(code, this.hud.playerName(), undefined, loadCitySlot(code, localStorage) === null);
     this.homePort = home;
-    this.arriveByBoat = true;
+    this.pendingHouse = house;
+    this.arriveByBoat = house < 0;
   }
 
   private sailHome(): void {
@@ -10537,6 +10564,7 @@ export class Game {
     this.leaveSocket();
     this.guest = guest;
     this.homePort = null;
+    this.pendingHouse = -1;
     this.arriveByBoat = false;
     this.asked = false;
     const known = visitOf(this.profileId, room);
@@ -10664,6 +10692,11 @@ export class Game {
         this.publish(payload.meta);
         this.followSkatepark();
         this.lookAround();
+        if (this.pendingHouse >= 0) {
+          const cell = this.pendingHouse;
+          this.pendingHouse = -1;
+          window.setTimeout(() => { if (this.visiting && this.looksFromAbove) this.enterHome(this.homeAt(cell)); }, 60);
+        }
         if (this.arriveByBoat) {
           this.arriveByBoat = false;
           window.setTimeout(() => { if (this.visiting && this.looksFromAbove) this.startVisit(); }, 60);
@@ -10675,6 +10708,7 @@ export class Game {
     });
     socket.on("speed", (payload: SpeedClock) => applyRoomClock(payload, true));
     socket.on("players", (payload: { players: PublicPlayer[] }) => this.applyNetPlayers(payload.players));
+    socket.on("heart", (payload: unknown) => { if (payload && typeof payload === "object") this.gotHeart(payload); });
     socket.on("market", (payload: { ok?: unknown; why?: unknown; sold?: unknown; id?: unknown } | null) => {
       if (typeof payload?.sold === "string" && typeof payload.id === "string") this.noteSold({ id: payload.id, sold: payload.sold.slice(0, 40) });
       else this.marketAnswer?.({ ok: payload?.ok === true, ...(typeof payload?.why === "string" ? { why: payload.why } : {}) });
@@ -15824,6 +15858,11 @@ export class Game {
       sign: nameSign,
       friends: () => (this.mode === "multi" ? this.netPeers.filter((player) => !this.isSelfPlayer(player.id)).map((player) => player.name) : []),
       save: (home) => void this.applyLocal({ type: "home", owner: home.owner, home }),
+      heart: (cell, give) => {
+        if (this.mode !== "multi" || this.playKind === "level") return;
+        this.socket?.emit("heart", give ? { cell } : { cell, ask: true });
+        if (give) playSfx("click");
+      },
       tell: (act, more = {}) => {
         if (this.mode === "multi") this.socket?.emit("peer", { k: "h", act, cell: this.homeView!.home.cell, ...more });
       },

@@ -7,6 +7,16 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.88",
+    at: "02. Jan 2027, 16:03 Uhr",
+    title: "Tapeten und das Haus des Tages",
+    items: [
+      "Deine Wände bekommen Muster: Streifen, Blumen, Karos, Punkte, Holz oder Ziegel. Jedes passt sich deiner Wandfarbe an. Zu finden unter Einrichten, Farben.",
+      "Besuch andere Spieler zu Hause und gib ihnen ein Herz. Der Besitzer erfährt es an der Glocke.",
+      "Wer am Tag die meisten Herzen sammelt, hat das Haus des Tages. Such in der Lupe danach, und du kommst direkt hinein, auch auf einer anderen Insel.",
+    ],
+  },
+  {
     version: "0.303.87",
     at: "02. Jan 2027, 15:37 Uhr",
     title: "Nachbarinseln am Horizont",

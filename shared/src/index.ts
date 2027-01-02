@@ -102,6 +102,7 @@ export * from "./fishing.ts";
 export * from "./hunting.ts";
 export * from "./craft.ts";
 export * from "./barter.ts";
+export * from "./houseStar.ts";
 export * from "./roadStyle.ts";
 export * from "./fishingSpot.ts";
 export * from "./storm.ts";

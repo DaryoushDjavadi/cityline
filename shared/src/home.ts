@@ -232,6 +232,8 @@ export const freePaint = (hex: number): number => PAINT_FREE + (hex & 0xffffff);
 export const paintOf = (c: number, list: readonly number[] = PIECE_PAINTS): number => (c >= PAINT_FREE ? c - PAINT_FREE : list[c] ?? list[0]!);
 const cleanPaint = (value: unknown, count: number): number => (Number.isInteger(value) && (value as number) >= PAINT_FREE && (value as number) < PAINT_FREE * 2 ? value as number : whole(value, count));
 export const HOME_WALLS = [0xf6ebd9, 0xf0c9a8, 0xe9b44c, 0x9ccac0, 0xd98a6c, 0xb9c69a] as const;
+/** Patterns on the inner walls, in the colour of the wall. The first one is none. */
+export const HOME_PAPERS = ["Glatt", "Streifen", "Blumen", "Karos", "Punkte", "Holz", "Ziegel"] as const;
 export const HOME_FLOORS = ["Dielen", "Dunkles Holz", "Fliesen", "Teppichboden"] as const;
 
 export interface HomePiece { k: string; x: number; z: number; /** Quarter turns. */ r: number; c: number; /** How far it was improved; on a wall: which record it shows. Missing = the first. */ n?: number }
@@ -259,6 +261,8 @@ export interface Home {
   palettes?: Palette[];
   /** Rooms of the annex (1, 2) and how far the garage was done up (1..3). Missing = as it was built. */
   annex?: number;
+  /** Pattern of the walls (HOME_PAPERS), missing = plain. */
+  paper?: number;
   garage?: number;
   /** Curtains closed: nobody sees from outside who is in. */
   curtain?: 1;
@@ -450,7 +454,7 @@ const cleanPalettes = (raw: unknown[]): Palette[] => raw.slice(0, PALETTES_MAX).
 
 export function cleanHome(raw: unknown): Home | null {
   if (!raw || typeof raw !== "object") return null;
-  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes, curtain, annex, garage } = raw as Record<string, unknown>;
+  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes, curtain, annex, garage, paper } = raw as Record<string, unknown>;
   if (typeof owner !== "string" || !OWNER.test(owner) || typeof name !== "string" || !Number.isInteger(cell) || (cell as number) < -1 || (cell as number) > 1_000_000) return null;
   const text = homeName(name) || "Unbekannt";
   const house = whole(kind, HOME_KINDS.length);
@@ -469,6 +473,7 @@ export function cleanHome(raw: unknown): Home | null {
     helpers: [...new Set((Array.isArray(helpers) ? helpers : []).filter((n): n is string => typeof n === "string").map(homeName).filter(Boolean))].slice(0, HELPERS_MAX),
     ...more,
     ...(isHex(tint) ? { tint } : {}),
+    ...(whole(paper, HOME_PAPERS.length) ? { paper: paper as number } : {}),
     ...(curtain === 1 ? { curtain } : {}),
     ...(Array.isArray(palettes) && palettes.length ? { palettes: cleanPalettes(palettes) } : {}),
   };
