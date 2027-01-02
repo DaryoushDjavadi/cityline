@@ -5281,7 +5281,7 @@ export class Game {
         const far = camera.position.distanceTo(new THREE.Vector3((summit.x + valley.x) / 2, (summit.y + valley.y) / 2, (summit.z + valley.z) / 2));
         return { knobs, line, metre: this.canvas.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(10, far)) };
       },
-      show: (points, chosen) => this.view.runEdit.show(this.city, points, chosen, laid(), this.camera.camera, this.canvas.clientHeight),
+      show: (points, chosen) => withStillTerrain(this.city, () => this.view.runEdit.show(this.city, points, chosen, laid(), this.camera.camera, this.canvas.clientHeight)),
       save: (points) => (this.applyLocal({ type: "piste", index: cell, points, ...(run ? { run } : {}) }).ok ? laid() : null),
       hold: (end, x, z) => {
         const at = end === "start" ? summit : valley;
