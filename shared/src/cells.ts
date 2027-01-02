@@ -10,6 +10,13 @@ export function cellsWith(layer: Uint8Array, value: number): number[] {
   return out;
 }
 
+/** All cells with any entry at all, in order. */
+export function filledCells(layer: Uint8Array): number[] {
+  const out: number[] = [];
+  for (let index = 0; index < layer.length; index += 1) if (layer[index] !== 0) out.push(index);
+  return out;
+}
+
 /** Cells with a built home. */
 export function homeCells(city: CityState): number[] {
   return cellsWith(city.zones, Zone.Residential).filter((index) => city.levels[index]! > 0);

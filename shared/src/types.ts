@@ -1,3 +1,4 @@
+import { sameBytes } from "./sameBytes.ts";
 import type { BuildLook } from "./looks.ts";
 import type { StormDamageChange } from "./stormDamage.ts";
 import type { WallTag } from "./tags.ts";
@@ -469,11 +470,10 @@ export function packCells(state: CityState): Uint8Array {
 export function mergeUtilityLayers(state: Pick<CityState, "width" | "height" | "lines" | "pipes">): void {
   const count = state.width * state.height;
   const LINK = 0b10000;
+  const { lines, pipes } = state;
   let changed = false;
   for (let index = count; index-- > 0; ) {
-    const line = (state.lines[index] & LINK) !== 0;
-    const pipe = (state.pipes[index] & LINK) !== 0;
-    if (line === pipe) continue;
+    if (((lines[index] ^ pipes[index]) & LINK) === 0) continue;
     changed = true;
     state.lines[index] |= LINK;
     state.pipes[index] |= LINK;
@@ -501,22 +501,27 @@ export function unpackCells(state: CityState, packed: Uint8Array): void {
   // A fresh array when something changed: the monorail network cache is keyed on the array identity.
   const rail = new Uint8Array(count);
   let railChanged = state.rail?.length !== count;
-  for (let index = 0; index < count; index += 1) {
-    const offset = index * stride;
-    state.roads[index] = packed[offset];
-    state.zones[index] = packed[offset + 1];
-    state.levels[index] = packed[offset + 2];
-    state.utility[index] = packed[offset + 3];
-    state.services[index] = packed[offset + 4];
-    state.lines[index] = stride < 8 ? 0 : packed[offset + 5];
-    state.pipes[index] = stride < 8 ? 0 : packed[offset + 6];
-    state.budget[index] = stride < 8 ? 100 : packed[offset + 7];
-    state.skills[index] = stride < 9 ? 0 : packed[offset + 8];
-    state.terrain[index] = stride < 10 ? 0 : packed[offset + 9];
-    state.sculpt[index] = stride < 11 ? 0 : packed[offset + 10];
-    rail[index] = stride < 12 ? 0 : packed[offset + 11];
-    if (!railChanged && rail[index] !== state.rail[index]) railChanged = true;
-  }
+  // One layer after the other: this runs with every step of the city.
+  const read = (layer: Uint8Array, at: number, from: number, missing = 0): void => {
+    if (stride < from) {
+      layer.fill(missing, 0, count);
+      return;
+    }
+    for (let index = 0, offset = at; index < count; index += 1, offset += stride) layer[index] = packed[offset]!;
+  };
+  read(state.roads, 0, 0);
+  read(state.zones, 1, 0);
+  read(state.levels, 2, 0);
+  read(state.utility, 3, 0);
+  read(state.services, 4, 0);
+  read(state.lines, 5, 8);
+  read(state.pipes, 6, 8);
+  read(state.budget, 7, 8, 100);
+  read(state.skills, 8, 9);
+  read(state.terrain, 9, 10);
+  read(state.sculpt, 10, 11);
+  read(rail, 11, 12);
+  railChanged ||= !sameBytes(rail, state.rail);
   if (railChanged) state.rail = rail;
   mergeUtilityLayers(state);
   const tail = packed.length - count * stride;

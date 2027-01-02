@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { CityState } from "../../../shared/src/index.ts";
+import { sameBytes, type CityState } from "../../../shared/src/index.ts";
 
 /** One tree, rock or tuft as it was written into its instanced mesh. */
 export class GreenItem {
@@ -73,6 +73,7 @@ export class GreeneryMemory {
     for (const cell of also) forget(cell);
     now.forEach((layer, l) => {
       const before = this.layers[l]!;
+      if (sameBytes(before, layer)) return;
       for (let i = 0; i < count; i += 1) {
         if (before[i] === layer[i]) continue;
         before[i] = layer[i]!;

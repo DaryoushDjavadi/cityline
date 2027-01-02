@@ -123,7 +123,8 @@
     "preload-pass-tests": "tsx scripts/preload-pass-tests.ts",
     "issue-rest-tests": "tsx scripts/issue-rest-tests.ts",
     "view-chunk-tests": "tsx scripts/view-chunk-tests.ts",
-    "dirt-tests": "tsx scripts/dirt-tests.ts"
+    "dirt-tests": "tsx scripts/dirt-tests.ts",
+    "step-speed-tests": "tsx scripts/step-speed-tests.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

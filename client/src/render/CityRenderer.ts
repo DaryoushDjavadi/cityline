@@ -94,6 +94,9 @@ import {
   isPlant,
   isWater,
   occupancyStamp,
+  cellsWith,
+  filledCells,
+  layerHash,
   withStillTerrain,
   oceanMask,
   cellFlattened,
@@ -2078,6 +2081,7 @@ gl_Position = projectionMatrix * mvPosition;`,
     this.staticStamp = stamp;
     this.powerLayer.place(city);
     const growing = this.birthSlots;
+    const wheels = this.wheelCells;
     this.birthSlots = [];
     this.wheelCells = [];
 
@@ -2108,8 +2112,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     // 0.208: Suppress summer wildflowers, ferns, tall grass tufts & leafy bushes on snowy mountain slopes and ski pistes.
     const snowLineY = snowLineOf(city.gen);
     const pisteSegments: PisteStrip[] = [];
-    for (let i = 0; i < city.services.length; i += 1) {
-      const sk = city.services[i];
+    for (const i of filledCells(city.services)) {
+      const sk = city.services[i]!;
       if (sk === ServiceKind.SkiLift) {
         const route = computeSkiRunRoute(city, i);
         for (const seg of liftLineSegments(route)) {
@@ -2180,6 +2184,19 @@ gl_Position = projectionMatrix * mvPosition;`,
     // Places of removed road pieces stay empty until the next full paint: do that before they run out
     if (dirty !== "all") for (const tile of this.roadTiles.values()) if (tile.count + dirty.length * 256 > tile.instanceMatrix.count) dirty = "all";
     this.staticPaintMode = paintMode;
+    if (dirty !== "all" && dirty.length === 0 && this.staticHaveSlots) {
+      // The city only moved on by one step and no place looks different: nothing to paint
+      this.birthSlots = growing;
+      this.wheelCells = wheels;
+      this.lastPaintedCells = 0;
+      this.lastDirtyChunks = 0;
+      this.placeAllBadges(city, overlays);
+      this.backyardLife.setSpots(this.backyardSpots);
+      this.farmWorkers.setSpots(this.farmSpots);
+      this.paintPlanes();
+      this.paintBoats();
+      return;
+    }
     this.skipStatic = new Uint8Array(count);
     this.lastPaintedCells = 0;
     this.staticPartial = false;
@@ -4266,8 +4283,8 @@ gl_Position = projectionMatrix * mvPosition;`,
     // 0.138.1: the street roster rotates every ~10–20 s (family car shifts, duty hours). A parked car
     // stays in its bay until its own timer sends it off, instead of vanishing with the roster.
     // 0.209.1: driving cars that leave the roster keep going and retire only once they reach home.
-    const kept = new Set(roster.map((car) => car.id));
-    const roads = [...this.graph.keys()].filter((i) => !isDirt(city, i));
+    const kept = new Map(roster.map((car) => [car.id, car]));
+    let roads: number[] | null = null;
     for (const walker of previous.values()) {
       if (kept.has(walker.id)) continue;
       if (this.parking.isHeld(walker.id)) {
@@ -4276,6 +4293,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       }
       if (!walker.leaving) {
         walker.leaving = true;
+        roads ??= [...this.graph.keys()].filter((i) => !isDirt(city, i));
         const home = nearestRoad(city, walker.home, roads);
         walker.goal = home >= 0 ? home : undefined;
         const path = walker.goal !== undefined ? this.roadPath(walker.to, walker.goal, true) : null;
@@ -4285,7 +4303,7 @@ gl_Position = projectionMatrix * mvPosition;`,
       this.walkers.push(walker);
     }
     for (const walker of this.walkers) {
-      const car = roster.find((entry) => entry.id === walker.id);
+      const car = kept.get(walker.id);
       if (!car) continue;
       walker.driver = car.driver;
       walker.members = car.members;
@@ -4942,8 +4960,7 @@ gl_Position = projectionMatrix * mvPosition;`,
   /** 0.137: Parkplatz lots of the shown city (bays survive re-syncs). */
   private syncParking(city: CityState): void {
     const lots: { index: number; x: number; y: number; z: number; yaw: number }[] = [];
-    for (let index = 0; index < city.services.length; index += 1) {
-      if (city.services[index] !== ServiceKind.Parking) continue;
+    for (const index of cellsWith(city.services, ServiceKind.Parking)) {
       const world = this.point(index);
       lots.push({ index, x: world.x, y: this.heightOf(index), z: world.z, yaw: cityRotYaw(parkingRot(city, index)) });
     }
@@ -8797,8 +8814,7 @@ uniform float uRoadDeckSplit;`)
   private staticSignature(city: CityState, overlays: Overlays): string {
     if (!this.holdTerrainObjects) this.builtTerrainRev = city.terrainDeltas?.rev ?? 0;
     // Revision already moves on every apply; hashing 9×16 384 cells was several ms per click.
-    let posts = 0;
-    for (let index = 0; index < city.posts.length; index += 1) posts = (Math.imul(posts, 31) + city.posts[index]) | 0;
+    const posts = layerHash(city.posts);
     const fests = (city.progress?.fests ?? []).flatMap((fest) => festCells(city, fest));
     // No trees and grass through a party or through skate ramps
     const ramps = streetCells(city);
@@ -8877,11 +8893,7 @@ uniform float uRoadDeckSplit;`)
 
   private islandGen = "";
   private rebuildGround(city: CityState): void {
-    let hash = 2166136261;
-    for (let index = 0; index < city.terrain.length; index += 1) {
-      hash ^= city.terrain[index];
-      hash = Math.imul(hash, 16777619);
-    }
+    const hash = layerHash(city.terrain);
     const stamp = `${hash}:${genKey(city.gen)}:${occupancyStamp(city)}`;
     if (stamp === this.groundStamp) {
       this.terrainChunks.syncDeltas(city);
