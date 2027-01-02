@@ -8,7 +8,7 @@ export interface PatchNote {
 export const CHANGELOG: PatchNote[] = [
   {
     version: "0.303.85",
-    at: "02. Jan 2027, 13:39 Uhr",
+    at: "02. Jan 2027, 13:36 Uhr",
     title: "Handel, Trophäen und eine Lupe, die alles weiß",
     items: [
       "Handel: Im Händlerdorf gibt es jeden Tag vier Tauschangebote. Auf dem „Markt der Inseln“ tauschst du Fisch, Wild, Holz, Erz und Stadtgeld mit anderen Spielern.",
