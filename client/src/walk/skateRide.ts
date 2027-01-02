@@ -26,7 +26,16 @@ import { SKATE_TRICKS, TrickStick, type SkateTrickId } from "./skateTricks.ts";
 
 const FLIPS = new Set<string>(Object.values(SKATE_TRICKS).map((trick) => trick.name));
 
+/** A place to ride in. The city is one, a garden another. */
+export interface RidePlace extends SkateWorld {
+  refresh(city: CityState): void;
+  follow(x: number, z: number): void;
+  underWheels(x: number, z: number): "rollWood" | "rollStreet" | "rollRough";
+}
+
 export interface SkateStart {
+  /** Somewhere else than in the city. */
+  place?: RidePlace;
   avatar?: AvatarConfig | null;
   playerId?: string;
   playerName?: string;
@@ -51,7 +60,7 @@ export interface StreetProps {
 }
 
 /** Ground of the whole city with the parks laid on top. */
-export class CitySkateWorld implements SkateWorld {
+export class CitySkateWorld implements RidePlace {
   lines: SkateLine[] = [];
   private sites: SkateSite[] = [];
   private near: SkateSite | null = null;
@@ -160,7 +169,7 @@ export class SkateRide {
   active = false;
   readonly body = new SkateBody({ height: () => 0, rough: () => false, blocked: () => false, lines: [] });
   readonly combo = new SkateCombo();
-  private world: CitySkateWorld | null = null;
+  private world: RidePlace | null = null;
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
   private city: CityState | null = null;
@@ -211,7 +220,7 @@ export class SkateRide {
     this.camera = camera;
     this.city = city;
     this.opts = opts;
-    this.world = new CitySkateWorld(city, opts.street ?? null);
+    this.world = opts.place ?? new CitySkateWorld(city, opts.street ?? null);
     if (opts.street) opts.street.step = HEAD - 0.01;
     this.body.world = this.world;
     this.start = at;

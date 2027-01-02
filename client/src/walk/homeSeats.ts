@@ -24,6 +24,14 @@ const TUB = 0.56;
 const PLACES: Record<string, readonly Place[]> = {
   sofa: [[-0.53, 0.12, 0.52, 0, "chair"], [0.53, 0.12, 0.52, 0, "chair"]],
   sessel: [[0, 0.12, 0.51, 0, "chair"]],
+  ecksofa: [[-0.75, -0.38, 0.52, 0, "chair"], [0.1, -0.38, 0.52, 0, "chair"], [0.92, 0.4, 0.52, -Q, "chair"]],
+  zweisitzer: [[-0.36, 0.12, 0.52, 0, "chair"], [0.36, 0.12, 0.52, 0, "chair"]],
+  hocker: [[0, 0, 0.48, 0, "chair"]],
+  barhocker: [[0, 0, 0.8, 0, "chair"]],
+  schaukelstuhl: [[0, 0.05, 0.47, 0, "chair"]],
+  gartenstuhl: [[0, 0.03, 0.47, 0, "chair"]],
+  einzelbett: [[0, 0, 0.58, 0, "lie"]],
+  himmelbett: [[-0.45, 0, 0.58, 0, "lie"], [0.45, 0, 0.58, 0, "lie"]],
   stuhl: [[0, 0.03, 0.48, 0, "chair"]],
   bank: [[-0.42, 0.04, 0.47, 0, "chair"], [0.42, 0.04, 0.47, 0, "chair"]],
   bett: [[-0.4, 0, 0.58, 0, "lie"], [0.4, 0, 0.58, 0, "lie"]],
@@ -31,7 +39,7 @@ const PLACES: Record<string, readonly Place[]> = {
   haengematte: [[0, 0, 0.48, Q, "lounge"]],
   whirlpool: [0, 1, 2, 3].map((i): Place => [Math.sin(i * Q) * TUB, Math.cos(i * Q) * TUB, 0.44, i * Q + Math.PI, "chair"]),
 };
-const TEXT: Record<string, string> = { bett: "Hinlegen", liege: "Hinlegen", haengematte: "Hinlegen", whirlpool: "Reinsetzen" };
+const TEXT: Record<string, string> = { bett: "Hinlegen", einzelbett: "Hinlegen", himmelbett: "Hinlegen", liege: "Hinlegen", haengematte: "Hinlegen", whirlpool: "Reinsetzen" };
 
 export const seatText = (kind: string): string | null => (PLACES[kind] ? TEXT[kind] ?? "Hinsetzen" : null);
 

@@ -933,7 +933,7 @@ export function attachCityServer(io: Server): {
       broadcastLocks(joined.room);
       const seaSave = command.type === "sea" && result.ok && command.sea.op !== "move" && command.sea.op !== "home" && command.sea.op !== "dive";
       // Rails, ramps and routes may lie on open water: no cell is touched, but the change has to stay
-      const freeSave = result.ok && (command.type === "customRail" || command.type === "fence" || command.type === "street" || command.type === "route");
+      const freeSave = result.ok && (command.type === "customRail" || command.type === "fence" || command.type === "street" || command.type === "route" || command.type === "craft");
       if (result.applied.length > 0 || seaSave || freeSave) {
         if (joined.room.level) syncLevel(joined.room);
         else {
@@ -1323,7 +1323,7 @@ function filterLocked(room: Room, playerId: string, command: Command): { command
   // Changes to a skate park are merged, so two may build at once
   if (command.type === "terraform" || command.type === "flag" || command.type === "tag" || command.type === "skatepark" || command.type === "reef" || command.type === "street" || command.type === "customRail" || command.type === "fence" || command.type === "train" || command.type === "place" || command.type === "home" || command.type === "bond" || command.type === "stamp" || command.type === "fuel" || command.type === "wed" || command.type === "part" || command.type === "route" || command.type === "fest" || command.type === "festEnd" || command.type === "call") return { command, blocked: [] };
   if (command.type === "service" && command.cells?.length) return { command: allowed.length > 0 ? { ...command, index: allowed[0]!, cells: allowed } : { type: "road", cells: [] }, blocked };
-  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife" || command.type === "fishing" || command.type === "stormDamage" || command.type === "hunting") return { command, blocked: [] };
+  if (command.type === "choose" || command.type === "relaxed" || command.type === "order" || command.type === "zoo" || command.type === "sea" || command.type === "power" || command.type === "tourism" || command.type === "wildlife" || command.type === "fishing" || command.type === "stormDamage" || command.type === "hunting" || command.type === "craft") return { command, blocked: [] };
   if (command.type === "service" || command.type === "budget" || command.type === "gift" || command.type === "trade" || command.type === "farm" || command.type === "mine" || command.type === "lumber" || command.type === "logistics" || command.type === "construction" || command.type === "houseUpgrade" || command.type === "rotate" || command.type === "piste" || command.type === "funpark" || command.type === "liftLight" || command.type === "liftStyle" || command.type === "liftEdit") {
     // Erlebnispark and Meereswelt cover 3×3 cells: a lock on any of them blocks placing them.
     if (command.type === "service" && (command.kind === ServiceKind.Tierpark || command.kind === ServiceKind.Seaworld)) {

@@ -43,7 +43,7 @@ export function streetSpot(pieces: readonly SkatePiece[], x: number, z: number):
 /** Paths from one ramp to the one facing it, as [turned a quarter, position across]. */
 export function skateLanes(site: SkateSite): [boolean, number][] {
   const out: [boolean, number][] = [];
-  const ramps = site.pieces.filter((p) => p.k === "quarter" || p.k === "vert");
+  const ramps = site.pieces.filter((p) => p.k === "quarter" || p.k === "vert" || p.k.startsWith("mini_"));
   for (const [up, down, turned] of [[0, 4, false], [2, 6, true]] as const) {
     for (const p of ramps) {
       const across = turned ? p.z : p.x;

@@ -356,7 +356,11 @@ export type Command =
   | { type: "fishing"; op: "catch"; species: string; cm: number; kg: number; bait: string }
   | { type: "stormDamage"; changes: StormDamageChange[] }
   | { type: "hunting"; op: "buy" | "equip"; gear: string }
-  | { type: "hunting"; op: "catch"; kind: string; kg: number; cm: number; points: number; stock: number };
+  | { type: "hunting"; op: "catch"; kind: string; kg: number; cm: number; points: number; stock: number }
+  /** At the workbench or the stove at home, see craft.ts. */
+  | { type: "craft"; id: string }
+  /** Trees, lanterns and surface of streets, packed as in roadStyle.ts; 0 = as built. */
+  | { type: "roadStyle"; cells: number[]; style: number };
 
 export interface ApplyResult {
   ok: boolean;

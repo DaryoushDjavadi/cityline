@@ -45,6 +45,8 @@ import { changeHomes } from "./home.ts";
 import { changeBonds } from "./bonds.ts";
 import { fuelCost, giftSpot } from "./fuel.ts";
 import { stampPass } from "./passes.ts";
+import { changeRoadStyles, roadLamp } from "./roadStyle.ts";
+import { applyCraft } from "./craft.ts";
 import { applyFishingBuy, applyFishingCatch } from "./fishing.ts";
 import { applyHuntingBuy, applyHuntingCatch, applyHuntingEquip } from "./hunting.ts";
 import { marry, part } from "./wedding.ts";
@@ -531,9 +533,9 @@ export function isDirt(city: CityState, index: number): boolean {
   return index >= 0 && index < city.roads.length && (city.roads[index]! & DIRT_FLAG) !== 0;
 }
 
-/** Every third piece has a lantern of its own. */
+/** A lantern that came with the street: on an avenue every third piece, or as chosen (roadStyle.ts). */
 export function avenueLantern(city: CityState, index: number): boolean {
-  return isAvenue(city, index) && !isBridge(city, index) && (index % city.width + Math.floor(index / city.width)) % 3 === 0;
+  return roadLamp(city, index) > 0;
 }
 
 export function isLine(city: CityState, index: number): boolean {
@@ -1755,6 +1757,20 @@ function carryOut(city: CityState, command: Command): ApplyResult {
     return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
   }
 
+  if (command.type === "roadStyle") {
+    const { next, changed } = changeRoadStyles(city, command.cells, command.style);
+    if (changed.length === 0) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    const progress = ensureProgress(city);
+    if (next) progress.roads = next;
+    else delete progress.roads;
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: changed, rejected: [] };
+  }
+  if (command.type === "craft") {
+    if (!applyCraft(ensureProgress(city), command.id)) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
   if (command.type === "fishing") {
     if (command.op === "buy") {
       const next = applyFishingBuy(city.progress?.fishing, command.bait);

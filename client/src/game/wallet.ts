@@ -1,5 +1,5 @@
 /** The player's own money on this device: shown at once, checked by the server a moment later. Rules: shared/src/wallet.ts */
-import { giftToday, applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, shopItem, type EarnKind, type Gift, type KeyValueStore, type Wallet, type WalletOp, type WalletResult } from "../../../shared/src/index.ts";
+import { giftToday, applyWallet, CITY_RATE, cleanWallet, cleanWalletOps, freshWallet, shopItem, type EarnKind, type Gift, type KeyValueStore, type TalerStation, type Wallet, type WalletOp, type WalletResult } from "../../../shared/src/index.ts";
 
 interface Kept { wallet: Wallet; waiting: WalletOp[]; device: string; n: number }
 type Body<T> = T extends unknown ? Omit<T, "n"> : never;
@@ -104,6 +104,16 @@ export class PlayerWallet {
     this.onEarn?.(amount);
     this.soon(300);
     return true;
+  }
+
+  get station(): TalerStation | undefined { return this.kept.wallet.station; }
+  /** Empties the machine at home or makes it better; returns what came in (or went out). */
+  useStation(act: "take" | "up"): { result: WalletResult; change: number } {
+    if (!this.profile) return { result: "poor", change: 0 };
+    const done = this.run({ op: "station", act });
+    if (done.change > 0) this.onEarn?.(done.change);
+    if (done.result === "ok") this.soon(300);
+    return done;
   }
 
   get hasGift(): boolean { return this.profile !== null && giftToday(this.kept.wallet, Date.now()) !== null; }

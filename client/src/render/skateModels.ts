@@ -83,7 +83,7 @@ function profilePiece(s: Solid, kind: SkateKind): void {
   const shape = SKATE_SHAPES[kind];
   const p = shape.profile!;
   const hw = shape.w / 2;
-  const wood = kind === "quarter" || kind === "vert" || kind === "spine" || kind === "kicker" || kind === "funbox";
+  const wood = kind === "quarter" || kind === "vert" || kind === "spine" || kind === "kicker" || kind === "funbox" || shape.twoEnds === true;
   const ramp = wood;
   const dir = p.slice(1).map(([v, y], i) => Math.atan2(y - p[i]![1], v - p[i]![0]));
   const top = Math.max(...p.map(([, y]) => y));
@@ -133,16 +133,16 @@ function profilePiece(s: Solid, kind: SkateKind): void {
 }
 
 /** Timber frame on the back and a railing on the platform of the big ramps. */
-function rampBack(kind: SkateKind, parts: Part[]): void {
+function rampBack(kind: SkateKind, parts: Part[], end: 1 | -1 = 1): void {
   const { w, d } = SKATE_SHAPES[kind];
   const h = shapeHeight(kind, 0, d / 2 - 0.5);
   const back = d / 2;
   const studs = Math.round(w / 0.8);
-  for (let k = 0; k <= studs; k += 1) parts.push(box(-w / 2 + 0.06 + ((w - 0.12) * k) / studs, h / 2, back + 0.04, 0.1, h, 0.08, TIMBER));
-  for (const y of [0.07, h * 0.5, h - 0.07]) parts.push(box(0, y, back + 0.05, w, 0.12, 0.06, TIMBER));
+  for (let k = 0; k <= studs; k += 1) parts.push(box(-w / 2 + 0.06 + ((w - 0.12) * k) / studs, h / 2, (back + 0.04) * end, 0.1, h, 0.08, TIMBER));
+  for (const y of [0.07, h * 0.5, h - 0.07]) parts.push(box(0, y, (back + 0.05) * end, w, 0.12, 0.06, TIMBER));
   const posts = Math.round(w / 1.6);
-  for (let k = 0; k <= posts; k += 1) parts.push(cyl(-w / 2 + 0.07 + ((w - 0.14) * k) / posts, h + 0.5, back - 0.07, 0.028, 1, 0.028, STEEL));
-  for (const y of [0.55, 1]) parts.push(tube(-w / 2 + 0.05, h + y, back - 0.07, w / 2 - 0.05, h + y, back - 0.07, y === 1 ? 0.036 : 0.024, y === 1 ? TOKEN : STEEL));
+  for (let k = 0; k <= posts; k += 1) parts.push(cyl(-w / 2 + 0.07 + ((w - 0.14) * k) / posts, h + 0.5, (back - 0.07) * end, 0.028, 1, 0.028, STEEL));
+  for (const y of [0.55, 1]) parts.push(tube(-w / 2 + 0.05, h + y, (back - 0.07) * end, w / 2 - 0.05, h + y, (back - 0.07) * end, y === 1 ? 0.036 : 0.024, y === 1 ? TOKEN : STEEL));
 }
 
 function bowlPiece(s: Solid): void {
@@ -213,7 +213,8 @@ function pieceSolid(kind: SkateKind): Solid {
     for (const v of [-0.85, 0.85]) for (const u of [-1, 1]) parts.push(tube(u * 0.2, 0, v, u * 0.12, 0.4, v, 0.03, STEEL), tube(-0.2, 0.39, v, 0.2, 0.39, v, 0.026, STEEL));
     for (const u of [-0.19, 0, 0.19]) parts.push(box(u, 0.43, 0, 0.17, 0.06, 2.4, TOKEN));
   } else if (shape.profile) profilePiece(s, kind);
-  if (kind === "quarter" || kind === "vert") rampBack(kind, parts);
+  if (shape.railing) rampBack(kind, parts);
+  if (shape.twoEnds) rampBack(kind, parts, -1);
   if (kind === "kicker") for (const u of [-1, 0, 1]) parts.push(box(u * (shape.w / 2 - 0.07), shapeHeight(kind, 0, 1.19) / 2, 1.23, 0.1, shapeHeight(kind, 0, 1.19), 0.06, TIMBER));
   // Coping, rails and steel corners
   const radius = shape.bars ? 0.045 : kind === "ledge" ? 0.035 : 0.055;
@@ -350,8 +351,10 @@ function join(list: { s: Solid; color: number; sin: number; cos: number; x: numb
 }
 
 /** One piece in its colour, middle at the origin. */
-export const pieceGeometry = (kind: SkateKind, paint: number): THREE.BufferGeometry =>
-  join([{ s: pieceSolid(kind), color: SKATE_PAINTS[paint]?.hex ?? SKATE_PAINTS[0].hex, sin: 0, cos: 1, x: 0, y: 0, z: 0 }]);
+export const pieceGeometry = (kind: SkateKind, paint: number): THREE.BufferGeometry => rampGeometry(kind, SKATE_PAINTS[paint]?.hex ?? SKATE_PAINTS[0].hex);
+/** The same in any colour. */
+export const rampGeometry = (kind: SkateKind, color: number): THREE.BufferGeometry =>
+  join([{ s: pieceSolid(kind), color, sin: 0, cos: 1, x: 0, y: 0, z: 0 }]);
 
 /** Slab, light masts and sign; the sides reach down to the lowest ground. */
 function slabSolid(depth: number, { x0, z0, x1, z1 }: SkateBounds): Solid {

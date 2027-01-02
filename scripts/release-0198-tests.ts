@@ -245,7 +245,7 @@ function flatTestCity() {
     assert.ok(land.includes(required as never), `Missing terrain tool ${required}`);
   }
   for (const tool of land) unique.add(tool);
-  assert.equal(unique.size, 134, "city tools plus board pieces that belong on several sport tabs");
+  assert.equal(unique.size, 137, "city tools plus board pieces that belong on several sport tabs");
   for (const required of ["cottage", "shop", "workshop", "power", "water", "line", "road", "dirt", "logistics", "construction", "park", "tierpark", "bulldoze", "harbor", "airport", "ski_lift", "snow_cannon", "tf_raise", "fence_holz", "fence_burg", "fence_tor"]) {
     assert.ok(unique.has(required as never), `Missing tool ${required}`);
   }

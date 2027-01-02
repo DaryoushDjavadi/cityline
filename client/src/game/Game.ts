@@ -13,6 +13,7 @@ import { FarOfficer, type OfficerAct } from "../render/officer.ts";
 import { myArt } from "../render/artTextures.ts";
 import { AlbumCard, albumCall } from "../ui/albumCard.ts";
 import { PlacesCard } from "../ui/placesCard.ts";
+import { RoadCard } from "../ui/roadCard.ts";
 import { LookCard } from "../ui/lookCard.ts";
 import { baseKey, canPaintRoof, formName, variantCount } from "../render/buildingVariants.ts";
 import { modelForZone } from "../render/models.ts";
@@ -330,6 +331,9 @@ import {
   FENCE_GATE,
   FENCE_GATE_COST,
   FENCE_KINDS,
+  canStyleRoad,
+  squareOf,
+  streetOf,
   fenceAt,
   fenceCost,
   fenceLine,
@@ -1471,6 +1475,14 @@ export class Game {
       }
     },
     cloth: () => avatarShirtHex(this.ownAvatar() ?? defaultAvatarForSeed(this.myName())),
+  });
+  private readonly roadCard = new RoadCard({
+    read: (cell) => this.city.progress?.roads?.[cell] ?? 0,
+    stands: (cell) => canStyleRoad(this.city, cell),
+    street: (cell) => streetOf(this.city, cell),
+    square: (cell) => squareOf(this.city, cell),
+    save: (cells, style) => { if (this.applyLocal({ type: "roadStyle", cells, style }).ok) playSfx("toggle"); },
+    closed: () => { delete document.body.dataset.looks; },
   });
   private readonly lookCard = new LookCard({
     read: (cell) => this.city.progress?.looks?.[cell],
@@ -5325,7 +5337,7 @@ export class Game {
       kicker: `Freizeit · ${skateArea(skateExt(this.city, cell))} Felder`,
       title: "Skatepark",
       stats: [
-        { icon: "home", label: "Rampen", value: String(count("quarter", "vert", "spine", "bowl", "kicker", "funbox", "pyramid")) },
+        { icon: "home", label: "Rampen", value: String(count("quarter", "vert", "mini_s", "mini_m", "mini_l", "spine", "bowl", "kicker", "funbox", "pyramid")) },
         { icon: "work", label: "Rails und Kanten", value: String(count("rail", "slant", "rainbow", "ledge", "bench", "stairs", "pad")) },
         { icon: "box", label: "Wert", value: `${skateValue(pieces).toLocaleString("de-DE")} €` },
       ],
@@ -10091,6 +10103,14 @@ export class Game {
 
   /** Paint one building: the card takes the place of the inspector, the camera comes close. */
   private openLook(cell: number): void {
+    if (this.playing && canStyleRoad(this.city, cell)) {
+      this.focus = null;
+      this.selected = -1;
+      this.hud.hideInspect();
+      document.body.dataset.looks = "on";
+      playSfx("click");
+      return this.roadCard.show(cell);
+    }
     if (!this.playing || !canLook(this.city, cell)) return;
     const own = this.homeAt(cell);
     const model = own ? null : modelForZone(this.city.zones[cell], this.city.levels[cell], cell, this.city);
@@ -10945,7 +10965,7 @@ export class Game {
       const hall = this.seaworld?.active ? this.seaworld.figure : null;
       if (hall) pose = { ...flat, ...hall, gear: "walk", trick: SEAWORLD_TAG };
       else if (this.seaworld?.active || this.voyage?.active) pose = null;
-      else if (this.homeView?.active) pose = this.homeView.figure ? { ...flat, ...this.homeView.figure, gear: "walk" } : null;
+      else if (this.homeView?.active) pose = this.homeView.figure ? { ...flat, gear: "walk", ...this.homeView.figure } : null;
       else if (this.dive?.active) pose = { ...flat, x: this.diveWalk.x, y: this.diveWalk.y, z: this.diveWalk.z, yaw: this.diveWalk.yaw + Math.PI, gear: "dive" };
       else if (air) pose = { ...flat, ...air, gear: "air", airborne: true };
       else if (this.surfRide.active) pose = this.surfRide.pose;
@@ -11123,6 +11143,7 @@ export class Game {
 
   private publish(meta: SimMeta = buildMeta(this.city)): void {
     if (this.lookCard.open) this.lookCard.sync();
+    this.roadCard.refresh();
     this.lastPublish = { meta, city: this.city, tick: this.city.tick, revision: this.city.revision };
     this.noticeArrivals();
     this.showHarvest();
@@ -13171,6 +13192,7 @@ export class Game {
 
   private openLobby(fromLevelEnd = false): void {
     this.lookCard.close();
+    this.roadCard.close();
     this.exitSpecialModes({ clearDitching: false, closePark: false });
     if (this.playing && this.persistActiveCity() && this.profileId && this.activeCityId) {
       this.cloud.citySaved(this.profileId, this.activeCityId, true);
@@ -14138,7 +14160,8 @@ export class Game {
       gift: families.length > 0 && !gifted ? `Studium finanzieren (${scholarshipCost(this.city.levels[index])} €)` : null,
       canRotate: canRotateCityCell(this.city, index),
       ...(this.city.services[index] === ServiceKind.CityHall ? { lookText: "Flagge malen" } : {}),
-      canLook: (this.city.services[index] === ServiceKind.CityHall && this.albumCity() !== null) || canLook(this.city, index) && (!this.homeAt(index) || mayFurnish(this.homeAt(index)!, this.profileId, this.myName())),
+      ...(canStyleRoad(this.city, index) ? { lookText: "Bäume, Laternen, Belag" } : {}),
+      canLook: canStyleRoad(this.city, index) || (this.city.services[index] === ServiceKind.CityHall && this.albumCity() !== null) || canLook(this.city, index) && (!this.homeAt(index) || mayFurnish(this.homeAt(index)!, this.profileId, this.myName())),
     });
   }
 
@@ -15389,6 +15412,12 @@ export class Game {
     this.homeView ??= new HomeView({
       renderer: this.view.renderer,
       canvas: this.canvas,
+      city: () => this.city,
+      craft: (id) => {
+        const { ok } = this.applyLocal({ type: "craft", id });
+        if (ok) this.huntingStore.loadFromSave(this.city.progress?.hunting);
+        return ok;
+      },
       low: () => this.view.gfxLevel().level === "low",
       night: () => this.view.nightNow,
       avatar: () => this.ownAvatar() ?? defaultAvatarForSeed(this.myName()),

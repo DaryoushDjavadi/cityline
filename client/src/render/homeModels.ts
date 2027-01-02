@@ -1,11 +1,12 @@
 /** Furniture for the own home. Every model stands on y = 0, looks to +z and keeps to the size in shared/home.ts. */
 import * as THREE from "three";
-import { PIECE_PAINTS, homeKind } from "../../../shared/src/index.ts";
+import { PIECE_PAINTS, homeKind, paintOf } from "../../../shared/src/index.ts";
 import { fishGeometry } from "./diveScene.ts";
+import { rampGeometry } from "./skateModels.ts";
 import { HUE, Yard, spread, type P3 } from "./shipyard.ts";
 
 /** `glow` shines by itself and goes out when the thing is switched off; `move` is stirred by the scene. */
-export interface HomeModel { solid: Yard; glow: Yard; move?: { solid: Yard; at: P3; how: "flame" | "spin" | "fish" | "tail" | "sway" | "rest" } }
+export interface HomeModel { /** A finished shape instead of `solid`. */ shape?: THREE.BufferGeometry; solid: Yard; glow: Yard; move?: { solid: Yard; at: P3; how: "flame" | "spin" | "fish" | "tail" | "sway" | "rest" } }
 
 const tint = new THREE.Color();
 export const shade = (hex: number, k: number): number => tint.setHex(hex).multiplyScalar(k).getHex();
@@ -395,6 +396,169 @@ const BUILD: Record<string, (y: Yard, c: number, m: HomeModel) => void> = {
     for (let i = 0; i < 12; i += 1) y.bar(p(i / 12), p((i + 1) / 12), 0.008, DARK);
     for (let i = 1; i < 12; i += 1) { const [x, h] = p(i / 12); m.glow.ball([x, h - 0.07, 0], 0.055, [0xffd27a, 0xff9a62, 0x8fe3c8, 0xfff0c8][i % 4]!); }
   },
+  ecksofa(y, c) {
+    // Long side at the back, the short one comes forward on the right
+    y.block([0, 0.12, -0.5], [2.7, 0.26, 0.92], shade(c, 0.86), 0.05).block([0.9, 0.12, 0.45], [0.9, 0.26, 1], shade(c, 0.86), 0.05);
+    for (const x of [-0.75, 0.05]) y.block([x, 0.36, -0.4], [0.78, 0.16, 0.72], c, 0.06).geo(new THREE.BoxGeometry(0.76, 0.46, 0.2), c, [x, 0.68, -0.8], [-0.16, 0, 0]);
+    y.block([0.84, 0.36, -0.4], [0.76, 0.16, 0.72], c, 0.06).block([0.84, 0.36, 0.44], [0.76, 0.16, 0.9], c, 0.06);
+    y.block([0, 0.3, -0.93], [2.7, 0.5, 0.13], shade(c, 0.8), 0.05).block([1.29, 0.3, 0], [0.13, 0.5, 1.9], shade(c, 0.8), 0.05);
+    for (const z of [-0.35, 0.42]) y.geo(new THREE.BoxGeometry(0.2, 0.44, 0.72), shade(c, 0.97), [1.14, 0.67, z], [0, 0, -0.16]);
+    y.block([-1.25, 0.12, -0.46], [0.18, 0.5, 0.94], shade(c, 0.92), 0.06);
+    y.box([-0.95, 0.68, -0.52], [0.38, 0.36, 0.13], HUE.cream, [-0.35, 0.25, 0.12]).box([0.96, 0.66, 0.68], [0.13, 0.36, 0.38], HUE.yellow, [0.1, 0.2, -0.3]);
+    for (const [x, z] of [[-1.2, -0.85], [-1.2, -0.12], [1.2, -0.85], [0.52, 0.86], [1.2, 0.86]] as const) y.bar([x, 0, z], [x, 0.14, z], 0.03, OAK);
+  },
+  zweisitzer(y, c) {
+    y.block([0, 0.16, 0], [1.62, 0.2, 0.86], shade(OAK, 0.9), 0.04);
+    for (const x of [-0.38, 0.38]) y.block([x, 0.34, 0.06], [0.74, 0.18, 0.74], c, 0.07).geo(new THREE.BoxGeometry(0.72, 0.5, 0.18), c, [x, 0.7, -0.3], [-0.2, 0, 0]);
+    for (const x of [-0.8, 0.8]) y.bar([x, 0.1, 0.34], [x, 0.64, 0.34], 0.03, OAK, 6).bar([x, 0.1, -0.36], [x, 0.86, -0.42], 0.03, OAK, 6).box([x, 0.64, 0], [0.08, 0.05, 0.84], OAK);
+    y.geo(new THREE.CylinderGeometry(0.09, 0.09, 0.5, 12), HUE.cream, [0.42, 0.62, -0.12], [0, 0, H]);
+    legs(y, 0.7, 0.34, 0.18, 0.028, OAK, 0.03);
+  },
+  hocker(y, c) { y.geo(lathe([[0, 0.3], [0.2, 0.3], [0.235, 0.36], [0.235, 0.42], [0.2, 0.46], [0, 0.465]], 20), c); legs(y, 0.13, 0.13, 0.32, 0.022, OAK, 0.05); },
+  schaukelstuhl(y, c) {
+    for (const x of [-0.28, 0.28]) {
+      const p = (t: number): P3 => [x, 0.03 + (t * 2 - 1) ** 2 * 0.1, -0.48 + t * 0.94];
+      for (let i = 0; i < 8; i += 1) y.bar(p(i / 8), p((i + 1) / 8), 0.022, shade(OAK, 0.75), 6);
+      y.bar([x, 0.04, 0.24], [x, 0.66, 0.2], 0.022, OAK, 6).bar([x, 0.05, -0.24], [x, 1.08, -0.42], 0.022, OAK, 6).box([x, 0.67, -0.03], [0.07, 0.035, 0.56], OAK);
+    }
+    y.block([0, 0.38, 0], [0.54, 0.09, 0.5], c, 0.04);
+    for (let i = 0; i < 5; i += 1) y.bar([-0.2 + i * 0.1, 0.44, -0.27], [-0.2 + i * 0.1, 1.02, -0.4], 0.014, OAK);
+    y.box([0, 1.03, -0.41], [0.58, 0.1, 0.04], OAK, [-0.2, 0, 0]).box([0, 0.76, -0.31], [0.42, 0.34, 0.07], c, [-0.22, 0, 0]);
+  },
+  rundtisch(y, c) {
+    y.cyl([0, 0.73, 0], 0.6, 0.05, OAK, undefined, 28).geo(lathe([[0, 0], [0.3, 0], [0.28, 0.05], [0.07, 0.12], [0.05, 0.4], [0.12, 0.7], [0, 0.7]], 16), shade(OAK, 0.78));
+    y.cyl([0, 0.759, 0], 0.3, 0.008, c, undefined, 20).geo(lathe([[0, 0], [0.05, 0], [0.08, 0.08], [0.03, 0.18], [0.045, 0.21], [0, 0.2]]), HUE.teal, [0, 0.763, 0]);
+    for (let i = 0; i < 5; i += 1) y.bar([0, 0.94, 0], [Math.sin(i * 1.26) * 0.09, 1.1, Math.cos(i * 1.26) * 0.09], 0.006, LEAF).ball([Math.sin(i * 1.26) * 0.09, 1.11, Math.cos(i * 1.26) * 0.09], 0.035, i % 2 ? HUE.brick : HUE.yellow);
+  },
+  bartisch(y, c) { y.cyl([0, 1.07, 0], 0.35, 0.05, c, undefined, 24).cyl([0, 0.55, 0], 0.035, 1.04, DARK, undefined, 10).cyl([0, 0.02, 0], 0.26, 0.04, DARK, undefined, 20).cyl([0.12, 1.16, 0.06], 0.035, 0.14, HUE.orange, undefined, 10, 0.045); },
+  barhocker(y, c) {
+    y.geo(lathe([[0, 0.7], [0.18, 0.7], [0.21, 0.75], [0.19, 0.8], [0, 0.8]], 18), c).geo(new THREE.TorusGeometry(0.16, 0.014, 6, 18).rotateX(H), HUE.steel, [0, 0.28, 0]);
+    legs(y, 0.11, 0.11, 0.71, 0.018, DARK, 0.06);
+  },
+  vitrine(y, c, m) {
+    y.block([0, 0.06, 0], [0.94, 0.5, 0.42], c, 0.02).box([0, 1.84, 0], [0.96, 0.08, 0.44], c).box([0, 1.2, -0.19], [0.9, 1.3, 0.03], shade(c, 0.75));
+    for (const x of [-0.45, 0.45]) for (const z of [-0.18, 0.18]) y.box([x, 1.18, z], [0.045, 1.28, 0.045], c);
+    y.box([0, 1.18, 0.18], [0.035, 1.28, 0.03], c);
+    for (const h of [0.58, 1, 1.42]) y.box([0, h, 0], [0.88, 0.02, 0.36], OAK);
+    for (const [x, h, col] of [[-0.25, 0.6, HUE.teal], [0.22, 0.6, HUE.brick], [-0.2, 1.02, HUE.yellow], [0.25, 1.02, HUE.cream], [0, 1.44, HUE.plum]] as const) y.geo(lathe([[0, 0], [0.06, 0], [0.09, 0.09], [0.04, 0.17], [0.05, 0.2], [0, 0.19]]), col, [x, h, 0]);
+    for (const x of [-0.23, 0.23]) y.ball([x + (x > 0 ? -0.16 : 0.16), 0.32, 0.22], 0.02, HUE.yellow);
+    m.glow.box([0, 1.785, 0], [0.7, 0.02, 0.1], 0xffe9b8);
+  },
+  wuerfel(y, c) {
+    for (const h of [0.03, 0.62, 1.21]) y.box([0, h, 0], [1.22, 0.05, 0.4], HUE.cream);
+    for (const x of [-0.59, 0, 0.59]) y.box([x, 0.62, 0], [0.05, 1.2, 0.4], HUE.cream);
+    y.box([0, 0.62, -0.19], [1.18, 1.18, 0.02], shade(HUE.cream, 0.85));
+    y.block([-0.295, 0.06, 0.02], [0.5, 0.46, 0.34], c, 0.03).block([0.295, 0.65, 0.02], [0.5, 0.46, 0.34], shade(c, 0.85), 0.03);
+    for (const [x, h] of [[-0.295, 0.3], [0.295, 0.89]] as const) y.box([x, h, 0.2], [0.16, 0.03, 0.02], HUE.cream);
+    for (let i = 0; i < 6; i += 1) y.box([0.1 + i * 0.065, 0.2 + (i % 3) * 0.02, 0.02], [0.05, 0.3 + (i % 3) * 0.04, 0.24], [HUE.teal, HUE.brick, HUE.yellow, HUE.plum][i % 4]!);
+    y.ball([-0.3, 0.77, 0.02], 0.12, HUE.ochre);
+    for (let i = 0; i < 6; i += 1) leaf(y, [0.3, 1.24, 0], i * 1.05, 0.26, 0.1, 0.12, LEAF);
+  },
+  einzelbett(y, c) {
+    y.box([0, 0.22, 0.05], [1.14, 0.2, 2.08], shade(OAK, 0.92)).box([0, 0.5, -1.06], [1.2, 0.8, 0.08], OAK);
+    y.block([0, 0.32, 0.03], [1.06, 0.2, 2], HUE.white, 0.06).block([0, 0.4, 0.36], [1.14, 0.17, 1.4], c, 0.07, shade(c, 1.08)).block([0, 0.5, -0.3], [1.14, 0.09, 0.3], HUE.cream, 0.03);
+    y.geo(new THREE.IcosahedronGeometry(1, 2).scale(0.38, 0.11, 0.22), HUE.white, [0, 0.6, -0.72], [0.3, 0, 0]);
+    legs(y, 0.5, 0.96, 0.14, 0.04, shade(OAK, 0.7));
+  },
+  himmelbett(y, c) {
+    y.box([0, 0.22, 0], [1.9, 0.2, 2.1], shade(OAK, 0.8)).box([0, 0.66, -1.04], [1.86, 0.9, 0.08], shade(OAK, 0.8));
+    y.block([0, 0.32, 0.03], [1.76, 0.2, 1.96], HUE.white, 0.06).block([0, 0.4, 0.38], [1.84, 0.17, 1.3], c, 0.07, shade(c, 1.08));
+    for (const x of [-0.45, 0.45]) y.geo(new THREE.IcosahedronGeometry(1, 2).scale(0.38, 0.11, 0.22), HUE.white, [x, 0.6, -0.72], [0.3, 0, 0]);
+    for (const x of [-0.93, 0.93]) for (const z of [-1.04, 1.04]) y.bar([x, 0, z], [x, 2.14, z], 0.04, shade(OAK, 0.8), 8).ball([x, 2.17, z], 0.055, HUE.yellow);
+    for (const z of [-1.04, 1.04]) y.bar([-0.93, 2.08, z], [0.93, 2.08, z], 0.025, shade(OAK, 0.8), 6);
+    for (const x of [-0.93, 0.93]) y.bar([x, 2.08, -1.04], [x, 2.08, 1.04], 0.025, shade(OAK, 0.8), 6);
+    // Cloth on top with a hanging edge, tied at the posts
+    y.box([0, 2.11, 0], [1.9, 0.02, 2.12], HUE.cream);
+    for (const x of [-0.96, 0.96]) for (const z of [-0.94, 0.94]) y.geo(lathe([[0.13, 0], [0.05, 0.75], [0.15, 1.5], [0, 1.5]], 8), shade(c, 1.1), [x * 0.99, 0.58, z]);
+    for (let i = 0; i < 8; i += 1) y.box([-0.82 + i * 0.235, 2.01, 1.07], [0.225, 0.16, 0.015], i % 2 ? c : shade(c, 1.12));
+  },
+  kommode(y, c) {
+    y.block([0, 0.1, 0], [1.2, 0.76, 0.44], OAK, 0.02);
+    for (const h of [0.25, 0.48, 0.71]) for (const x of [-0.29, 0.29]) y.box([x, h, 0.225], [0.55, 0.2, 0.02], c).ball([x, h, 0.245], 0.02, HUE.yellow);
+    legs(y, 0.52, 0.15, 0.12, 0.024, shade(OAK, 0.7));
+    y.box([-0.3, 1, -0.08], [0.24, 0.28, 0.025], HUE.yellow, [-0.12, 0, 0]).box([-0.3, 1, -0.065], [0.18, 0.22, 0.02], HUE.teal, [-0.12, 0, 0]);
+  },
+  spiegel(y, c) {
+    for (const x of [-0.3, 0.3]) y.bar([x, 0, 0.16], [x, 1.72, -0.04], 0.022, c, 6).bar([x, 0, -0.2], [x, 1.2, 0.02], 0.016, c, 6);
+    y.box([0, 0.98, 0.045], [0.62, 1.5, 0.04], c, [-0.115, 0, 0]).box([0, 0.982, 0.068], [0.53, 1.4, 0.012], 0xcfe6e6, [-0.115, 0, 0]);
+    for (const [x, w] of [[-0.12, 0.05], [0, 0.11]] as const) y.box([x, 1.08, 0.066], [w, 1.1, 0.004], 0xeaf6f4, [-0.115, 0, 0.16]);
+  },
+  bogenlampe(y, c, m) {
+    y.cyl([-0.42, 0.04, 0], 0.19, 0.08, HUE.cream, undefined, 20);
+    const p = (t: number): P3 => [-0.42 + (1 - Math.cos(t * 2.1)) * 0.56, 0.08 + Math.sin(t * 2.1) * 1.86, 0];
+    for (let i = 0; i < 14; i += 1) y.bar(p(i / 14), p((i + 1) / 14), 0.016, HUE.steel, 6);
+    const end = p(1);
+    y.geo(new THREE.SphereGeometry(0.2, 18, 9, 0, Math.PI * 2, 0, H), c, [end[0], end[1] - 0.1, 0]);
+    m.glow.ball([end[0], end[1] - 0.1, 0], 0.09, 0xffe3a6);
+  },
+  papierlampe(y, _c, m) {
+    legs(y, 0.1, 0.1, 0.24, 0.012, DARK, 0.06);
+    m.glow.geo(new THREE.IcosahedronGeometry(1, 3).scale(0.21, 0.42, 0.21), 0xffecc8, [0, 0.64, 0]);
+    for (let i = 0; i < 8; i += 1) { const h = -0.35 + i * 0.1; m.glow.geo(new THREE.TorusGeometry(0.212 * Math.sqrt(1 - (h / 0.42) ** 2), 0.006, 4, 20).rotateX(H), 0xe3bb83, [0, 0.64 + h, 0]); }
+  },
+  lavalampe(y, c, m) {
+    y.geo(lathe([[0, 0], [0.13, 0], [0.07, 0.2], [0.1, 0.3], [0, 0.3]], 18), HUE.steel).geo(lathe([[0, 0], [0.05, 0], [0.02, 0.1], [0, 0.1]], 14), HUE.steel, [0, 0.78, 0]);
+    m.glow.geo(lathe([[0.095, 0], [0.11, 0.12], [0.05, 0.49], [0, 0.49]], 18), shade(c, 0.62), [0, 0.3, 0]);
+    for (const [x, h, r] of [[0.02, 0.37, 0.05], [-0.01, 0.48, 0.04], [0.015, 0.58, 0.032], [0, 0.68, 0.024]] as const) m.glow.ball([x, h, 0.05 - (h - 0.37) * 0.06], r * 1.35, shade(c, 1.5));
+  },
+  rundteppich(y, c) {
+    for (const [r, h, col] of [[1.1, 0.008, shade(c, 0.8)], [1, 0.0125, c], [0.72, 0.017, HUE.cream], [0.62, 0.021, c], [0.3, 0.0245, HUE.cream]] as const) y.cyl([0, h, 0], r, 0.012, col, undefined, 40);
+    for (let i = 0; i < 12; i += 1) y.cyl([Math.sin(i * 0.5236) * 0.86, 0.0165, Math.cos(i * 0.5236) * 0.86], 0.07, 0.012, HUE.cream, undefined, 12);
+  },
+  laeufer(y, c) {
+    y.box([0, 0.008, 0], [0.96, 0.012, 2.9], shade(c, 0.8)).box([0, 0.0125, 0], [0.8, 0.012, 2.8], c);
+    for (let i = 0; i < 9; i += 1) y.geo(new THREE.CylinderGeometry(0.19, 0.19, 0.01, 4), i % 2 ? HUE.cream : shade(c, 1.3), [0, 0.0195, -1.2 + i * 0.3]);
+    for (const z of [-1.47, 1.47]) for (const x of spread(-0.44, 0.44, 12)) y.box([x, 0.006, z], [0.025, 0.008, 0.06], HUE.cream);
+  },
+  standuhr(y, c, m) {
+    y.block([0, 0, 0], [0.46, 0.36, 0.36], c, 0.03).block([0, 0.34, 0], [0.36, 1.1, 0.28], c, 0.02).block([0, 1.42, 0], [0.48, 0.46, 0.36], c, 0.03).block([0, 1.88, 0], [0.5, 0.08, 0.38], shade(c, 0.8), 0.03);
+    y.box([0, 0.88, 0.143], [0.24, 0.9, 0.01], DARK).cyl([0, 1.65, 0.185], 0.17, 0.02, HUE.cream, [H, 0, 0], 26).bar([0, 1.65, 0.2], [0, 1.77, 0.2], 0.008, DARK).bar([0, 1.65, 0.2], [0.07, 1.61, 0.2], 0.01, DARK);
+    for (let i = 0; i < 12; i += 1) y.box([Math.sin(i * 0.5236) * 0.14, 1.65 + Math.cos(i * 0.5236) * 0.14, 0.197], [0.012, 0.012, 0.006], DARK);
+    const swing = new Yard();
+    swing.bar([0, 0, 0], [0, -0.6, 0], 0.008, HUE.yellow).cyl([0, -0.64, 0], 0.07, 0.015, HUE.yellow, [H, 0, 0], 18);
+    m.move = { solid: swing, at: [0, 1.28, 0.16], how: "sway" };
+  },
+  globus(y, c) {
+    y.cyl([0, 0.02, 0], 0.18, 0.04, shade(OAK, 0.8), undefined, 18).bar([0, 0, 0], [0, 0.58, 0], 0.025, shade(OAK, 0.8), 8).geo(new THREE.TorusGeometry(0.25, 0.014, 6, 26), HUE.yellow, [0, 0.82, 0], [0, 0, 0.4]);
+    y.geo(new THREE.IcosahedronGeometry(0.22, 3), c === PIECE_PAINTS[0] ? HUE.teal : c, [0, 0.82, 0]);
+    for (const [a, b, r] of [[0.4, 0.4, 0.1], [0.9, -0.2, 0.08], [2.4, 0.3, 0.11], [3.6, -0.3, 0.1], [5, 0.5, 0.09], [4.5, -0.1, 0.07]] as const) y.ball([Math.sin(a) * Math.cos(b) * 0.175, 0.82 + Math.sin(b) * 0.175, Math.cos(a) * Math.cos(b) * 0.175], r * 0.85, LEAF);
+  },
+  staffelei(y, c) {
+    for (const x of [-0.26, 0.26]) y.bar([x, 0, 0.2], [x * 0.3, 1.58, -0.08], 0.018, OAK, 6);
+    y.bar([0, 0, -0.32], [0, 1.45, -0.07], 0.018, OAK, 6).box([0, 0.62, 0.13], [0.66, 0.035, 0.09], OAK);
+    y.box([0, 0.98, 0.06], [0.64, 0.66, 0.03], HUE.cream, [-0.17, 0, 0]).box([0, 0.87, 0.096], [0.58, 0.36, 0.004], c, [-0.17, 0, 0]).box([0, 1.16, 0.046], [0.58, 0.22, 0.004], HUE.yellow, [-0.17, 0, 0]).ball([0.14, 1.1, 0.062], [0.075, 0.075, 0.012], HUE.orange);
+    y.cyl([0.24, 0.69, 0.14], 0.035, 0.1, HUE.teal, undefined, 10);
+  },
+  gartentisch(y, c) { for (let i = 0; i < 6; i += 1) y.box([0, 0.71, -0.4 + i * 0.16], [1.44, 0.04, 0.14], c); for (const x of [-0.55, 0.55]) y.bar([x, 0, -0.36], [x, 0.7, 0.3], 0.028, HUE.plum, 6).bar([x, 0, 0.36], [x, 0.7, -0.3], 0.028, HUE.plum, 6); y.bar([-0.55, 0.35, 0], [0.55, 0.35, 0], 0.022, HUE.plum, 6); },
+  gartenstuhl(y, c) { for (let i = 0; i < 4; i += 1) y.box([0, 0.45, -0.16 + i * 0.11], [0.44, 0.03, 0.09], c); for (const h of [0.62, 0.74, 0.86]) y.box([0, h, -0.21 - (h - 0.6) * 0.15], [0.44, 0.08, 0.025], c, [-0.15, 0, 0]); for (const x of [-0.2, 0.2]) y.bar([x, 0, 0.18], [x, 0.44, 0.18], 0.018, HUE.plum, 6).bar([x, 0, -0.16], [x, 0.9, -0.26], 0.018, HUE.plum, 6); },
+  hochbeet(y, c) {
+    y.block([0, 0, 0], [1.68, 0.6, 0.68], shade(OAK, 0.9), 0.03).box([0, 0.59, 0], [1.56, 0.03, 0.56], 0x5a4034);
+    for (const h of [0.2, 0.4]) y.box([0, h, 0], [1.69, 0.014, 0.69], shade(OAK, 0.65));
+    for (let i = 0; i < 4; i += 1) { const x = -0.6 + i * 0.4; for (let k = 0; k < 5; k += 1) leaf(y, [x, 0.62, -0.08], k * 1.26 + i, 0.24, 0.1, 0.16, k % 2 ? LEAF : 0x7ab04f); y.ball([x + 0.08, 0.72, 0.14], 0.065, i % 2 ? c : HUE.brick).ball([x - 0.08, 0.7, 0.18], 0.055, i % 2 ? HUE.orange : c); }
+    for (const x of [-0.72, 0.72]) y.bar([x, 0.6, -0.26], [x, 1, -0.26], 0.014, OAK);
+    y.bar([-0.72, 0.95, -0.26], [0.72, 0.95, -0.26], 0.01, OAK);
+  },
+  werkbank(y, c, m) {
+    y.block([0, 0.82, 0], [1.7, 0.09, 0.7], OAK, 0.02).box([0, 0.2, 0], [1.5, 0.04, 0.56], shade(OAK, 0.85));
+    for (const x of [-0.76, 0.76]) for (const z of [-0.27, 0.27]) y.box([x, 0.41, z], [0.1, 0.82, 0.1], shade(OAK, 0.75));
+    for (const x of [-0.27, 0.27]) y.box([x, 0.7, 0.28], [0.5, 0.18, 0.1], c).box([x, 0.7, 0.34], [0.16, 0.025, 0.02], HUE.yellow);
+    y.block([-0.42, 0.22, 0], [0.5, 0.26, 0.36], HUE.brick, 0.03).box([-0.42, 0.52, 0], [0.2, 0.03, 0.03], HUE.steel).block([0.35, 0.22, 0], [0.62, 0.2, 0.4], shade(OAK, 1.1), 0.02);
+    // Board with the tools
+    y.box([0, 1.3, -0.32], [1.66, 0.78, 0.03], shade(c, 1.1));
+    y.box([-0.6, 1.28, -0.28], [0.045, 0.42, 0.03], OAK).box([-0.6, 1.5, -0.27], [0.24, 0.09, 0.06], HUE.steel);
+    y.prism([[1.12, -0.38], [1.12, 0.02], [1.24, 0.02], [1.18, -0.38]], () => 0.012, HUE.steel, 0).bar([-0.2, 1.1, -0.29], [-0.2, 1.52, -0.29], 0.018, HUE.steel, 6).geo(new THREE.TorusGeometry(0.045, 0.016, 6, 12), HUE.steel, [-0.2, 1.56, -0.29]);
+    for (let i = 0; i < 4; i += 1) y.cyl([0.06 + i * 0.11, 1.42, -0.28], 0.022, 0.13, [HUE.brick, HUE.yellow, HUE.teal, HUE.orange][i]!, undefined, 8).bar([0.06 + i * 0.11, 1.35, -0.28], [0.06 + i * 0.11, 1.2, -0.28], 0.008, HUE.steel);
+    // Vice, feathers and a half finished lure
+    y.block([-0.6, 0.91, 0.18], [0.2, 0.14, 0.22], HUE.teal, 0.03).bar([-0.72, 0.97, 0.34], [-0.48, 0.97, 0.34], 0.012, HUE.steel);
+    y.cyl([0.62, 1.0, -0.12], 0.06, 0.18, HUE.cream, undefined, 12);
+    for (let i = 0; i < 4; i += 1) leaf(y, [0.62, 1.05, -0.12], i * 1.5, 0.12, 0.05, 0.3, i % 2 ? HUE.orange : HUE.teal);
+    y.ball([0.12, 0.945, 0.14], [0.12, 0.035, 0.035], HUE.yellow).ball([0.05, 0.945, 0.14], [0.04, 0.03, 0.03], HUE.brick);
+    y.bar([0.7, 0.9, -0.28], [0.7, 1.5, -0.28], 0.014, DARK).bar([0.7, 1.5, -0.28], [0.42, 1.62, -0.05], 0.014, DARK).cyl([0.42, 1.58, -0.05], 0.1, 0.1, HUE.yellow, undefined, 14, 0.05);
+    m.glow.ball([0.42, 1.54, -0.05], 0.05, 0xfff0c0);
+  },
+  station: (y, c, m) => stationModel(y, c, m, 0),
+  platte: (y, c) => slab(y, c, 3),
+  platz: (y, c) => slab(y, c, 6),
   ente(y) {
     y.geo(new THREE.TorusGeometry(0.34, 0.15, 10, 22).rotateX(H), HUE.yellow, [0, 0.08, 0]).ball([0, 0.12, -0.42], [0.1, 0.12, 0.14], HUE.yellow);
     y.geo(new THREE.CylinderGeometry(0.1, 0.15, 0.35, 12), HUE.yellow, [0, 0.35, 0.32]).geo(new THREE.IcosahedronGeometry(0.19, 2), HUE.yellow, [0, 0.62, 0.34]);
@@ -409,16 +573,46 @@ const BUILD: Record<string, (y: Yard, c: number, m: HomeModel) => void> = {
   },
 };
 
+/** Makes money by itself. Every improvement shows: bigger coin, pipes, lamps, a second drum and a golden roof. */
+function stationModel(y: Yard, c: number, m: HomeModel, n: number): void {
+  const gold = HUE.yellow;
+  y.block([0, 0, 0], [0.68, 0.16, 0.62], DARK, 0.03).block([0, 0.14, 0], [0.6, 0.62, 0.54], c, 0.05).box([0, 0.3, 0.28], [0.34, 0.12, 0.02], DARK).block([0, 0.16, 0.3], [0.38, 0.05, 0.12], HUE.steel, 0.02);
+  for (let i = 0; i < 2 + n; i += 1) y.cyl([-0.11 + (i % 3) * 0.11, 0.225 + Math.floor(i / 3) * 0.022, 0.31], 0.05, 0.02, gold, undefined, 14);
+  // Glass drum with coins
+  const tall = 0.5 + Math.min(2, n) * 0.06;
+  for (const a of [0.8, 2.35, 3.93, 5.5]) y.bar([Math.sin(a) * 0.24, 0.76, Math.cos(a) * 0.24], [Math.sin(a) * 0.24, 0.78 + tall, Math.cos(a) * 0.24], 0.016, HUE.steel, 6);
+  for (let i = 0; i < 12 + n * 6; i += 1) y.cyl([Math.sin(i * 2.4) * 0.13, 0.79 + (i / (12 + n * 6)) * tall * 0.62, Math.cos(i * 2.4) * 0.13], 0.055, 0.02, i % 3 ? gold : HUE.ochre, [i * 0.7, 0, i * 1.1], 12);
+  y.cyl([0, 0.77, 0], 0.28, 0.04, shade(c, 0.8), undefined, 20).geo(lathe([[0.29, 0], [0.27, 0.06], [0.08, 0.14], [0, 0.14]], 20), n >= 4 ? gold : shade(c, 0.85), [0, 0.78 + tall, 0]);
+  if (n >= 1) for (const x of [-1, 1]) y.bar([x * 0.33, 0.3, -0.1], [x * 0.33, 0.9, -0.1], 0.03, HUE.steel, 8).bar([x * 0.33, 0.9, -0.1], [x * 0.2, 1, -0.1], 0.03, HUE.steel, 8);
+  if (n >= 3) for (const x of [-1, 1]) y.cyl([x * 0.3, 0.2, 0.24], 0.06, 0.4, gold, undefined, 12);
+  m.glow.cyl([0, 0.52, 0.275], 0.1 + n * 0.012, 0.015, 0xffd35e, [H, 0, 0], 20);
+  if (n >= 2) for (let i = 0; i < 5; i += 1) m.glow.ball([-0.22 + i * 0.11, 0.7, 0.28], 0.022, i % 2 ? 0xff8f3f : 0xfff0b0);
+  const coin = new Yard();
+  const r = 0.1 + n * 0.014;
+  coin.cyl([0, 0, 0], r, 0.03, gold, [H, 0, 0], 22).cyl([0, 0, 0], r * 0.72, 0.036, HUE.ochre, [H, 0, 0], 20).box([0, 0, 0], [r * 0.22, r * 0.9, 0.044], gold);
+  m.move = { solid: coin, at: [0, 0.97 + tall + n * 0.014, 0], how: "spin" };
+}
+
+/** Concrete without an edge, so that several of them become one place. Joints every three metres. */
+function slab(y: Yard, c: number, size: number): void {
+  const grey = c === PIECE_PAINTS[0] ? 0xb9b4ac : c;
+  y.box([0, 0, 0], [size, 0.06, size], grey);
+  for (let a = -size / 2; a <= size / 2; a += 3) y.box([a, 0.0305, 0], [0.03, 0.002, size], shade(grey, 0.84)).box([0, 0.0305, a], [size, 0.002, 0.03], shade(grey, 0.84));
+}
+
 function flame(): Yard {
   const y = new Yard();
   for (const [x, z, h, r, color] of [[0, 0, 0.44, 0.13, 0xff7a35], [0.13, 0.05, 0.3, 0.09, 0xff8f3f], [-0.13, -0.03, 0.33, 0.1, 0xff6a2c], [0, 0.03, 0.27, 0.075, 0xffd35e], [0.06, 0.07, 0.17, 0.05, 0xfff0b0]] as const) y.geo(lathe([[0, 0], [r, h * 0.18], [r * 0.72, h * 0.5], [0, h]], 7), color, [x, 0, z]);
   return y;
 }
 
-export function homeModel(id: string, color: number): HomeModel {
+export function homeModel(id: string, color: number, better = 0): HomeModel {
   const m: HomeModel = { solid: new Yard(), glow: new Yard() };
-  if (homeKind(id)) BUILD[id]?.(m.solid, PIECE_PAINTS[color] ?? PIECE_PAINTS[0], m);
+  const kind = homeKind(id);
+  if (kind?.ramp) m.shape = rampGeometry(kind.ramp, paintOf(color));
+  else if (id === "station") stationModel(m.solid, paintOf(color), m, better);
+  else if (kind) BUILD[id]?.(m.solid, paintOf(color), m);
   return m;
 }
 /** Whether another colour makes a difference. */
-export const hasPaint = (id: string): boolean => !["lampe", "disco", "feuerschale", "lichterkette", "ente"].includes(id);
+export const hasPaint = (id: string): boolean => !["lampe", "disco", "feuerschale", "lichterkette", "ente", "papierlampe"].includes(id);

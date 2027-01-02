@@ -2,6 +2,7 @@
  * A home for every player: the floor plan, what can stand in it and where. A home hangs on a dwelling of the city
  * (`cell`), but its rooms are a place of their own. World units like in the city, -z is the garden side.
  */
+import { SKATE_SHAPES, type SkateKind, type SkatePiece } from "./skatePieces.ts";
 import { SHOP } from "./wallet.ts";
 
 export const WALL_H = 3.1;
@@ -92,12 +93,19 @@ export interface HomeKind {
   flat?: true;
   /** What a tap on it does. */
   use?: string;
-  group: "wohnen" | "schlafen" | "spass" | "deko" | "garten";
+  group: "wohnen" | "schlafen" | "spass" | "deko" | "garten" | "skate";
+  /** To ride on: the shape is that of the skate park. */
+  ramp?: SkateKind;
 }
 const free = (id: string, name: string, group: HomeKind["group"], w: number, d: number, h: number, area: PieceArea = "in", more: Partial<HomeKind> = {}): HomeKind => ({ id, name, group, w, d, h, area, price: 0, ...more });
 const sold = (id: string, group: HomeKind["group"], w: number, d: number, h: number, area: PieceArea = "in", more: Partial<HomeKind> = {}): HomeKind => {
   const item = SHOP.find((entry) => entry.id === `h_${id}`)!;
   return { id, name: item.name, group, w, d, h, area, price: item.price, ...more };
+};
+/** Ramps take their size from the skate park, rounded up to the grid. */
+const ramp = (kind: SkateKind): HomeKind => {
+  const { name, w, d, edges, profile } = SKATE_SHAPES[kind];
+  return free(`sk_${kind}`, name, "skate", Math.max(0.5, w), d, Math.max(0.1, ...edges.map((edge) => edge[1]), ...(profile ?? []).map(([, y]) => y)), "out", { ramp: kind });
 };
 export const PIECES: readonly HomeKind[] = [
   free("sofa", "Sofa", "wohnen", 2.5, 1, 0.85),
@@ -106,7 +114,7 @@ export const PIECES: readonly HomeKind[] = [
   free("stuhl", "Stuhl", "wohnen", 0.5, 0.5, 0.95),
   free("couchtisch", "Couchtisch", "wohnen", 1.25, 0.75, 0.42),
   free("regal", "Regal", "wohnen", 1.5, 0.5, 2),
-  free("kueche", "Küchenzeile", "wohnen", 3, 0.75, 2.3),
+  free("kueche", "Küchenzeile", "wohnen", 3, 0.75, 2.3, "in", { use: "cook" }),
   free("bett", "Bett", "schlafen", 1.75, 2.25, 1.05),
   free("schrank", "Schrank", "schlafen", 1.75, 0.75, 2.2),
   free("nachttisch", "Nachttisch", "schlafen", 0.5, 0.5, 0.55),
@@ -116,6 +124,32 @@ export const PIECES: readonly HomeKind[] = [
   free("liege", "Liege", "garten", 0.75, 2, 0.8, "out"),
   free("bank", "Gartenbank", "garten", 1.75, 0.75, 0.9, "out"),
   free("busch", "Blumenkübel", "garten", 1, 1, 0.9, "out"),
+  free("ecksofa", "Ecksofa", "wohnen", 2.75, 2, 0.85),
+  free("zweisitzer", "Zweisitzer", "wohnen", 1.75, 1, 0.9),
+  free("hocker", "Hocker", "wohnen", 0.5, 0.5, 0.46),
+  free("schaukelstuhl", "Schaukelstuhl", "wohnen", 0.75, 1, 1.1),
+  free("rundtisch", "Runder Tisch", "wohnen", 1.25, 1.25, 0.76),
+  free("bartisch", "Stehtisch", "wohnen", 0.75, 0.75, 1.1),
+  free("barhocker", "Barhocker", "wohnen", 0.5, 0.5, 0.8),
+  free("vitrine", "Vitrine", "wohnen", 1, 0.5, 1.9),
+  free("wuerfel", "Würfelregal", "wohnen", 1.25, 0.5, 1.25),
+  free("einzelbett", "Einzelbett", "schlafen", 1.25, 2.25, 0.9),
+  free("himmelbett", "Himmelbett", "schlafen", 2, 2.25, 2.2),
+  free("kommode", "Kommode", "schlafen", 1.25, 0.5, 0.9),
+  free("spiegel", "Standspiegel", "schlafen", 0.75, 0.5, 1.8),
+  free("bogenlampe", "Bogenlampe", "deko", 1.25, 0.5, 2, "in", { use: "light" }),
+  free("papierlampe", "Papierlampe", "deko", 0.5, 0.5, 1.1, "in", { use: "light" }),
+  free("lavalampe", "Lavalampe", "deko", 0.5, 0.5, 0.9, "in", { use: "light" }),
+  free("rundteppich", "Runder Teppich", "deko", 2.25, 2.25, 0.02, "in", { flat: true }),
+  free("laeufer", "Läufer", "deko", 1, 3, 0.02, "in", { flat: true }),
+  free("standuhr", "Standuhr", "deko", 0.5, 0.5, 2, "in"),
+  free("globus", "Globus", "deko", 0.5, 0.5, 1.1, "in"),
+  free("staffelei", "Staffelei", "deko", 0.75, 0.75, 1.6, "any"),
+  free("gartentisch", "Gartentisch", "garten", 1.5, 1, 0.74, "out"),
+  free("gartenstuhl", "Gartenstuhl", "garten", 0.5, 0.5, 0.95, "out"),
+  free("hochbeet", "Hochbeet", "garten", 1.75, 0.75, 1, "out"),
+  free("werkbank", "Werkbank", "spass", 1.75, 0.75, 1.7, "any", { use: "craft" }),
+  sold("station", "spass", 0.75, 0.75, 1.7, "in", { use: "taler" }),
   sold("fernseher", "wohnen", 2, 0.5, 1.7, "in", { use: "screen" }),
   sold("kamin", "wohnen", 1.75, 0.75, 1.35, "in", { use: "fire" }),
   sold("schreibtisch", "schlafen", 1.5, 0.75, 1.3, "in", { use: "screen" }),
@@ -139,6 +173,9 @@ export const PIECES: readonly HomeKind[] = [
   sold("korb", "garten", 1, 1.25, 3.2, "out"),
   sold("zwerg", "garten", 0.5, 0.5, 0.8, "out"),
   sold("lichterkette", "garten", 4, 0.25, 2.4, "out", { use: "light" }),
+  free("platte", "Betonplatz klein", "skate", 3, 3, 0.02, "out", { flat: true }),
+  free("platz", "Betonplatz groß", "skate", 6, 6, 0.02, "out", { flat: true }),
+  ...(["mini_s", "mini_m", "mini_l", "quarter", "kicker", "funbox", "rail", "slant", "rainbow", "ledge", "pad"] as const).map(ramp),
   sold("ente", "garten", 1, 1, 0.9, "pool"),
   sold("einhorn", "garten", 1.75, 1.75, 1.3, "pool"),
 ];
@@ -148,10 +185,20 @@ const kinds = new Map([...PIECES, STAIRS_KIND].map((kind) => [kind.id, kind]));
 export const homeKind = (id: string): HomeKind | undefined => kinds.get(id);
 /** Colours to choose from, the first one is the usual. */
 export const PIECE_PAINTS = [0xd9482c, 0x2f9c9c, 0xf5b83a, 0xf6ebd9, 0x5b4c58, 0x5c9a42] as const;
+/** Any other colour: this plus the red, green and blue of it. The numbers below are places in the list. */
+export const PAINT_FREE = 0x1000000;
+export const freePaint = (hex: number): number => PAINT_FREE + (hex & 0xffffff);
+export const paintOf = (c: number, list: readonly number[] = PIECE_PAINTS): number => (c >= PAINT_FREE ? c - PAINT_FREE : list[c] ?? list[0]!);
+const cleanPaint = (value: unknown, count: number): number => (Number.isInteger(value) && (value as number) >= PAINT_FREE && (value as number) < PAINT_FREE * 2 ? value as number : whole(value, count));
 export const HOME_WALLS = [0xf6ebd9, 0xf0c9a8, 0xe9b44c, 0x9ccac0, 0xd98a6c, 0xb9c69a] as const;
 export const HOME_FLOORS = ["Dielen", "Dunkles Holz", "Fliesen", "Teppichboden"] as const;
 
-export interface HomePiece { k: string; x: number; z: number; /** Quarter turns. */ r: number; c: number }
+export interface HomePiece { k: string; x: number; z: number; /** Quarter turns. */ r: number; c: number; /** How far it was improved, missing = not at all. */ n?: number }
+/** Own colours, put together by the player. */
+export interface Palette { name: string; colors: number[] }
+export const PALETTES_MAX = 8;
+export const PALETTE_COLOURS = 8;
+
 export interface Home {
   owner: string;
   name: string;
@@ -166,6 +213,9 @@ export interface Home {
   boards: number[];
   /** Names of friends who may furnish and move it. */
   helpers: string[];
+  /** Another colour for the floor (0xrrggbb), missing = as it comes. */
+  tint?: number;
+  palettes?: Palette[];
 }
 
 export const STAIRS: readonly HomePiece[] = [{ k: "treppe", x: 2, z: 9, r: 0, c: 0 }, { k: "treppe", x: UP + 2, z: 9, r: 0, c: 0 }];
@@ -236,6 +286,20 @@ export function homeBlocked(x: number, z: number, pieces: readonly HomePiece[], 
   });
 }
 export const inPool = (x: number, z: number): boolean => x > POOL.x0 && x < POOL.x1 && z > POOL.z0 && z < POOL.z1;
+/** The ramps of a garden in the way of the skate park. */
+export const homeRamps = (pieces: readonly HomePiece[]): SkatePiece[] => pieces.flatMap((piece) => {
+  const kind = kinds.get(piece.k)?.ramp;
+  return kind ? [{ k: kind, x: piece.x, z: piece.z, r: piece.r * 2, c: 0 }] : [];
+});
+/** Hard ground out there: the terrace, the way between the houses and every slab of concrete. */
+export function homePaved(x: number, z: number, pieces: readonly HomePiece[]): boolean {
+  if (z > -7.6 && x > -9.4 && x < 3.4 || z > -4) return true;
+  return pieces.some((piece) => {
+    if (piece.k !== "platte" && piece.k !== "platz") return false;
+    const box = pieceBox(piece);
+    return x >= box.x0 && x <= box.x1 && z >= box.z0 && z <= box.z1;
+  });
+}
 /** Three steps lead down on the side of the house. */
 export function homeGround(x: number, z: number): number {
   if (!inPool(x, z)) return 0;
@@ -278,9 +342,16 @@ export const OWNER = /^[\w-]{1,48}$/;
 
 const homeName = (value: string): string => value.replace(/[<>\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);
 /** Anything unknown, outside or inside another piece falls out. */
+const isHex = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 0xffffff;
+const cleanPalettes = (raw: unknown[]): Palette[] => raw.slice(0, PALETTES_MAX).flatMap((entry) => {
+  const { name, colors } = (entry ?? {}) as Partial<Palette>;
+  if (typeof name !== "string" || !Array.isArray(colors)) return [];
+  return [{ name: homeName(name) || "Palette", colors: [...new Set(colors.filter(isHex))].slice(0, PALETTE_COLOURS) }];
+});
+
 export function cleanHome(raw: unknown): Home | null {
   if (!raw || typeof raw !== "object") return null;
-  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers } = raw as Record<string, unknown>;
+  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes } = raw as Record<string, unknown>;
   if (typeof owner !== "string" || !OWNER.test(owner) || typeof name !== "string" || !Number.isInteger(cell) || (cell as number) < -1 || (cell as number) > 1_000_000) return null;
   const text = homeName(name) || "Unbekannt";
   const house = whole(kind, HOME_KINDS.length);
@@ -289,13 +360,15 @@ export function cleanHome(raw: unknown): Home | null {
   for (const entry of Array.isArray(pieces) ? pieces.slice(0, PIECES_MAX) : []) {
     const p = entry as Partial<HomePiece> | null;
     if (!p || typeof p.k !== "string" || !kinds.has(p.k) || p.k === STAIRS_KIND.id || typeof p.x !== "number" || typeof p.z !== "number" || !Number.isFinite(p.x + p.z)) continue;
-    const piece: HomePiece = { k: p.k, x: snapHome(p.x), z: snapHome(p.z), r: whole(p.r, 4), c: whole(p.c, PIECE_PAINTS.length) };
+    const piece: HomePiece = { k: p.k, x: snapHome(p.x), z: snapHome(p.z), r: whole(p.r, 4), c: cleanPaint(p.c, PIECE_PAINTS.length), ...(whole(p.n, 10) ? { n: p.n as number } : {}) };
     if ((!isUp(piece.x) || stairs.length) && !homeProblem(piece, [...list, ...stairs])) list.push(piece);
   }
   return {
-    owner, name: text, kind: house, cell: cell as number, wall: whole(wall, HOME_WALLS.length), floor: whole(floor, HOME_FLOORS.length), pieces: list,
+    owner, name: text, kind: house, cell: cell as number, wall: cleanPaint(wall, HOME_WALLS.length), floor: whole(floor, HOME_FLOORS.length), pieces: list,
     boards: [...new Set((Array.isArray(boards) ? boards : []).filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 40))].slice(0, 12),
     helpers: [...new Set((Array.isArray(helpers) ? helpers : []).filter((n): n is string => typeof n === "string").map(homeName).filter(Boolean))].slice(0, HELPERS_MAX),
+    ...(isHex(tint) ? { tint } : {}),
+    ...(Array.isArray(palettes) && palettes.length ? { palettes: cleanPalettes(palettes) } : {}),
   };
 }
 

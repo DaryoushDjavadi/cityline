@@ -7,6 +7,20 @@ export interface PatchNote {
 
 export const CHANGELOG: PatchNote[] = [
   {
+    version: "0.303.82",
+    at: "02. Jan 2027, 01:57 Uhr",
+    title: "Zuhause und Straßen nach deinem Geschmack",
+    items: [
+      "Skaten im Garten: Beton legen, Miniramps in drei Größen, Rails und Kicker aufstellen und gleich losfahren. Alles unter „Einrichten“, „Skaten“.",
+      "Im Haus bewegst du dich wie in der Stadt: springen, Saltos, auf Möbel klettern.",
+      "25 neue Möbel, vom Ecksofa bis zum Himmelbett.",
+      "Farbrad: Möbel, Rampen, Wände und Böden bekommen jede Farbe. Lieblingsfarben speicherst du als eigene Palette.",
+      "Taler-Station fürs Haus: Sie sammelt Taler, auch wenn du nicht spielst. Abholen und in fünf Stufen ausbauen.",
+      "Werkbank und Küche: Aus Fisch und Wild werden Lockmittel, Köder und Gerichte mit Taler-Bonus.",
+      "Straße antippen: Baumart, Laternen und ihre Anzahl wählen oder ganz weglassen. Zwei Straßen nebeneinander werden auf Wunsch ein glatter Betonplatz.",
+    ],
+  },
+  {
     version: "0.303.81",
     at: "02. Jan 2027, 01:24 Uhr",
     title: "Seekarte: Inseln in der Nähe",

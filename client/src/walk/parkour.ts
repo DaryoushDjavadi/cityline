@@ -11,6 +11,14 @@ export interface ParkourWorld {
   /** This very point is solid for somebody on the ground (walls, trunks, water). */
   blocked(x: number, z: number): boolean;
   water(x: number, z: number): boolean;
+  /** Nobody gets through here at any height (walls of a room). */
+  wall?(x: number, z: number): boolean;
+  /** Highest place for the feet: below a ceiling. */
+  ceiling?(x: number, z: number): number;
+  /** What the feet take without a jump, otherwise half a metre. */
+  step?: number;
+  /** Slower or faster than in the street, 1 = the same. */
+  pace?: number;
 }
 
 export interface ParkourInput {
@@ -138,9 +146,11 @@ export class Parkour {
 
   /** Can the feet stand or pass here at this height, and on what? null = a wall. */
   private floor(x: number, z: number, y: number): number | null {
+    if (this.world.wall?.(x, z)) return null;
     const ground = this.world.ground(x, z);
     const top = this.world.top(x, z);
-    if (top > ground && top <= y + STEP) return top;
+    const step = this.world.step ?? STEP;
+    if (top > ground && top <= y + step) return top;
     if (ground > y + STEP + 0.3) return null;
     const near = y - ground;
     if (top > ground) return near < 2.2 && !this.world.blocked(x, z) ? ground : null;
@@ -279,9 +289,12 @@ export class Parkour {
   private leave(up: number): void {
     const ground = this.world.ground(this.x, this.z);
     if (this.mode === "ground" || this.mode === "roll") this.from = { x: this.x, y: this.y, z: this.z, roof: this.y - ground > 2 };
-    this.vy = up;
+    // Below a ceiling only as high as there is room
+    const room = this.world.ceiling ? Math.max(0, this.world.ceiling(this.x, this.z) - this.y) : Infinity;
+    const most = Math.sqrt(2 * GRAVITY * room);
+    this.vy = Math.min(up, most);
     this.peak = this.y;
-    this.lift = 0.22;
+    this.lift = up > most ? 0 : 0.22;
     this.set("air");
   }
 
@@ -305,7 +318,7 @@ export class Parkour {
   }
 
   private walk(dt: number, input: ParkourInput): void {
-    const want = input.run ? RUN : WALK;
+    const want = (input.run ? RUN : WALK) * (this.world.pace ?? 1);
     const pull = 1 - Math.exp(-dt * 16);
     this.vx += (input.x * want - this.vx) * pull;
     this.vz += (input.z * want - this.vz) * pull;
@@ -466,6 +479,7 @@ export class Parkour {
   private along(dt: number, input: ParkourInput): void {
     this.vy -= GRAVITY * 0.28 * dt;
     this.y += this.vy * dt;
+    this.underCeiling();
     this.peak = Math.max(this.peak, this.y);
     this.wallTime += dt;
     const out = this.away();
@@ -479,10 +493,18 @@ export class Parkour {
     this.touch(dt);
   }
 
+  private underCeiling(): void {
+    const most = this.world.ceiling?.(this.x, this.z) ?? Infinity;
+    if (this.y <= most) return;
+    this.y = most;
+    this.vy = Math.min(0, this.vy);
+  }
+
   private fly(dt: number, input: ParkourInput): void {
     this.lift = input.hold ? Math.max(0, this.lift - dt) : 0;
     this.vy -= GRAVITY * (this.lift > 0 ? 0.35 : 1) * dt;
     this.y += this.vy * dt;
+    this.underCeiling();
     this.peak = Math.max(this.peak, this.y);
     const steer = 9 * dt;
     const most = Math.max(this.speed, WALK);
