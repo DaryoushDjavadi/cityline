@@ -13,12 +13,16 @@ export interface RoadHooks {
   closed(): void;
 }
 type Scope = "cell" | "street" | "square";
-const ROWS: readonly [keyof RoadStyle, string, readonly string[]][] = [["top", "Belag", ROAD_TOPS], ["trees", "Bäume", ROAD_TREES], ["treeMuch", "Wie viele Bäume", ROAD_MUCH], ["lamps", "Laternen", ROAD_LAMPS], ["lampMuch", "Wie viele Laternen", ROAD_MUCH]];
+/** On the phone only the rows of one tab are shown, so that the street stays in sight. */
+type Tab = "top" | "trees" | "lamps" | "scope";
+const TABS: readonly [Tab, string][] = [["trees", "Bäume"], ["lamps", "Laternen"], ["top", "Belag"], ["scope", "Bereich"]];
+const ROWS: readonly [keyof RoadStyle, string, readonly string[], Tab][] = [["top", "Belag", ROAD_TOPS, "top"], ["trees", "Bäume", ROAD_TREES, "trees"], ["treeMuch", "Wie viele Bäume", ROAD_MUCH, "trees"], ["lamps", "Laternen", ROAD_LAMPS, "lamps"], ["lampMuch", "Wie viele Laternen", ROAD_MUCH, "lamps"]];
 
 export class RoadCard {
   private readonly root = document.createElement("section");
   private at = -1;
   private scope: Scope = "street";
+  private tab: Tab = "trees";
 
   constructor(private readonly hooks: RoadHooks) {
     this.root.className = "road-card";
@@ -34,6 +38,7 @@ export class RoadCard {
 
   get open(): boolean { return !this.root.hidden; }
   get cell(): number { return this.at; }
+  bounds(): DOMRect { return this.root.getBoundingClientRect(); }
   private cells(): number[] { return this.scope === "cell" ? [this.at] : this.scope === "square" ? this.hooks.square(this.at) : this.hooks.street(this.at); }
 
   show(cell: number): void {
@@ -62,21 +67,27 @@ export class RoadCard {
   private paint(): void {
     const style = readRoad(this.hooks.read(this.at));
     const count = this.cells().length;
-    const key = `${this.at}|${this.scope}|${count}|${packRoad(style)}`;
+    const key = `${this.tab}|${this.at}|${this.scope}|${count}|${packRoad(style)}`;
     if (key === this.key) return;
     this.key = key;
     const scopes: [Scope, string][] = [["cell", "Dieses Feld"], ["street", "Ganze Straße"], ...(this.hooks.square(this.at).length ? [["square", "Ganzer Platz"] as [Scope, string]] : [])];
-    const bar = (name: string, buttons: string): string => `<div class="rc-row"><b>${name}</b><div>${buttons}</div></div>`;
-    this.root.innerHTML = `<header><h2>Straße gestalten</h2><button type="button" data-do="close" aria-label="Schließen">×</button></header>
-      ${bar(`Gilt für ${count === 1 ? "1 Feld" : `${count} Felder`}`, scopes.map(([id, name]) => `<button type="button" data-scope="${id}" aria-pressed="${id === this.scope}">${name}</button>`).join(""))}
-      ${ROWS.filter(([part]) => !(part === "treeMuch" && style.trees === 1) && !(part === "lampMuch" && style.lamps === 1)).map(([part, name, kinds]) => bar(name, kinds.map((kind, i) => `<button type="button" data-part="${part}" data-value="${i}" aria-pressed="${style[part] === i}">${kind}</button>`).join(""))).join("")}`;
+    const bar = (name: string, buttons: string, tab: Tab): string => `<div class="rc-row${tab === this.tab ? " on" : ""}"><b>${name}</b><div>${buttons}</div></div>`;
+    this.root.innerHTML = `<header><h2>Straße gestalten</h2><nav>${TABS.map(([id, name]) => `<button type="button" data-tab="${id}" aria-pressed="${id === this.tab}">${name}</button>`).join("")}</nav><button type="button" data-do="close" aria-label="Schließen">×</button></header>
+      ${bar(`Gilt für ${count === 1 ? "1 Feld" : `${count} Felder`}`, scopes.map(([id, name]) => `<button type="button" data-scope="${id}" aria-pressed="${id === this.scope}">${name}</button>`).join(""), "scope")}
+      ${ROWS.filter(([part]) => !(part === "treeMuch" && style.trees === 1) && !(part === "lampMuch" && style.lamps === 1)).map(([part, name, kinds, tab]) => bar(name, kinds.map((kind, i) => `<button type="button" data-part="${part}" data-value="${i}" aria-pressed="${style[part] === i}">${kind}</button>`).join(""), tab)).join("")}`;
+    // What is chosen stays in sight in a row that scrolls
+    for (const row of this.root.querySelectorAll<HTMLElement>(".rc-row > div")) {
+      const on = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (on) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+    }
   }
 
   private act(button: HTMLButtonElement | null): void {
     if (!button) return;
     const { scope, part, value } = button.dataset;
     if (button.dataset.do === "close") return this.close();
-    if (scope) this.scope = scope as Scope;
+    if (button.dataset.tab) this.tab = button.dataset.tab as Tab;
+    else if (scope) this.scope = scope as Scope;
     else if (part) this.hooks.save(this.cells(), packRoad({ ...readRoad(this.hooks.read(this.at)), [part]: Number(value) }));
     this.key = "";
     this.paint();

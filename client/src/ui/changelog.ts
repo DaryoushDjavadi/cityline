@@ -15,6 +15,7 @@ export const CHANGELOG: PatchNote[] = [
       "Mitbauen mit Erlaubnis: Als Gast fragst du, und wer dort zu Hause ist, erlaubt es mit einem Tipp. Mit „Nach Hause“ geht es zurück.",
       "Gebäude-Übersicht unter „Stadt-Übersicht“: was in deiner Stadt steht und wie oft. Antippen bringt dich hin.",
       "Im Baumenü steht auf jeder Karte, wie viele du davon schon hast.",
+      "Straße gestalten ist am Handy jetzt eine flache Leiste. Die Straße bleibt im Bild, und du siehst jede Änderung sofort.",
       "Behoben: Im Jagdladen ausgegebene Taler kamen nach kurzer Zeit zurück.",
       "Behoben: Auf der Seekarte am PC war der Knopf „Hinfahren“ verdeckt.",
     ],

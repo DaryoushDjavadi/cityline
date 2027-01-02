@@ -10122,7 +10122,19 @@ export class Game {
       this.hud.hideInspect();
       document.body.dataset.looks = "on";
       playSfx("click");
-      return this.roadCard.show(cell);
+      this.roadCard.show(cell);
+      if (this.camera.walking) return;
+      // The street moves into the part of the picture that stays free
+      const at = cellCoords(this.city, cell);
+      const { x, z } = cellToWorld(this.city, at.x, at.y);
+      const card = this.roadCard.bounds();
+      const free = { left: -0.8, right: 0.8, bottom: -0.6, top: 0.6 };
+      if (card.width > window.innerWidth * 0.6) free.bottom = 1.1 - (card.top / window.innerHeight) * 2;
+      else if (card.left > window.innerWidth / 2) free.right = (card.left / window.innerWidth) * 2 - 1.1;
+      else free.bottom = 1.1 - (card.top / window.innerHeight) * 2;
+      const y = streetY(this.city, x, z);
+      this.camera.frame([-12, 12].flatMap((dx) => [-12, 12].map((dz) => new THREE.Vector3(x + dx, y, z + dz))), free, Math.min(90, this.camera.distance), Math.min(this.camera.polar, 0.95));
+      return;
     }
     if (!this.playing || !canLook(this.city, cell)) return;
     const own = this.homeAt(cell);
