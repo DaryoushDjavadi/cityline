@@ -1,20 +1,21 @@
 /** The own home from inside: walking through it, visiting friends and furnishing it from above. */
 import type * as THREE from "three";
 import {
-  FIXED, HELPERS_MAX, LANDINGS, STAIRS, UP, hasUpper, isOpen, isUp, solids, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, freePaint, paintOf, RECIPES, recipeById, loot, hasMade, STATION_HOURS, STATION_LEVELS, stationCoins, stationRate, stationRoom, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
+  FIXED, HELPERS_MAX, LANDINGS, STAIRS, UP, hasUpper, isOpen, isUp, solids, HOME_DOOR, HOME_FLOORS, HOME_STEP, HOME_WALLS, PIECES, PIECES_MAX, PIECE_PAINTS, freePaint, paintOf, RECIPES, recipeById, loot, hasMade, STATION_HOURS, STATION_LEVELS, stationCoins, stationRate, stationRoom, hangAt, homeBlocked, homeGround, homeKind, homeProblem, homeTitle, WALL_H, inPool, roomAt, snapHome,
   cleanHomeBall, cleanHomeGame, cleanHomeRoom, type CityState, type Home, type HomeKind, type HomePiece, type HomeRoom, type RoomId, type SnowboardPosePayload,
 } from "../../../shared/src/index.ts";
 import { getAudioSettings, playRecord, playSfx, playSound, recordLevel } from "../audio/sfx.ts";
 import { SONGS, songSeconds } from "../audio/songs.ts";
 import { wallet } from "../game/wallet.ts";
 import { hasPaint } from "../render/homeModels.ts";
-import { HomePictures, HomeScene, paintHex, type Cup } from "../render/homeScene.ts";
+import { HomePictures, HomeScene, paintHex } from "../render/homeScene.ts";
 import { HomeParty } from "../render/homeParty.ts";
 import { PeerFigures } from "../render/peerFigures.ts";
 import { Ball, barAt, barPower, barWidth, hoopOf, SWEET, throwSpeed, type V3 } from "../walk/hoop.ts";
 import { seatText, seatsOf } from "../walk/homeSeats.ts";
 import { HomeFolks, type Housemate } from "../render/homeFolks.ts";
-import { HomeDog } from "../render/homePet.ts";
+import { HomeCat, HomeDog } from "../render/homePet.ts";
+import { choicesFor, NO_HONOURS, plateOf, type Honours } from "../render/trophies.ts";
 import { HomeGround } from "../walk/homeGround.ts";
 import { SkateRide } from "../walk/skateRide.ts";
 import { HomeWays } from "../walk/folkMind.ts";
@@ -58,7 +59,7 @@ export const HOME_TAG = "Zuhause:";
 const EYE = 1.7;
 const mixButton = (what: string, hex: number | null): string => `<button type="button" class="mix" data-mixer="${what}" aria-label="Eigene Farbe" title="Eigene Farbe" aria-pressed="${hex !== null}"${hex === null ? "" : ` style="--c:${cssHex(hex)}"`}></button>`;
 const RIDES: readonly [HomeRide, string][] = [["car", "Auto fahren"], ["pitbike", "Pitbike fahren"], ["bmx", "BMX fahren"], ["sled", "Schneemobil fahren"]];
-const TABS: readonly [HomeKind["group"] | "farben" | "freunde", string][] = [["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["garten", "Garten"], ["skate", "Skaten"], ["farben", "Farben"], ["freunde", "Freunde"]];
+const TABS: readonly [HomeKind["group"] | "farben" | "freunde", string][] = [["wohnen", "Wohnen"], ["schlafen", "Schlafen"], ["spass", "Spaß"], ["deko", "Deko"], ["wand", "Wand"], ["garten", "Garten"], ["skate", "Skaten"], ["farben", "Farben"], ["freunde", "Freunde"]];
 const PLACES: readonly [RoomId, string][] = [["living", "Wohnen"], ["bed", "Schlafen"], ["hall", "Flur"], ["garden", "Garten"], ["loft", "Oben"], ["balcony", "Balkon"]];
 const WORDS: Record<string, [on: string, off: string]> = { light: ["Licht aus", "Licht an"], screen: ["Ausschalten", "Einschalten"], fire: ["Feuer aus", "Feuer an"], music: ["Musik aus", "Musik an"], piano: ["Klavier spielen", "Klavier spielen"], taler: ["Taler-Station öffnen", "Taler-Station öffnen"], cook: ["Kochen", "Kochen"], craft: ["Basteln", "Basteln"], punch: ["Boxen", "Boxen"], cat: ["Katze streicheln", "Katze streicheln"], dog: ["Hund streicheln", "Hund streicheln"] };
 const SWITCHES = new Set(["light", "screen", "fire"]);
@@ -89,7 +90,7 @@ export class HomeView {
   private seen: unknown = null;
   private switching = false;
   private offerWait = 0;
-  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; stairs?: 0 | 1; throw?: true; skate?: true; mate?: Housemate; dog?: HomeDog } | null = null;
+  private offered: { piece?: HomePiece; ride?: HomeRide; out?: true; let?: true; rise?: true; stairs?: 0 | 1; throw?: true; skate?: true; mate?: Housemate; pet?: HomeDog | HomeCat } | null = null;
   private wet = false;
   /** What plays and which lamps are off: the same for everybody in here. */
   private room = { at: 0, song: -1, start: 0, party: false };
@@ -97,7 +98,8 @@ export class HomeView {
   readonly games: HomeGames;
   private folks: HomeFolks | null = null;
   private readonly ways = new HomeWays();
-  private dogs: HomeDog[] = [];
+  private pets: (HomeDog | HomeCat)[] = [];
+  private honours: Honours = NO_HONOURS;
   private matesKey = "";
   /** So long the view still turns to whoever talks. */
   private talkTurn = 1.2;
@@ -159,7 +161,7 @@ export class HomeView {
       <div class="hm-music" role="dialog" aria-label="Musik" hidden></div>
       <div class="hm-card-box" role="dialog" hidden></div>
       <div class="hm-throw" hidden><b></b><div class="hm-bar"><i></i><u></u></div></div>
-      <div class="hm-tools" hidden><b></b><div class="hm-paints"></div><button type="button" data-act="turn">Drehen</button><button type="button" data-act="away">Weg</button></div>
+      <div class="hm-tools" hidden><b></b><div class="hm-paints"></div><button type="button" data-act="turn">Drehen</button><button type="button" data-act="other">Anderes</button><button type="button" data-act="away">Weg</button></div>
       <div class="hm-shop"><div class="hm-tabs" role="tablist">${TABS.map(([id, name]) => `<button type="button" role="tab" data-tab="${id}">${name}</button>`).join("")}</div>
         <span class="hm-coins"></span><button type="button" class="hm-undo" data-act="undo">Zurück</button><button type="button" class="hm-done" data-act="edit">Fertig</button>
         <div class="hm-list" role="tabpanel"></div></div>`;
@@ -180,7 +182,7 @@ export class HomeView {
   private el<T extends HTMLElement = HTMLElement>(selector: string): T { return this.hud.querySelector<T>(selector)!; }
   get editing(): boolean { return this.scene?.editing ?? false; }
 
-  enter(home: Home, mine: boolean, may: boolean, cups: readonly Cup[], huntRecords?: Partial<Record<string, { count: number; maxKg: number; maxCm: number }>>): void {
+  enter(home: Home, mine: boolean, may: boolean, honours: Honours): void {
     if (this.active) this.close();
     this.active = true;
     this.mine = mine;
@@ -201,7 +203,9 @@ export class HomeView {
     this.flying.clear();
     this.applyRoom([]);
     this.paintMusic(false);
-    this.scene.decorate(cups, this.home.boards, huntRecords);
+    this.honours = honours;
+    this.ownRow = null;
+    this.scene.decorate(honours, this.home);
     this.peers = new PeerFigures((name) => this.host.sign(name), () => null);
     this.scene.people.add(this.peers.group);
     this.folks = new HomeFolks((name) => this.host.sign(name));
@@ -250,14 +254,15 @@ export class HomeView {
     // Housemates and dogs stay on the ground floor; a basket upstairs has a sleeping dog
     const down = solids(this.home).filter((piece) => !isUp(piece.x));
     folks.set(mates, down);
-    const baskets = down.filter((piece) => piece.k === "hund");
+    const baskets = down.filter((piece) => piece.k === "hund" || piece.k === "katze");
     if (baskets.length) this.ways.learn(down);
-    for (const dog of this.dogs.splice(0)) dog.dispose();
+    for (const pet of this.pets.splice(0)) pet.dispose();
     for (const basket of baskets) {
       scene.rest(basket, false);
-      const dog = new HomeDog(basket, basket.c ? PIECE_PAINTS[basket.c]! : 0xc98a4e, scene.paint, this.ways);
-      scene.below.add(dog.root);
-      this.dogs.push(dog);
+      const fur = basket.c ? paintOf(basket.c) : basket.k === "hund" ? 0xc98a4e : 0xe08a45;
+      const pet = basket.k === "hund" ? new HomeDog(basket, fur, scene.paint, this.ways) : new HomeCat(basket, fur, scene.paint, this.ways, () => this.home.pieces.filter((piece) => !isUp(piece.x)));
+      scene.below.add(pet.root);
+      this.pets.push(pet);
     }
   }
 
@@ -280,10 +285,14 @@ export class HomeView {
     else this.talkTurn = 1.2;
     const night = this.host.night() > 0.5;
     folks.update(dt, this.room.party && this.room.song >= 0, night, me);
-    for (const dog of this.dogs) dog.update(dt, me, night);
+    for (const pet of this.pets) pet.update(dt, me, night);
   }
 
-  cups(cups: readonly Cup[]): void { this.scene?.decorate(cups, this.home.boards); }
+  /** New records: the shelf and the walls show them. */
+  show(honours: Honours): void {
+    this.honours = honours;
+    this.scene?.decorate(honours, this.home);
+  }
 
   private toWalk(x: number, z: number, yaw: number): void {
     this.place.learn(solids(this.home));
@@ -364,11 +373,11 @@ export class HomeView {
         text = `${doing?.what === "cook" ? "Beim Kochen: " : ""}Mit ${mate.name.split(" ")[0]} reden`;
       }
     }
-    for (const dog of this.dogs) {
-      const { x: px, z: pz } = dog.root.position;
+    for (const pet of this.pets) {
+      const { x: px, z: pz } = pet.root.position;
       const d = near({ x0: px - 0.1, x1: px + 0.1, z0: pz - 0.1, z1: pz + 0.1 });
       // It is always close: everything else goes first
-      if (!text && d < 1.1) { this.offered = { dog }; text = "Hund streicheln"; }
+      if (!text && d < 1.1) { this.offered = { pet }; text = pet instanceof HomeDog ? "Hund streicheln" : "Katze streicheln"; }
     }
     if (!text && roomAt(x, z)?.id === "garden" && this.home.pieces.some((piece) => homeKind(piece.k)?.group === "skate")) { this.offered = { skate: true }; text = "Skateboard fahren"; }
     if (z > 8.7 && x > -0.4 && x < 1.7 && Math.cos(yaw) < 0) { this.offered = { out: true }; text = "Rausgehen"; }
@@ -397,7 +406,7 @@ export class HomeView {
     else if (offer?.mate) {
       if (document.pointerLockElement) document.exitPointerLock();
       this.host.talk(offer.mate);
-    } else if (offer?.dog) this.stroke(offer.dog);
+    } else if (offer?.pet) this.stroke(offer.pet);
     else if (offer?.piece) this.use(offer.piece);
     else if (offer?.ride) this.leaveFor(offer.ride);
     else if (offer?.skate) this.startSkate();
@@ -483,8 +492,8 @@ export class HomeView {
     if (use === "light" && piece.k === "disco") this.say(on ? "Die Discokugel dreht sich." : "", 2);
     if (use === "piano") playSound("piano");
     else if (use === "punch") playSfx("punch");
-    else if (use === "cat") playSound("meow");
-    else if (use === "dog") this.dogs.filter((dog) => dog.basket === piece).forEach((dog) => this.stroke(dog));
+    else if (use === "cat" && isUp(piece.x)) playSound("meow");
+    else if (use === "dog" || use === "cat") this.pets.filter((pet) => pet.basket === piece).forEach((pet) => this.stroke(pet));
     else playSound("tap");
   }
 
@@ -547,9 +556,9 @@ export class HomeView {
     this.changed();
   }
 
-  private stroke(dog: HomeDog): void {
-    dog.pet();
-    playSound("dog");
+  private stroke(pet: HomeDog | HomeCat): void {
+    pet.pet();
+    playSound(pet instanceof HomeDog ? "dog" : "meow");
   }
 
   /** The nearest place on it where nobody sits. */
@@ -860,10 +869,18 @@ export class HomeView {
   private changed(): void {
     this.scene?.sync(this.home);
     this.scene?.choose(this.chosen, solids(this.home));
+    // The row of trophies that hangs there by itself goes as soon as the first one is put up by hand
+    const own = this.home.pieces.some((piece) => piece.k === "t_wild");
+    if (own !== this.ownRow) {
+      this.ownRow = own;
+      this.scene?.decorate(this.honours, this.home);
+    }
     this.dirty = true;
     this.saveAt = performance.now() + 500;
     this.paint();
   }
+
+  private ownRow: boolean | null = null;
 
   private flushSave(): void {
     if (!this.dirty) return;
@@ -893,7 +910,10 @@ export class HomeView {
     this.sure = "";
     const o = this.scene!.orbit;
     const like = this.home.pieces.filter((piece) => piece.k === kind.id).at(-1);
-    const spot = this.roomFor({ k: kind.id, x: snapHome(o.x), z: snapHome(o.z), r: like?.r ?? 0, c: like?.c ?? 0, ...(kind.id === "station" && this.mine && (wallet.station?.level ?? 1) > 1 ? { n: wallet.station!.level - 1 } : {}) });
+    const shown = new Set(this.home.pieces.filter((piece) => piece.k === kind.id).map((piece) => piece.n ?? 0));
+    const choices = choicesFor(kind.id, this.honours);
+    const next = choices.find((n) => !shown.has(n)) ?? choices[0];
+    const spot = this.roomFor({ k: kind.id, x: snapHome(o.x), z: snapHome(o.z), r: like?.r ?? 0, c: like?.c ?? 0, ...(kind.id === "station" && this.mine && (wallet.station?.level ?? 1) > 1 ? { n: wallet.station!.level - 1 } : next ? { n: next } : {}) });
     if (!spot) return void (playSfx("reject"), this.say("Dafür ist kein Platz mehr frei."));
     this.remember();
     this.home.pieces.push(spot);
@@ -905,6 +925,7 @@ export class HomeView {
   }
 
   private roomFor(piece: HomePiece): HomePiece | null {
+    if (homeKind(piece.k)!.area === "wall") return hangAt(piece, solids(this.home));
     let best: HomePiece | null = null;
     let near = Infinity;
     const up = isUp(piece.x);
@@ -917,9 +938,23 @@ export class HomeView {
     return best;
   }
 
+  /** The next record or picture in the same frame. */
+  private other(): void {
+    const piece = this.chosen;
+    const choices = piece ? choicesFor(piece.k, this.honours) : [];
+    if (!piece || choices.length < 2) return;
+    this.remember();
+    const next = choices[(choices.indexOf(piece.n ?? 0) + 1) % choices.length]!;
+    if (next) piece.n = next;
+    else delete piece.n;
+    playSound("tab");
+    this.changed();
+  }
+
   private turn(): void {
     const piece = this.chosen;
     if (!piece) return;
+    if (homeKind(piece.k)!.area === "wall") return this.other();
     const before = JSON.stringify(this.home);
     const others = solids(this.home).filter((other) => other !== piece);
     // Moves aside a little when it gets stuck
@@ -969,7 +1004,13 @@ export class HomeView {
     } else if (song) this.play(Number(song));
     else if (friend) this.trust(friend);
     else if (act === "turn") this.turn();
-    else if (act === "away") this.away();
+    else if (act === "other") this.other();
+    else if (act === "curtain") {
+      this.remember();
+      if (this.home.curtain) delete this.home.curtain;
+      else this.home.curtain = 1;
+      this.changed();
+    } else if (act === "away") this.away();
     else if (act === "undo") this.undo();
     else if (room) this.scene?.look(room as RoomId);
     else if (tab) {
@@ -1059,7 +1100,10 @@ export class HomeView {
     const piece = this.chosen;
     tools.hidden = !edit || !piece;
     if (piece) {
-      tools.querySelector("b")!.textContent = homeKind(piece.k)!.name;
+      const hangs = homeKind(piece.k)!.area === "wall";
+      tools.querySelector("b")!.textContent = (hangs && plateOf(piece, this.honours)?.title) || homeKind(piece.k)!.name;
+      this.el("[data-act=turn]").hidden = hangs;
+      this.el("[data-act=other]").hidden = !hangs || choicesFor(piece.k, this.honours).length < 2;
       const paints = tools.querySelector(".hm-paints")!;
       paints.innerHTML = hasPaint(piece.k) ? PIECE_PAINTS.map((_, i) => `<button type="button" data-paint="${i}" aria-label="Farbe ${i + 1}" aria-pressed="${i === piece.c}" style="--c:${paintHex(i)}"></button>`).join("") + mixButton("piece", piece.c >= PIECE_PAINTS.length ? paintOf(piece.c) : null) : "";
     }
@@ -1068,7 +1112,7 @@ export class HomeView {
     this.el(".hm-coins").innerHTML = taler(wallet.coins);
     for (const button of this.hud.querySelectorAll<HTMLElement>("[data-tab]")) button.setAttribute("aria-selected", String(button.dataset.tab === this.tab));
     const kinds = PIECES.filter((kind) => kind.group === this.tab);
-    const key = `${this.tab}|${this.sure}|${this.tab === "farben" ? `${this.home.wall}${this.home.floor}|${this.home.tint}` : this.tab === "freunde" ? `${this.home.helpers}|${this.host.friends()}` : kinds.map((kind) => (wallet.owns(`h_${kind.id}`) ? 1 : wallet.coins >= kind.price ? 2 : 3)).join("")}`;
+    const key = `${this.tab}|${this.sure}|${this.tab === "farben" ? `${this.home.wall}${this.home.floor}|${this.home.tint}|${this.home.curtain}` : this.tab === "freunde" ? `${this.home.helpers}|${this.host.friends()}` : kinds.map((kind) => (wallet.owns(`h_${kind.id}`) ? 1 : wallet.coins >= kind.price ? 2 : 3)).join("")}`;
     if (key === this.listKey) return;
     this.listKey = key;
     const list = this.el(".hm-list");
@@ -1087,7 +1131,8 @@ export class HomeView {
     }
     if (this.tab === "farben") {
       list.innerHTML = `<div class="hm-colours"><b>Wände</b><div>${HOME_WALLS.map((hex, i) => `<button type="button" data-wall="${i}" aria-label="Wandfarbe ${i + 1}" aria-pressed="${i === this.home.wall}" style="--c:#${hex.toString(16).padStart(6, "0")}"></button>`).join("") + mixButton("wall", this.home.wall >= HOME_WALLS.length ? paintOf(this.home.wall, HOME_WALLS) : null)}</div></div>
-        <div class="hm-colours"><b>Boden</b><div>${HOME_FLOORS.map((name, i) => `<button type="button" class="word" data-floor="${i}" aria-pressed="${i === this.home.floor}" style="--c:${FLOOR_LOOK[i]}">${name}</button>`).join("") + mixButton("floor", this.home.tint ?? null)}</div></div>`;
+        <div class="hm-colours"><b>Boden</b><div>${HOME_FLOORS.map((name, i) => `<button type="button" class="word" data-floor="${i}" aria-pressed="${i === this.home.floor}" style="--c:${FLOOR_LOOK[i]}">${name}</button>`).join("") + mixButton("floor", this.home.tint ?? null)}</div></div>
+        <div class="hm-colours"><b>Fenster von außen</b><div><button type="button" class="word" data-act="curtain" aria-pressed="${!!this.home.curtain}" style="--c:${this.home.curtain ? "#d9482c" : "#2f7f7f"}">${this.home.curtain ? "Vorhänge zu" : "Vorhänge offen"}</button></div></div>`;
       return;
     }
     this.pictures ??= new HomePictures(this.host.renderer);
@@ -1206,7 +1251,7 @@ export class HomeView {
     this.host.hush();
     this.folks?.dispose();
     this.folks = null;
-    for (const dog of this.dogs.splice(0)) dog.dispose();
+    for (const pet of this.pets.splice(0)) pet.dispose();
     this.scene?.dispose();
     this.scene = null;
   }
@@ -1273,9 +1318,11 @@ export class HomeView {
         if (!spot) return;
         const { piece } = this.drag;
         const [x, z] = [snapHome(spot.x + this.drag.dx), snapHome(spot.z + this.drag.dz)];
-        if (x === piece.x && z === piece.z) return;
-        piece.x = x;
-        piece.z = z;
+        const hung = homeKind(piece.k)!.area === "wall" ? hangAt({ ...piece, x, z }, solids(this.home).filter((other) => other !== piece)) : { x, z, r: piece.r };
+        if (!hung || (hung.x === piece.x && hung.z === piece.z && hung.r === piece.r)) return;
+        piece.x = hung.x;
+        piece.z = hung.z;
+        piece.r = hung.r;
         scene.sync(this.home);
         scene.choose(piece, solids(this.home));
       } else if (finger.button === 2 || finger.button === 1) scene.steer(0, 0, 1, -dx * 0.006, dy * 0.005);

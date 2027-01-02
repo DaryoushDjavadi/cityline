@@ -2,17 +2,18 @@
 import * as THREE from "three";
 import { HomeParty, PARTY_LIGHTS } from "./homeParty.ts";
 import {
-  FIXED, HOME_WALLS, paintOf, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, hasUpper, isOpen, isUp, pieceBox, roomAt, STAIRS, UP, type Home, type HomePiece, type RoomId,
+  FIXED, HANG, HOME_WALLS, paintOf, POOL, ROOMS, WALLS, WALL_H, WALL_T, homeKind, homeProblem, hasUpper, isOpen, isUp, pieceBox, roomAt, STAIRS, UP, type Home, type HomePiece, type RoomId,
 } from "../../../shared/src/index.ts";
 import { styleCanvas, BOARD_STYLES } from "../walk/boardStyles.ts";
 import type { AvatarConfig } from "../ui/avatarConfig.ts";
 import { disposeObject3D } from "./dispose3d.ts";
 import { homeModel, shade } from "./homeModels.ts";
+import { GAME_NAMES, NO_HONOURS, plateAt, plateOf, type Cup, type Honours } from "./trophies.ts";
 import { LandCraft } from "./landCraft.ts";
 import { buildPitbikeGroup } from "./pitbikeModel.ts";
 import { HUE, Yard, spread, type P3 } from "./shipyard.ts";
 
-export interface Cup { place: number; text: string }
+export type { Cup };
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 const H = Math.PI / 2;
@@ -610,7 +611,12 @@ export class HomeScene {
   }
 
   /** Cups for the records of the city and the boards on the wall. */
-  decorate(cups: readonly Cup[], boards: readonly number[], huntRecords?: Partial<Record<string, { count: number; maxKg: number; maxCm: number }>>): void {
+  private honours: Honours = NO_HONOURS;
+  decorate(honours: Honours, home: Home): void {
+    this.honours = honours;
+    const { cups, game: huntRecords } = honours;
+    const { boards } = home;
+    this.sync(home);
     for (const child of [...this.decor.children]) {
       this.decor.remove(child);
       child.traverse((node) => {
@@ -671,24 +677,14 @@ export class HomeScene {
       for (const h of [1.72, 2.48]) y.box([11.84, h, z], [0.1, 0.03, 0.08], HUE.plumDark);
     });
     // Hunting trophies on the wall above the cup shelf (visible in apartment & mountain hut)
-    const TROPHY_LABELS: Record<string, string> = {
-      white_stag: "Weißer Hirsch",
-      deer: "Hirsch",
-      bear: "Bär",
-      boar: "Wildschwein",
-      wolf: "Wolf",
-      fox: "Fuchs",
-      pheasant: "Fasan",
-      duck: "Wildente",
-      hare: "Feldhase",
-    };
-    const entries = Object.entries(huntRecords ?? {})
+    // Whoever hangs them up by hand does not need the row that comes by itself
+    const entries = home.pieces.some((piece) => piece.k === "t_wild") ? [] : Object.entries(huntRecords)
       .filter(([, r]) => r && r.count > 0)
       .sort(([ak, ar], [bk, br]) => (ak === "white_stag" ? -1 : bk === "white_stag" ? 1 : (br?.maxKg ?? 0) - (ar?.maxKg ?? 0)))
-      .slice(0, 5);
+      .slice(0, 4);
     entries.forEach(([kind, rec], i) => {
       if (!rec) return;
-      const z = shelf.z0 + 0.32 + i * 0.68;
+      const z = shelf.z0 + 0.32 + i * 0.62;
       const isGold = kind === "white_stag";
       const plaqueCol = isGold ? 0xf2b632 : 0x5c3e26;
       const headCol = isGold ? 0xfaf6ee : kind === "bear" ? 0x4f3524 : kind === "boar" ? 0x4c423b : kind === "fox" ? 0xc8632d : 0x8b623b;
@@ -716,7 +712,7 @@ export class HomeScene {
             g.textAlign = "center";
             g.textBaseline = "middle";
             g.font = "700 38px sans-serif";
-            g.fillText(TROPHY_LABELS[kind] ?? kind, 224, 38, 420);
+            g.fillText(GAME_NAMES[kind] ?? kind, 224, 38, 420);
             g.font = "600 32px sans-serif";
             g.fillText(rec.maxKg.toFixed(1) + " kg · " + rec.maxCm + " cm", 224, 86, 420);
           }),
@@ -740,7 +736,8 @@ export class HomeScene {
     const known = new Map<string, Standing[]>();
     for (const one of this.standing.values()) (known.get(one.key) ?? known.set(one.key, []).get(one.key)!).push(one);
     for (const piece of home.pieces) {
-      const key = `${piece.k}|${piece.x}|${piece.z}|${piece.r}|${piece.c}|${piece.n ?? 0}`;
+      const plate = plateOf(piece, this.honours);
+      const key = `${piece.k}|${piece.x}|${piece.z}|${piece.r}|${piece.c}|${piece.n ?? 0}${plate ? `|${plate.title}|${plate.text}` : ""}`;
       const same = this.standing.get(piece);
       if (same) {
         left.delete(piece);
@@ -765,12 +762,25 @@ export class HomeScene {
   }
 
   private put(piece: HomePiece, key: string): Standing {
-    const model = homeModel(piece.k, piece.c, piece.n);
+    const model = homeModel(piece.k, piece.c, piece.n, this.honours);
     const group = new THREE.Group();
     group.position.set(piece.x, homeKind(piece.k)!.area === "pool" ? POOL.water : 0, piece.z);
     group.rotation.y = piece.r * H;
     const flat = homeKind(piece.k)!.flat === true;
     this.mesh(model.shape ?? model.solid, group, !flat);
+    const hangs = homeKind(piece.k)!.area === "wall";
+    if (hangs) group.position.y = this.editing ? -1 : 0;
+    const plate = plateOf(piece, this.honours);
+    if (plate) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(piece.k === "t_pokal" ? 0.49 : 0.68, piece.k === "t_pokal" ? 0.13 : 0.18), new THREE.MeshStandardMaterial({ roughness: 0.85, map: canvas(448, 120, (g) => {
+        g.fillStyle = plate.gold ? "#f5b83a" : "#4a3c47"; g.fillRect(0, 0, 448, 120);
+        g.fillStyle = plate.gold ? "#3f343d" : "#fff4de"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.font = "700 40px sans-serif"; g.fillText(plate.title, 224, 38, 424);
+        g.font = "600 36px sans-serif"; g.fillText(plate.text, 224, 86, 424);
+      }) }));
+      sign.position.set(...plateAt(piece.k));
+      group.add(sign);
+    }
     const glowGeo = model.glow.done();
     let glow: THREE.Mesh | null = null;
     let glowMat: THREE.MeshBasicMaterial | null = null;
@@ -795,7 +805,13 @@ export class HomeScene {
   private drop(one: Standing): void {
     this.standing.delete(one.piece);
     one.group.removeFromParent();
-    one.group.traverse((node) => (node as THREE.Mesh).geometry?.dispose());
+    one.group.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+      // The plate of a trophy has its own little picture
+      if (mat?.map && mat !== this.solid && mat !== this.floorMat) { mat.map.dispose(); mat.dispose(); }
+    });
     one.glowMat?.dispose();
   }
 
@@ -828,8 +844,9 @@ export class HomeScene {
     if (!piece) return;
     const box = pieceBox(piece);
     const h = homeKind(piece.k)!.h;
+    const hangs = homeKind(piece.k)!.area === "wall" ? HANG - 1 : 0.02;
     this.mark.scale.set(box.x1 - box.x0, h, box.z1 - box.z0);
-    this.mark.position.set(piece.x, h / 2 + (homeKind(piece.k)!.area === "pool" ? POOL.water : 0.02), piece.z);
+    this.mark.position.set(piece.x, h / 2 + (homeKind(piece.k)!.area === "pool" ? POOL.water : hangs), piece.z);
     (this.mark.material as THREE.LineBasicMaterial).color.setHex(homeProblem(piece, others) ? 0xff4a2c : 0xffd35e);
   }
 
@@ -846,6 +863,8 @@ export class HomeScene {
     if (on) Object.assign(this.eased, this.orbit);
     else this.mark.visible = false;
     this.cut();
+    // With the walls cut low, what hangs on them comes down as well
+    for (const one of this.standing.values()) if (homeKind(one.piece.k)!.area === "wall") one.group.position.y = on ? -1 : 0;
   }
 
   private aimRay(clientX: number, clientY: number, rect: DOMRect): void {
@@ -866,8 +885,9 @@ export class HomeScene {
       const kind = homeKind(piece.k);
       if (!kind) continue;
       const box = pieceBox(piece);
-      this.box.min.set(box.x0, kind.area === "pool" ? -0.2 : 0, box.z0);
-      this.box.max.set(box.x1, Math.max(0.05, kind.h), box.z1);
+      const hangs = kind.area === "wall" ? HANG - (this.editing ? 1 : 0) : 0;
+      this.box.min.set(box.x0, kind.area === "pool" ? -0.2 : hangs, box.z0);
+      this.box.max.set(box.x1, hangs + Math.max(0.05, kind.h), box.z1);
       const hit = this.ray.ray.intersectBox(this.box, this.spot);
       if (!hit) continue;
       // What lies flat gives way to what stands on it
@@ -1075,6 +1095,7 @@ export class HomePictures {
       mesh.position.set(...model.move.at);
       parts.push(mesh);
     }
+    if (kind.area === "wall") for (const part of parts) part.position.y -= HANG;
     scene.add(...parts);
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
     const far = (Math.max(kind.w, kind.d, kind.h) * 1.18 + 0.2) * 1.9;

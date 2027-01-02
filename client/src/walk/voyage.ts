@@ -15,7 +15,7 @@ export interface Neighbour {
 }
 
 export const ISLAND_INFO: Record<IslandKind, { title: string; text: string }> = {
-  village: { title: "Händlerdorf", text: "Freundliche Leute, ein kleiner Markt und immer ein Gespräch." },
+  village: { title: "Händlerdorf", text: "Freundliche Leute mit einem Markt: jeden Tag vier Tauschangebote." },
   pirates: { title: "Piratenlager", text: "Vertreib die Bande mit Farbbeuteln und hol dir den Schatz." },
   wild: { title: "Wilde Insel", text: "Niemand wohnt hier. Tiere, dichter Wald und Muscheln am Strand." },
 };

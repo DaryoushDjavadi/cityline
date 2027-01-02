@@ -29,11 +29,33 @@
 .sb-sign { display: grid; place-items: center; border-radius: 50%; background: var(--ls-petrol); color: #fff; font-size: 21px; }
 .sb-hit[data-kind="action"] .sb-sign { background: var(--ls-rot); }
 .sb-hit[data-kind="help"] .sb-sign { background: var(--ls-pflaume); }
-.sb-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sb-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sb-text strong { font-size: 17px; font-weight: 700; }
 .sb-text small { font-size: 14px; }
 .sb-text em { margin-right: 6px; font-style: normal; font-weight: 700; color: var(--ls-rot-text); }
-.sb-help { padding: 3px 0 5px; font-size: 16px; line-height: 1.35; }
+/* Two lines of the explanation at once, a tap shows all of it */
+.sb-help, .sb-about { font-size: 14px; line-height: 1.3; font-weight: 500; }
+.sb-help:not(.open), .sb-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sb-help.open { padding: 3px 0 5px; font-size: 16px; line-height: 1.35; }
+/* What the tap does: fly there, build, start or read */
+.sb-does { flex: none; display: flex; align-items: center; gap: 4px; padding: 5px 9px 5px 6px; border-radius: 9px; background: var(--ls-petrol); color: #fff; font: 700 14px/1.2 var(--cl-text); white-space: nowrap; }
+.sb-does svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.500; stroke-linecap: round; stroke-linejoin: round; }
+.sb-hit[data-kind="action"] .sb-does { background: var(--ls-rot); }
+.sb-hit[data-kind="build"] .sb-does { background: var(--ls-gelb); color: var(--ls-tinte); }
+.sb-hit[data-kind="help"] { background: none; box-shadow: inset 0 0 0 2px var(--ls-karte-2); }
+.sb-hit[data-kind="help"][aria-selected="true"] { box-shadow: inset 0 0 0 3px var(--ls-gelb); }
+.sb-hit[data-kind="help"] .sb-does { background: none; color: var(--ls-pflaume); }
+.sb-fold, .sb-clear { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 700 16px/1 var(--cl-text); text-align: left; }
+.sb-fold b { font-weight: 600; opacity: 0.75; }
+.sb-fold svg { width: 22px; height: 22px; margin-left: auto; }
+.sb-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sb-clear { align-self: flex-start; }
+.sb-last { flex: none; display: flex; gap: 5px; }
+.sb-last button { min-height: 44px; border: 0; border-radius: 12px; background: var(--ls-karte-2); color: var(--ls-tinte); font: 600 16px/1.2 var(--cl-text); text-align: left; }
+.sb-last button:first-child { flex: 1; min-width: 0; padding: 0 12px; }
+.sb-last button:last-child { flex: none; width: 46px; padding: 0; display: grid; place-items: center; }
+.sb-last svg { width: 22px; height: 22px; }
+:is(.sb-last, .sb-fold) svg { fill: none; stroke: currentColor; stroke-width: 2.500; stroke-linecap: round; stroke-linejoin: round; }
 .sb-none { margin: 4px 6px; font-size: 15px; }
 .sb-keys { display: flex; flex-direction: column; gap: 6px; margin: 2px -4px 0; }
 .sb-keys > div { display: flex; justify-content: center; gap: 4px; }

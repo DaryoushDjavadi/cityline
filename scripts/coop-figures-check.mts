@@ -43,6 +43,35 @@ const cell = await a.evaluate(async () => {
   return -1;
 });
 if (cell < 0) throw new Error("no place for the house");
+// A lift, a harbour and a research boat, the same for both: a new city could not buy them yet
+const spots = await a.evaluate(async () => {
+  const g = (window as any).__g;
+  const m = await import("/@fs/home/user/cityline/shared/src/index.ts" as string);
+  const w = g.city.width;
+  const near = Array.from({ length: w * w }, (_, i) => i).sort((p, q) => Math.hypot((p % w) - w / 2, Math.floor(p / w) - w / 2) - Math.hypot((q % w) - w / 2, Math.floor(q / w) - w / 2));
+  const trial = structuredClone(g.city);
+  trial.funds = 1e9;
+  // Trying to build everywhere takes minutes: the harbour only where land meets the sea
+  const coast = near.filter((i) => !m.isWater(trial, i) && [1, -1, w, -w].some((d) => trial.terrain[i + d] !== undefined && m.isWater(trial, i + d)));
+  const put = (kind: number, cells: number[]): number => cells.slice(0, 400).find((index) => m.applyCommand(trial, { type: "service", index, kind }).ok) ?? -1;
+  return { lift: put(m.ServiceKind.SkiLift, near), harbor: put(m.ServiceKind.Harbor, coast) };
+});
+for (const p of [a, b]) await p.evaluate(async ({ lift, harbor }) => {
+  const g = (window as any).__g;
+  const m = await import("/@fs/home/user/cityline/shared/src/index.ts" as string);
+  const funds = g.city.funds;
+  g.city.funds = 1e9;
+  if (lift >= 0) m.applyCommand(g.city, { type: "service", index: lift, kind: m.ServiceKind.SkiLift });
+  if (harbor >= 0) m.applyCommand(g.city, { type: "service", index: harbor, kind: m.ServiceKind.Harbor });
+  g.city.funds = funds;
+  const { boatDepth } = await import("/src/ui/seaPanel.ts" as string);
+  // Somewhere deep, for the boat of the diver
+  const w = g.city.width;
+  for (let i = 0; i < w * w && !(window as any).__deep; i += 7) {
+    const at = m.cellToWorld(g.city, i % w, Math.floor(i / w));
+    if (boatDepth(g.city, at) > 4) (window as any).__deep = { ...at, cell: harbor };
+  }
+}, spots);
 await a.waitForTimeout(1200);
 // Everything sent is remembered, so the picture of the other one can be compared with it
 await a.evaluate(() => { const g = (window as any).__g; const emit = g.socket.emit.bind(g.socket); g.socket.emit = (type: string, body: unknown) => { if (type === "snowboard") (window as any).__sent = body; return emit(type, body); }; });
@@ -55,6 +84,8 @@ const look = (): Promise<Seen> => a.evaluate(() => (window as any).__sent ?? nul
   const indoors = g.homeView?.active;
   const lists = [g.view.peerFigures, ...(indoors ? [g.homeView.peers] : [])];
   const shown = lists.map((l: any) => l?.peers.get(id)).filter((p: any) => p?.root.visible);
+  // Behind the boat the wakeboard draws the friend itself
+  if (g.wakeWatch.active && shown.length === 0) return { figures: 1, pins: g.view.peerMarks.filter((m: any) => m.visible).length, near: 1, scale: 1, off: 0, gear: "wake" };
   const first = shown[0];
   let [near, scale] = [0, 0];
   // Every figure drawn at that place, whoever drew it
@@ -71,6 +102,9 @@ const look = (): Promise<Seen> => a.evaluate(() => (window as any).__sent ?? nul
   const pos = first?.root.position;
   return { figures: shown.length, pins: g.view.peerMarks.filter((m: any) => m.visible).length, near, scale: +scale.toFixed(2), off: first && s ? +Math.hypot(pos.x - s.x, pos.z - s.z).toFixed(1) : -1, gear: first?.gear ?? "" };
 }, sent));
+
+/** Figures at the lit windows of the house, seen from the street. */
+const atWindow = (): Promise<number> => b.evaluate((c) => (window as any).__g.view.gardens.seen(c).length, cell);
 
 interface Case { name: string; run(): Promise<unknown>; /** -1: nobody to be seen. */ seen?: number; /** The place is another one on purpose. */ away?: boolean; wait?: number }
 const act = (body: string): (() => Promise<unknown>) => async () => { await street(a, 3); await a.evaluate(`(() => { const g = window.__g; const home = g.homeAt(${cell}); ${body} })()`); };
@@ -97,6 +131,10 @@ const cases: Case[] = [
     await a.evaluate(() => { const park = (window as any).__g.parkView; Object.defineProperty(park, "isOpen", { get: () => true, configurable: true }); park.frame = () => undefined; });
     await a.waitForTimeout(1100);
   }, seen: 0 },
+  { name: "Sessellift", run: act(`g.startSnowboarding(${spots.lift}, true)`), away: true },
+  { name: "Wakeboard", run: act(`g.startWakeboarding(${spots.harbor})`), away: true, wait: 2500 },
+  { name: "Angeln", run: act("const { x, z } = g.walk; g.pendingFishSpot = { origin: { ok: true, x, y: g.walk.y ?? 0, z, yaw: 0, dist: 8, fromLabel: '' }, targetX: x, targetZ: z + 8, depth: 3 }; g.startFishingCast('bait_wurm')") },
+  { name: "Tauchen", run: act("const at = g.city.progress.sea ??= { seq: 2, boats: [] }; const deep = window.__deep; if (!at.boats.length) at.boats.push({ id: 1, owner: 'Crew', home: deep.cell, x: deep.x, z: deep.z, heading: 0, path: [], readyAt: 0, hold: [], divers: [], lastCatch: 0, lastBounty: 0 }); g.seaOp = () => ({ ok: true }); g.startDive(1); if (!g.dive?.active) throw new Error('nicht getaucht')"), seen: 0 },
   { name: "Ballon", run: act("const { x, z } = g.walk; g.walk.exit(); g.balloon.enter({ index: 0, x, y: 30, z, color: 0xd9482c, scale: 1 }, g.city, 0)"), away: true },
   { name: "Neu verbunden", run: async () => { await street(a, 3); await a.evaluate(() => { const g = (window as any).__g; g.socket.disconnect(); g.socket.connect(); }); await a.waitForTimeout(2500); } },
   { name: "Von oben", run: act("g.walk.exit()"), away: true },
@@ -109,6 +147,12 @@ const check = async (view: string, one: Case): Promise<void> => {
   await a.waitForTimeout(one.wait ?? 1100);
   const want = one.seen ?? 1;
   const faultsOf = (s: Seen): unknown[] => [s.figures !== want && `${s.figures} Figuren`, s.pins > 0 && "Kartenmarkierung daneben", want && s.near > 1 && `${s.near} Körper`, want && !one.away && s.scale > 1.4 && `Größe ${s.scale}`, want && !one.away && s.off > 12 && `${s.off} m daneben`].filter(Boolean);
+  if (view === "Strasse" && !b.isClosed()) {
+    const wanted = one.name === "Im Haus" ? 1 : 0;
+    let there = await atWindow();
+    for (let k = 0; k < 15 && there !== wanted; k += 1) { await a.waitForTimeout(400); there = await atWindow(); }
+    if (there !== wanted) { bad += 1; console.log(`FALSCH ${one.name}: ${there} am Fenster statt ${wanted}`); }
+  }
   // Without a graphics card a picture can take a second: what is on its way may still arrive
   let s = await look();
   let wrong = faultsOf(s);

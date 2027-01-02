@@ -78,7 +78,8 @@ export const FIXED: readonly { x0: number; z0: number; x1: number; z1: number }[
   { x0: -8.88, z0: 1.5, x1: -8.4, z1: 3.7 }, // cups
 ];
 
-export type PieceArea = "in" | "out" | "any" | "pool";
+/** `wall`: hangs on a wall inside, above low furniture. */
+export type PieceArea = "in" | "out" | "any" | "pool" | "wall";
 export interface HomeKind {
   id: string;
   name: string;
@@ -93,7 +94,7 @@ export interface HomeKind {
   flat?: true;
   /** What a tap on it does. */
   use?: string;
-  group: "wohnen" | "schlafen" | "spass" | "deko" | "garten" | "skate";
+  group: "wohnen" | "schlafen" | "spass" | "deko" | "garten" | "skate" | "wand";
   /** To ride on: the shape is that of the skate park. */
   ramp?: SkateKind;
 }
@@ -176,6 +177,10 @@ export const PIECES: readonly HomeKind[] = [
   free("platte", "Betonplatz klein", "skate", 3, 3, 0.02, "out", { flat: true }),
   free("platz", "Betonplatz groß", "skate", 6, 6, 0.02, "out", { flat: true }),
   ...(["mini_s", "mini_m", "mini_l", "quarter", "kicker", "funbox", "rail", "slant", "rainbow", "ledge", "pad"] as const).map(ramp),
+  free("t_fisch", "Fisch", "wand", 1, 0.25, 0.6, "wall"),
+  free("t_wild", "Wild", "wand", 1, 0.25, 0.9, "wall"),
+  free("t_pokal", "Pokal", "wand", 0.5, 0.25, 0.7, "wall"),
+  free("bild", "Bild", "wand", 1, 0.25, 0.8, "wall"),
   sold("ente", "garten", 1, 1, 0.9, "pool"),
   sold("einhorn", "garten", 1.75, 1.75, 1.3, "pool"),
 ];
@@ -193,7 +198,7 @@ const cleanPaint = (value: unknown, count: number): number => (Number.isInteger(
 export const HOME_WALLS = [0xf6ebd9, 0xf0c9a8, 0xe9b44c, 0x9ccac0, 0xd98a6c, 0xb9c69a] as const;
 export const HOME_FLOORS = ["Dielen", "Dunkles Holz", "Fliesen", "Teppichboden"] as const;
 
-export interface HomePiece { k: string; x: number; z: number; /** Quarter turns. */ r: number; c: number; /** How far it was improved, missing = not at all. */ n?: number }
+export interface HomePiece { k: string; x: number; z: number; /** Quarter turns. */ r: number; c: number; /** How far it was improved; on a wall: which record it shows. Missing = the first. */ n?: number }
 /** Own colours, put together by the player. */
 export interface Palette { name: string; colors: number[] }
 export const PALETTES_MAX = 8;
@@ -216,6 +221,8 @@ export interface Home {
   /** Another colour for the floor (0xrrggbb), missing = as it comes. */
   tint?: number;
   palettes?: Palette[];
+  /** Curtains closed: nobody sees from outside who is in. */
+  curtain?: 1;
 }
 
 export const STAIRS: readonly HomePiece[] = [{ k: "treppe", x: 2, z: 9, r: 0, c: 0 }, { k: "treppe", x: UP + 2, z: 9, r: 0, c: 0 }];
@@ -240,11 +247,44 @@ const PASSAGES: readonly Box[] = WALLS.flatMap((wall) => wall.gaps.filter((gap) 
   ? { x0: gap.from, x1: gap.to, z0: wall.at - 0.8, z1: wall.at + 0.8 }
   : { x0: wall.at - 0.8, x1: wall.at + 0.8, z0: gap.from, z1: gap.to })));
 
+/** Things on the wall hang from here up; nothing taller may stand below. */
+export const HANG = 1.35;
+const WALL_ROOMS = ROOMS.filter((room) => !isOpen(room));
+/** Is there wall behind it, all along its back? r = 0 looks to +z and hangs on the wall on its −z side. */
+function onWall(piece: HomePiece, w: number): boolean {
+  const [axis, sign] = piece.r % 2 ? ["z", piece.r === 1 ? 1 : -1] as const : ["x", piece.r === 0 ? 1 : -1] as const;
+  const [along, off] = axis === "x" ? [piece.x, piece.z] : [piece.z, piece.x];
+  return WALLS.some((wall) => wall.axis === axis && Math.abs(off - sign * 0.25 - wall.at) < EPS && along - w / 2 >= wall.from - EPS && along + w / 2 <= wall.to + EPS
+    && !wall.gaps.some((gap) => along + w / 2 > gap.from - 0.05 && along - w / 2 < gap.to + 0.05));
+}
+/** The nearest place on a wall for it, on the same floor; null = all taken. */
+export function hangAt(piece: HomePiece, others: readonly HomePiece[]): HomePiece | null {
+  let best: HomePiece | null = null;
+  let near = Infinity;
+  for (const wall of WALLS) for (const sign of [1, -1] as const) for (let along = Math.ceil(wall.from / HOME_STEP) * HOME_STEP; along <= wall.to; along += HOME_STEP) {
+    const off = wall.at + sign * 0.25;
+    const [x, z] = wall.axis === "x" ? [along, off] : [off, along];
+    const d = Math.hypot(x - piece.x, z - piece.z);
+    if (d >= near || isUp(x) !== isUp(piece.x)) continue;
+    const here = { ...piece, x, z, r: wall.axis === "x" ? (sign > 0 ? 0 : 2) : (sign > 0 ? 1 : 3) };
+    if (homeProblem(here, others.filter((other) => other !== piece))) continue;
+    best = here;
+    near = d;
+  }
+  return best;
+}
+
 /** Why it cannot stand there, or null. */
 export function homeProblem(piece: HomePiece, others: readonly HomePiece[]): string | null {
   const kind = kinds.get(piece.k);
   if (!kind) return "Unbekannt";
   const box = pieceBox(piece);
+  if (kind.area === "wall") {
+    if (!WALL_ROOMS.some((entry) => inside(box, entry, WALL_T / 2)) || !onWall(piece, kind.w)) return "Das hängt nur an einer freien Wand";
+    if (meet(box, FIXED[4]!)) return "Hier hängt schon etwas";
+    return others.some((other) => other !== piece && (kinds.get(other.k)?.area === "wall" || (kinds.get(other.k)?.h ?? 0) > HANG) && meet(box, pieceBox(other))) ? "Hier ist schon etwas" : null;
+  }
+  if (kind.h > HANG && others.some((other) => other !== piece && kinds.get(other.k)?.area === "wall" && meet(box, pieceBox(other)))) return "Hier hängt etwas an der Wand";
   if (kind.area === "pool") {
     if (!inside(box, POOL, 0.1)) return "Das schwimmt nur im Pool";
   } else {
@@ -257,7 +297,7 @@ export function homeProblem(piece: HomePiece, others: readonly HomePiece[]): str
       if (FIXED.some((thing) => meet(box, thing))) return "Hier steht schon etwas";
     }
   }
-  if (others.some((other) => other !== piece && !!kinds.get(other.k)?.flat === !!kind.flat && meet(box, pieceBox(other)))) return "Hier steht schon etwas";
+  if (others.some((other) => other !== piece && kinds.get(other.k)?.area !== "wall" && !!kinds.get(other.k)?.flat === !!kind.flat && meet(box, pieceBox(other)))) return "Hier steht schon etwas";
   return null;
 }
 
@@ -277,7 +317,7 @@ export function homeBlocked(x: number, z: number, pieces: readonly HomePiece[], 
   if (FIXED.some(hit)) return true;
   return pieces.some((piece) => {
     const kind = kinds.get(piece.k);
-    if (!kind || kind.flat || kind.area === "pool") return false;
+    if (!kind || kind.flat || kind.area === "pool" || kind.area === "wall") return false;
     const box = pieceBox(piece);
     // Under the parasol and between the posts one can walk
     if (piece.k === "schirm") return Math.hypot(x - piece.x, z - piece.z) < 0.35 + r;
@@ -351,7 +391,7 @@ const cleanPalettes = (raw: unknown[]): Palette[] => raw.slice(0, PALETTES_MAX).
 
 export function cleanHome(raw: unknown): Home | null {
   if (!raw || typeof raw !== "object") return null;
-  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes } = raw as Record<string, unknown>;
+  const { owner, name, kind, cell, wall, floor, pieces, boards, helpers, tint, palettes, curtain } = raw as Record<string, unknown>;
   if (typeof owner !== "string" || !OWNER.test(owner) || typeof name !== "string" || !Number.isInteger(cell) || (cell as number) < -1 || (cell as number) > 1_000_000) return null;
   const text = homeName(name) || "Unbekannt";
   const house = whole(kind, HOME_KINDS.length);
@@ -360,7 +400,7 @@ export function cleanHome(raw: unknown): Home | null {
   for (const entry of Array.isArray(pieces) ? pieces.slice(0, PIECES_MAX) : []) {
     const p = entry as Partial<HomePiece> | null;
     if (!p || typeof p.k !== "string" || !kinds.has(p.k) || p.k === STAIRS_KIND.id || typeof p.x !== "number" || typeof p.z !== "number" || !Number.isFinite(p.x + p.z)) continue;
-    const piece: HomePiece = { k: p.k, x: snapHome(p.x), z: snapHome(p.z), r: whole(p.r, 4), c: cleanPaint(p.c, PIECE_PAINTS.length), ...(whole(p.n, 10) ? { n: p.n as number } : {}) };
+    const piece: HomePiece = { k: p.k, x: snapHome(p.x), z: snapHome(p.z), r: whole(p.r, 4), c: cleanPaint(p.c, PIECE_PAINTS.length), ...(whole(p.n, kinds.get(p.k)!.area === "wall" ? 64 : 10) ? { n: p.n as number } : {}) };
     if ((!isUp(piece.x) || stairs.length) && !homeProblem(piece, [...list, ...stairs])) list.push(piece);
   }
   return {
@@ -368,6 +408,7 @@ export function cleanHome(raw: unknown): Home | null {
     boards: [...new Set((Array.isArray(boards) ? boards : []).filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 40))].slice(0, 12),
     helpers: [...new Set((Array.isArray(helpers) ? helpers : []).filter((n): n is string => typeof n === "string").map(homeName).filter(Boolean))].slice(0, HELPERS_MAX),
     ...(isHex(tint) ? { tint } : {}),
+    ...(curtain === 1 ? { curtain } : {}),
     ...(Array.isArray(palettes) && palettes.length ? { palettes: cleanPalettes(palettes) } : {}),
   };
 }

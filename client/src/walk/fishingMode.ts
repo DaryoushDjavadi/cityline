@@ -71,6 +71,35 @@ const LINE_POINTS = 18;
 const BUBBLE_COUNT = 12;
 const RIPPLE_COUNT = 4;
 
+/** Sent with the figure while fishing, so the friends see the rod. */
+export const ANGLER_TAG = "ANGELT";
+
+/** The rod on its turning point at the right hand. */
+function rodParts(): THREE.Mesh[] {
+  const rodMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+  const gripMat = new THREE.MeshLambertMaterial({ color: 0x2f9c9c });
+  const reelMat = new THREE.MeshLambertMaterial({ color: 0xd9d2c5 });
+  const blank = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.036, 3.1, 6), rodMat);
+  blank.position.set(0, 0.72, 1.38);
+  blank.rotation.x = 1.08;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.45, 6), gripMat);
+  grip.position.set(0, 0.06, 0.14);
+  grip.rotation.x = 1.08;
+  const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1, 8), reelMat);
+  reel.position.set(0, 0.14, 0.36);
+  reel.rotation.z = Math.PI / 2;
+  return [blank, grip, reel];
+}
+
+/** Arms and rod of somebody fishing. */
+export function holdRod(rig: THREE.Group): THREE.Group {
+  const rod = new THREE.Group();
+  rod.add(...rodParts());
+  rod.position.set(0.32, 1.12, 0.28);
+  rig.add(rod);
+  return rod;
+}
+
 export class FishingMode {
   private readonly root = new THREE.Group();
   readonly group = this.root;
@@ -124,20 +153,7 @@ export class FishingMode {
     this.root.name = "player-fishing-mode";
     this.root.visible = false;
 
-    // Fishing rod (built in rodPivot, attached to angler right hand / shoulder)
-    const rodMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
-    const gripMat = new THREE.MeshLambertMaterial({ color: 0x2f9c9c });
-    const reelMat = new THREE.MeshLambertMaterial({ color: 0xd9d2c5 });
-    const blank = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.036, 3.1, 6), rodMat);
-    blank.position.set(0, 0.72, 1.38);
-    blank.rotation.x = 1.08;
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.45, 6), gripMat);
-    grip.position.set(0, 0.06, 0.14);
-    grip.rotation.x = 1.08;
-    const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1, 8), reelMat);
-    reel.position.set(0, 0.14, 0.36);
-    reel.rotation.z = Math.PI / 2;
-    this.rodPivot.add(blank, grip, reel);
+    this.rodPivot.add(...rodParts());
 
     // Fishing line
     const pos = new Float32Array(LINE_POINTS * 3);
@@ -328,6 +344,12 @@ export class FishingMode {
     this.root.add(this.rig);
 
     this.beginCast();
+  }
+
+  /** Where the angler stands, for the friends. */
+  get stand(): { x: number; y: number; z: number; yaw: number } | null {
+    const o = this.origin;
+    return this.active && o ? { x: o.x, y: o.y, z: o.z, yaw: o.yaw } : null;
   }
 
   /** Re-cast with a (possibly new) bait from the same standing spot. */

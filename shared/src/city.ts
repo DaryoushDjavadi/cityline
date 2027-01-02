@@ -46,6 +46,7 @@ import { changeBonds } from "./bonds.ts";
 import { fuelCost, giftSpot } from "./fuel.ts";
 import { stampPass } from "./passes.ts";
 import { changeRoadStyles, roadLamp } from "./roadStyle.ts";
+import { applyBarter } from "./barter.ts";
 import { applyCraft } from "./craft.ts";
 import { applyFishingBuy, applyFishingCatch } from "./fishing.ts";
 import { applyHuntingBuy, applyHuntingCatch, applyHuntingEquip } from "./hunting.ts";
@@ -1768,6 +1769,12 @@ function carryOut(city: CityState, command: Command): ApplyResult {
   }
   if (command.type === "craft") {
     if (!applyCraft(ensureProgress(city), command.id)) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
+    city.revision += 1;
+    return { ok: true, spent: 0, applied: [], rejected: [] };
+  }
+  if (command.type === "barter") {
+    ensureProgress(city);
+    if (!applyBarter(city, command.day, command.deal)) return { ok: false, reason: "rejected", spent: 0, applied: [], rejected: [] };
     city.revision += 1;
     return { ok: true, spent: 0, applied: [], rejected: [] };
   }

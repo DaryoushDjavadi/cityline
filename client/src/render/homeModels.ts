@@ -1,7 +1,8 @@
 /** Furniture for the own home. Every model stands on y = 0, looks to +z and keeps to the size in shared/home.ts. */
 import * as THREE from "three";
-import { PIECE_PAINTS, homeKind, paintOf } from "../../../shared/src/index.ts";
+import { FISH_SPECIES, PIECE_PAINTS, homeKind, paintOf } from "../../../shared/src/index.ts";
 import { fishGeometry } from "./diveScene.ts";
+import { wallModel, type Honours } from "./trophies.ts";
 import { rampGeometry } from "./skateModels.ts";
 import { HUE, Yard, spread, type P3 } from "./shipyard.ts";
 
@@ -297,13 +298,14 @@ const BUILD: Record<string, (y: Yard, c: number, m: HomeModel) => void> = {
   katze(y, c, m) {
     const fur = c === PIECE_PAINTS[0] ? 0xe08a45 : c;
     y.geo(lathe([[0, 0], [0.32, 0], [0.36, 0.1], [0.3, 0.14], [0.24, 0.07], [0, 0.06]], 18), HUE.teal);
-    y.geo(new THREE.IcosahedronGeometry(1, 2).scale(0.24, 0.13, 0.19), fur, [0, 0.16, 0]).geo(new THREE.IcosahedronGeometry(1, 2).scale(0.1, 0.09, 0.1), fur, [0.17, 0.26, 0.1]);
-    for (const x of [0.115, 0.225]) y.geo(new THREE.ConeGeometry(0.035, 0.07, 4), shade(fur, 0.8), [x, 0.35, 0.09]).ball([x, 0.27, 0.19], 0.011, DARK);
-    y.ball([0.17, 0.245, 0.2], 0.012, 0xff9a86).ball([0.17, 0.225, 0.165], [0.05, 0.035, 0.04], HUE.cream);
-    for (const x of [-0.12, -0.03, 0.06]) y.box([x, 0.28, 0], [0.03, 0.02, 0.2], shade(fur, 0.72));
-    const tail = new Yard();
-    tail.bar([0, 0, 0], [-0.1, 0.02, 0.12], 0.03, fur, 7).bar([-0.1, 0.02, 0.12], [-0.03, 0.05, 0.22], 0.028, fur, 7).ball([-0.03, 0.05, 0.22], 0.032, HUE.cream);
-    m.move = { solid: tail, at: [-0.2, 0.14, 0.02], how: "tail" };
+    // Only for the picture, from above and upstairs: on the ground floor the real one walks around (homePet.ts)
+    const cat = new Yard();
+    cat.geo(new THREE.IcosahedronGeometry(1, 2).scale(0.24, 0.13, 0.19), fur, [0, 0.16, 0]).geo(new THREE.IcosahedronGeometry(1, 2).scale(0.1, 0.09, 0.1), fur, [0.17, 0.26, 0.1]);
+    for (const x of [0.115, 0.225]) cat.geo(new THREE.ConeGeometry(0.035, 0.07, 4), shade(fur, 0.8), [x, 0.35, 0.09]).ball([x, 0.27, 0.19], 0.011, DARK);
+    cat.ball([0.17, 0.245, 0.2], 0.012, 0xff9a86).ball([0.17, 0.225, 0.165], [0.05, 0.035, 0.04], HUE.cream);
+    for (const x of [-0.12, -0.03, 0.06]) cat.box([x, 0.28, 0], [0.03, 0.02, 0.2], shade(fur, 0.72));
+    cat.bar([-0.2, 0.14, 0.02], [-0.3, 0.16, 0.14], 0.03, fur, 7).bar([-0.3, 0.16, 0.14], [-0.23, 0.19, 0.24], 0.028, fur, 7).ball([-0.23, 0.19, 0.24], 0.032, HUE.cream);
+    m.move = { solid: cat, at: [0, 0, 0], how: "rest" };
   },
   hund(y, c, m) {
     const fur = c === PIECE_PAINTS[0] ? 0xc98a4e : c;
@@ -606,10 +608,13 @@ function flame(): Yard {
   return y;
 }
 
-export function homeModel(id: string, color: number, better = 0): HomeModel {
+/** Examples for the picture in the list. */
+const SHOW: Honours = { cups: [{ place: 1, text: "" }], fish: { lachs: { count: 1, maxCm: 100, maxKg: 9 } }, game: { deer: { count: 1, maxCm: 120, maxKg: 90 } } };
+export function homeModel(id: string, color: number, better = 0, has: Honours | null = null): HomeModel {
   const m: HomeModel = { solid: new Yard(), glow: new Yard() };
   const kind = homeKind(id);
   if (kind?.ramp) m.shape = rampGeometry(kind.ramp, paintOf(color));
+  else if (kind?.area === "wall") wallModel(m.solid, { k: id, n: has ? better : id === "t_fisch" ? FISH_SPECIES.findIndex((fish) => fish.id === "lachs") : 0 }, paintOf(color), has ?? SHOW);
   else if (id === "station") stationModel(m.solid, paintOf(color), m, better);
   else if (kind) BUILD[id]?.(m.solid, paintOf(color), m);
   return m;

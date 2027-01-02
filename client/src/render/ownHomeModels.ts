@@ -1,4 +1,4 @@
-/** The houses the players build for themselves, in the order of HOME_KINDS. Front is +z, everything stays on one cell. */
+/** What stands in the garden comes from the player (gardenLayer.ts). The houses the players build for themselves, in the order of HOME_KINDS. Front is +z, everything stays on one cell. */
 import type { BuildingDef, BuildingKit } from "./buildingVariants.ts";
 import type { Part } from "./models.ts";
 
@@ -38,7 +38,7 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     // Garden side: big glass, wooden terrace, pool
     box(-2.4, 1.45, -1.17, 2.6, 2, 0.1, win), box(0.05, 1.45, -1.17, 1.3, 2, 0.1, win),
     box(-1.4, 0.14, -1.75, 5.4, 0.2, 1.1, OAK),
-    ...pool(-1.7, -3.35, 3.7, 1.5), ...shade(1.35, -2.6, YELLOW), ...lounger(1.05, -3.5, BRICK), ...lounger(1.95, -3.5, TEAL),
+    ...pool(-1.7, -3.35, 3.7, 1.5),
     ...bushes([[-4.35, -4.3, 0.45], [-4.4, -3.3, 0.4], [-4.4, -2.2, 0.45], [3.2, -4.3, 0.5], [4.2, -4.2, 0.45], [4.4, -3.1, 0.42], [-3.9, 4.35, 0.4], [-3.1, 4.4, 0.34]]),
     cyl(3.7, 0.8, -1.6, 0.16, 1.6, DARK), { shape: "blob", x: 3.7, y: 2.4, z: -1.6, sx: 1, sy: 1.1, sz: 1, color: LEAF },
   ];
@@ -103,7 +103,7 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     ...[-2.8, -2.1, -1.4].flatMap((x, i): Part[] => [box(x, T + 0.45, -1.45, 0.5, 0.4, 0.5, 0xb4683a), ball(x, T + 0.95, -1.45, 0.38, i % 2 ? 0x6fae4c : LEAF)]),
     // Garage beside it, small garden with a pool
     box(3.05, 1.15, 1.3, 2.5, 2.2, 3.6, CREAM), box(3.05, 2.34, 1.3, 2.7, 0.18, 3.8, PLUM), box(3.05, 1.05, 3.14, 2, 1.8, 0.08, YELLOW), ...[0.6, 1.05, 1.5].map((y): Part => box(3.05, y, 3.19, 1.94, 0.05, 0.05, 0xd79a24)), box(3.05, 0.06, 4, 2.3, 0.1, 1.5, 0xcdbfae),
-    ...pool(-1.2, -3.5, 3.6, 1.2), ...lounger(1.7, -3.3, TEAL), ...bushes([[-4.3, -4.2, 0.42], [-4.3, -3.2, 0.36], [3, -4.2, 0.45], [4, -4.1, 0.5], [4.2, -3, 0.42], [-3.9, 4, 0.4], [-3.8, 3, 0.34]]),
+    ...pool(-1.2, -3.5, 3.6, 1.2), ...bushes([[-4.3, -4.2, 0.42], [-4.3, -3.2, 0.36], [3, -4.2, 0.45], [4, -4.1, 0.5], [4.2, -3, 0.42], [-3.9, 4, 0.4], [-3.8, 3, 0.34]]),
   ];
 
   const SAND = 0xf6dfb0;
@@ -126,7 +126,7 @@ export function ownHomeModels(kit: BuildingKit): Record<string, BuildingDef> {
     // Double garage with a roof terrace
     box(3.15, 1.4, 1.6, 2.7, 2.5, 3.9, SAND), box(3.15, 2.72, 1.6, 2.95, 0.2, 4.15, WHITE), box(3.15, 1.2, 3.58, 2.1, 2, 0.08, WHITE), ...[0.7, 1.2, 1.7].map((y): Part => box(3.15, y, 3.63, 2, 0.06, 0.05, 0xd8c8ae)), box(3.15, 0.06, 4.2, 2.3, 0.1, 1.1, 0xcdbfae),
     ...shade(3.3, 0.9, BRICK, 2.8), ...lounger(2.6, 2.3, TEAL, 2.8), box(3.15, 3.2, 3.6, 2.95, 0.1, 0.1, WHITE), ...[1.75, 2.45, 3.15, 3.85, 4.55].map((x): Part => box(x, 2.98, 3.6, 0.07, 0.46, 0.07, WHITE)),
-    ...pool(-1.7, -3.75, 4.2, 1.1), ...lounger(1.5, -3.6, BRICK), ...shade(2.4, -3.5, YELLOW),
+    ...pool(-1.7, -3.75, 4.2, 1.1),
     ...bushes([[-4.4, 4.3, 0.42], [-3.6, 4.4, 0.34], [1.1, 4.3, 0.38], [-4.4, -4.3, 0.42], [3.6, -4.2, 0.46], [4.3, -3.4, 0.42], [4.3, -2.2, 0.4]]),
     cyl(3.9, 0.9, -1.4, 0.15, 1.8, DARK), { shape: "blob", x: 3.9, y: 2.5, z: -1.4, sx: 0.9, sy: 1.1, sz: 0.9, color: 0x6fae4c },
   ];
